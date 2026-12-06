@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+message: "If you use Polartrace in your research, please cite it as below."
+type: software
+title: "Polartrace: polarization ray tracing and lens design"
+abstract: >-
+  Polartrace is a three-dimensional polarization ray tracer and lens-design
+  workbench. Every ray carries its polarization ray-tracing matrix through
+  lenses, thin-film coatings, birefringent crystals and gratings, with spot
+  diagrams, MTF, optimisation and tolerancing on top. It consists of a
+  reference engine in Rust, a JavaScript port that runs the workbench in a
+  browser, and a Python package, checked against closed forms and the
+  literature by a physics validation suite.
+authors:
+  - given-names: Lola Rosa
+    family-names: Martinez
+repository-code: "https://github.com/lolamartini/polartrace"
+url: "https://polartrace.studio"
+license:
+  - MIT
+  - Apache-2.0
+keywords:
+  - optics
+  - polarization
+  - ray tracing
+  - lens design
+  - thin films
+  - birefringence
+  - Mueller matrix
+  - Jones calculus
