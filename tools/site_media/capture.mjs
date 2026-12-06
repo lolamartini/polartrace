@@ -1,0 +1,99 @@
+// Screenshots and recordings of the workbench for the website (site/img, site/media).
+//
+//   python3 site/build.py                        # builds site/dist/app.html
+//   python3 -m http.server -d site/dist 8765 &
+//   node tools/site_media/capture.mjs shots      # site/img/tolerance.webp, measured.webp
+//   node tools/site_media/capture.mjs videos [workbench|solver|measured]   # site/media/*.mp4 and *_poster.jpg
+//
+// Needs Playwright with Chromium, ffmpeg and Python Pillow (for WebP). Dark theme,
+// 1440 x 880 CSS pixels; screenshots at 1.5x (2160 x 1320), videos at 1440 x 900.
+import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const { chromium } = createRequire(import.meta.url)('playwright');   // global or local install
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const BASE = process.env.SITE_URL || 'http://localhost:8765/';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function open(browser, opts = {}) {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: opts.h || 880 }, deviceScaleFactor: opts.scale || 1, colorScheme: 'dark', ...opts.ctx });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => console.error('page error:', e.message));
+  return { ctx, page };
+}
+async function app(page, hash) {
+  await page.goto(BASE + 'app.html' + (hash ? '#' + hash : ''));
+  await page.waitForSelector('#tabbtn-lens');
+  await sleep(2500);
+  await page.keyboard.press('Escape');            // the welcome card
+  await sleep(300);
+}
+const button = (page, text, scope) => (scope || page).locator('button', { hasText: new RegExp('^\\s*' + text + '\\s*$') }).first();
+async function selectByLabel(page, optionText) {
+  const sels = page.locator('select');
+  for (let i = 0, n = await sels.count(); i < n; i++) {
+    const s = sels.nth(i);
+    if (!(await s.isVisible())) continue;
+    if ((await s.textContent()).includes(optionText)) { await s.selectOption({ label: optionText }); return; }
+  }
+  throw new Error('no select offers ' + optionText);
+}
+function webp(png, out) {
+  execFileSync('python3', ['-c', 'import sys;from PIL import Image;Image.open(sys.argv[1]).convert("RGB").save(sys.argv[2],"WEBP",quality=82,method=6)', png, out]);
+}
+
+// ── the retarder solver: QWP then HWP from H to the 30/10 ellipse, then a Monte Carlo ──
+async function solverToTolerance(page, { slow = 0 } = {}) {
+  const to = page.getByLabel('To', { exact: true });
+  await to.click(); await sleep(slow);
+  await to.fill(''); await to.pressSequentially('30/10', { delay: slow ? 90 : 0 }); await to.press('Enter');
+  await sleep(slow);
+  await button(page, 'Solve').click();
+  await sleep(1500 + slow);
+  await page.locator('td', { hasText: 'QWP @ 100.00° → HWP @ 20.00°' }).first().click();
+  await sleep(1200 + slow);
+}
+
+async function shots() {
+  const browser = await chromium.launch();
+  const tmp = mkdtempSync(join(tmpdir(), 'ptshots-'));
+  try {
+    // tolerance.webp: yield, histogram and error budget of the QWP + HWP pair, re-aligned
+    {
+      const { ctx, page } = await open(browser, { scale: 1.5 });
+      await app(page, 'view=synth');
+      await solverToTolerance(page);
+      await selectByLabel(page, 'Turn the last element');
+      await button(page, 'Run').click();
+      await page.waitForFunction(() => /Yield/.test(document.querySelector('#syTol')?.textContent || ''), null, { timeout: 60000 });
+      await sleep(800);
+      await page.locator('.panel:has(#syTol) .xb.max').click();
+      await sleep(900);
+      await page.evaluate(() => { const t = document.querySelector('#syTol'); t.scrollIntoView({ block: 'start' }); });
+      await sleep(500);
+      await page.screenshot({ path: join(tmp, 'tolerance.png') });
+      webp(join(tmp, 'tolerance.png'), join(ROOT, 'site/img/tolerance.webp'));
+      await ctx.close();
+    }
+    // measured.webp: the tilt scan of a retardation film, all sixteen Mueller elements with the fit
+    {
+      const { ctx, page } = await open(browser, { scale: 1.5 });
+      await app(page, 'view=meas');
+      await page.waitForFunction(() => /fitted in/.test(document.querySelector('#tab-pol')?.textContent || ''), null, { timeout: 60000 });
+      await sleep(800);
+      await page.screenshot({ path: join(tmp, 'measured.png') });
+      webp(join(tmp, 'measured.png'), join(ROOT, 'site/img/measured.webp'));
+      await ctx.close();
+    }
+  } finally { rmSync(tmp, { recursive: true, force: true }); await browser.close(); }
+  console.log('wrote site/img/tolerance.webp, site/img/measured.webp');
+}
+
+const what = process.argv[2];
+if (what === 'shots') await shots();
+else if (what === 'videos') { const { videos } = await import('./videos.mjs'); await videos({ open, app, button, selectByLabel, solverToTolerance, sleep, ROOT }); }
+else { console.error('usage: node tools/site_media/capture.mjs shots|videos'); process.exit(1); }
