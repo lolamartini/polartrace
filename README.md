@@ -16,7 +16,7 @@ code: [AGENTS.md](AGENTS.md).
 ## Quick start
 
 ```sh
-cargo test --release                 # engine tests; `pt validate` runs the physics validation suite (214 cases)
+cargo test --release                 # engine tests; `pt validate` runs the physics validation suite (416 cases; see docs/validation.md)
 cargo run --release --bin pt -- validate --out report.html
 cargo run --release --example pancake
 cargo run --release --bin pt -- coating examples/reflective_polarizer.json --wl 0.55 --aoi 20 --n-in 1.57 --n-out 1.57

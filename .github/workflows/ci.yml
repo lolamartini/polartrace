@@ -36,7 +36,16 @@ jobs:
         run: cargo test --release --workspace
 
       - name: Physics validation suite
-        run: ./target/release/pt validate
+        run: ./target/release/pt validate --out validation-report.html --json validation-cases.json
+
+      - name: Keep the validation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: validation-report
+          path: |
+            validation-report.html
+            validation-cases.json
 
       - name: Rust / JavaScript engine conformance
         run: node web/conformance.mjs

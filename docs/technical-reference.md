@@ -1239,11 +1239,15 @@ The same seed therefore gives the same Monte Carlo result whatever the thread co
 
 ### 16.1 The physics validation suite
 
-`pt validate` runs 373 cases in 58 groups, all passing in this build. Each case compares the engine with an independent answer:
+`pt validate` runs 416 cases in 61 groups, all passing in this build ([how the physics is checked](validation.md) explains the kinds of evidence and the known gaps). Each case compares the engine with an independent answer:
 
 - a closed form (Fresnel, Airy, Seidel sums, the Strehl ratio of pure defocus);
 - a published value (Born & Wolf, Welford, Macleod, Chipman, Moharam);
-- a second algorithm inside the engine (for example, anisotropic RCWA against the anisotropic thin-film solver).
+- a second algorithm inside the engine (for example, anisotropic RCWA against the anisotropic thin-film solver);
+- an implementation written separately in the validation code (a characteristic-matrix thin-film code);
+- a physical law checked on seeded random inputs (energy conservation, reciprocity, symmetry, scale invariance).
+
+Sweeps compare the closed form at every sample of a fine scan through the special points (Brewster and critical angles, a flat surface, the paraboloid), so a jump or a wrong branch between single test points cannot pass.
 
 Every case states its tolerance and the reason for it.
 
@@ -1260,11 +1264,14 @@ Every case states its tolerance and the reason for it.
 | NSC, SPL, SCT, LUM, ILL, COL | 26 | non-sequential power balance, scatter, photometry, illumination design, colour |
 | OPT, CDS, TOL, COST, ASM, STOP, CF, ZMX, CAD, EYE | 34 | optimiser, coating designer, tolerancing and allocation, shims, STOP, import and export |
 | ROB, CLS, PAR, MODE | 27 | robustness at domain edges, literature classics, parallel = serial, auto-mode choice |
+| SWP | 23 | continuity sweeps against closed forms: Fresnel (dielectric, internal, metal) and Airy over every angle or wavelength sample, Sellmeier glasses over their full range, conic mirrors through the paraboloid, lens bending through a flat surface, real rays converging onto third-order theory |
+| XIM | 8 | thin films against a separately written characteristic-matrix code, through both the isotropic and the anisotropic solver, on 300 random stacks |
+| INV | 12 | seeded random checks of energy, passivity, reciprocity, Lu–Chipman uniqueness, rotational symmetry and scale invariance |
 | SYN | 10 | polarization synthesis: element conventions, textbook waveplate settings, Q-H-Q and LCVR Euler universality, geometric phase, Pancharatnam achromat, fold-mirror compensator |
 
 ### 16.2 Two-engine conformance
 
-`web/conformance.mjs` sends the same JSON requests to the Rust engine and the JavaScript port and compares every number in the responses. The current run gives 542/542 requests in agreement, with a worst relative deviation of 6.8 × 10⁻⁹. Optimiser outputs are compared at 10⁻⁴ (worst 5.7 × 10⁻⁵), because an iteration-count tie can end one step apart. The app's Verify tab replays 392 of these cases on the user's own device.
+`web/conformance.mjs` sends the same JSON requests to the Rust engine and the JavaScript port and compares every number in the responses. The current run gives 558/558 requests in agreement, with a worst relative deviation of 6.8 × 10⁻⁹. Optimiser outputs are compared at 10⁻⁴ (worst 5.7 × 10⁻⁵), because an iteration-count tie can end one step apart. The app's Verify tab replays 402 of these cases on the user's own device.
 
 ### 16.3 What each check guarantees
 

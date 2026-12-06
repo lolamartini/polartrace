@@ -63,7 +63,8 @@ WebAssembly build (`tools/wasm_check.mjs`).
   * Jones vectors `(E_s, E_p)`, `ŝ = k̂×η/|k̂×η|`;
   * units: mm, µm (wavelength), nm (film thickness), degrees.
 * **Physics changes need validation.** Add a literature case to `crates/pt-core/src/validation.rs` or
-  `crates/pt-api/src/validation.rs`, with its reference.
+  `crates/pt-api/src/validation.rs`, with its reference. For behaviour over a range, sweep the input and
+  compare every sample (`crates/pt-api/src/physics.rs`). [docs/validation.md](docs/validation.md) is the public account of what is checked.
 * Generated, don't edit: `web/dist/`, `site/dist/`, `target/`, `python/polartrace/agent/docs/`.
 * Public docs do not mention internal version history.
 * Licence: MIT OR Apache-2.0.

@@ -33,6 +33,7 @@ pub fn extend(rep: &mut Report) {
     crate::thermal::validation(rep);
     crate::ghostfocus::validation(rep);
     crate::metrics::validation(rep);
+    crate::physics::validation(rep);
     {
         let g = "Polarization PSF (Jones pupil, ARM, Mueller PSF, OTM)";
         let r = paraboloid_psf(0.0);

@@ -39,15 +39,28 @@ fn chart(f: &Figure) -> String {
     let (ml, mr, mt, mb) = (52.0, 16.0, 12.0, 44.0);
     let x0 = f.series.iter().flat_map(|s| s.x.iter()).cloned().fold(f64::MAX, f64::min);
     let x1 = f.series.iter().flat_map(|s| s.x.iter()).cloned().fold(f64::MIN, f64::max);
-    let ymax = nice_max(f.series.iter().flat_map(|s| s.y.iter()).cloned().fold(0.0, f64::max).max(1e-12));
+    let ys = || f.series.iter().flat_map(|s| s.y.iter()).cloned().filter(|y| y.is_finite());
+    let (dmin, dmax) = (ys().fold(f64::MAX, f64::min), ys().fold(f64::MIN, f64::max));
+    // y range: from 0 when the data are non-negative and reach near 0; otherwise the
+    // data range rounded out to whole tick steps (negative values, or values far from 0)
+    let (y0, y1, ticks) = if dmin >= 0.0 && dmin < 0.3 * dmax {
+        (0.0, nice_max(dmax.max(1e-12)), 4)
+    } else {
+        let span = (dmax - dmin).max(1e-12 * dmax.abs().max(1.0));
+        let raw = span / 4.0;
+        let p10 = 10f64.powf(raw.log10().floor());
+        let step = [1.0, 2.0, 2.5, 5.0, 10.0].iter().map(|m| m * p10).find(|s| *s >= raw).unwrap_or(raw);
+        let (lo, hi) = ((dmin / step).floor() * step, (dmax / step).ceil() * step);
+        (lo, hi, ((hi - lo) / step).round().max(1.0) as usize)
+    };
     let px = |x: f64| ml + (x - x0) / (x1 - x0) * (w - ml - mr);
-    let py = |y: f64| mt + (1.0 - y / ymax) * (h - mt - mb);
+    let py = |y: f64| mt + (1.0 - (y - y0) / (y1 - y0)) * (h - mt - mb);
     let dashes = ["", "7 4", "2 3"];
     let mut svg = format!(r#"<svg viewBox="0 0 {w} {h}" role="img" aria-label="{}" class="chart" data-fig="{}">"#, esc(&f.title), f.id);
-    for i in 0..=4 {
-        let y = ymax * i as f64 / 4.0;
+    for i in 0..=ticks {
+        let y = y0 + (y1 - y0) * i as f64 / ticks as f64;
         svg += &format!(r#"<line x1="{ml}" x2="{}" y1="{:.1}" y2="{:.1}" class="{}"/>"#, w - mr, py(y), py(y), if i == 0 { "axis" } else { "grid" });
-        svg += &format!(r#"<text x="{}" y="{:.1}" class="tick" text-anchor="end">{}</text>"#, ml - 6.0, py(y) + 4.0, num(y));
+        svg += &format!(r#"<text x="{}" y="{:.1}" class="tick" text-anchor="end">{}</text>"#, ml - 6.0, py(y) + 4.0, num(if y.abs() < (y1 - y0) * 1e-9 { 0.0 } else { y }));
     }
     let raw = (x1 - x0) / 6.0;
     let p10 = 10f64.powf(raw.log10().floor());
@@ -100,6 +113,18 @@ fn case_html(c: &Case) -> String {
     )
 }
 
+/// Lower-case case-id prefixes of a group ("SWP-3" → "swp").
+fn cs_ids(rep: &Report, g: &str) -> Vec<String> {
+    let mut v: Vec<String> = vec![];
+    for c in rep.cases.iter().filter(|c| c.group == g) {
+        let p = c.id.rsplit_once('-').map(|(a, _)| a).unwrap_or(&c.id).to_lowercase();
+        if !v.contains(&p) {
+            v.push(p);
+        }
+    }
+    v
+}
+
 pub fn render(rep: &Report, bench: &[Bench], extra_sections: &str) -> String {
     let total = rep.cases.len();
     let passed = rep.cases.iter().filter(|c| c.pass).count();
@@ -119,6 +144,11 @@ pub fn render(rep: &Report, bench: &[Bench], extra_sections: &str) -> String {
             body += &case_html(c);
         }
         body += "</div>";
+        // figures named after a case prefix ("swp-…" for SWP-n) follow their group
+        let prefixes: Vec<String> = cs_ids(rep, g);
+        for f in rep.figures.iter().filter(|f| prefixes.iter().any(|p| f.id.starts_with(&format!("{p}-")))) {
+            body += &chart(f);
+        }
         if g.contains("Mansuripur") {
             body += &fig("fig2a");
             body += &fig("fig2b");

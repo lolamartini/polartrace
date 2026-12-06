@@ -53,6 +53,7 @@ pub mod formbire;
 pub mod thermal;
 pub mod ghostfocus;
 pub mod metrics;
+pub mod physics;
 pub mod validation;
 use pt_core::material::Material;
 use pt_core::math::*;
