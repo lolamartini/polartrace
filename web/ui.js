@@ -2312,6 +2312,8 @@
       const o = state.opt; o.cvars = o.cvars || {};
       for (const [k, , , , v, w] of POL_OPS) if (!o[k]) o[k] = { on: false, value: v, weight: w };
       if (!o.state) o.state = { on: false, target: 'R', custom: '0, 0, 1', weight: 1 };
+      if (!o.alg) o.alg = 'dls';
+      if (!o.jac) o.jac = 'forward';
       return o;
     }
     const vars = {}, n = state.rows.length;
@@ -2555,11 +2557,13 @@
     const num0 = (obj, key) => (v) => { obj[key] = v; save(); };
     const ck = (label, obj, id) => h('label', { class: 'ck' }, (() => { const c = h('input', { type: 'checkbox', id }); c.checked = !!obj.on; c.addEventListener('change', () => { obj.on = c.checked; save(); renderOpt(); }); return c; })(), label);
     $('#optForm').replaceChildren(...[
-      h('p', { class: 'hint', style: 'margin-bottom:8px' }, 'Minimises the RMS spot radius over every field and wavelength of the current ray source (a grid across the pupil, aimed at the stop if rays fill the stop), plus the targets ticked below and the operands you add, by damped least squares. A spot weight of 0 leaves only the targets.'),
+      h('p', { class: 'hint', style: 'margin-bottom:8px' }, 'Minimises the RMS spot radius over every field and wavelength of the current ray source (a grid across the pupil, aimed at the stop if rays fill the stop), plus the targets ticked below and the operands you add. A spot weight of 0 leaves only the targets. Method: damped least squares is the robust default; the trust region usually needs fewer traces and moves better along a bound that stops other variables; Nelder–Mead needs no derivatives, for a few variables when the merit is noisy or kinked (it runs as one search, without the live plot).'),
       h('div', { class: 'form' },
         field('Spot weight', o.spot, (v) => { if (v >= 0) o.spot = v; save(); }, { id: 'opt-spot' }),
         select('Rays across the pupil', String(o.n), [['3', '3 × 3'], ['5', '5 × 5'], ['7', '7 × 7'], ['9', '9 × 9']], (v) => { o.n = +v; save(); }, 'opt-n'),
-        field('Most iterations', o.iters, (v) => { o.iters = clamp(Math.round(v || 1), 1, 500); save(); }, { id: 'opt-iters' })),
+        field('Most iterations', o.iters, (v) => { o.iters = clamp(Math.round(v || 1), 1, 500); save(); }, { id: 'opt-iters' }),
+        select('Method', o.alg || 'dls', [['dls', 'Damped least squares'], ['trust_region', 'Trust region (dogleg)'], ['nelder_mead', 'Nelder–Mead simplex']], (v) => { o.alg = v; save(); renderOpt(); }, 'opt-alg'),
+        o.alg === 'nelder_mead' ? null : select('Derivatives', o.jac || 'forward', [['forward', 'Forward differences'], ['central', 'Central differences (2× cost)']], (v) => { o.jac = v; save(); }, 'opt-jac')),
       h('div', { class: 'acts' }, ck('Hold the focal length (target starts at the current EFL)', o.efl, 'opt-efl-on')),
       o.efl.on ? h('div', { class: 'form' }, field('EFL target (mm)', o.efl.value, num0(o.efl, 'value'), { id: 'opt-efl' }), field('Weight', o.efl.weight, num0(o.efl, 'weight'), { id: 'opt-eflw' })) : null,
       h('div', { class: 'acts' }, ck('Limit the total track', o.track, 'opt-track-on')),
@@ -2642,7 +2646,8 @@
     snapshot('Before optimisation', true);
     histRecord(true); hist.hold = 'start'; optUi.undo = clone(state.rows); optUi.undoMc = state.mc ? clone(state.mc) : null; optUi.running = true; optUi.stop = false; optUi.hist = []; optUi.msg = 'starting…';
     renderOpt();
-    let lambda = 1e-3;
+    let lambda = 1e-3, radius = 1;
+    const alg = o.alg || 'dls', once = alg === 'nelder_mead';
     const operands = { spot_weight: o.spot };
     if (o.efl.on) operands.efl = { value: o.efl.value, weight: o.efl.weight };
     if (o.track.on) operands.track_max = { value: o.track.value, weight: o.track.weight };
@@ -2652,7 +2657,11 @@
     const t0 = performance.now();
     let it = 0;
     for (; it < o.iters && !optUi.stop; it++) {
-      const extra = { n: o.n, variables: wire, operands, ignore_apertures: o.ignoreAp, max_iter: 1, lambda };
+      // DLS and the trust region run one iteration per call (live plot, Stop), carrying λ or the radius;
+      // Nelder–Mead runs as one call, since a fresh simplex every iteration would undo its progress
+      const extra = { n: o.n, variables: wire, operands, ignore_apertures: o.ignoreAp, max_iter: once ? o.iters : 1, algorithm: alg };
+      if (alg === 'dls') extra.lambda = lambda; else if (alg === 'trust_region') extra.radius = radius;
+      if (!once && o.jac === 'central') extra.jacobian = 'central';
       if (all) {
         const cs = optCfgSet(o);
         extra.configs = state.mc.configs.map((_, k) => Object.assign({ prescription: withRows(rowsOf(k), () => prescription()), weight: cs[k].weight }, o.efl.on ? { operands: Object.assign({}, operands, { efl: { value: cs[k].efl, weight: o.efl.weight } }) } : {}));
@@ -2661,15 +2670,20 @@
       const res = await callAsync(traceReq('optimize', extra));
       if (res.error) { optUi.msg = res.error; break; }
       if (it === 0) { optUi.hist.push(res.merit_start); optUi.start = res.start; optUi.cfgStart = res.configs ? res.configs.map((c) => c.start) : null; }
-      optUi.hist.push(res.merit); optUi.now = res.now; optUi.cfgNow = res.configs ? res.configs.map((c) => c.now) : null; lambda = res.lambda;
+      if (once && Array.isArray(res.history)) optUi.hist = res.history.slice(); else optUi.hist.push(res.merit);
+      optUi.now = res.now; optUi.cfgNow = res.configs ? res.configs.map((c) => c.now) : null;
+      if (res.lambda !== undefined) lambda = res.lambda;
+      if (res.radius !== undefined) radius = res.radius;
+      if (res.warnings && res.warnings.length) toast(res.warnings[0]);
       if (all) applyVariablesAll(res.variables, wire); else applyVariables(res.variables, vars);
       save();
       optUi.msg = 'iteration ' + (it + 1) + ', ' + ((performance.now() - t0) / 1000).toFixed(1) + ' s';
       if (active === 'opt') renderOpt();
+      if (once) { optUi.msg = 'Nelder–Mead: ' + res.evaluations + ' merit evaluations' + (res.converged ? ', converged' : '') + ' (' + ((performance.now() - t0) / 1000).toFixed(1) + ' s).'; break; }
       if (res.converged) { optUi.msg = 'Converged after ' + (it + 1) + ' iterations (' + ((performance.now() - t0) / 1000).toFixed(1) + ' s).'; break; }
     }
     if (optUi.stop) optUi.msg = 'Stopped after ' + it + ' iterations.';
-    else if (it >= o.iters) optUi.msg = 'Reached ' + o.iters + ' iterations; press Optimize again to continue.';
+    else if (it >= o.iters && !once) optUi.msg = 'Reached ' + o.iters + ' iterations; press Optimize again to continue.';
     optUi.running = false; hist.hold = null; hist.t = 0;
     changed(true);
     renderOpt();
@@ -2688,21 +2702,27 @@
   }
   function globalForm(o, count) {
     const g = o.global = o.global || { starts: 8, spread: 1, seed: 1, rows: '', cands: '', passes: 1 };
+    if (!g.strategy) g.strategy = 'multistart';
+    if (!g.gens) g.gens = 30;
+    const de = g.strategy === 'differential_evolution';
     const res = optUi.global;
     const box = h('div', { class: 'form' },
-      field('Random starts', g.starts, (v) => { g.starts = clamp(Math.round(v || 0), 0, 200); save(); }, { id: 'og-starts' }),
+      select('Strategy', g.strategy, [['multistart', 'Random starts'], ['differential_evolution', 'Differential evolution']], (v) => { g.strategy = v; save(); renderOpt(); }, 'og-strategy'),
+      de ? field('Population (0 = 5 per variable)', g.pop || 0, (v) => { g.pop = clamp(Math.round(v || 0), 0, 60); save(); }, { id: 'og-pop' }) : field('Random starts', g.starts, (v) => { g.starts = clamp(Math.round(v || 0), 0, 200); save(); }, { id: 'og-starts' }),
+      de ? field('Generations', g.gens, (v) => { g.gens = clamp(Math.round(v || 1), 1, 500); save(); }, { id: 'og-gens' }) : null,
       field('Spread (× 30 % of each value)', g.spread, (v) => { if (v > 0) g.spread = v; save(); }, { id: 'og-spread' }),
       field('Seed', g.seed, (v) => { g.seed = Math.max(0, Math.round(v || 0)); save(); }, { id: 'og-seed' }),
       field('Substitute the glass of surfaces (e.g. 1, 3)', g.rows, (v) => { g.rows = String(v === null ? '' : v); save(); }, { text: true, id: 'og-rows', placeholder: 'none' }),
       field('Candidate glasses (blank = every glass in Materials)', g.cands, (v) => { g.cands = String(v === null ? '' : v); save(); }, { text: true, id: 'og-cands', placeholder: 'all glasses' }),
       field('Passes over the surfaces', g.passes, (v) => { g.passes = clamp(Math.round(v || 1), 1, 5); save(); }, { id: 'og-passes' }));
     const out = [h('div', { class: 'subh', style: 'margin-top:10px' }, 'Global search'),
-      h('p', { class: 'hint' }, 'Runs the optimiser (up to "Most iterations" each time) from the current design, then tries every candidate glass on the listed surfaces (re-optimising each), then from random starts around the best design so far; keeps the best. Uses the variables and targets above. Several minutes for big searches; the result can be undone.'),
+      h('p', { class: 'hint' }, 'Runs the optimiser (up to "Most iterations" each time) from the current design, then tries every candidate glass on the listed surfaces (re-optimising each), then from random starts around the best design so far (or, with differential evolution, evolves a population spread over the variables’ bounds, or ± the spread where a variable has none, and polishes the best member); keeps the best. Uses the variables, targets and method above. Several minutes for big searches; the result can be undone.'),
       box, h('div', { class: 'acts' }, h('button', { class: 'btn', type: 'button', id: 'og-run', disabled: optUi.running || !count, onclick: runGlobal }, optUi.running && optUi.globalRunning ? 'Searching…' : 'Global search'))];
     if (res) {
       const st = res.starts || [], gl = res.glass || [];
       out.push(h('p', { class: 'hint' }, 'Merit ' + num(res.merit_initial, 5) + ' → ' + num(res.merit, 5) + ' in ' + res.local_runs + ' local runs. ' +
         (gl.length ? gl.map((x) => 'Surface ' + (x.row + 1) + ': ' + (x.kept ? 'now ' + x.name : 'kept its glass') + (x.ranked.length ? ' (best: ' + x.ranked.slice(0, 3).map((r) => r.name + ' ' + num(r.merit, 4)).join(', ') + ')' : '')).join('; ') + '. ' : '') +
+        (res.evolution ? 'Differential evolution: ' + res.evolution.population + ' members, ' + res.evolution.generations + ' generations, ' + res.evolution.evaluations + ' merit evaluations; best member ' + num(res.evolution.best_member_merit, 4) + ', polished ' + num(res.evolution.polished_merit, 4) + '. ' : '') +
         (st.length > 1 ? 'Starts: ' + st.map((x) => (x.error ? '✕' : num(x.merit, 4)) + (x.kept && x.start ? ' ✓' : '')).join(' · ') + '.' : '')));
     }
     return h('div', null, ...out);
@@ -2721,7 +2741,9 @@
     if (o.state && o.state.on) { try { operands.state_error = { target: optStateVec(o.state), weight: o.state.weight }; } catch (e) { optUi.running = false; hist.hold = null; optUi.msg = e.message; renderOpt(); return; } }
     try { const cu = mfWire(o); if (cu.length) operands.custom = cu; } catch (e) { toast(e.message); return; }
     const wire = vars.filter((v) => !Number.isInteger(v.config));
-    const req = traceReq('global_optimize', { n: o.n, variables: wire, operands, ignore_apertures: o.ignoreAp, max_iter: o.iters, starts: g.starts, spread: g.spread, seed: g.seed });
+    const req = traceReq('global_optimize', { n: o.n, variables: wire, operands, ignore_apertures: o.ignoreAp, max_iter: o.iters, starts: g.starts, spread: g.spread, seed: g.seed, algorithm: o.alg || 'dls' });
+    if (o.jac === 'central' && o.alg !== 'nelder_mead') req.jacobian = 'central';
+    if (g.strategy === 'differential_evolution') { req.strategy = g.strategy; req.generations = g.gens || 30; if (g.pop) req.population = g.pop; }
     if (rows.length && names.length) req.glass = { rows, passes: g.passes || 1, candidates: names.map((nm) => ({ name: nm, material: matWire(nm) })) };
     snapshot('Before global search', true);
     histRecord(true); optUi.undo = clone(state.rows); optUi.undoMc = state.mc ? clone(state.mc) : null; optUi.running = true; optUi.globalRunning = true; optUi.msg = 'global search…'; renderOpt();

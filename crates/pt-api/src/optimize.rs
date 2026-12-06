@@ -1,4 +1,5 @@
-//! Damped least-squares (Levenberg–Marquardt) lens optimisation.
+//! Local lens optimisation: damped least squares (Levenberg–Marquardt), a
+//! dogleg trust region, and the Nelder–Mead simplex.
 //!
 //! **Merit function** `M = Σ rₖ²` with residuals
 //! * spot: for every launched ray (all fields, wavelengths and pupil samples of
@@ -33,12 +34,26 @@
 //! orientation angles: a waveplate's axis), and `layer_nm` (physical thickness of top-level layer
 //! `layer` of the row's coating, ≥ 0; a quarter-wave layer is converted to nm;
 //! `tied` lists other `[row, layer]` pairs given the same value),
-//! each with optional bounds. The optimiser works in scaled
-//! variables; the Jacobian is by forward differences (backward at an upper
-//! bound); each iteration solves `(JᵀJ + λ·diag JᵀJ) δ = −Jᵀr` by Gaussian
-//! elimination with partial pivoting, accepts the step if `M` falls (λ ÷ 3) or
-//! retries with λ × 4, and stops when an iteration lowers `M` by less than one
-//! part in 10⁷ (or no step helps). Bounds are enforced by clamping.
+//! each with optional bounds.
+//!
+//! **Algorithms** (`algorithm`), all in scaled variables (`u = x / scale`):
+//! * `dls` (default): the Jacobian by forward differences (backward at an
+//!   upper bound; `jacobian: "central"` for central differences where both
+//!   sides are inside the bounds); each iteration solves
+//!   `(JᵀJ + λ·diag JᵀJ) δ = −Jᵀr` on the free variables by Gaussian elimination
+//!   with partial pivoting, accepts the step if `M` falls (λ ÷ 3) or retries
+//!   with λ × 4, and stops when an iteration lowers `M` by less than one part
+//!   in 10⁷ (or no step helps).
+//! * `trust_region`: Powell's dogleg between the Cauchy point and the
+//!   Gauss–Newton step inside a radius (`radius`, default 1), grown or shrunk
+//!   by the ratio of actual to predicted reduction.
+//! * `nelder_mead`: the derivative-free simplex (initial size `simplex`,
+//!   coefficients 1, 2, ½, ½), with a budget of `max_iter·(n+1)` evaluations.
+//!
+//! Bounds: points are clamped into the box. In `dls` and `trust_region` a
+//! variable at a bound whose gradient pushes outward (by more than 10⁻⁶ of the
+//! largest gradient component) is held for that step (an active set), so the
+//! others still move.
 //!
 //! **Several configurations** (`configs`: prescription, optional operands and
 //! weight each): the merit is the sum of every configuration's merit times its
@@ -52,6 +67,7 @@ use super::*;
 use pt_core::surface::Aperture;
 
 #[derive(Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
 pub struct VarSpec {
     pub row: usize,
     pub param: String,
@@ -71,6 +87,9 @@ pub struct VarSpec {
     /// shares it across all of them.
     #[serde(default)]
     pub config: Option<usize>,
+    /// Tolerancing compensators only: the adjustment step (a shim kit); the optimiser ignores it.
+    #[serde(default)]
+    pub step: Option<f64>,
 }
 
 /// One configuration of a multi-configuration optimisation.
@@ -86,6 +105,7 @@ pub struct ConfigSpec {
 }
 
 #[derive(Deserialize, Clone, Copy)]
+#[serde(deny_unknown_fields)]
 pub struct Target {
     pub value: f64,
     #[serde(default = "one")]
@@ -98,6 +118,7 @@ fn one() -> f64 {
 /// A user-defined operand: any (non-optimising) command, evaluated on the
 /// design being optimised, and a number picked from its output.
 #[derive(Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
 pub struct CustomOp {
     /// The request; `prescription` is replaced by the design under test and
     /// `wl` defaults to the optimisation's.
@@ -218,12 +239,30 @@ pub(crate) fn aggregate(xs: &[f64], agg: &str) -> Result<Option<f64>, String> {
 
 const NO_NEST: [&str; 6] = ["optimize", "global_optimize", "tolerance", "coating_optimize", "validate", "report"];
 
+/// Request fields a custom operand's command inherits from the optimisation
+/// when it does not set them itself: the beam, the wavelengths and the input
+/// polarization. Without them a command such as `spots` would trace its
+/// default single ray and the operand would read a constant.
+pub(crate) const CUSTOM_INHERIT: [&str; 3] = ["source", "wavelengths", "polarization"];
+
+/// The inherited fields present in an optimisation request.
+pub(crate) fn custom_context(req: &Value) -> Value {
+    let mut o = json!({});
+    for k in CUSTOM_INHERIT {
+        if let Some(v) = req.get(k).filter(|v| !v.is_null()) {
+            o[k] = v.clone();
+        }
+    }
+    o
+}
+
 /// Values of the custom operands for design `p` (NaN where the command failed
-/// or the path gave nothing) and their residuals. Identical requests are run once.
-pub(crate) fn custom_values(ops: &[CustomOp], p: &Prescription, wl: f64) -> Result<(Vec<f64>, Vec<f64>), String> {
+/// or the path gave nothing), their residuals, and a note for each operand
+/// that gave no value. Identical requests are run once.
+pub(crate) fn custom_values(ops: &[CustomOp], p: &Prescription, wl: f64, ctx: &Value) -> Result<(Vec<f64>, Vec<f64>, Vec<String>), String> {
     let pv = serde_json::to_value(p).map_err(|e| e.to_string())?;
-    let mut cache: Vec<(String, Option<Value>)> = vec![];
-    let (mut vals, mut res) = (vec![], vec![]);
+    let mut cache: Vec<(String, Result<Value, String>)> = vec![];
+    let (mut vals, mut res, mut notes) = (vec![], vec![], vec![]);
     for (k, op) in ops.iter().enumerate() {
         let name = op.cmd.get("cmd").and_then(|c| c.as_str()).ok_or(format!("custom operand {}: the request has no cmd", k + 1))?;
         if NO_NEST.contains(&name) {
@@ -238,14 +277,36 @@ pub(crate) fn custom_values(ops: &[CustomOp], p: &Prescription, wl: f64) -> Resu
                 if r.get("wl").is_none_or(|w| w.is_null()) {
                     r["wl"] = json!(wl);
                 }
-                let o = crate::run_value(&r).ok().filter(|o| o.get("error").is_none());
+                for f in CUSTOM_INHERIT {
+                    if r.get(f).is_none_or(|w| w.is_null()) {
+                        if let Some(x) = ctx.get(f) {
+                            r[f] = x.clone();
+                        }
+                    }
+                }
+                let o = match crate::run_value(&r) {
+                    Ok(o) => match o.get("error") {
+                        Some(e) => Err(e.as_str().unwrap_or("error").to_string()),
+                        None => Ok(o),
+                    },
+                    Err(e) => Err(e),
+                };
                 cache.push((key, o.clone()));
                 o
             }
         };
         let v = match &out {
-            Some(o) => aggregate(&pick(o, &op.path)?, op.agg.as_deref().unwrap_or("mean"))?,
-            None => None,
+            Ok(o) => {
+                let v = aggregate(&pick(o, &op.path)?, op.agg.as_deref().unwrap_or("mean"))?;
+                if v.is_none() {
+                    notes.push(format!("custom operand {} ({} → {}): the path matched no number, so it adds a constant 1000 × weight", k + 1, name, op.path));
+                }
+                v
+            }
+            Err(e) => {
+                notes.push(format!("custom operand {} ({} → {}): the command failed ({e}), so it adds a constant 1000 × weight", k + 1, name, op.path));
+                None
+            }
         };
         let w = op.weight;
         res.push(match v {
@@ -259,10 +320,11 @@ pub(crate) fn custom_values(ops: &[CustomOp], p: &Prescription, wl: f64) -> Resu
         });
         vals.push(v.unwrap_or(f64::NAN));
     }
-    Ok((vals, res))
+    Ok((vals, res, notes))
 }
 
 #[derive(Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
 pub struct Operands {
     #[serde(default = "one")]
     pub spot_weight: f64,
@@ -288,6 +350,7 @@ pub struct Operands {
 
 /// `state_error`: target Stokes direction (s₁, s₂, s₃), allowed angle on the sphere (deg) and weight.
 #[derive(Deserialize, Clone, Copy)]
+#[serde(deny_unknown_fields)]
 pub struct StateTarget {
     pub target: [f64; 3],
     #[serde(default)]
@@ -421,6 +484,8 @@ pub struct Diag {
     /// Values of the custom operands (NaN where unavailable).
     pub state_err_mean_deg: f64,
     pub custom: Vec<f64>,
+    /// Custom operands that gave no value (why).
+    pub notes: Vec<String>,
 }
 
 /// Polarization figures of one traced ray (which must have hits): retardance
@@ -481,7 +546,7 @@ pub(crate) fn ray_state_err(path: &pt_core::ray::RayPath, k0: &V3, st: (C, C), t
 
 /// Residuals and diagnostics. With `geo` (only when the operands do not need polarization) the rays are
 /// traced geometrically: the same residuals, faster, but no polarization diagnostics (NaN).
-pub(crate) fn residuals(t: &TraceReq, p: &Prescription, ops: &Operands, ignore_apertures: bool, state: Option<(C, C)>, geo: bool) -> Result<(Vec<f64>, Diag), String> {
+pub(crate) fn residuals(t: &TraceReq, p: &Prescription, ops: &Operands, ignore_apertures: bool, state: Option<(C, C)>, geo: bool, ctx: &Value) -> Result<(Vec<f64>, Diag), String> {
     let geo = geo && !needs_polarization(ops);
     let mut q = p.clone();
     if ignore_apertures {
@@ -597,11 +662,12 @@ pub(crate) fn residuals(t: &TraceReq, p: &Prescription, ops: &Operands, ignore_a
             });
         }
     }
-    let mut custom = vec![];
+    let (mut custom, mut notes) = (vec![], vec![]);
     if !ops.custom.is_empty() {
-        let (vals, res) = custom_values(&ops.custom, p, t.wl)?;
+        let (vals, res, nt) = custom_values(&ops.custom, p, t.wl, ctx)?;
         r.extend(res);
         custom = vals;
+        notes = nt;
     }
     let (mut s_r, mut n_r, mut s_d, mut s_l, mut s_t, mut n_ok) = (0.0, 0usize, 0.0, 0.0, 0.0, 0usize);
     for q in pq.iter().flatten() {
@@ -616,7 +682,7 @@ pub(crate) fn residuals(t: &TraceReq, p: &Prescription, ops: &Operands, ignore_a
     }
     let mean = |s: f64, k: usize| if k > 0 { s / k as f64 } else { f64::NAN };
     let rms_um = if ok > 0 { (ss / ok as f64).sqrt() * 1000.0 } else { f64::NAN };
-    Ok((r, Diag { rms_um, efl, track, failed, rays: n, ret_rms_deg: mean(s_r, n_r).sqrt(), dia_mean: mean(s_d, n_ok), leak_mean: mean(s_l, n_ok), t_mean: mean(s_t, n_ok), state_err_mean_deg: mean(s_se, n_se), custom }))
+    Ok((r, Diag { rms_um, efl, track, failed, rays: n, ret_rms_deg: mean(s_r, n_r).sqrt(), dia_mean: mean(s_d, n_ok), leak_mean: mean(s_l, n_ok), t_mean: mean(s_t, n_ok), state_err_mean_deg: mean(s_se, n_se), custom, notes }))
 }
 
 /// Solve `A x = b` (n × n) by Gaussian elimination with partial pivoting.
@@ -651,6 +717,15 @@ pub fn solve(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Option<Vec<f64>> {
         x[row] = s / a[row][row];
     }
     Some(x)
+}
+
+/// Variables free to move this step: all but those at a bound whose gradient pushes
+/// them outward by more than 1e-6 of the largest gradient component (a margin, so
+/// rounding noise in a vanishing gradient does not decide it).
+fn free_set(u: &[f64], g: &[f64], lo: &[f64], hi: &[f64]) -> Vec<usize> {
+    let gmax = g.iter().fold(0.0f64, |a, x| a.max(x.abs()));
+    let eps = 1e-6 * gmax;
+    (0..u.len()).filter(|&j| !((u[j] <= lo[j] && g[j] > eps) || (u[j] >= hi[j] && g[j] < -eps))).collect()
 }
 
 fn dot(a: &[f64], b: &[f64]) -> f64 {
@@ -715,13 +790,27 @@ pub fn run(req: &Value) -> Result<Value, String> {
         p
     };
     let state = input_state(req);
+    let ctx = custom_context(req);
+    let algorithm = match req.get("algorithm").and_then(|v| v.as_str()).unwrap_or("dls") {
+        "dls" | "damped_least_squares" | "lm" => "dls",
+        "trust_region" | "dogleg" => "trust_region",
+        "nelder_mead" | "simplex" => "nelder_mead",
+        a => return Err(format!("unknown algorithm '{a}' (dls, trust_region, nelder_mead)")),
+    };
+    let central = match req.get("jacobian").and_then(|v| v.as_str()).unwrap_or("forward") {
+        "forward" => false,
+        "central" => true,
+        j => return Err(format!("unknown jacobian '{j}' (forward, central)")),
+    };
+    let evals = std::sync::atomic::AtomicUsize::new(0);
     // residuals of every configuration, concatenated; diagnostics per configuration
     // `geo`: Jacobian columns need only the residuals; traced geometrically when no operand needs polarization
     let eval_all_g = |u: &[f64], geo: bool| -> Result<(Vec<f64>, Vec<Diag>), String> {
+        evals.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mut r = vec![];
         let mut ds = vec![];
         for (k, c) in configs.iter().enumerate() {
-            let (rk, dk) = residuals(&t, &apply(u, k), c.operands.as_ref().unwrap_or(&ops), ignore, state, geo).map_err(|e| if nc > 1 { format!("configuration {}: {e}", k + 1) } else { e })?;
+            let (rk, dk) = residuals(&t, &apply(u, k), c.operands.as_ref().unwrap_or(&ops), ignore, state, geo, &ctx).map_err(|e| if nc > 1 { format!("configuration {}: {e}", k + 1) } else { e })?;
             if c.weight == 1.0 {
                 r.extend(rk);
             } else {
@@ -737,6 +826,12 @@ pub fn run(req: &Value) -> Result<Value, String> {
     let eval_geo = |u: &[f64]| eval_all_g(u, true).map(|(r, _)| r);
     let (mut r, mut diag, mut diags) = eval(&u)?;
     let diags_start = diags.clone();
+    let mut warnings: Vec<String> = vec![];
+    for (k, d) in diags_start.iter().enumerate() {
+        for n in &d.notes {
+            warnings.push(if nc > 1 { format!("configuration {}: {n}", k + 1) } else { n.clone() });
+        }
+    }
     let mut m = dot(&r, &r);
     let m_start = m;
     let diag_start = diag.clone();
@@ -745,59 +840,266 @@ pub fn run(req: &Value) -> Result<Value, String> {
     let mut iterations = 0;
     let mut moved = false;
     let nv = u.len();
-    while iterations < max_iter {
-        iterations += 1;
+    let mut radius = req.get("radius").and_then(|v| v.as_f64()).filter(|x| *x > 0.0).unwrap_or(1.0);
+    // Jacobian by finite differences in the scaled variables, one column per variable
+    // (independent: parallel when worth it). Forward differences (backward at an upper
+    // bound), or central differences (one-sided at either bound).
+    let jacobian = |u: &[f64], r: &[f64]| -> Result<Vec<Vec<f64>>, String> {
         let h = 1e-6;
-        // Jacobian columns: one residual evaluation per variable, independent (parallel when worth it)
         let cols = pt_core::par::map_range(nv, |j| -> Result<Vec<f64>, String> {
-            let mut u2 = u.clone();
+            if central && u[j] - h >= lo[j] && u[j] + h <= hi[j] {
+                let (mut up, mut um) = (u.to_vec(), u.to_vec());
+                up[j] = u[j] + h;
+                um[j] = u[j] - h;
+                let (rp, rm) = (eval_geo(&up)?, eval_geo(&um)?);
+                let du = up[j] - um[j];
+                return Ok(rp.iter().zip(&rm).map(|(a, b)| (a - b) / du).collect());
+            }
+            let mut u2 = u.to_vec();
             u2[j] = if u[j] + h > hi[j] { u[j] - h } else { u[j] + h };
             let r2 = eval_geo(&u2)?;
             let du = u2[j] - u[j];
-            Ok(r2.iter().zip(&r).map(|(a, b)| (a - b) / du).collect())
+            Ok(r2.iter().zip(r).map(|(a, b)| (a - b) / du).collect())
         });
-        let jac: Vec<Vec<f64>> = cols.into_iter().collect::<Result<Vec<_>, _>>()?; // columns
+        cols.into_iter().collect::<Result<Vec<_>, _>>()
+    };
+    let normal = |jac: &[Vec<f64>], r: &[f64]| -> (Vec<Vec<f64>>, Vec<f64>) {
         let mut a = vec![vec![0.0; nv]; nv];
         let mut g = vec![0.0; nv];
         for i in 0..nv {
             for j in 0..nv {
                 a[i][j] = dot(&jac[i], &jac[j]);
             }
-            g[i] = dot(&jac[i], &r);
+            g[i] = dot(&jac[i], r);
         }
-        let mut accepted = false;
-        let mut gain = 0.0;
-        for _ in 0..12 {
-            let mut aa = a.clone();
-            for j in 0..nv {
-                aa[j][j] += lambda * a[j][j].max(1e-12);
-            }
-            let neg_g: Vec<f64> = g.iter().map(|x| -x).collect();
-            let Some(delta) = solve(aa, neg_g) else {
-                lambda *= 4.0;
-                continue;
-            };
-            let mut un: Vec<f64> = u.iter().zip(&delta).map(|(a, d)| a + d).collect();
-            clamp(&mut un);
-            if let Ok(rn) = eval_geo(&un) {
-                let mn = dot(&rn, &rn);
-                if mn < m {
-                    gain = m - mn;
-                    u = un;
-                    r = rn;
-                    moved = true;
-                    m = mn;
-                    lambda = (lambda / 3.0).max(1e-12);
-                    accepted = true;
+        (a, g)
+    };
+    match algorithm {
+        "dls" => {
+            while iterations < max_iter {
+                iterations += 1;
+                let jac = jacobian(&u, &r)?;
+                let (a, g) = normal(&jac, &r);
+                // active set: a variable at a bound whose gradient pushes it outward is held
+                // there for this step (solving for it as if free and then clipping it would
+                // bend every other variable's step)
+                let free = free_set(&u, &g, &lo, &hi);
+                let mut accepted = false;
+                let mut gain = 0.0;
+                for _ in 0..12 {
+                    if free.is_empty() {
+                        break;
+                    }
+                    let mut aa: Vec<Vec<f64>> = free.iter().map(|&i| free.iter().map(|&j| a[i][j]).collect()).collect();
+                    for (k, &j) in free.iter().enumerate() {
+                        aa[k][k] += lambda * a[j][j].max(1e-12);
+                    }
+                    let neg_g: Vec<f64> = free.iter().map(|&j| -g[j]).collect();
+                    let Some(df) = solve(aa, neg_g) else {
+                        lambda *= 4.0;
+                        continue;
+                    };
+                    let mut delta = vec![0.0; nv];
+                    for (k, &j) in free.iter().enumerate() {
+                        delta[j] = df[k];
+                    }
+                    let mut un: Vec<f64> = u.iter().zip(&delta).map(|(a, d)| a + d).collect();
+                    clamp(&mut un);
+                    if let Ok(rn) = eval_geo(&un) {
+                        let mn = dot(&rn, &rn);
+                        if mn < m {
+                            gain = m - mn;
+                            u = un;
+                            r = rn;
+                            moved = true;
+                            m = mn;
+                            lambda = (lambda / 3.0).max(1e-12);
+                            accepted = true;
+                            break;
+                        }
+                    }
+                    lambda *= 4.0;
+                }
+                history.push(m);
+                if !accepted || gain <= 1e-7 * (m + gain) {
+                    converged = true;
                     break;
                 }
             }
-            lambda *= 4.0;
         }
-        history.push(m);
-        if !accepted || gain <= 1e-7 * (m + gain) {
-            converged = true;
-            break;
+        "trust_region" => {
+            while iterations < max_iter {
+                iterations += 1;
+                let jac = jacobian(&u, &r)?;
+                let (a, g) = normal(&jac, &r);
+                // active set: a variable at a bound whose gradient pushes it outward stays fixed
+                let free = free_set(&u, &g, &lo, &hi);
+                let nf = free.len();
+                let mut accepted = false;
+                let mut gain = 0.0;
+                if nf > 0 {
+                    let af: Vec<Vec<f64>> = free.iter().map(|&i| free.iter().map(|&j| a[i][j]).collect()).collect();
+                    let gf: Vec<f64> = free.iter().map(|&i| g[i]).collect();
+                    // Gauss–Newton step (a vanishing damping keeps a rank-deficient JᵀJ solvable)
+                    let mut aa = af.clone();
+                    for j in 0..nf {
+                        aa[j][j] += 1e-10 * af[j][j].max(1e-12);
+                    }
+                    let gn = solve(aa, gf.iter().map(|x| -x).collect());
+                    let gg = dot(&gf, &gf);
+                    let ag: Vec<f64> = (0..nf).map(|i| dot(&af[i], &gf)).collect();
+                    let gbg = dot(&gf, &ag);
+                    for _ in 0..12 {
+                        let step: Vec<f64> = match &gn {
+                            Some(p) if dot(p, p).sqrt() <= radius => p.clone(),
+                            _ if gg == 0.0 => vec![0.0; nf],
+                            _ => {
+                                let tc = if gbg > 0.0 { gg / gbg } else { f64::INFINITY };
+                                let pc: Vec<f64> = gf.iter().map(|x| -tc * x).collect();
+                                let npc = dot(&pc, &pc).sqrt();
+                                match &gn {
+                                    Some(p) if npc.is_finite() && npc < radius => {
+                                        // dogleg: from the Cauchy point toward the Gauss–Newton point, to the boundary
+                                        let d: Vec<f64> = p.iter().zip(&pc).map(|(x, y)| x - y).collect();
+                                        let (qa, qb, qc) = (dot(&d, &d), 2.0 * dot(&pc, &d), npc * npc - radius * radius);
+                                        let tau = if qa > 0.0 { (-qb + (qb * qb - 4.0 * qa * qc).max(0.0).sqrt()) / (2.0 * qa) } else { 0.0 };
+                                        pc.iter().zip(&d).map(|(x, y)| x + tau * y).collect()
+                                    }
+                                    _ => {
+                                        let ng = gg.sqrt();
+                                        gf.iter().map(|x| -radius * x / ng).collect()
+                                    }
+                                }
+                            }
+                        };
+                        let mut un = u.clone();
+                        for (k, &j) in free.iter().enumerate() {
+                            un[j] += step[k];
+                        }
+                        clamp(&mut un);
+                        let pp: Vec<f64> = un.iter().zip(&u).map(|(x, y)| x - y).collect();
+                        let np = dot(&pp, &pp).sqrt();
+                        let app: Vec<f64> = (0..nv).map(|i| dot(&a[i], &pp)).collect();
+                        let pred = -(2.0 * dot(&g, &pp) + dot(&pp, &app));
+                        if np > 0.0 && pred > 0.0 {
+                            if let Ok(rn) = eval_geo(&un) {
+                                let mn = dot(&rn, &rn);
+                                if mn < m {
+                                    let rho = (m - mn) / pred;
+                                    if rho > 0.75 && np > 0.99 * radius {
+                                        radius = (2.0 * radius).min(1e6);
+                                    } else if rho < 0.25 {
+                                        radius = 0.25 * np;
+                                    }
+                                    gain = m - mn;
+                                    u = un;
+                                    r = rn;
+                                    moved = true;
+                                    m = mn;
+                                    accepted = true;
+                                    break;
+                                }
+                            }
+                        }
+                        radius = 0.25 * if np > 0.0 { radius.min(np) } else { radius };
+                        if radius < 1e-12 {
+                            break;
+                        }
+                    }
+                }
+                history.push(m);
+                if !accepted || gain <= 1e-7 * (m + gain) {
+                    converged = true;
+                    break;
+                }
+            }
+        }
+        _ => {
+            // Nelder–Mead downhill simplex on the merit (no derivatives), in the scaled
+            // variables; every trial point is clamped to the bounds. Budget: max_iter × (n + 1)
+            // merit evaluations, the cost of max_iter forward-difference Jacobians.
+            let budget = (max_iter * (nv + 1)).max(nv + 2);
+            let size = req.get("simplex").and_then(|v| v.as_f64()).filter(|x| *x > 0.0).unwrap_or(1.0);
+            let f = |x: &[f64]| -> f64 { eval_geo(x).map(|r| dot(&r, &r)).unwrap_or(f64::INFINITY) };
+            let mut xs: Vec<Vec<f64>> = vec![u.clone()];
+            let mut fs: Vec<f64> = vec![m];
+            for j in 0..nv {
+                let mut x = u.clone();
+                x[j] = if u[j] + size > hi[j] { u[j] - size } else { u[j] + size };
+                clamp(&mut x);
+                fs.push(f(&x));
+                xs.push(x);
+            }
+            let mut used = nv;
+            let sorted = |xs: &mut Vec<Vec<f64>>, fs: &mut Vec<f64>| {
+                let mut idx: Vec<usize> = (0..xs.len()).collect();
+                idx.sort_by(|&a, &b| fs[a].partial_cmp(&fs[b]).unwrap_or(std::cmp::Ordering::Equal).then(a.cmp(&b)));
+                *xs = idx.iter().map(|&i| xs[i].clone()).collect();
+                *fs = idx.iter().map(|&i| fs[i]).collect();
+            };
+            sorted(&mut xs, &mut fs);
+            while used < budget {
+                iterations += 1;
+                let (best, worst) = (fs[0], fs[nv]);
+                let spread = (1..=nv).map(|i| (0..nv).map(|j| (xs[i][j] - xs[0][j]).abs()).fold(0.0, f64::max)).fold(0.0, f64::max);
+                if (worst - best).abs() <= 1e-12 * best.abs() || spread < 1e-10 {
+                    converged = true;
+                    history.push(best);
+                    break;
+                }
+                let mut cen = vec![0.0; nv];
+                for x in xs.iter().take(nv) {
+                    for j in 0..nv {
+                        cen[j] += x[j] / nv as f64;
+                    }
+                }
+                let towards = |a: &[f64], b: &[f64], t: f64| -> Vec<f64> {
+                    let mut x: Vec<f64> = (0..nv).map(|j| a[j] + t * (b[j] - a[j])).collect();
+                    clamp(&mut x);
+                    x
+                };
+                let xr = towards(&cen, &xs[nv], -1.0);
+                let fr = f(&xr);
+                used += 1;
+                if fr < fs[0] {
+                    let xe = towards(&cen, &xr, 2.0);
+                    let fe = f(&xe);
+                    used += 1;
+                    if fe < fr {
+                        xs[nv] = xe;
+                        fs[nv] = fe;
+                    } else {
+                        xs[nv] = xr;
+                        fs[nv] = fr;
+                    }
+                } else if fr < fs[nv - 1] {
+                    xs[nv] = xr;
+                    fs[nv] = fr;
+                } else {
+                    let outside = fr < fs[nv];
+                    let xc = if outside { towards(&cen, &xr, 0.5) } else { towards(&cen, &xs[nv], 0.5) };
+                    let fc = f(&xc);
+                    used += 1;
+                    if (outside && fc <= fr) || (!outside && fc < fs[nv]) {
+                        xs[nv] = xc;
+                        fs[nv] = fc;
+                    } else {
+                        for i in 1..=nv {
+                            xs[i] = towards(&xs[0].clone(), &xs[i], 0.5);
+                            fs[i] = f(&xs[i]);
+                        }
+                        used += nv;
+                    }
+                }
+                sorted(&mut xs, &mut fs);
+                history.push(fs[0]);
+            }
+            if fs[0] < m {
+                u = xs[0].clone();
+                r = eval_geo(&u)?;
+                m = dot(&r, &r);
+                moved = true;
+            }
         }
     }
     // steps were traced geometrically when no operand needs polarization: diagnostics from one full trace at the end
@@ -821,8 +1123,17 @@ pub fn run(req: &Value) -> Result<Value, String> {
     }).collect();
     let dj = |d: &Diag| json!({"rms_um": d.rms_um, "efl": d.efl, "track": d.track, "failed": d.failed, "rays": d.rays,
         "ret_rms_deg": d.ret_rms_deg, "dia_mean": d.dia_mean, "leak_mean": d.leak_mean, "t_mean": d.t_mean, "state_err_mean_deg": d.state_err_mean_deg, "custom": d.custom.iter().map(|x| if x.is_finite() { json!(x) } else { Value::Null }).collect::<Vec<_>>()});
-    let mut out = json!({"variables": values, "merit_start": m_start, "merit": m, "history": history, "lambda": lambda,
-        "iterations": iterations, "converged": converged, "start": dj(&diag_start), "now": dj(&diag)});
+    let mut out = json!({"variables": values, "merit_start": m_start, "merit": m, "history": history,
+        "iterations": iterations, "converged": converged, "start": dj(&diag_start), "now": dj(&diag), "algorithm": algorithm,
+        "evaluations": evals.load(std::sync::atomic::Ordering::Relaxed)});
+    match algorithm {
+        "dls" => out["lambda"] = json!(lambda),
+        "trust_region" => out["radius"] = json!(radius),
+        _ => {}
+    }
+    if !warnings.is_empty() {
+        out["warnings"] = json!(warnings);
+    }
     if req.get("configs").and_then(|v| v.as_array()).is_some_and(|a| !a.is_empty()) {
         out["configs"] = json!(diags_start.iter().zip(&diags).map(|(a, b)| json!({"start": dj(a), "now": dj(b)})).collect::<Vec<_>>());
         out["active"] = json!(active);

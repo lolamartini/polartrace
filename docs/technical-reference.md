@@ -916,9 +916,10 @@ The merit is M = Σrₖ², built from these operand types:
 | `retardance`, `diattenuation` | per ray, (q − value)·weight/√N (retardance with the geometric rotation removed) |
 | `leak` | √max(0, leak − value), leak = 1 − \|ê\_idealᴴe\|²/(\|e\|²\|ê\_ideal\|²), with ê\_ideal carried by the non-polarizing transport Q |
 | `transmission_min` | max(0, value − T) |
-| `custom` | any analysis command with a value picked by a path: target (v − value)w, min max(0, value − v)w, max max(0, v − value)w; 1000w if it fails |
+| `state_error` | per ray, max(0, angle − value)·weight/√N (§13.7) |
+| `custom` | any analysis command with a value picked by a path: target (v − value)w, min max(0, value − v)w, max max(0, v − value)w; 1000w if it fails or the path matches nothing (reported in `warnings`). The command inherits the request's source, wavelengths and polarization unless it sets its own. |
 
-Variables per row are curvature, thickness, conic, a₄, a₆, a₈ and coating layer thickness (nm, optionally tied across rows), each with optional bounds. Variables are scaled by a per-kind scale s.
+Variables per row are curvature, thickness, conic, a₄, a₆, a₈, tilt, decenter, Zernike, Q-con and polynomial terms, crystal orientation and coating layer thickness (nm, optionally tied across rows), each with optional bounds. Variables are scaled by a per-kind scale s. Unknown fields in a variable or operand are errors, so a misspelt weight cannot silently drop out.
 
 ### 13.2 Damped least squares (Levenberg–Marquardt)
 
@@ -928,7 +929,17 @@ The Jacobian Jᵢⱼ = ∂rᵢ/∂xⱼ comes from forward differences, or backwa
 \big(J^\mathsf TJ + \lambda\,\mathrm{diag}(J^\mathsf TJ)\big)\,\delta = -J^\mathsf T r
 ```
 
-by Gaussian elimination with partial pivoting. If M falls, the step is accepted and λ ← λ/3. Otherwise λ ← 4λ and the step is retried. The run stops when an iteration lowers M by less than one part in 10⁷, or when no step helps. Bounds are enforced by clamping. The JavaScript engine performs the same operations in the same order, so both engines reach the same design.
+by Gaussian elimination with partial pivoting. If M falls, the step is accepted and λ ← λ/3. Otherwise λ ← 4λ and the step is retried. The run stops when an iteration lowers M by less than one part in 10⁷, or when no step helps. With `jacobian: "central"` the derivatives are central differences wherever both sides lie inside the bounds (twice the cost, error O(h²) instead of O(h)).
+
+Bounds are enforced by clamping, with an active set: a variable at a bound whose gradient g = Jᵀr points outward (by more than 10⁻⁶·max|g|) is held for that step and the system is solved for the others. Without it, one variable pinned at a bound blocks the step of all the others.
+
+The JavaScript engine performs the same operations in the same order, so both engines reach the same design.
+
+### 13.2a Trust region (dogleg) and Nelder–Mead
+
+`algorithm: "trust_region"` keeps a radius Δ (`radius`, default 1, in scaled variables). Each iteration computes the Gauss–Newton step p\_GN from (JᵀJ + 10⁻¹⁰·diag)p = −g and the Cauchy point p\_C = −(gᵀg / gᵀJᵀJg)·g; the step is p\_GN if it fits, the scaled Cauchy step if p\_C does not, and otherwise the point where the dogleg path p\_C → p\_GN crosses the radius. With predicted reduction pred = −(2gᵀp + pᵀJᵀJp) and actual reduction ared, ρ = ared/pred: the step is accepted when M falls; Δ then grows ×2 when ρ > 0.75 and the step reached the boundary, or shrinks to ¼ of the step when ρ < 0.25. A rejected step shrinks Δ to ¼ (up to 12 tries per iteration). It reaches the same optimum as DLS in fewer evaluations on smooth problems and moves along active bounds more readily.
+
+`algorithm: "nelder_mead"` uses no derivatives: a simplex of n + 1 points (start, and start + `simplex`·eⱼ in scaled units, default 1) with reflection 1, expansion 2, contraction ½ and shrink ½, points clamped into the bounds, ties broken by index so the order is deterministic. It stops after max\_iter·(n + 1) evaluations, or when the merit spread falls below 10⁻¹²·M or the simplex below 10⁻¹⁰. It suits a few variables with a noisy or kinked merit.
 
 **Several configurations:** M = Σ\_c w\_c M\_c. A variable tagged `config: k` changes only that configuration; untagged variables are shared.
 
@@ -941,6 +952,10 @@ The global search runs in three stages:
 3. Multi-start: each start perturbs every variable of the best design so far by spread·(2U − 1)·max(0.3|x|, s), clamps it and optimises locally. Any improvement becomes the new centre.
 
 U comes from mulberry32, so both engines follow the same sequence.
+
+**Differential evolution** (`strategy: "differential_evolution"`; Storn & Price 1997) replaces stage 3. A population of P members (`population`, default max(10, 5n), 4–60; member 0 is the best design so far) is spread uniformly over the box given by the bounds, or start ± spread·max(0.3|x|, s) where a bound is missing. Each generation builds every trial first (DE/rand/1/bin: v = a + F(b − c) with F = `mutation`, 0.7; binomial crossover with CR = `crossover`, 0.9, one coordinate always from v; clamped into the box), then evaluates them in parallel; a trial replaces its parent when its merit is no worse. Building all trials before any evaluation keeps the result independent of the thread count. After `generations` generations (30) the best member is polished by the local `algorithm` and replaces the best design if better. The output's `evolution` gives the best merit of every generation.
+
+**Checks** (OPD, ALG). Every operand's merit is recomputed independently: the spot term from a separate trace (vignetted rays included), EFL from `first_order`, the polarization operands on a 45° metal fold against the closed-form Fresnel coefficients, custom operands and all six aggregates against the command run directly. One-sided limits vanish when met, a weight acts quadratically, the parts add up and configurations combine with their weights. Every kind of variable, written back into the prescription by hand, reproduces the reported merit under each algorithm. Each algorithm turns a sphere into the paraboloid (K = −1) and finds the best-form singlet; on a two-layer AR coating with bounds, trust region, Nelder–Mead and differential evolution reach the limit set by the bare back surface, T = 0.957420, while DLS stops at a constrained local minimum on a bound.
 
 ### 13.4 Coating design
 
@@ -1239,7 +1254,7 @@ The same seed therefore gives the same Monte Carlo result whatever the thread co
 
 ### 16.1 The physics validation suite
 
-`pt validate` runs 416 cases in 61 groups, all passing in this build ([how the physics is checked](validation.md) explains the kinds of evidence and the known gaps). Each case compares the engine with an independent answer:
+`pt validate` runs 453 cases in 63 groups, all passing in this build ([how the physics is checked](validation.md) explains the kinds of evidence and the known gaps). Each case compares the engine with an independent answer:
 
 - a closed form (Fresnel, Airy, Seidel sums, the Strehl ratio of pure defocus);
 - a published value (Born & Wolf, Welford, Macleod, Chipman, Moharam);

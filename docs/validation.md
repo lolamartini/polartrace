@@ -17,7 +17,7 @@ tolerance and result, and the figures. `cargo test --release` runs the same
 suite (`crates/pt-api/tests/validation.rs`). CI runs it on every push and keeps
 the HTML report as a downloadable artifact of the run.
 
-Today the suite has **416 cases in 61 groups, all passing**. A case passes when
+Today the suite has **453 cases in 63 groups, all passing**. A case passes when
 `|computed − expected| ≤ tolerance` and the computed value is finite. Every case
 states its tolerance, and the note explains what sets it (the method, the
 sampling, or the digits of the published value).
@@ -67,6 +67,7 @@ weakest:
 | Diffraction and beams | GRT, DOE, GB, FC, POP, PUL | 28 | published, closed form, second algorithm |
 | Stray light and illumination | NSC, SPL, SCT, MODE, LUM, ILL, COL, GF, EYE | 33 | laws (power balance), closed form, published |
 | Design tools | OPT, TOL, COST, ASM, STOP, SLM, ZMX, CAD, REQ | 28 | closed form, consistency |
+| Optimiser operands, variables and algorithms | OPD, ALG | 37 | closed form, independent recomputation, known optima |
 | Numerical robustness | ROB, CLS, PAR | 25 | laws, published, consistency |
 
 Each case is counted once. SWP and INV cases are counted in the row of their
@@ -135,6 +136,31 @@ Seeded random inputs, the same on every run:
 * 320 random skew rays through 40 random aspheric systems: rotating the rays
   about the axis rotates the result (4e-15 mm), and scaling every length scales
   the result (7e-15 mm).
+
+## The optimiser (OPD, ALG)
+
+The optimiser is only as good as its merit function, so every operand is
+checked against a value computed another way: the spot term against a
+separate trace and its own centroids (with vignetted rays), EFL against
+`first_order`, retardance, diattenuation, transmission, leak and state error on
+a 45° metal fold mirror against the Fresnel coefficients, and custom operands
+(all six aggregates) against the command run directly. One-sided limits must
+vanish when met, weights must act quadratically, operands must add, and
+configurations must combine with their weights. Misspelt operands, weights and
+bounds must be rejected rather than ignored.
+
+Every kind of variable (curvature, thickness, conic, aspheric terms, tilt,
+decenter, freeform terms, tied coating layers, crystal orientation) is written
+back into the prescription by hand after a run with each algorithm; the
+re-evaluated merit must equal the reported one to 1e-9.
+
+Each algorithm (damped least squares with forward or central differences,
+trust region, Nelder–Mead) must find K = −1 for a stigmatic mirror and the
+third-order best-form singlet. A bounded two-layer AR coating started far
+away tests bounds and global search: every method stays in bounds, and trust
+region, Nelder–Mead and differential evolution reach the physical limit
+T = 0.957420. Differential evolution must be reproducible for a seed and never
+lose its best member.
 
 ## Two engines, one answer
 

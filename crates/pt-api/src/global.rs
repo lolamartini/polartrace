@@ -1,4 +1,4 @@
-//! `global_optimize`: searches around the damped-least-squares optimiser.
+//! `global_optimize`: searches around the local optimiser.
 //!
 //! 1. A local optimisation of the design as given (`max_iter`, default 20).
 //! 2. **Glass substitution** (`glass`: `rows`, `candidates` [{name, material}],
@@ -11,6 +11,19 @@
 //!    variable; U from the same mulberry32 generator as the tolerancing),
 //!    clamps it to its bounds and optimises locally; a better result replaces
 //!    the best design and later starts spread around it.
+//!
+//! 3′. **Differential evolution** instead of multi-start (`strategy:
+//!    "differential_evolution"`; Storn & Price, J. Global Optim. 11, 341 (1997)):
+//!    a population (`population`, default max(10, 5n) up to 60) in a box per
+//!    variable (its bounds, or the best value ± spread·max(0.3|x|, s) where a bound
+//!    is missing), member 0 the best design so far, the others uniform in the box.
+//!    Each generation (`generations`, default 30) builds every trial from the
+//!    previous population (DE/rand/1/bin: a + F(b − c), F = `mutation` 0.7,
+//!    crossover `crossover` 0.9, one coordinate always crossed), evaluates the
+//!    trials, and keeps a trial that is no worse than its parent. The best member
+//!    is then polished by the local optimiser; it replaces the best design if better.
+//!
+//! The local runs use the request's `algorithm` and `jacobian`.
 //!
 //! The answer is the best local run's result (variables, merit, diagnostics)
 //! plus `merit_initial`, the list of `starts` and the `glass` changes. Both
@@ -47,6 +60,16 @@ fn set_values(req: &Value, vars: &[VarSpec], vals: &[f64]) -> Result<Value, Stri
         r["configs"][k]["prescription"] = serde_json::to_value(p).map_err(|e| e.to_string())?;
     }
     Ok(r)
+}
+
+/// Current values of the variables in a request (shared ones from its prescription).
+fn values_now(req: &Value, vars: &[VarSpec]) -> Result<Vec<f64>, String> {
+    let de = |e: serde_json::Error| format!("bad optimize request: {e}");
+    let base: Prescription = serde_json::from_value(req["prescription"].clone()).map_err(de)?;
+    vars.iter().map(|v| match v.config {
+        Some(k) => optimize::get_var(&serde_json::from_value::<Prescription>(req["configs"][k]["prescription"].clone()).map_err(de)?, v),
+        None => optimize::get_var(&base, v),
+    }).collect()
 }
 
 fn values_of(out: &Value) -> Vec<f64> {
@@ -140,10 +163,105 @@ pub fn run(req: &Value) -> Result<Value, String> {
             }
         }
     }
-    // multi-start
-    let starts = req.get("starts").and_then(|v| v.as_u64()).unwrap_or(8).min(200) as usize;
+    let strategy = req.get("strategy").and_then(|v| v.as_str()).unwrap_or("multistart");
+    if !matches!(strategy, "multistart" | "differential_evolution") {
+        return Err(format!("unknown strategy '{strategy}' (multistart, differential_evolution)"));
+    }
     let spread = req.get("spread").and_then(|v| v.as_f64()).unwrap_or(1.0);
     let mut rng = Rng(req.get("seed").and_then(|v| v.as_u64()).unwrap_or(1) as u32);
+    if strategy == "differential_evolution" {
+        let nv = vars.len();
+        let np = req.get("population").and_then(|v| v.as_u64()).map(|x| x as usize).unwrap_or((5 * nv).max(10)).clamp(4, 60);
+        let gens = req.get("generations").and_then(|v| v.as_u64()).unwrap_or(30).min(500) as usize;
+        let fmut = req.get("mutation").and_then(|v| v.as_f64()).unwrap_or(0.7);
+        let cr = req.get("crossover").and_then(|v| v.as_f64()).unwrap_or(0.9);
+        let x0 = values_now(&cur, &vars)?;
+        let (mut blo, mut bhi) = (vec![0.0; nv], vec![0.0; nv]);
+        for (j, v) in vars.iter().enumerate() {
+            let half = spread * (0.3 * x0[j].abs()).max(scales[j]);
+            blo[j] = v.min.unwrap_or(x0[j] - half);
+            bhi[j] = v.max.unwrap_or(x0[j] + half);
+            if v.param == "layer_nm" {
+                blo[j] = blo[j].max(0.0);
+            }
+            if bhi[j] < blo[j] {
+                bhi[j] = blo[j];
+            }
+        }
+        let boxed = |x: &mut Vec<f64>| {
+            for j in 0..nv {
+                x[j] = x[j].max(blo[j]).min(bhi[j]);
+            }
+        };
+        let mut pop: Vec<Vec<f64>> = vec![x0.clone()];
+        for _ in 1..np {
+            pop.push((0..nv).map(|j| blo[j] + rng.next() * (bhi[j] - blo[j])).collect());
+        }
+        let merit = |x: &Vec<f64>| -> f64 {
+            match set_values(&cur, &vars, x).and_then(|mut q| { q["max_iter"] = json!(0); optimize::run(&q) }) {
+                Ok(o) => o["merit"].as_f64().filter(|m| m.is_finite()).unwrap_or(f64::INFINITY),
+                Err(_) => f64::INFINITY,
+            }
+        };
+        let mut fit: Vec<f64> = pt_core::par::map(&pop, merit);
+        let mut evaluations = np;
+        let best_of = |fit: &[f64]| fit.iter().enumerate().fold((0usize, f64::INFINITY), |b, (i, &f)| if f < b.1 { (i, f) } else { b });
+        let mut curve = vec![best_of(&fit).1];
+        let pick = |rng: &mut Rng, not: &[usize]| -> usize {
+            loop {
+                let k = ((rng.next() * np as f64) as usize).min(np - 1);
+                if !not.contains(&k) {
+                    return k;
+                }
+            }
+        };
+        for _ in 0..gens {
+            let mut trials = Vec::with_capacity(np);
+            for i in 0..np {
+                let a = pick(&mut rng, &[i]);
+                let b = pick(&mut rng, &[i, a]);
+                let c = pick(&mut rng, &[i, a, b]);
+                let jr = ((rng.next() * nv as f64) as usize).min(nv - 1);
+                let mut t = pop[i].clone();
+                for j in 0..nv {
+                    if rng.next() < cr || j == jr {
+                        t[j] = pop[a][j] + fmut * (pop[b][j] - pop[c][j]);
+                    }
+                }
+                boxed(&mut t);
+                trials.push(t);
+            }
+            let ft: Vec<f64> = pt_core::par::map(&trials, merit);
+            evaluations += np;
+            for (i, (t, f)) in trials.into_iter().zip(ft).enumerate() {
+                if f <= fit[i] {
+                    pop[i] = t;
+                    fit[i] = f;
+                }
+            }
+            curve.push(best_of(&fit).1);
+        }
+        let (ib, fb) = best_of(&fit);
+        let trial = set_values(&cur, &vars, &pop[ib])?;
+        calls += 1;
+        let mut polished = json!(null);
+        if let Ok(out) = optimize::run(&trial) {
+            let m = out["merit"].as_f64().unwrap_or(f64::INFINITY);
+            polished = json!(m);
+            if m < m_best * (1.0 - 1e-6) {
+                best = out;
+            }
+        }
+        let mut out = best;
+        out["merit_initial"] = json!(merit_initial);
+        out["strategy"] = json!(strategy);
+        out["evolution"] = json!({"population": np, "generations": gens, "evaluations": evaluations, "best_merit": curve, "best_member_merit": fb, "polished_merit": polished});
+        out["glass"] = json!(changes);
+        out["local_runs"] = json!(calls);
+        return Ok(out);
+    }
+    // multi-start
+    let starts = req.get("starts").and_then(|v| v.as_u64()).unwrap_or(8).min(200) as usize;
     let mut list = vec![json!({"start": 0, "merit": m_best, "kept": true})];
     for s in 1..=starts {
         let base: Prescription = serde_json::from_value(cur["prescription"].clone()).map_err(de)?;
@@ -185,6 +303,7 @@ pub fn run(req: &Value) -> Result<Value, String> {
     let mut out = best;
     out["merit_initial"] = json!(merit_initial);
     out["starts"] = json!(list);
+    out["strategy"] = json!(strategy);
     out["glass"] = json!(changes);
     out["local_runs"] = json!(calls);
     Ok(out)

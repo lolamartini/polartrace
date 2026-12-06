@@ -75,12 +75,14 @@ TOOLS = [
           {"name": NAME, "requirements": REQ_SCHEMA, "polarization": {}, "wavefront": {"type": "boolean"}, "review": {"type": "boolean"}}, ["name"]),
     _tool("compare_designs", "Metric by metric, design b against design a, with requirements checked for both.",
           {"a": {"type": "string"}, "b": {"type": "string"}, "requirements": REQ_SCHEMA}, ["a", "b"]),
-    _tool("optimize", "Damped least squares (method 'global': several starts, optional glass search) and, unless apply=false, the result written into the design (undo reverts). "
+    _tool("optimize", "Local optimisation (method 'global': several starts, or options.strategy 'differential_evolution'; optional glass search) and, unless apply=false, the result written into the design (undo reverts). "
+          "algorithm: 'dls' (damped least squares, default), 'trust_region' (dogleg: fewer evaluations, good with bounds), 'nelder_mead' (no derivatives: noisy or kinked merits); with method 'global' it polishes each start. "
           "variables: [{row, param, min?, max?, term?, layer?}], param: curvature thickness conic a4 a6 a8 tilt decenter zernike qcon poly layer_nm crystal_euler. "
           "operands: e.g. {spot_weight:1, efl:{value:100, weight:5000}, track_max:{value:120, weight:10}}; residuals are in µm for spots, mm for lengths, so weight ≈ (µm of spot you accept)/(tolerated error). "
-          "options: extra fields (starts, seed, glass:{rows, candidates:[{name, material}], passes}, ignore_apertures…). See help('optimization').",
+          "options: extra fields (jacobian:'central', starts, seed, strategy, population, generations, glass:{rows, candidates:[{name, material}], passes}, ignore_apertures…). See help('optimization').",
           {"name": NAME, "variables": {"type": "array", "items": {"type": "object"}}, "operands": {"type": "object"},
            "max_iter": {"type": "integer"}, "method": {"type": "string", "enum": ["local", "global"]}, "apply": {"type": "boolean"},
+           "algorithm": {"type": "string", "enum": ["dls", "trust_region", "nelder_mead"]},
            "options": {"type": "object"}}, ["name", "variables"]),
     _tool("tolerance", "Sensitivity and Monte Carlo tolerancing, summarised: nominal criterion, RSS rise, the worst single tolerances and Monte Carlo percentiles. "
           "tolerances: {radius_frac, thickness_mm, decenter_mm, tilt_deg, index, coating_frac}; monte_carlo: {trials, seed}; options: criterion, compensator, per_row, n. See help('tolerancing').",
@@ -114,8 +116,8 @@ def _handlers(ws: Workspace) -> Dict[str, Callable[..., Any]]:
         "copy_design": ws.copy,
         "evaluate": ws.evaluate,
         "compare_designs": ws.compare,
-        "optimize": lambda name, variables, operands=None, max_iter=30, method="local", apply=True, options=None:
-            ws.optimize(name, variables, operands, max_iter=max_iter, method=method, apply=apply, **(options or {})),
+        "optimize": lambda name, variables, operands=None, max_iter=30, method="local", apply=True, algorithm=None, options=None:
+            ws.optimize(name, variables, operands, max_iter=max_iter, method=method, apply=apply, algorithm=algorithm, **(options or {})),
         "tolerance": lambda name, tolerances=None, monte_carlo=None, top=8, options=None:
             ws.tolerance(name, tolerances, monte_carlo, top=top, **(options or {})),
         "run_command": ws.run,

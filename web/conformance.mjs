@@ -581,7 +581,30 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
     const gsrc = { kind: 'collimated', fields: [[0, 0], [0, 2]], radius: 9, n: 5 };
     reqs.push({ cmd: 'global_optimize', prescription: gd('N-SK16'), wl: 0.5876, wavelengths: W3, source: gsrc, variables: gv, operands: { efl: { value: 100, weight: 10 } }, max_iter: 12, starts: 2, seed: 4,
       glass: { rows: [1], candidates: ['N-BK7', 'N-F2', 'N-SF11'].map((n) => ({ name: n, material: cat(n) })) } });
-    reqs.push({ cmd: 'global_optimize', prescription: gd('N-F2'), wl: 0.5876, source: gsrc, variables: gv, max_iter: 20, starts: 3, seed: 11, spread: 0.8 });
+    // 15 iterations: the best run converges on its 16th, where the 1e-7 stopping test is a near-tie between engines
+    reqs.push({ cmd: 'global_optimize', prescription: gd('N-F2'), wl: 0.5876, source: gsrc, variables: gv, max_iter: 15, starts: 3, seed: 11, spread: 0.8 });
+    // optimiser algorithms: trust region, Nelder–Mead, central differences, differential evolution. Kept short:
+    // finite differences turn the engines' ~1e-12 differences into ~1e-6, and long runs can split on a near-tie
+    const sg = { name: 'singlet', ambient: C(1), rows: [row(100, 1, C(1.5), null), row(-100, 99, C(1), null), row(null, 0, C(1), null)] };
+    const ssrc = { kind: 'collimated', fields: [[0, 0]], radius: 2, n: 9 };
+    const sv = [{ row: 0, param: 'curvature' }, { row: 1, param: 'curvature' }, { row: 1, param: 'thickness', min: 90, max: 110 }];
+    const so = { spot_weight: 1, efl: { value: 100, weight: 100 } };
+    for (const extra of [{ algorithm: 'trust_region' }, { algorithm: 'nelder_mead', max_iter: 12 }, { jacobian: 'central' }, { algorithm: 'trust_region', jacobian: 'central', radius: 0.5 }])
+      reqs.push(Object.assign({ cmd: 'optimize', prescription: sg, wl: 0.55, source: ssrc, variables: sv, operands: so, max_iter: 6 }, extra));
+    // a two-layer AR coating from a poor start: bounds active (damped least squares stops at 400 nm)
+    const vc = (d1, d2) => ({ name: 'v-coat', ambient: C(1), rows: [row(null, 5, C(1.52), null, { coating: { name: 'v', items: [layer(iso(C(1.38)), { Nm: d1 }), layer(iso(C(2.1)), { Nm: d2 })] } }), row(null, 10, C(1), null), row(null, 0, C(1), null)] });
+    const vv = [{ row: 0, param: 'layer_nm', layer: 0, min: 0, max: 400 }, { row: 0, param: 'layer_nm', layer: 1, min: 0, max: 400 }];
+    const vo = { spot_weight: 0, transmission_min: { value: 1, weight: 100 } };
+    for (const alg of ['dls', 'trust_region', 'nelder_mead']) reqs.push({ cmd: 'optimize', prescription: vc(180, 100), wl: 0.55, source: { kind: 'collimated', fields: [[0, 0]], radius: 1, n: 3 }, variables: vv, operands: vo, max_iter: 8, algorithm: alg });
+    reqs.push({ cmd: 'global_optimize', prescription: vc(180, 100), wl: 0.55, source: { kind: 'collimated', fields: [[0, 0]], radius: 1, n: 3 }, variables: vv, operands: vo, max_iter: 6, strategy: 'differential_evolution', seed: 2, population: 8, generations: 5 });
+    reqs.push({ cmd: 'global_optimize', prescription: sg, wl: 0.55, source: ssrc, variables: sv, operands: so, max_iter: 6, strategy: 'differential_evolution', population: 8, generations: 4, seed: 5, algorithm: 'trust_region' });
+    // custom operands inherit the beam; one that gives nothing is reported
+    reqs.push({ cmd: 'optimize', prescription: sg, wl: 0.55, source: ssrc, variables: sv, max_iter: 0,
+      operands: { spot_weight: 0, custom: [{ cmd: { cmd: 'spots' }, path: 'fields[*].rms', agg: 'max', value: 0, weight: 1000 }, { cmd: { cmd: 'first_order' }, path: 'no_such_key', value: 0 }] } });
+    reqs.push({ cmd: 'optimize', prescription: sg, wl: 0.55, source: ssrc, variables: sv, operands: { spot: 1 } });
+    reqs.push({ cmd: 'optimize', prescription: sg, wl: 0.55, source: ssrc, variables: sv, operands: { efl: { value: 100, wieght: 3 } } });
+    reqs.push({ cmd: 'optimize', prescription: sg, wl: 0.55, source: ssrc, variables: [{ row: 0, param: 'curvature', minimum: 0 }] });
+    reqs.push({ cmd: 'optimize', prescription: sg, wl: 0.55, source: ssrc, variables: sv, algorithm: 'newton' });
     reqs.push({ cmd: 'tolerance', prescription: doublet, wl: 0.5876, source: { kind: 'collimated', fields: [[0, 0], [0, 2]], radius: 8 }, n: 5, compensator: 'none', compensators: [{ row: 2, param: 'thickness' }, { row: 2, param: 'curvature' }], compensator_iter: 3, compensator_rays: 5,
       tolerances: { radius_frac: 0.003, thickness_mm: 0.05, decenter_mm: 0.01, tilt_deg: 0, index: 0.001, coating_frac: 0 }, monte_carlo: { trials: 3, seed: 6 } });
   }

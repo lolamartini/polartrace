@@ -2799,8 +2799,11 @@
     }
   }
   const OPT_NO_NEST = ['optimize', 'global_optimize', 'tolerance', 'coating_optimize', 'validate', 'report'];
-  function optCustom(ops, p, wl) {
-    const cache = new Map(), vals = [], res = [];
+  // fields a custom operand's command inherits from the optimisation (mirrors optimize::CUSTOM_INHERIT)
+  const OPT_INHERIT = ['source', 'wavelengths', 'polarization'];
+  const optContext = (req) => { const o = {}; for (const k of OPT_INHERIT) if (req[k] !== undefined && req[k] !== null) o[k] = req[k]; return o; };
+  function optCustom(ops, p, wl, ctx) {
+    const cache = new Map(), vals = [], res = [], notes = [];
     ops.forEach((op, k) => {
       const name = op.cmd && typeof op.cmd.cmd === 'string' ? op.cmd.cmd : null;
       if (!name) throw new Error('custom operand ' + (k + 1) + ': the request has no cmd');
@@ -2811,11 +2814,17 @@
       else {
         const r = Object.assign({}, op.cmd, { prescription: JSON.parse(JSON.stringify(p)) });
         if (r.wl === undefined || r.wl === null) r.wl = wl;
-        const o = call(r);
-        out = o && o.error === undefined ? JSON.parse(JSON.stringify(o)) : null;
+        for (const f of OPT_INHERIT) if ((r[f] === undefined || r[f] === null) && ctx && ctx[f] !== undefined) r[f] = JSON.parse(JSON.stringify(ctx[f]));
+        let o;
+        try { o = call(r); } catch (e) { o = { error: e.message }; }
+        out = o && o.error === undefined ? { ok: JSON.parse(JSON.stringify(o)) } : { err: o && typeof o.error === 'string' ? o.error : 'error' };
         cache.set(key, out);
       }
-      const v = out ? optAggregate(optPick(out, op.path), typeof op.agg === 'string' ? op.agg : 'mean') : null;
+      let v = null;
+      if (out.ok) {
+        v = optAggregate(optPick(out.ok, op.path), typeof op.agg === 'string' ? op.agg : 'mean');
+        if (v === null) notes.push('custom operand ' + (k + 1) + ' (' + name + ' → ' + op.path + '): the path matched no number, so it adds a constant 1000 × weight');
+      } else notes.push('custom operand ' + (k + 1) + ' (' + name + ' → ' + op.path + '): the command failed (' + out.err + '), so it adds a constant 1000 × weight');
       const w = typeof op.weight === 'number' ? op.weight : 1, kind = typeof op.op === 'string' ? op.op : 'target';
       if (v === null) res.push(1e3 * w);
       else if (kind === 'target') res.push((v - op.value) * w);
@@ -2824,11 +2833,11 @@
       else throw new Error('custom operand ' + (k + 1) + ": unknown op '" + kind + "' (target, min, max)");
       vals.push(v === null ? null : v);
     });
-    return [vals, res];
+    return [vals, res, notes];
   }
   // geo (mirrors optimize.rs): residuals from a geometric trace when no operand needs polarization
   const optNeedsPol = (ops) => !!(ops && (ops.retardance || ops.diattenuation || ops.leak || ops.transmission_min || ops.state_error));
-  function optResiduals(req, p, ops, ignore, geo) {
+  function optResiduals(req, p, ops, ignore, geo, ctx) {
     geo = !!geo && !optNeedsPol(ops);
     const q = clonePresc(p);
     if (ignore) q.rows.forEach((row, i) => { if (q.stop !== i) { row.aperture = 'None'; row.semi_diameter = null; } });
@@ -2872,12 +2881,12 @@
     });
     let sSe = 0, nSe = 0;
     if (ops.state_error) { const se = ops.state_error, w = typeof se.weight === 'number' ? se.weight : 1, v0 = typeof se.value === 'number' ? se.value : 0; for (const a of sq) { if (a !== null && Number.isFinite(a)) { sSe += a; nSe++; r.push(Math.max(a - v0, 0) * w * sn); } else r.push(0); } }
-    let custom = [];
-    if (ops.custom && ops.custom.length) { const [vals, res] = optCustom(ops.custom, p, req.wl); for (const x of res) r.push(x); custom = vals; }
+    let custom = [], notes = [];
+    if (ops.custom && ops.custom.length) { const [vals, res, nt] = optCustom(ops.custom, p, req.wl, ctx); for (const x of res) r.push(x); custom = vals; notes = nt; }
     let sR = 0, nR = 0, sD = 0, sL = 0, sT = 0, nOk = 0;
     for (const q of pq) { if (!q) continue; if (Number.isFinite(q[0])) { sR += q[0] * q[0]; nR++; } sD += q[1]; sL += q[2]; sT += q[3]; nOk++; }
     const mean = (s_, k) => (k > 0 ? s_ / k : NaN);
-    return { r, diag: { rms_um: ok > 0 ? Math.sqrt(ss / ok) * 1000 : null, efl, track, failed, rays: n, ret_rms_deg: nn(Math.sqrt(mean(sR, nR))), dia_mean: nn(mean(sD, nOk)), leak_mean: nn(mean(sL, nOk)), t_mean: nn(mean(sT, nOk)), state_err_mean_deg: nn(mean(sSe, nSe)), custom } };
+    return { r, diag: { rms_um: ok > 0 ? Math.sqrt(ss / ok) * 1000 : null, efl, track, failed, rays: n, ret_rms_deg: nn(Math.sqrt(mean(sR, nR))), dia_mean: nn(mean(sD, nOk)), leak_mean: nn(mean(sL, nOk)), t_mean: nn(mean(sT, nOk)), state_err_mean_deg: nn(mean(sSe, nSe)), custom }, notes };
   }
   function solveLinear(a, b) {
     const n = b.length;
@@ -2898,9 +2907,29 @@
     return x;
   }
   const dotv = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; };
+  // unknown fields are errors, as serde's deny_unknown_fields makes them in optimize.rs
+  const OPT_FIELDS = {
+    operands: ['spot_weight', 'efl', 'track_max', 'retardance', 'diattenuation', 'leak', 'transmission_min', 'state_error', 'custom'],
+    target: ['value', 'weight'], state: ['target', 'value', 'weight'],
+    custom: ['cmd', 'path', 'agg', 'op', 'value', 'weight'],
+    variable: ['row', 'param', 'min', 'max', 'layer', 'term', 'tied', 'config', 'step'],
+  };
+  function optStrict(o, kind) {
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return;
+    const ok = OPT_FIELDS[kind];
+    const exp = ok.length === 1 ? '`' + ok[0] + '`' : ok.length === 2 ? '`' + ok[0] + '` or `' + ok[1] + '`' : 'one of ' + ok.map((x) => '`' + x + '`').join(', ');
+    for (const k of Object.keys(o)) if (!ok.includes(k)) throw new Error('bad optimize request: unknown field `' + k + '`, expected ' + exp);
+  }
+  function optCheckOps(o) {
+    optStrict(o, 'operands');
+    for (const k of ['efl', 'track_max', 'retardance', 'diattenuation', 'leak', 'transmission_min']) if (o[k]) optStrict(o[k], 'target');
+    if (o.state_error) optStrict(o.state_error, 'state');
+    if (Array.isArray(o.custom)) o.custom.forEach((c) => optStrict(c, 'custom'));
+  }
   function optimize(req) {
     const vars = req.variables || [];
-    const parseOps = (o) => { const ops = { spot_weight: typeof o.spot_weight === 'number' ? o.spot_weight : 1, efl: o.efl ? { value: o.efl.value, weight: typeof o.efl.weight === 'number' ? o.efl.weight : 1 } : null,
+    vars.forEach((v) => optStrict(v, 'variable'));
+    const parseOps = (o) => { optCheckOps(o); const ops = { spot_weight: typeof o.spot_weight === 'number' ? o.spot_weight : 1, efl: o.efl ? { value: o.efl.value, weight: typeof o.efl.weight === 'number' ? o.efl.weight : 1 } : null,
       track_max: o.track_max ? { value: o.track_max.value, weight: typeof o.track_max.weight === 'number' ? o.track_max.weight : 1 } : null };
     for (const k of ['retardance', 'diattenuation', 'leak', 'transmission_min']) ops[k] = o[k] ? { value: o[k].value, weight: typeof o[k].weight === 'number' ? o[k].weight : 1 } : null;
     ops.state_error = o.state_error && Array.isArray(o.state_error.target) && o.state_error.target.length === 3 ? { target: o.state_error.target.slice(), value: typeof o.state_error.value === 'number' ? o.state_error.value : 0, weight: typeof o.state_error.weight === 'number' ? o.state_error.weight : 1 } : null;
@@ -2922,53 +2951,157 @@
     let u = vars.map((v, j) => getVar(Number.isInteger(v.config) ? configs[v.config].prescription : base, v) / scales[j]);
     clamp(u);
     const apply = (uu, k) => { const p = clonePresc(configs[k].prescription); for (let j = 0; j < uu.length; j++) if (!Number.isInteger(vars[j].config) || vars[j].config === k) setVar(p, vars[j], uu[j] * scales[j]); return p; };
+    const ctx = optContext(req);
+    const algIn = typeof req.algorithm === 'string' ? req.algorithm : 'dls';
+    const algorithm = ['dls', 'damped_least_squares', 'lm'].includes(algIn) ? 'dls' : ['trust_region', 'dogleg'].includes(algIn) ? 'trust_region' : ['nelder_mead', 'simplex'].includes(algIn) ? 'nelder_mead' : null;
+    if (!algorithm) throw new Error("unknown algorithm '" + algIn + "' (dls, trust_region, nelder_mead)");
+    const jacIn = typeof req.jacobian === 'string' ? req.jacobian : 'forward';
+    if (jacIn !== 'forward' && jacIn !== 'central') throw new Error("unknown jacobian '" + jacIn + "' (forward, central)");
+    const central = jacIn === 'central';
+    let evals = 0;
     const evalAt = (uu, geo) => {
+      evals++;
       const r = [], diags = [];
       configs.forEach((c, k) => {
         let q;
-        try { q = optResiduals(req, apply(uu, k), c.ops, ignore, geo); } catch (e) { throw nc > 1 ? new Error('configuration ' + (k + 1) + ': ' + e.message) : e; }
+        try { q = optResiduals(req, apply(uu, k), c.ops, ignore, geo, ctx); } catch (e) { throw nc > 1 ? new Error('configuration ' + (k + 1) + ': ' + e.message) : e; }
         if (c.weight === 1) for (const x of q.r) r.push(x); else { const w = Math.sqrt(Math.max(c.weight, 0)); for (const x of q.r) r.push(x * w); }
-        diags.push(q.diag);
+        diags.push(q.diag); q.diag.__notes = q.notes;
       });
       return { r, diag: diags[active], diags };
     };
     let cur = evalAt(u), m = dotv(cur.r, cur.r);
-    const mStart = m, dStart = cur.diag, dsStart = cur.diags, history = [m], nv = u.length;
+    const warnings = [];
+    cur.diags.forEach((d, k) => { for (const n of d.__notes || []) warnings.push(nc > 1 ? 'configuration ' + (k + 1) + ': ' + n : n); });
+    const stripNotes = (d) => { const o = Object.assign({}, d); delete o.__notes; return o; };
+    const mStart = m, dStart = stripNotes(cur.diag), dsStart = cur.diags.map(stripNotes), history = [m], nv = u.length;
     let converged = false, iterations = 0, moved = false;
-    while (iterations < maxIter) {
-      iterations++;
+    let radius = typeof req.radius === 'number' && req.radius > 0 ? req.radius : 1;
+    const evalGeo = (uu) => evalAt(uu, true).r;
+    const jacobian = (uu, rr) => {
       const h = 1e-6, jac = [];
       for (let j = 0; j < nv; j++) {
-        const u2 = u.slice();
-        u2[j] = u[j] + h > hi[j] ? u[j] - h : u[j] + h;
-        const r2 = evalAt(u2, true).r, du = u2[j] - u[j];
-        jac.push(r2.map((x, i) => (x - cur.r[i]) / du));
-      }
-      const a = [], g = [];
-      for (let i = 0; i < nv; i++) { a.push([]); for (let j = 0; j < nv; j++) a[i].push(dotv(jac[i], jac[j])); g.push(dotv(jac[i], cur.r)); }
-      let accepted = false, gain = 0;
-      for (let k = 0; k < 12; k++) {
-        const aa = a.map((row) => row.slice());
-        for (let j = 0; j < nv; j++) aa[j][j] += lambda * Math.max(a[j][j], 1e-12);
-        const delta = solveLinear(aa, g.map((x) => -x));
-        if (!delta) { lambda *= 4; continue; }
-        const un = u.map((x, j) => x + delta[j]);
-        clamp(un);
-        let nx = null;
-        try { nx = evalAt(un, true); } catch (e) { nx = null; }
-        if (nx) {
-          const mn = dotv(nx.r, nx.r);
-          if (mn < m) { gain = m - mn; u = un; cur = nx; m = mn; lambda = Math.max(lambda / 3, 1e-12); accepted = true; moved = true; break; }
+        if (central && uu[j] - h >= lo[j] && uu[j] + h <= hi[j]) {
+          const up = uu.slice(), um = uu.slice(); up[j] = uu[j] + h; um[j] = uu[j] - h;
+          const rp = evalGeo(up), rm = evalGeo(um), du = up[j] - um[j];
+          jac.push(rp.map((x, i) => (x - rm[i]) / du)); continue;
         }
-        lambda *= 4;
+        const u2 = uu.slice();
+        u2[j] = uu[j] + h > hi[j] ? uu[j] - h : uu[j] + h;
+        const r2 = evalGeo(u2), du = u2[j] - uu[j];
+        jac.push(r2.map((x, i) => (x - rr[i]) / du));
       }
-      history.push(m);
-      if (!accepted || gain <= 1e-7 * (m + gain)) { converged = true; break; }
+      return jac;
+    };
+    const normal = (jac, rr) => { const a = [], g = []; for (let i = 0; i < nv; i++) { a.push([]); for (let j = 0; j < nv; j++) a[i].push(dotv(jac[i], jac[j])); g.push(dotv(jac[i], rr)); } return [a, g]; };
+    const freeSet = (g) => { let gmax = 0; for (const x of g) gmax = Math.max(gmax, Math.abs(x)); const eps = 1e-6 * gmax, f = []; for (let j = 0; j < nv; j++) if (!((u[j] <= lo[j] && g[j] > eps) || (u[j] >= hi[j] && g[j] < -eps))) f.push(j); return f; };
+    if (algorithm === 'dls') {
+      while (iterations < maxIter) {
+        iterations++;
+        const [a, g] = normal(jacobian(u, cur.r), cur.r), free = freeSet(g);
+        let accepted = false, gain = 0;
+        for (let k = 0; k < 12; k++) {
+          if (!free.length) break;
+          const aa = free.map((i) => free.map((j) => a[i][j]));
+          free.forEach((j, kk) => { aa[kk][kk] += lambda * Math.max(a[j][j], 1e-12); });
+          const df = solveLinear(aa, free.map((j) => -g[j]));
+          if (!df) { lambda *= 4; continue; }
+          const delta = new Array(nv).fill(0); free.forEach((j, kk) => { delta[j] = df[kk]; });
+          const un = u.map((x, j) => x + delta[j]);
+          clamp(un);
+          let nx = null;
+          try { nx = evalAt(un, true); } catch (e) { nx = null; }
+          if (nx) {
+            const mn = dotv(nx.r, nx.r);
+            if (mn < m) { gain = m - mn; u = un; cur = nx; m = mn; lambda = Math.max(lambda / 3, 1e-12); accepted = true; moved = true; break; }
+          }
+          lambda *= 4;
+        }
+        history.push(m);
+        if (!accepted || gain <= 1e-7 * (m + gain)) { converged = true; break; }
+      }
+    } else if (algorithm === 'trust_region') {
+      while (iterations < maxIter) {
+        iterations++;
+        const [a, g] = normal(jacobian(u, cur.r), cur.r), free = freeSet(g), nf = free.length;
+        let accepted = false, gain = 0;
+        if (nf > 0) {
+          const af = free.map((i) => free.map((j) => a[i][j])), gf = free.map((i) => g[i]);
+          const aa = af.map((row) => row.slice());
+          for (let j = 0; j < nf; j++) aa[j][j] += 1e-10 * Math.max(af[j][j], 1e-12);
+          const gn = solveLinear(aa, gf.map((x) => -x));
+          const gg = dotv(gf, gf), ag = af.map((row) => dotv(row, gf)), gbg = dotv(gf, ag);
+          for (let k = 0; k < 12; k++) {
+            let step;
+            if (gn && Math.sqrt(dotv(gn, gn)) <= radius) step = gn.slice();
+            else if (gg === 0) step = new Array(nf).fill(0);
+            else {
+              const tc = gbg > 0 ? gg / gbg : Infinity, pc = gf.map((x) => -tc * x), npc = Math.sqrt(dotv(pc, pc));
+              if (gn && Number.isFinite(npc) && npc < radius) {
+                const d = gn.map((x, i) => x - pc[i]), qa = dotv(d, d), qb = 2 * dotv(pc, d), qc = npc * npc - radius * radius;
+                const tau = qa > 0 ? (-qb + Math.sqrt(Math.max(qb * qb - 4 * qa * qc, 0))) / (2 * qa) : 0;
+                step = pc.map((x, i) => x + tau * d[i]);
+              } else { const ng = Math.sqrt(gg); step = gf.map((x) => -radius * x / ng); }
+            }
+            const un = u.slice();
+            free.forEach((j, kk) => { un[j] += step[kk]; });
+            clamp(un);
+            const pp = un.map((x, i) => x - u[i]), np = Math.sqrt(dotv(pp, pp)), app = a.map((row) => dotv(row, pp));
+            const pred = -(2 * dotv(g, pp) + dotv(pp, app));
+            if (np > 0 && pred > 0) {
+              let nx = null;
+              try { nx = evalAt(un, true); } catch (e) { nx = null; }
+              if (nx) {
+                const mn = dotv(nx.r, nx.r);
+                if (mn < m) {
+                  const rho = (m - mn) / pred;
+                  if (rho > 0.75 && np > 0.99 * radius) radius = Math.min(2 * radius, 1e6); else if (rho < 0.25) radius = 0.25 * np;
+                  gain = m - mn; u = un; cur = nx; m = mn; moved = true; accepted = true; break;
+                }
+              }
+            }
+            radius = 0.25 * (np > 0 ? Math.min(radius, np) : radius);
+            if (radius < 1e-12) break;
+          }
+        }
+        history.push(m);
+        if (!accepted || gain <= 1e-7 * (m + gain)) { converged = true; break; }
+      }
+    } else {
+      const budget = Math.max(maxIter * (nv + 1), nv + 2), size = typeof req.simplex === 'number' && req.simplex > 0 ? req.simplex : 1;
+      const f = (x) => { try { const r = evalGeo(x); return dotv(r, r); } catch (e) { return Infinity; } };
+      let xs = [u.slice()], fs = [m];
+      for (let j = 0; j < nv; j++) { const x = u.slice(); x[j] = u[j] + size > hi[j] ? u[j] - size : u[j] + size; clamp(x); fs.push(f(x)); xs.push(x); }
+      let used = nv;
+      const sorted = () => { const idx = xs.map((_, i) => i); idx.sort((a, b) => (fs[a] < fs[b] ? -1 : fs[a] > fs[b] ? 1 : a - b)); xs = idx.map((i) => xs[i]); fs = idx.map((i) => fs[i]); };
+      sorted();
+      const towards = (a, b, t) => { const x = a.map((v, j) => v + t * (b[j] - v)); clamp(x); return x; };
+      while (used < budget) {
+        iterations++;
+        const best = fs[0], worst = fs[nv];
+        let spread = 0; for (let i = 1; i <= nv; i++) for (let j = 0; j < nv; j++) spread = Math.max(spread, Math.abs(xs[i][j] - xs[0][j]));
+        if (Math.abs(worst - best) <= 1e-12 * Math.abs(best) || spread < 1e-10) { converged = true; history.push(best); break; }
+        const cen = new Array(nv).fill(0);
+        for (let i = 0; i < nv; i++) for (let j = 0; j < nv; j++) cen[j] += xs[i][j] / nv;
+        const xr = towards(cen, xs[nv], -1), fr = f(xr); used++;
+        if (fr < fs[0]) { const xe = towards(cen, xr, 2), fe = f(xe); used++; if (fe < fr) { xs[nv] = xe; fs[nv] = fe; } else { xs[nv] = xr; fs[nv] = fr; } }
+        else if (fr < fs[nv - 1]) { xs[nv] = xr; fs[nv] = fr; }
+        else {
+          const outside = fr < fs[nv], xc = outside ? towards(cen, xr, 0.5) : towards(cen, xs[nv], 0.5), fc = f(xc); used++;
+          if ((outside && fc <= fr) || (!outside && fc < fs[nv])) { xs[nv] = xc; fs[nv] = fc; }
+          else { const b0 = xs[0].slice(); for (let i = 1; i <= nv; i++) { xs[i] = towards(b0, xs[i], 0.5); fs[i] = f(xs[i]); } used += nv; }
+        }
+        sorted();
+        history.push(fs[0]);
+      }
+      if (fs[0] < m) { u = xs[0].slice(); cur = evalAt(u, true); m = dotv(cur.r, cur.r); moved = true; }
     }
     // steps were traced geometrically when no operand needs polarization: diagnostics from one full trace at the end
     if (moved) cur = evalAt(u, false);
-    const out = { variables: vars.map((v, j) => Object.assign({ row: v.row, param: v.param, value: u[j] * scales[j] }, typeof v.layer === 'number' ? { layer: v.layer } : {}, typeof v.term === 'number' ? { term: v.term } : {}, Number.isInteger(v.config) ? { config: v.config } : {})), merit_start: mStart, merit: m, history, lambda, iterations, converged, start: dStart, now: cur.diag };
-    if (multi) { out.configs = dsStart.map((d, k) => ({ start: d, now: cur.diags[k] })); out.active = active; }
+    const out = { variables: vars.map((v, j) => Object.assign({ row: v.row, param: v.param, value: u[j] * scales[j] }, typeof v.layer === 'number' ? { layer: v.layer } : {}, typeof v.term === 'number' ? { term: v.term } : {}, Number.isInteger(v.config) ? { config: v.config } : {})), merit_start: mStart, merit: m, history, iterations, converged, start: dStart, now: stripNotes(cur.diag), algorithm, evaluations: evals };
+    if (algorithm === 'dls') out.lambda = lambda; else if (algorithm === 'trust_region') out.radius = radius;
+    if (warnings.length) out.warnings = warnings;
+    if (multi) { out.configs = dsStart.map((d, k) => ({ start: d, now: stripNotes(cur.diags[k]) })); out.active = active; }
     return out;
   }
 
@@ -7179,8 +7312,54 @@
         if (!changed) break;
       }
     }
-    const starts = Math.min(Number.isInteger(req.starts) && req.starts >= 0 ? req.starts : 8, 200), spread = typeof req.spread === 'number' ? req.spread : 1;
-    const rng = mulberry(Number.isInteger(req.seed) && req.seed >= 0 ? req.seed : 1), list = [{ start: 0, merit: mBest, kept: true }];
+    const strategy = typeof req.strategy === 'string' ? req.strategy : 'multistart';
+    if (strategy !== 'multistart' && strategy !== 'differential_evolution') throw new Error("unknown strategy '" + strategy + "' (multistart, differential_evolution)");
+    const spread = typeof req.spread === 'number' ? req.spread : 1;
+    const rng = mulberry(Number.isInteger(req.seed) && req.seed >= 0 ? req.seed : 1);
+    if (strategy === 'differential_evolution') {
+      // mirrors global.rs: DE/rand/1/bin in a box per variable, then a local polish of the best member
+      const nv = vars.length;
+      const np = Math.min(Math.max(Number.isInteger(req.population) && req.population >= 0 ? req.population : Math.max(5 * nv, 10), 4), 60);
+      const gens = Math.min(Number.isInteger(req.generations) && req.generations >= 0 ? req.generations : 30, 500);
+      const fmut = typeof req.mutation === 'number' ? req.mutation : 0.7, cr = typeof req.crossover === 'number' ? req.crossover : 0.9;
+      const x0 = vars.map((v) => getVar(Number.isInteger(v.config) ? cur.configs[v.config].prescription : cur.prescription, v));
+      const blo = [], bhi = [];
+      vars.forEach((v, j) => {
+        const half = spread * Math.max(0.3 * Math.abs(x0[j]), scales[j]);
+        blo.push(typeof v.min === 'number' ? v.min : x0[j] - half); bhi.push(typeof v.max === 'number' ? v.max : x0[j] + half);
+        if (v.param === 'layer_nm') blo[j] = Math.max(blo[j], 0);
+        if (bhi[j] < blo[j]) bhi[j] = blo[j];
+      });
+      const boxed = (x) => { for (let j = 0; j < nv; j++) x[j] = Math.min(Math.max(x[j], blo[j]), bhi[j]); };
+      const pop = [x0.slice()];
+      for (let i = 1; i < np; i++) pop.push(vars.map((_, j) => blo[j] + rng() * (bhi[j] - blo[j])));
+      const merit = (x) => { try { const o = optimize(Object.assign(setValues(cur, x), { max_iter: 0 })); return typeof o.merit === 'number' && Number.isFinite(o.merit) ? o.merit : Infinity; } catch (e) { return Infinity; } };
+      const fit = pop.map(merit);
+      let evaluations = np;
+      const bestOf = () => { let bi = 0, bf = Infinity; fit.forEach((f, i) => { if (f < bf) { bi = i; bf = f; } }); return [bi, bf]; };
+      const curve = [bestOf()[1]];
+      const pick = (not) => { for (;;) { const k = Math.min(Math.floor(rng() * np), np - 1); if (!not.includes(k)) return k; } };
+      for (let gI = 0; gI < gens; gI++) {
+        const trials = [];
+        for (let i = 0; i < np; i++) {
+          const a = pick([i]), b = pick([i, a]), c = pick([i, a, b]), jr = Math.min(Math.floor(rng() * nv), nv - 1);
+          const t = pop[i].slice();
+          for (let j = 0; j < nv; j++) if (rng() < cr || j === jr) t[j] = pop[a][j] + fmut * (pop[b][j] - pop[c][j]);
+          boxed(t); trials.push(t);
+        }
+        const ft = trials.map(merit);
+        evaluations += np;
+        trials.forEach((t, i) => { if (ft[i] <= fit[i]) { pop[i] = t; fit[i] = ft[i]; } });
+        curve.push(bestOf()[1]);
+      }
+      const [ib, fb] = bestOf();
+      const trial = setValues(cur, pop[ib]);
+      calls += 1;
+      let polished = null;
+      try { const o = optimize(trial), m = typeof o.merit === 'number' ? o.merit : Infinity; polished = m; if (m < mBest * (1 - 1e-6)) best = o; } catch (e) { polished = null; }
+      return Object.assign({}, best, { merit_initial: meritInitial, strategy, evolution: { population: np, generations: gens, evaluations, best_merit: curve, best_member_merit: fb, polished_merit: polished }, glass: changes, local_runs: calls });
+    }
+    const starts = Math.min(Number.isInteger(req.starts) && req.starts >= 0 ? req.starts : 8, 200), list = [{ start: 0, merit: mBest, kept: true }];
     for (let s = 1; s <= starts; s++) {
       const x = vars.map((v, j) => {
         const p0 = Number.isInteger(v.config) ? cur.configs[v.config].prescription : cur.prescription, x0 = getVar(p0, v);
@@ -7198,7 +7377,7 @@
         if (kept) { cur = setValues(trial, valuesOf(out)); mBest = m; best = out; }
       } catch (e) { list.push({ start: s, error: e.message, kept: false }); }
     }
-    return Object.assign({}, best, { merit_initial: meritInitial, starts: list, glass: changes, local_runs: calls });
+    return Object.assign({}, best, { merit_initial: meritInitial, starts: list, strategy, glass: changes, local_runs: calls });
   }
 
   // ───────── element drawings and CAD export (mirrors cad.rs) ─────────

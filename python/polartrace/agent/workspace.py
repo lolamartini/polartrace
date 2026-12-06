@@ -465,9 +465,15 @@ class Workspace:
 
     # ── design steps ──
     def optimize(self, name: str, variables: List[Dict[str, Any]], operands: Optional[Dict[str, Any]] = None,
-                 max_iter: int = 30, method: str = "local", apply: bool = True, **options: Any) -> Dict[str, Any]:
-        """Run the damped-least-squares optimiser (``method="global"``: several starts and an optional
-        ``glass`` search) and, with ``apply``, write the result into the design (undo restores it).
+                 max_iter: int = 30, method: str = "local", apply: bool = True, algorithm: Optional[str] = None,
+                 **options: Any) -> Dict[str, Any]:
+        """Run the optimiser (``method="global"``: several starts or, with ``strategy="differential_evolution"``,
+        a population search; an optional ``glass`` search) and, with ``apply``, write the result into the
+        design (undo restores it).
+
+        ``algorithm``: ``"dls"`` (damped least squares, the default), ``"trust_region"`` (dogleg; often
+        fewer evaluations, better at bounds) or ``"nelder_mead"`` (no derivatives; for noisy or kinked merits).
+        With ``method="global"`` it is the local polish of every start.
 
         ``variables``: ``[{row, param, min?, max?, term?, layer?}]``, param one of curvature, thickness,
         conic, a4, a6, a8, tilt, decenter, zernike, qcon, poly, layer_nm, crystal_euler.
@@ -481,14 +487,18 @@ class Workspace:
         before = self.headline(name)
         operands = copy.deepcopy(operands or {"spot_weight": 1})
         self._fill_custom(name, operands)
+        if algorithm is not None:
+            options["algorithm"] = algorithm
         req = self.request(name, cmd=cmd, variables=variables, operands=operands, max_iter=max_iter, **options)
         req.pop("requirements", None)
         o = self.engine.call(req)
         warnings = ["custom operand %d (%s, path %r) gave no value: its command failed or the path matched nothing, so it only adds a "
                     "constant penalty. Try run_command with the same request and check the path." % (k + 1, c["cmd"].get("cmd"), c.get("path"))
                     for k, (c, v) in enumerate(zip(operands.get("custom") or [], (o.get("start") or {}).get("custom") or [])) if v is None]
+        warnings += [w for w in o.get("warnings") or [] if not w.startswith("custom operand")]
         out: Dict[str, Any] = {"design": name, "method": method, "merit_start": _num(o.get("merit_start")), "merit": _num(o.get("merit")),
                                "converged": o.get("converged"), "iterations": o.get("iterations"),
+                               "algorithm": o.get("algorithm"), "evaluations": o.get("evaluations"),
                                "variables": [{k: _num(v[k]) if isinstance(v[k], float) else v[k] for k in v} for v in o.get("variables", [])]}
         for k in ("start", "now"):
             if isinstance(o.get(k), dict):
@@ -530,8 +540,8 @@ class Workspace:
         return out
 
     def _fill_custom(self, name: str, operands: Dict[str, Any]) -> None:
-        """The engine runs a custom operand's command with only the trial prescription and ``wl``: give it the
-        design's beam, wavelengths and polarization too (fields the operand sets itself win)."""
+        """Give a custom operand's command the design's beam, wavelengths and polarization (fields the operand
+        sets itself win). The engine also passes the request's own, which are the same here."""
         d = self.get(name)
         for c in operands.get("custom") or []:
             if isinstance(c, dict) and isinstance(c.get("cmd"), dict):

@@ -113,9 +113,18 @@ Anything else becomes a **custom operand**: any metric or command output,
 e.g. distortion within ±0.8 %:
 `"custom":[{"cmd":{"cmd":"metrics"},"path":"metrics.distortion_pct","agg":"maxabs","op":"max","value":0.8,"weight":30}]`.
 `path` reads the command's own answer (check it once with `run_command`); `op`
-is `target`, `min` or `max`. The workspace gives the command the design's beam
-and wavelengths. If an operand yields nothing, `optimize` returns a warning,
+is `target`, `min` or `max`. The command gets the design's beam,
+wavelengths and polarization unless it sets its own. If an operand yields nothing, `optimize` returns a warning,
 because the operand then adds only a constant penalty.
+
+**Algorithm.** `algorithm` picks the local method: `"dls"` (damped least
+squares, the default and the safe choice), `"trust_region"` (dogleg: usually
+fewer evaluations, better with active bounds), or `"nelder_mead"` (no
+derivatives: for a handful of variables when the merit is noisy or kinked, e.g.
+custom operands on Monte Carlo results; slow beyond ~10 variables). If progress
+stalls close to the optimum, `options: {"jacobian": "central"}` gives more
+accurate derivatives at twice the cost. With `method:"global"`, `algorithm` is
+the polish of every start.
 
 Keep the lens buildable while optimising: bound glass thicknesses (`min`
 ≈ 1.5–2.5 mm), air gaps (`min` ≈ 1 mm) and the image distance (`min` = the
@@ -124,7 +133,11 @@ back clearance the mount needs, e.g. a C-mount's 17.5 mm flange distance).
 Signs of trouble, and what to do:
 
 * `merit` barely moved: you are in a local minimum. Try `method:"global"`
-  (`options: {"starts": 8, "seed": 1}`), or change the structure.
+  (`options: {"starts": 8, "seed": 1}`, or for few, bounded variables
+  `options: {"strategy": "differential_evolution", "seed": 1}`), or change the structure.
+* A variable sits at its bound and nothing else moves: try
+  `algorithm:"trust_region"`; damped least squares can stop at a bound that is
+  only a local minimum.
 * f drifted: raise the `efl` weight.
 * A thickness ran to its bound: the bound is active; decide whether to relax
   it or add an element.

@@ -92,6 +92,22 @@ def test_insert_and_delete_renumber_the_stop(ws):
     assert ws.get("s")["prescription"]["stop"] == stop
 
 
+def test_optimize_algorithms_are_passed_through(ws):
+    ws.new("a", kind="singlet", efl=100, fno=8)
+    V = [{"row": 0, "param": "curvature"}, {"row": 1, "param": "curvature"}]
+    for alg in ("dls", "trust_region", "nelder_mead"):
+        out = ws.optimize("a", V, {"spot_weight": 1, "efl": {"value": 100, "weight": 100}}, max_iter=5, algorithm=alg, apply=False)
+        assert out["algorithm"] == alg and out["evaluations"] > 0
+    out = ws.optimize("a", V, max_iter=3, method="global", apply=False, algorithm="trust_region",
+                      strategy="differential_evolution", population=6, generations=2, seed=1)
+    assert out["merit"] <= out["merit_start"]
+    with pytest.raises(Exception):
+        ws.optimize("a", V, algorithm="newton")
+    # an operand that yields nothing is reported once, by the workspace
+    out = ws.optimize("a", V, {"spot_weight": 1, "custom": [{"cmd": {"cmd": "first_order"}, "path": "nope", "value": 1}]}, max_iter=1, apply=False)
+    assert len(out["warnings"]) == 1
+
+
 def test_optimize_writes_the_result_back(ws):
     ws.new("o", kind="achromat", efl=100, fno=5, field_deg=1)
     ws.edit("o", [{"op": "set", "row": 2, "field": "thickness", "value": 90.0}])
