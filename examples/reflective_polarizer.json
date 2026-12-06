@@ -1,0 +1,315 @@
+{
+  "name": "Multilayer reflective polarizer (demo)",
+  "items": [
+    {
+      "Repeat": {
+        "times": 40,
+        "items": [
+          {
+            "Layer": {
+              "medium": {
+                "Biaxial": {
+                  "n": [
+                    {
+                      "Constant": {
+                        "n": 1.8,
+                        "k": 0.0
+                      }
+                    },
+                    {
+                      "Constant": {
+                        "n": 1.57,
+                        "k": 0.0
+                      }
+                    },
+                    {
+                      "Constant": {
+                        "n": 1.57,
+                        "k": 0.0
+                      }
+                    }
+                  ],
+                  "phi_deg": 0.0,
+                  "theta_deg": 0.0,
+                  "psi_deg": 0.0
+                }
+              },
+              "thickness": {
+                "Qwot": {
+                  "at_um": 0.45
+                }
+              },
+              "label": "birefringent"
+            }
+          },
+          {
+            "Layer": {
+              "medium": {
+                "Iso": {
+                  "Constant": {
+                    "n": 1.57,
+                    "k": 0.0
+                  }
+                }
+              },
+              "thickness": {
+                "Qwot": {
+                  "at_um": 0.45
+                }
+              },
+              "label": "isotropic"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "Repeat": {
+        "times": 40,
+        "items": [
+          {
+            "Layer": {
+              "medium": {
+                "Biaxial": {
+                  "n": [
+                    {
+                      "Constant": {
+                        "n": 1.8,
+                        "k": 0.0
+                      }
+                    },
+                    {
+                      "Constant": {
+                        "n": 1.57,
+                        "k": 0.0
+                      }
+                    },
+                    {
+                      "Constant": {
+                        "n": 1.57,
+                        "k": 0.0
+                      }
+                    }
+                  ],
+                  "phi_deg": 0.0,
+                  "theta_deg": 0.0,
+                  "psi_deg": 0.0
+                }
+              },
+              "thickness": {
+                "Qwot": {
+                  "at_um": 0.5
+                }
+              },
+              "label": "birefringent"
+            }
+          },
+          {
+            "Layer": {
+              "medium": {
+                "Iso": {
+                  "Constant": {
+                    "n": 1.57,
+                    "k": 0.0
+                  }
+                }
+              },
+              "thickness": {
+                "Qwot": {
+                  "at_um": 0.5
+                }
+              },
+              "label": "isotropic"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "Repeat": {
+        "times": 40,
+        "items": [
+          {
+            "Layer": {
+              "medium": {
+                "Biaxial": {
+                  "n": [
+                    {
+                      "Constant": {
+                        "n": 1.8,
+                        "k": 0.0
+                      }
+                    },
+                    {
+                      "Constant": {
+                        "n": 1.57,
+                        "k": 0.0
+                      }
+                    },
+                    {
+                      "Constant": {
+                        "n": 1.57,
+                        "k": 0.0
+                      }
+                    }
+                  ],
+                  "phi_deg": 0.0,
+                  "theta_deg": 0.0,
+                  "psi_deg": 0.0
+                }
+              },
+              "thickness": {
+                "Qwot": {
+                  "at_um": 0.55
+                }
+              },
+              "label": "birefringent"
+            }
+          },
+          {
+            "Layer": {
+              "medium": {
+                "Iso": {
+                  "Constant": {
+                    "n": 1.57,
+                    "k": 0.0
+                  }
+                }
+              },
+              "thickness": {
+                "Qwot": {
+                  "at_um": 0.55
+                }
+              },
+              "label": "isotropic"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "Repeat": {
+        "times": 40,
+        "items": [
+          {
+            "Layer": {
+              "medium": {
+                "Biaxial": {
+                  "n": [
+                    {
+                      "Constant": {
+                        "n": 1.8,
+                        "k": 0.0
+                      }
+                    },
+                    {
+                      "Constant": {
+                        "n": 1.57,
+                        "k": 0.0
+                      }
+                    },
+                    {
+                      "Constant": {
+                        "n": 1.57,
+                        "k": 0.0
+                      }
+                    }
+                  ],
+                  "phi_deg": 0.0,
+                  "theta_deg": 0.0,
+                  "psi_deg": 0.0
+                }
+              },
+              "thickness": {
+                "Qwot": {
+                  "at_um": 0.6
+                }
+              },
+              "label": "birefringent"
+            }
+          },
+          {
+            "Layer": {
+              "medium": {
+                "Iso": {
+                  "Constant": {
+                    "n": 1.57,
+                    "k": 0.0
+                  }
+                }
+              },
+              "thickness": {
+                "Qwot": {
+                  "at_um": 0.6
+                }
+              },
+              "label": "isotropic"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "Repeat": {
+        "times": 40,
+        "items": [
+          {
+            "Layer": {
+              "medium": {
+                "Biaxial": {
+                  "n": [
+                    {
+                      "Constant": {
+                        "n": 1.8,
+                        "k": 0.0
+                      }
+                    },
+                    {
+                      "Constant": {
+                        "n": 1.57,
+                        "k": 0.0
+                      }
+                    },
+                    {
+                      "Constant": {
+                        "n": 1.57,
+                        "k": 0.0
+                      }
+                    }
+                  ],
+                  "phi_deg": 0.0,
+                  "theta_deg": 0.0,
+                  "psi_deg": 0.0
+                }
+              },
+              "thickness": {
+                "Qwot": {
+                  "at_um": 0.66
+                }
+              },
+              "label": "birefringent"
+            }
+          },
+          {
+            "Layer": {
+              "medium": {
+                "Iso": {
+                  "Constant": {
+                    "n": 1.57,
+                    "k": 0.0
+                  }
+                }
+              },
+              "thickness": {
+                "Qwot": {
+                  "at_um": 0.66
+                }
+              },
+              "label": "isotropic"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

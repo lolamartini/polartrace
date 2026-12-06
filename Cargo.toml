@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+members = ["crates/pt-core", "crates/pt-cli", "crates/pt-api", "crates/pt-py"]
+# the Python module is built by maturin (see python/README.md)
+default-members = ["crates/pt-core", "crates/pt-cli", "crates/pt-api"]
+
+[workspace.package]
+version = "0.37.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4

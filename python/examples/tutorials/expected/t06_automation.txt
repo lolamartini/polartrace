@@ -1,0 +1,12 @@
+Engine  rust
+Batch   19 flints optimised; best five:
+          N-SF5      RMS  2.45 µm  EFL 100.000 mm
+          N-SF19     RMS  2.63 µm  EFL 100.000 mm
+          N-SF2      RMS  2.70 µm  EFL 100.000 mm
+          N-SF8      RMS  2.86 µm  EFL 100.001 mm
+          N-SF64     RMS  3.84 µm  EFL 100.001 mm
+Check   efl_mm           99.5 … 100.5    100.0003  margin +0.4997  pass
+Check   rms_spot_um      < 3               2.6688  margin +0.3312  pass
+Check   max_rms_spot_um  < 5               4.1430  margin +0.8570  pass
+Check   f_number         <= 5.1            5.0000  margin +0.1000  pass
+Report  wrote doublet_N-SF5.html

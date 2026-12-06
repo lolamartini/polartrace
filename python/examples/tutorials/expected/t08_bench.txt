@@ -1,0 +1,22 @@
+Step 1  QWP 100° -> HWP 20°        yield  17.8 %  RMS 2.48°  95 % within 4.47°
+        first-order estimate 2.49°
+        HWP axis        share 56.8 %  sensitivity 3.76°/deg
+        QWP axis        share 30.3 %  sensitivity 2.74°/deg
+        HWP retardance  share 11.5 %  sensitivity 0.84°/%
+        QWP retardance  share  1.5 %  sensitivity 0.31°/%
+Step 2  HWP axis σ 0.2°            yield  35.0 %  RMS 1.81°  95 % within 3.36°
+Step 3  re-align the HWP           yield  58.6 %  RMS 1.19°  95 % within 2.32°  largest correction 2.1°
+        other order: HWP @ 10.00° -> QWP @ 30.00°
+        HWP -> QWP as assembled    yield  17.1 %  RMS 2.54°  95 % within 4.55°
+        HWP -> QWP, QWP re-aligned yield  48.4 %  RMS 1.49°  95 % within 2.86°  largest correction 2.8°
+Step 4  film_tilt_scan.csv columns: Wavelength (nm) -> wavelength_nm, Tilt (deg) -> aoi_deg, M11 -> M11, …
+Step 5  physical 2 / 3, worst negativity 0.0095
+        matrix 1: physical     retardance  179.1°  diattenuation 0.003  depolarization index 1.000
+        matrix 2: NOT physical retardance    0.2°  diattenuation 0.001  depolarization index 1.036
+        matrix 3: physical     retardance    0.2°  diattenuation 0.653  depolarization index 0.999
+Step 6  R0_nm = 137.506 ± 0.025 nm, Rth_nm = 94.876 ± 0.133 nm, slow_axis_deg = 11.994 ± 0.004 deg
+        residual RMS 0.00135 over 375 elements
+        linear retardance 137.5 nm at normal incidence, 174.7 nm at 60°
+        without Rth: residual RMS 0.040 (29×), R0_nm = 698.6
+Step 7  retardance_deg = 101.971 ± 0.006 deg, axis_deg = 2.501 ± 0.002 deg
+        retardance at 633 nm 88.60°

@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build
+        run: cargo build --release --workspace
+
+      - name: Clippy
+        run: cargo clippy --release --workspace -- -D warnings
+
+      - name: Engine tests
+        run: cargo test --release --workspace
+
+      - name: Physics validation suite
+        run: ./target/release/pt validate
+
+      - name: Rust / JavaScript engine conformance
+        run: node web/conformance.mjs
+
+      - name: Python tests
+        run: |
+          cp target/release/lib_native.so python/polartrace/_native.abi3.so
+          pip install pytest numpy
+          cd python && python -m pytest -q
+
+      - name: Build the workbench
+        run: python3 web/build.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: polartrace-workbench
+          path: web/dist/index.html

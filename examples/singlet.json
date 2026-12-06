@@ -1,0 +1,192 @@
+{
+  "name": "AR-coated N-BK7 singlet",
+  "ambient": {
+    "Constant": {
+      "n": 1.0,
+      "k": 0.0
+    }
+  },
+  "surfaces": [
+    {
+      "name": "front",
+      "origin": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "shape": {
+        "Conic": {
+          "c": 0.019417475728155338,
+          "k": 0.0
+        }
+      },
+      "aperture": {
+        "Circular": {
+          "radius": 12.0
+        }
+      },
+      "mode": "Refract",
+      "material_after": {
+        "Catalog": {
+          "name": "N-BK7"
+        }
+      },
+      "coating": {
+        "name": "V-coat style 2-layer AR",
+        "items": [
+          {
+            "Layer": {
+              "medium": {
+                "Iso": {
+                  "Constant": {
+                    "n": 2.1,
+                    "k": 0.0
+                  }
+                }
+              },
+              "thickness": {
+                "Nm": 18.0
+              },
+              "label": "high index"
+            }
+          },
+          {
+            "Layer": {
+              "medium": {
+                "Iso": {
+                  "Catalog": {
+                    "name": "MgF2"
+                  }
+                }
+              },
+              "thickness": {
+                "Qwot": {
+                  "at_um": 0.6
+                }
+              },
+              "label": "MgF2"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "back",
+      "origin": [
+        0.0,
+        0.0,
+        4.0
+      ],
+      "rotation": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "shape": {
+        "Conic": {
+          "c": -0.019417475728155338,
+          "k": 0.0
+        }
+      },
+      "aperture": {
+        "Circular": {
+          "radius": 12.0
+        }
+      },
+      "mode": "Refract",
+      "material_after": {
+        "Constant": {
+          "n": 1.0,
+          "k": 0.0
+        }
+      },
+      "coating": {
+        "name": "V-coat style 2-layer AR",
+        "items": [
+          {
+            "Layer": {
+              "medium": {
+                "Iso": {
+                  "Constant": {
+                    "n": 2.1,
+                    "k": 0.0
+                  }
+                }
+              },
+              "thickness": {
+                "Nm": 18.0
+              },
+              "label": "high index"
+            }
+          },
+          {
+            "Layer": {
+              "medium": {
+                "Iso": {
+                  "Catalog": {
+                    "name": "MgF2"
+                  }
+                }
+              },
+              "thickness": {
+                "Qwot": {
+                  "at_um": 0.6
+                }
+              },
+              "label": "MgF2"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "image",
+      "origin": [
+        0.0,
+        0.0,
+        52.0
+      ],
+      "rotation": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "shape": "Plane",
+      "aperture": "None",
+      "mode": "Refract",
+      "material_after": {
+        "Constant": {
+          "n": 1.0,
+          "k": 0.0
+        }
+      },
+      "coating": {
+        "name": "uncoated",
+        "items": []
+      }
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+Step 1  f = 50.23 mm, RMS [11.5, 20.7, 22.2] µm, MTF50 at the edge T 0.01 / S 0.14
+Step 1  [info] f = 50.229 mm, f/4.02
+Step 1  [warn] RMS spot up to 9.2× the Airy radius (field 3)
+Step 1  [warn] Field curvature (Petzval): 0.1744 mm transverse, 60.5× the Airy radius
+Step 1  [warn] Astigmatism: 0.1033 mm transverse, 35.9× the Airy radius
+Step 2  shape: merit 355.9 -> 238.1, RMS [11.1, 17.0, 17.4] µm
+Step 2  glasses: row 1 N-LAK9, row 3 N-F2, row 5 N-LAK9, merit 238.1 -> 82.3
+Step 2  RMS [7.0, 9.4, 10.5] µm, distortion -0.64 %, track 55.7 mm
+Step 3  nominal 8.8 µm; Monte Carlo median 10.1, p90 11.5, p98 12.7 µm
+Step 3    row 4 decenter_x worse by 1.03 µm
+Step 3    row 4 decenter_y worse by 0.67 µm
+Step 3    row 1 decenter_y worse by 0.56 µm
+Step 4  budget 2.00 µm: cost 88 -> 44 units, Monte Carlo yield 18 %
+Step 4  budget 1.00 µm: cost 88 -> 88 units, Monte Carlo yield 41 %
+Step 4  budget 0.75 µm: cost 88 -> 117 units, Monte Carlo yield 53 %

@@ -1,0 +1,31 @@
+Step 2  QWP → HWP: 4 settings
+Step 2    QWP @ 100.00°, HWP @  20.00°: band error 6.5°
+Step 2    QWP @ 100.00°, HWP @ 110.00°: band error 10.3°
+Step 2    QWP @ 170.00°, HWP @ 100.00°: band error 11.8°
+Step 2    QWP @ 170.00°, HWP @  10.00°: band error 14.4°
+Step 3  QWP        axis sensitivity 2.00°/°, band error 9.0°, geometric phase 0.0°
+Step 3  LCVR@45°   axis sensitivity 2.00°/°, band error 9.0°, geometric phase 0.0°
+Step 3  QWP → HWP  axis sensitivity 2.00°/°, band error 9.3°, geometric phase 10.0° (1-parameter family)
+Step 3  HWP → QWP  axis sensitivity 4.47°/°, band error 1.2°, geometric phase -17.9° (1-parameter family)
+Step 3  HWP        not reachable (closest error 90°)
+Step 3  rotator    not reachable (closest error 90°)
+Step 3  LCVR@0°    not reachable (closest error 90°)
+Step 5  variable retarder @0° → variable retarder @45° not reachable
+Step 5  variable retarder @45° → variable retarder @0° 61.98°, 67.20°: band error 8.7°, retardance sensitivity 0.86°/%
+Step 5  variable retarder @45° → variable retarder @0° 298.02°, 247.20°: band error 34.4°, retardance sensitivity 3.69°/%
+Step 5  variable retarder @22.5° → variable retarder @67.5° 249.88°, 63.84°: band error 18.1°, retardance sensitivity 1.87°/%
+Step 6  target = linear 97.18° at 30.45° plus a rotation of -40.89°
+Step 6    QWP → HWP → QWP                QWP @ 75.45° → HWP @ 79.30° → QWP @ 34.55°
+Step 6    QWP → QWP → HWP                QWP @ 75.45° → QWP @ 124.04° → HWP @ 79.30°
+Step 6    LCVR@0° → LCVR@45° → LCVR@0°   LCVR@0° 114.00° → LCVR@45° 60.44° → LCVR@0° 355.29°
+Step 6    LCVR@45° → LCVR@0° → LCVR@45°  LCVR@45° 355.59° → LCVR@0° 111.62° → LCVR@45° 58.73°
+Step 6    retarder → rotator             97.18° at 30.45° → rotator 139.11°
+Step 6    retarder                       not reachable (closest error 51.3°)
+Step 6    HWP → HWP                      not reachable (closest error 97.2°)
+Step 7  1 half-wave plate at 0.00°: worst error 40.00°
+Step 7  3 half-wave plates at 29.71°, 150.29°, 29.71°: worst error 8.69°
+Step 7  5 half-wave plates at 0.38°, 128.06°, 22.73°, 23.83°, 128.78°: worst error 1.67°
+Step 7  7 half-wave plates at 3.56°, 80.20°, 16.00°, 154.52°, 122.88°, 26.58°, 28.89°: worst error 0.24°
+Step 7  QWP from 90/180/90 plates at 45.23°, 157.98°, 45.23°: worst error 11.7° (one plate 20.0°)
+Step 8  chief-ray retardance 156.36°; Q-H-Q at 45.00°, 84.09°, 45.00° cancels it; over the f/3 pupil RMS 7.0°, max 13.4° remain
+Step 9  Pancharatnam phase of H → D → R: -45.00°

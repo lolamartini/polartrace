@@ -1,0 +1,13 @@
+Step 1  4 rows, 3 wavelengths, fields [[0.0, 0.0], [0.0, 0.7], [0.0, 1.0]], aimed at the stop
+Step 1  warning: glass SF5-MELT7: not in the built-in catalog, modelled from n_d = 1.6727 and V_d = 32.25
+Step 2  row 1: Catalog {"Catalog": {"name": "N-BK7"}}
+Step 2  row 2: Cauchy {"Cauchy": {"a": 1.6410599910977743, "b": 0.01092304448274605, "c": 0.
+Step 2  database specs/SCHOTT-optical/N-SF5: nd 1.6727, Vd 32.25 (the file says 1.6727, 32.25)
+Step 3  as imported:   {'efl': 99.992, 'rms_um': [1.3, 2.25, 3.68], 'distortion_percent': -0.0006}
+Step 3  real N-SF5:    {'efl': 99.993, 'rms_um': [2.37, 2.11, 2.86], 'distortion_percent': -0.0006}
+Step 4  design RMS 2.45 µm, element f 100.0 mm, clear aperture 21.4 mm
+Step 4    ACH N-BK7/N-SF11 f100 D25.4    RMS 10.4 µm
+Step 4    PCX N-BK7 f100 D25.4           RMS 51.5 µm
+Step 4    BCX N-BK7 f100 D25.4           RMS 56.8 µm
+Step 5  wrote doublet.request.json; changed since import: [(2, 'material')]
+Step 5  read back: 4 rows

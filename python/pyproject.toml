@@ -1,0 +1,25 @@
+[build-system]
+requires = ["maturin>=1.5,<2"]
+build-backend = "maturin"
+
+[project]
+name = "polartrace"
+version = "0.37.0"
+description = "Python interface to the Polartrace polarization ray tracer (the Rust engine linked in-process, or the pt executable)"
+readme = "README.md"
+requires-python = ">=3.8"
+license = { text = "MIT OR Apache-2.0" }
+dependencies = []
+
+[project.optional-dependencies]
+numpy = ["numpy>=1.20"]
+test = ["pytest>=7", "numpy>=1.20"]
+
+[tool.maturin]
+# the native module polartrace._native comes from crates/pt-py; the rest is pure Python
+manifest-path = "../crates/pt-py/Cargo.toml"
+module-name = "polartrace._native"
+python-source = "."
+python-packages = ["polartrace"]
+features = []
+include = [{ path = "polartrace/bin/*", format = "wheel" }]

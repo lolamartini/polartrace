@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Assemble the single-file app: web/dist/index.html.
+
+Inlines engine.js, ui.js and the stored conformance cases into app.html.
+If web/pt_api.wasm exists (see README, "WebAssembly engine"), it is embedded
+and the app uses the Rust engine instead of the JavaScript port.
+"""
+import base64, pathlib, subprocess, shutil
+here = pathlib.Path(__file__).parent
+if shutil.which("node"):
+    for f in ("engine.js", "ui.js"):
+        subprocess.run(["node", "--check", str(here / f)], check=True)
+# function declarations in one scope silently shadow each other: refuse them
+import re, collections
+for f in ("engine.js", "ui.js"):
+    names = re.findall(r"^  (?:async )?function ([A-Za-z0-9_]+)", (here / f).read_text(), re.M)
+    dup = [n for n, c in collections.Counter(names).items() if c > 1]
+    assert not dup, f + ": function declared twice: " + ", ".join(dup)
+html = (here / "app.html").read_text()
+
+
+def riidb_json():
+    """The embedded refractiveindex.info database (data/riidb-*.bin, see tools/riidb_build.py) as base64."""
+    d = here.parent / "data"
+    ix, nm = d / "riidb-index.bin", d / "riidb-num.bin"
+    if not (ix.exists() and nm.exists()):
+        print("warning: data/riidb-*.bin missing: the build has no material database")
+        return "null"
+    import json
+    return json.dumps({"index": base64.b64encode(ix.read_bytes()).decode(), "num": base64.b64encode(nm.read_bytes()).decode()})
+
+
+def fonts_css():
+    """IBM Plex Sans (variable: weight and width; Latin and Greek) and IBM Plex Mono, inlined as @font-face (OFL, fonts/)."""
+    f = here / "fonts"
+    lat = "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD"
+    grk = "U+0370-0377,U+037A-037F,U+0384-038A,U+038C,U+038E-03A1,U+03A3-03FF"
+    faces = [
+        ("PT Plex Sans", "ibm-plex-sans-latin-standard-normal.woff2", "100 700", "85% 100%", lat),
+        ("PT Plex Sans", "ibm-plex-sans-greek-standard-normal.woff2", "100 700", "85% 100%", grk),
+        ("PT Plex Mono", "ibm-plex-mono-latin-400-normal.woff2", "400", None, lat),
+        ("PT Plex Mono", "ibm-plex-mono-latin-500-normal.woff2", "500 700", None, lat),
+    ]
+    out = []
+    for fam, fn, w, st, ur in faces:
+        p = f / fn
+        if not p.exists():
+            print("warning: font missing:", fn)
+            continue
+        b = base64.b64encode(p.read_bytes()).decode()
+        out.append("@font-face{font-family:'%s';src:url(data:font/woff2;base64,%s) format('woff2');font-weight:%s;%sfont-style:normal;font-display:swap;unicode-range:%s}" % (fam, b, w, ("font-stretch:%s;" % st) if st else "", ur))
+    return "\n".join(out)
+
+
+wasm = here / "pt_api.wasm"
+parts = {
+    "/*__FONTS__*/": fonts_css(),
+    "/*__ENGINE__*/": (here / "engine.js").read_text(),
+    "/*__UI__*/": (here / "ui.js").read_text(),
+    "/*__CASES__*/[]": (here / "conformance_cases.json").read_text(),
+    "/*__RIIDB__*/null": riidb_json(),
+    "/*__WASM__*/null": '"' + base64.b64encode(wasm.read_bytes()).decode() + '"' if wasm.exists() else "null",
+}
+for k, v in parts.items():
+    assert k in html, k
+    html = html.replace(k, v.replace("</script", "<\\/script"))
+(here / "dist").mkdir(exist_ok=True)
+(here / "dist" / "index.html").write_text(html)
+print("wrote", here / "dist" / "index.html", len(html) // 1024, "KiB", "(wasm embedded)" if wasm.exists() else "(JavaScript engine)")

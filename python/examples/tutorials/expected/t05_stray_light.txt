@@ -1,0 +1,8 @@
+Part A  coated: image 0.980, all ghosts 1.1e-04
+Part A    0T 1T 2R 1T 0R 1T 2T     6.2e-05   footprint RMS 61 mm
+Part A    0T 1R 0R 1T 2T           2.6e-05   footprint RMS 91 mm
+Part A    0T 1T 2R 1R 2T           1.1e-05   footprint RMS 35 mm
+Part A  uncoated: image 0.895, all ghosts 2.6e-03
+Part B  200000 rays: on the detector 0.9814 (direct 0.9763, ghost 1.05e-04, scattered 4.97e-03)
+Part B  veiling-glare ratio (ghost + scattered) / direct = 5.20e-03
+Part C  profile fit RMS 2.8e-05 mm; 91.2 % of the flux reaches the target plane, 90.6 % inside the disk; CV 5.3 %

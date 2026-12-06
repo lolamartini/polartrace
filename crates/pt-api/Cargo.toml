@@ -1,0 +1,15 @@
+[package]
+name = "pt-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "JSON-in / JSON-out API over pt-core; also the WebAssembly bridge for the browser UI"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rayon = "1"
+pt-core = { path = "../pt-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

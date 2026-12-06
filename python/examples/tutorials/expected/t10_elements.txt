@@ -1,0 +1,16 @@
+Edge margin 0.00 mm
+  L1   Ø 21.00 mm  CT 4.094  edge at the clear aperture 1.101  volume   910.6 mm³  mass 3.26 g  Checks OK
+  L2   Ø 15.00 mm  CT 1.000  edge at the clear aperture 2.814  volume   359.2 mm³  mass 1.30 g  Checks OK
+  L3   Ø 18.00 mm  CT 3.962  edge at the clear aperture 1.076  volume   648.5 mm³  mass 2.32 g  Checks OK
+  three lenses 6.88 g
+Edge margin 0.75 mm
+  L1   Ø 22.50 mm  CT 4.094  edge at the clear aperture 1.101  volume   967.1 mm³  mass 3.46 g  Checks OK
+  L2   Ø 16.50 mm  CT 1.000  edge at the clear aperture 2.814  volume   463.6 mm³  mass 1.67 g  Checks OK
+  L3   Ø 19.50 mm  CT 3.962  edge at the clear aperture 1.076  volume   696.1 mm³  mass 2.49 g  Checks OK
+  three lenses 7.63 g
+Step 5  wrote Cooke_triplet.step (13 kB)
+Step 5  wrote Cooke_triplet.stl (2346 kB)
+Step 5  wrote cooke_L1.svg
+Glass map: 1662 catalogue glasses
+  N-SK16  nd 1.6204 Vd 60.32: CDGM H-ZK9B, HIKARI SK16, HIKARI J-SK16, CDGM H-ZK9A
+  N-F2    nd 1.6201 Vd 36.43: HIKARI J-F2, CDGM H-F4, OHARA S-TIM2, HIKARI E-F2

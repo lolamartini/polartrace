@@ -1,0 +1,28 @@
+9.1     seeded 3 requirements from the current design
+        Specs 3/5
+        efl_mm                 118 … 120         118.7451  margin   +0.7451  pass
+        max_rms_spot_um        <= 40              92.9482  margin  -52.9482  FAIL
+        total_track_mm         <= 129            122.8626  margin   +6.1374  pass
+        rms_spot_refocused_um  <= 40              35.1177  margin   +4.8823  pass
+        strehl                 >= 0.8              0.0229  margin   -0.7771  FAIL
+9.2     image distance 114.3626 -> 115.6567 mm; best-focus shift 1.29 -> -0.000 mm; worst RMS spot 92.9 -> 35.1 µm; Specs 4/5
+        max_rms_spot_um           92.9482 ->    35.1177  (-62.2 %)
+        strehl                     0.0229 ->     0.1227  (+436.8 %)
+        wavefront_rms_waves        2.1854 ->     0.9743  (-55.4 %)
+        total_track_mm           122.8626 ->   124.1567  (+1.1 %)
+9.3     Aluminium        focus -1.31 µm/K, 57.9 µm over the range, depth of focus ±35.1 µm, athermal: no
+9.3     Titanium         focus -0.82 µm/K, 38.6 µm over the range, depth of focus ±35.1 µm, athermal: no
+9.3     Stainless steel  focus -1.10 µm/K, 49.8 µm over the range, depth of focus ±35.1 µm, athermal: no
+        mount stress 0.2 nm/cm per K on surface 1: peak retardance 1.35° at -20 °C, 0.365° at 10 °C, 0.684° at 40 °C
+9.4     Flint back ↔ Crown front   margin   0.0288×  focus 7.6 mm from surface 3 in air, waist 5.3 µm
+9.4     Cemented ↔ Crown front     margin    0.249×  focus 0.9 mm from surface 3 in air, waist 3.2 µm
+9.4     Flint back ↔ Cemented      margin 1.71e+04×  focus 0.0 mm from surface 2 in N-SF11, waist 921.9 µm  (inside glass)
+9.6     TN cell: Fréedericksz threshold 1.18 V; T(V) 0.999, 0.999, 0.177, 0.002, 0.000, 0.000
+        rotating-retarder polarimeter, 4 measurements: condition number 1.7321 (√3 = 1.7321) at 131.8°
+        calibration retardance1_deg  true  128.400  fitted  128.400 ± 0.040
+        calibration retardance2_deg  true  134.100  fitted  134.110 ± 0.041
+        calibration offset1_deg      true    1.300  fitted    1.294 ± 0.007
+        calibration offset2_deg      true   -0.700  fitted   -0.666 ± 0.033
+        calibration analyzer_deg     true    0.400  fitted    0.466 ± 0.062
+        N-BK7 grating, 200 nm period, fill 0.5: Δn 0.1043 at 587.6 nm; quarter-wave depth 1.408 µm, half-wave 2.816 µm
+9.7     wrote coated_doublet.html

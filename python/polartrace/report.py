@@ -1,0 +1,34 @@
+"""Printable HTML design reports."""
+from typing import Any, Dict, Optional, Sequence
+
+from .engine import Engine
+
+
+def report(engine: Engine, request: Dict[str, Any], path: Optional[str] = None, *, title: Optional[str] = None,
+           sections: Optional[Sequence[str]] = None, **fields: Any) -> str:
+    """Build a design report and return its HTML (also written to ``path`` if given).
+
+    ``request`` holds the usual trace fields (``prescription``, ``wl``,
+    ``wavelengths``, ``source``, ``polarization``), for instance a request
+    exported from the workbench (File → Export for Python/CLI) and read with
+    :func:`polartrace.load_request`. ``sections`` picks and orders the parts:
+    summary, layout, prescription, spots, mtf, aberrations, field, polarization,
+    tolerance, drawing. Other keyword arguments (``author``, ``date``,
+    ``notes``, ``mtf``, ``tolerance``, ``drawing``, ``material_names``) are
+    passed through. Sections that cannot be computed say why in the report.
+    """
+    req = {k: v for k, v in request.items() if k not in ("cmd", "format", "version", "design")}
+    req["cmd"] = "report"
+    if title is not None:
+        req["title"] = title
+    elif "title" not in req and request.get("design"):
+        req["title"] = request["design"]
+    if sections is not None:
+        req["sections"] = list(sections)
+    req.update(fields)
+    out = engine.call(req)
+    html = out["html"]
+    if path is not None:
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(html)
+    return html

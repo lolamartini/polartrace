@@ -1,0 +1,23 @@
+Step 1  f = 100.006 mm, RMS spot [3.7, 4.4, 5.6] µm
+Step 2  [info] f = 100.006 mm, f/4.94
+Step 2  [info] RMS spot up to 1.9× the Airy radius (field 3)
+Step 2  [info] Axial colour: 0.0169 mm transverse, 4.8× the Airy radius
+Step 2  [info] Coma: 0.0118 mm transverse, 3.3× the Airy radius
+Step 2  [warn] 2 uncoated surfaces reflect more than 1 %
+Step 3  row 1, pass 0: N-BK7 21.57, N-BAK4 33.31, N-K5 64.02, N-PK52A 73.17
+Step 3  row 2, pass 0: N-SF5 6.02, N-SF2 7.31, N-F2 21.57, N-SF11 93.31
+Step 3  row 1, pass 1: N-BK7 6.02, N-SK2 15.44, N-BAK4 17.73, N-K5 22.73
+Step 3  row 2, pass 1: N-SF2 7.31, N-F2 21.57, N-SF11 93.31, N-PK52A 223.35
+Step 3  merit 21.57 -> 6.02, field-average RMS 2.45 µm
+Step 4  RMS spot [2.49, 2.09, 2.73] µm, Airy radius 2.96 µm
+Step 4  MTF at 1° and 50 lp/mm: T 0.71, S 0.77
+Step 4  MTF at 1° and 100 lp/mm: T 0.45, S 0.55
+Step 4  worst two-bounce ghost (0T 1T 2R 1T 0R 1T 2T) carries 6.2e-05; all ghosts 1.1e-04
+Step 5  nominal 2.30 µm, RSS +0.56 µm
+Step 5    row 3 tilt_x     worse by 0.33 µm
+Step 5    row 3 tilt_y     worse by 0.26 µm
+Step 5    row 2 decenter_y worse by 0.19 µm
+Step 5    row 2 decenter_x worse by 0.17 µm
+Step 5  Monte Carlo: median 2.63, p90 3.23, max 4.18 µm
+Step 6  cost 23.0 -> 14.8 units, yield 53 %
+Step 7  wrote doublet.html

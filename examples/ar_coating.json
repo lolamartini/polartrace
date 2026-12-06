@@ -1,0 +1,38 @@
+{
+  "name": "V-coat style 2-layer AR",
+  "items": [
+    {
+      "Layer": {
+        "medium": {
+          "Iso": {
+            "Constant": {
+              "n": 2.1,
+              "k": 0.0
+            }
+          }
+        },
+        "thickness": {
+          "Nm": 18.0
+        },
+        "label": "high index"
+      }
+    },
+    {
+      "Layer": {
+        "medium": {
+          "Iso": {
+            "Catalog": {
+              "name": "MgF2"
+            }
+          }
+        },
+        "thickness": {
+          "Qwot": {
+            "at_um": 0.6
+          }
+        },
+        "label": "MgF2"
+      }
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+# Rust build output
+/target/
+
+# Built workbench (rebuild with: python3 web/build.py)
+/web/dist/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+/python/build/
+/python/dist/
+# native module copied in from target/ or built by maturin
+/python/polartrace/_native*.so
+/python/polartrace/_native*.pyd
+/python/polartrace/bin/
+
+# Generated reports and archives
+/report.html
+*.tar.gz
+
+# Node
+node_modules/
+
+# Editors and OS
+.DS_Store
+.vscode/
+.idea/
+*.swp

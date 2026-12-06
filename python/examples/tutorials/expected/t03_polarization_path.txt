@@ -1,0 +1,6 @@
+Step 1  retardance on reflection, 450-650 nm: -8.5…+16.2°
+Step 2  15 iterations: SiO2 91.7 nm over Ta2O5 21.7 nm
+Step 2  retardance was -3.5…+24.9° with 60 nm of Ta2O5, now -6.2…+5.1°; reflectance 0.966-0.974
+Step 3  RMS retardance over the beam 30.3° -> 0.32°; crossed-polarization leak 0.0681 -> 0.000040
+Step 3  overcoat: 104.7 nm (n 2.35) and 7.0 nm (n 1.46)
+Step 4  nominal 0.32°; Monte Carlo median 0.77°, p90 1.29°, max 1.46°
