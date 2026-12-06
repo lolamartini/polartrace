@@ -61,7 +61,7 @@ Tip: File → Units switches every length to inches if your shop works in them; 
 
 **Done when:** every element shows **Checks OK**, and the STL and drawing are with the mechanical engineer. Pin the 3D view to the **Board** if you want it next to the spot diagrams.
 
-Reference: [section 14.8 of the technical reference](../technical-reference.md#148-element-designer-elements-tab-034).
+Reference: [section 14.8 of the technical reference](../technical-reference.md#148-element-designer-elements-tab).
 
 ## Run this tutorial from Python
 

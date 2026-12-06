@@ -1,4 +1,4 @@
-# Polartrace 0.33: technical reference
+# Polartrace: technical reference
 
 Nov 21, 2026 · @Lola Martinez
 
@@ -315,7 +315,7 @@ The mean ⟨J⟩ = μI is the specular part that stays coherent at any distance;
 
 Poincaré trajectories follow one ray surface by surface. The state after each surface is the normalised Stokes vector of J\_cum Eᵢₙ in that surface's exit basis, with the geometric rotation removed as in 5.2.
 
-### 5.8 Polarization synthesis: solving for retarders (0.29)
+### 5.8 Polarization synthesis: solving for retarders
 
 The command `pol_synth` inverts the calculus above: it finds waveplate, variable-retarder (LCVR) and rotator settings that produce a wanted state or a wanted operator. A non-depolarizing, non-diattenuating element is a rotation R ∈ SO(3) of the normalised Stokes vector s. With this engine's conventions:
 
@@ -1073,7 +1073,7 @@ F_{\text{ghost}} = R_i R_j\,\Big(\frac{w_{\text{in}}}{w_{\min}}\Big)^2 F_{\text{
 
 Checks: GF-1 a plano-convex N-BK7 lens (rear R = 10 mm, 8 mm thick): the rear ↔ front ghost's waist 5.000 mm from the rear face, w₀ = 2.248 µm, against physical q with 1/q′ = 1/q − 2/R; GF-2 its peak fluence and damage margin for a 10 mJ pulse.
 
-### 14.8 Element designer (Elements tab, 0.34)
+### 14.8 Element designer (Elements tab)
 
 The Elements tab turns each optical element into a solid of revolution. An element is a lens (a row whose material differs from the ambient medium, together with the next row) or a mirror (a mirror row plus a substrate). Its closed half-profile (r, z) runs from the axis (or a bore) along the front surface to its clear aperture, outward over the face outside it (flat annulus, or the surface continued), through an optional mounting step and the front chamfer, down the edge cylinder, through the back chamfer and step, and back along the rear surface. For mirrors the substrate sits on the side away from the incoming light, found from the layout, with a flat or contoured back.
 

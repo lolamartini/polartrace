@@ -1,6 +1,6 @@
 # Tutorial 7: the polarization toolbox, start to finish
 
-Version 0.29 added a solver for the inverse problems of polarization design: *which* waveplates, variable retarders (LCVRs) and rotators, at *which* angles, give the state or the retarder you need. This tutorial uses every part of it on real problems.
+Polartrace has a solver for the inverse problems of polarization design: *which* waveplates, variable retarders (LCVRs) and rotators, at *which* angles, give the state or the retarder you need. This tutorial uses every part of it on real problems.
 
 | Task | What it answers | Where |
 | --- | --- | --- |

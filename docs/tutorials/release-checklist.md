@@ -1,6 +1,6 @@
 # Checklist: before releasing a design
 
-Run every row before a design leaves your hands. Rows 17–19 are new in 0.32; most rows can be set as requirements in the Specs tab so they are checked continuously.
+Run every row before a design leaves your hands. Most rows can be set as requirements in the Specs tab so they are checked continuously.
 
 | # | Check | Where | Pass when |
 | --- | --- | --- | --- |

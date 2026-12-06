@@ -1,7 +1,7 @@
 # polartrace (Python)
 
-A Python interface to the Polartrace polarization ray tracer. Since 0.24 the
-Rust engine is linked into Python (`polartrace._native`, built with pyo3 from
+A Python interface to the Polartrace polarization ray tracer. The Rust
+engine is linked into Python (`polartrace._native`, built with pyo3 from
 `crates/pt-py`), so requests go straight to the engine with no process and the
 GIL released while it runs; without the native module the package starts the
 `pt api` executable once and exchanges one JSON line per request. Either way
@@ -43,32 +43,32 @@ with pt.Engine() as eng:
         {"cmd": "first_order", "prescription": lens, "wl": w} for w in (0.4861, 0.5876, 0.6563))]
 ```
 
-* New in 0.28: materials `{"RiiDb": {"page": "main/SiO2/Malitson"}}` from the
+* Materials `{"RiiDb": {"page": "main/SiO2/Malitson"}}` from the
   embedded refractiveindex.info database (`eng.rii_catalog(query=...)`,
   `eng.rii_page(page=...)`), `eng.design_start(kind="achromat", efl=100, fno=5)`
   and `eng.design_review(...)`; every request accepts `parallel="auto"|"on"|"off"`
   and `threads=n` (CPU threads in the native engine; results are identical in
   every mode).
-* New in 0.27: `eng.pulse(...)` (GDD, TOD, pulse-front delay, focal pulse),
+* `eng.pulse(...)` (GDD, TOD, pulse-front delay, focal pulse),
   `eng.partial_coherence(...)`, `eng.sensor(...)` (noise and polarization
   camera), `eng.fit_deformation(...)` and `eng.stop_analysis(...)`,
   `eng.tolerance_cost(...)`, `eng.stock_catalog()` and `eng.stock_match(...)`;
   the validation suite gains robustness and literature (classics) groups.
-* New in 0.26: `eng.colour(...)` and `eng.coating_colour(...)` (CIE colour of
+* `eng.colour(...)` and `eng.coating_colour(...)` (CIE colour of
   spectra and coatings), `eng.eye_rows(...)` and `eng.eyebox(...)` (Navarro
   schematic eye and eye-box analysis), `eng.parse_ies(...)` /
   `eng.parse_ldt(...)` / `eng.parse_rays(...)` with `luminaire` and `rays`
   sources in `nsc_trace`, a `phase` profile on gratings (diffractive lenses,
   metasurfaces) and `eng.illum_design(...)` (freeform lens or reflector for a
   target irradiance).
-* New in 0.25: `pt.report(eng, request, "report.html")` (printable HTML design
+* `pt.report(eng, request, "report.html")` (printable HTML design
   report), `eng.nsc_trace(...)` (non-sequential Monte Carlo with sources and
   detectors), `eng.pop(...)` (physical optics propagation),
   `eng.coating_field(...)` (standing-wave E-field and laser damage),
   `environment` in `coating_scan`, and custom operands in
   `operands={"custom": [...]}` for `optimize`; see
   `examples/stray_light_and_report.py`.
-* New in 0.24: `eng.gaussian_beam(...)`, `eng.fiber_coupling(...)`,
+* `eng.gaussian_beam(...)`, `eng.fiber_coupling(...)`,
   `eng.global_optimize(...)`, `eng.drawing(...)` (SVG in `["svg"]`) and
   `eng.cad_export(format="step" | "stl", ...)` (file text in `["text"]`); see
   `examples/fibre_and_cad.py`.

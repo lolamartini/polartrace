@@ -34,7 +34,7 @@ The Optimize tab can target polarization alongside the spot:
 - `diattenuation`;
 - `leak`: the fraction of light in the crossed polarization after the ideal non-polarizing transport;
 - `transmission_min`;
-- `state_error` (0.32): the angle on the Poincaré sphere between each ray's output state and a target state.
+- `state_error`: the angle on the Poincaré sphere between each ray's output state and a target state.
 
 Layer thicknesses can be variables (`layer_nm`, tied across several mirrors with `tied`), so the coatings and the lens shape are optimised in one run. The example *Fold mirror: tune the overcoat to cancel retardance* (Examples menu) shows this: about 30° of retardance falls to 0.3° RMS over the beam.
 
