@@ -118,3 +118,22 @@ available as `pt api` on the command line). Two interchangeable back ends:
 ## Website
 
 `site/` holds the polartrace.studio website; see [site/README.md](site/README.md).
+
+## License
+
+Copyright (c) 2026 Lola Rosa Martinez.
+
+Polartrace is licensed under either of
+
+* the Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE)), or
+* the MIT license ([LICENSE-MIT](LICENSE-MIT)),
+
+at your option. Both allow commercial and research use, modification and redistribution.
+
+Unless you explicitly state otherwise, any contribution you intentionally submit for inclusion in
+this work, as defined in the Apache-2.0 license, is dual licensed as above, without any additional
+terms or conditions.
+
+Bundled third-party material keeps its own license: the embedded refractiveindex.info material
+database is CC0 1.0 (public domain), and the IBM Plex fonts in `web/fonts/` are under the SIL Open
+Font License 1.1 ([web/fonts/OFL-IBM-Plex.txt](web/fonts/OFL-IBM-Plex.txt)).
