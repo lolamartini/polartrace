@@ -208,8 +208,7 @@ class Workspace:
                requirements: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
         """A design from a prescription you give (materials may use shorthand, see :func:`material`)."""
         p = copy.deepcopy(prescription)
-        if "ambient" in p:
-            p["ambient"] = material(p["ambient"])
+        p["ambient"] = material(p.get("ambient", "AIR"))
         for r in p.get("rows", []):
             if "material" in r:
                 r["material"] = material(r["material"])
@@ -480,9 +479,14 @@ class Workspace:
             raise WorkspaceError("give at least one variable, e.g. {\"row\": 0, \"param\": \"curvature\"}")
         cmd = "optimize" if method == "local" else "global_optimize"
         before = self.headline(name)
-        req = self.request(name, cmd=cmd, variables=variables, operands=operands or {"spot_weight": 1}, max_iter=max_iter, **options)
+        operands = copy.deepcopy(operands or {"spot_weight": 1})
+        self._fill_custom(name, operands)
+        req = self.request(name, cmd=cmd, variables=variables, operands=operands, max_iter=max_iter, **options)
         req.pop("requirements", None)
         o = self.engine.call(req)
+        warnings = ["custom operand %d (%s, path %r) gave no value: its command failed or the path matched nothing, so it only adds a "
+                    "constant penalty. Try run_command with the same request and check the path." % (k + 1, c["cmd"].get("cmd"), c.get("path"))
+                    for k, (c, v) in enumerate(zip(operands.get("custom") or [], (o.get("start") or {}).get("custom") or [])) if v is None]
         out: Dict[str, Any] = {"design": name, "method": method, "merit_start": _num(o.get("merit_start")), "merit": _num(o.get("merit")),
                                "converged": o.get("converged"), "iterations": o.get("iterations"),
                                "variables": [{k: _num(v[k]) if isinstance(v[k], float) else v[k] for k in v} for v in o.get("variables", [])]}
@@ -491,6 +495,8 @@ class Workspace:
                 out["operands_" + k] = {key: _num(val, 5) for key, val in o[k].items() if val not in (None, [])}
         if o.get("glass"):
             out["glass"] = compact(o["glass"])
+        if warnings:
+            out["warnings"] = warnings
         if not apply:
             out["applied"] = False
             out["note"] = "apply=false: the design is unchanged"
@@ -522,6 +528,16 @@ class Workspace:
             out["glass_applied"] = glass_note
         out["before"], out["after"] = before, r["now"]
         return out
+
+    def _fill_custom(self, name: str, operands: Dict[str, Any]) -> None:
+        """The engine runs a custom operand's command with only the trial prescription and ``wl``: give it the
+        design's beam, wavelengths and polarization too (fields the operand sets itself win)."""
+        d = self.get(name)
+        for c in operands.get("custom") or []:
+            if isinstance(c, dict) and isinstance(c.get("cmd"), dict):
+                for k in ("source", "wavelengths", "polarization"):
+                    if d.get(k) is not None and k not in c["cmd"]:
+                        c["cmd"][k] = copy.deepcopy(d[k])
 
     def tolerance(self, name: str, tolerances: Optional[Dict[str, Any]] = None, monte_carlo: Optional[Dict[str, Any]] = None,
                   top: int = 8, **options: Any) -> Dict[str, Any]:

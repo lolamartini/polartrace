@@ -191,3 +191,22 @@ def test_server_over_stdio(tmp_path):
     assert replies[0]["result"]["serverInfo"]["name"] == "polartrace"
     assert len(replies[1]["result"]["tools"]) == len(TOOLS)
     assert "Gotchas" in replies[2]["result"]["content"][0]["text"]
+
+
+def test_custom_operands_get_the_design_beam(ws):
+    ws.new("c", kind="triplet", efl=50, fno=3.5, field_deg=14)
+    V = [{"row": i, "param": "curvature"} for i in range(6)]
+    dist = {"cmd": {"cmd": "metrics"}, "path": "metrics.distortion_pct", "agg": "maxabs", "op": "max", "value": 0.8, "weight": 30}
+    out = ws.optimize("c", V, {"spot_weight": 1, "efl": {"value": 50, "weight": 2000}, "custom": [dist]}, max_iter=30, apply=False)
+    assert "warnings" not in out and out["operands_start"]["custom"][0] > 1.0
+    assert out["operands_now"]["custom"][0] < out["operands_start"]["custom"][0]
+    bad = ws.optimize("c", V[:1], {"custom": [{"cmd": {"cmd": "metrics"}, "path": "no.such", "value": 0, "weight": 1}]}, max_iter=1, apply=False)
+    assert "gave no value" in bad["warnings"][0]
+
+
+def test_create_design_defaults(ws):
+    out = ws.create("cd", {"rows": [{"radius": 51.5, "thickness": 5, "material": "N-BK7", "semi_diameter": 10},
+                                   {"radius": None, "thickness": 95, "material": "air", "semi_diameter": 10},
+                                   {"radius": None, "thickness": 0, "material": "AIR"}]})
+    assert ws.get("cd")["prescription"]["ambient"] == {"Catalog": {"name": "AIR"}}
+    assert 95 < out["now"]["efl_mm"] < 105

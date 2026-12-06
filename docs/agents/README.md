@@ -110,6 +110,25 @@ step answers in 200–2,500 characters. A full job runs in seconds: start, optim
 search, AR coating, polarization check, 100-trial Monte Carlo, MTF, ghosts,
 save and report together took 5.5 s.
 
+## Field test
+
+A fresh Claude Code agent was given only these tools: no shell, no repository and no skill. Its brief: "a
+50 mm f/3.5 machine-vision lens, ±14°, F/d/C, worst-field RMS spot < 12 µm, distortion within ±1 %,
+track < 70 mm, spherical surfaces and catalog glasses; tolerance it, save it, write a report".
+It read the playbook, started from a Cooke triplet, and tried changing the stop position,
+higher-index glasses (N-LAK9 / N-SF5) and a fourth element. It ended with a triplet plus
+field flattener that meets all seven requirements (7.0 µm worst field, −0.48 % distortion,
+56.7 mm track). It holds 10.7 µm at the Monte Carlo p90 and is saved with its report.
+That took 74 tool calls in 8 minutes. It reported the thin tolerance margin and the
+missing AR coatings without being asked.
+
+The run showed where the tools were awkward:
+* custom operands got no beam, so a distortion operand silently did nothing;
+* `create_design` required `ambient`;
+* the playbook did not mention the edge-thickness check or that the tolerance criterion averages fields.
+
+These are fixed and tested (`test_custom_operands_get_the_design_beam`, `test_create_design_defaults`).
+
 ## From Python
 
 ```python

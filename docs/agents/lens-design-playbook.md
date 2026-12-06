@@ -109,6 +109,18 @@ units (µm for spot, mm for lengths), so weight ≈ (spot µm you accept) / (err
 you accept). To hold f within 1 µm against a 5 µm spot: `"efl":{"value":100,"weight":5000}`.
 Limit the length with `"track_max":{"value":120,"weight":10}`.
 
+Anything else becomes a **custom operand**: any metric or command output,
+e.g. distortion within ±0.8 %:
+`"custom":[{"cmd":{"cmd":"metrics"},"path":"metrics.distortion_pct","agg":"maxabs","op":"max","value":0.8,"weight":30}]`.
+`path` reads the command's own answer (check it once with `run_command`); `op`
+is `target`, `min` or `max`. The workspace gives the command the design's beam
+and wavelengths. If an operand yields nothing, `optimize` returns a warning,
+because the operand then adds only a constant penalty.
+
+Keep the lens buildable while optimising: bound glass thicknesses (`min`
+≈ 1.5–2.5 mm), air gaps (`min` ≈ 1 mm) and the image distance (`min` = the
+back clearance the mount needs, e.g. a C-mount's 17.5 mm flange distance).
+
 Signs of trouble, and what to do:
 
 * `merit` barely moved: you are in a local minimum. Try `method:"global"`
@@ -136,6 +148,11 @@ original using `compare_designs`, and keep the better one.
 `{op:"set", row:i, field:"coating", value:{"name":"MgF2 AR","items":[{"Layer":{"medium":{"Iso":{"Catalog":{"name":"MGF2"}}},"thickness":{"Qwot":{"at_um":0.55}}}}]}}`.
 Multilayers are designed with `run_command` `coating_optimize` (help('optimization')).
 
+**Is it buildable?** `run_command` `drawing` lists every element's centre and
+edge thickness and its diameter. Edge thickness under ~1 mm (positive lenses)
+or a centre thickness under ~1 mm (negative lenses) needs a fix: bound that
+thickness and re-optimise.
+
 ## 5. Polarization
 
 Use this when the brief mentions polarization, a polarizer, a laser, a
@@ -157,7 +174,9 @@ display, a fold mirror, metal coatings or high angles of incidence:
 and `monte_carlo: {"trials":200,"seed":1}`. Focus is the compensator by default.
 
 Read `worst` (the tolerances that matter), `rss_rise` and the Monte Carlo
-`p90`. A design whose p90 breaks the spec is not done: tighten only the
+`p90`. The default criterion `rms_spot_um` is the RMS spot **averaged over
+the fields**. Against a worst-field requirement, scale it by the nominal
+ratio `max_rms_spot_um / rms_spot_um` and say so. A design whose p90 breaks the spec is not done: tighten only the
 tolerances at the top of `worst` (`options: {"per_row":[{"row":r,"kind":k,"tol":t}]}`),
 or desensitise the design (lower incidence angles on the sensitive surfaces,
 or split their power). `run_command` `tolerance_cost` allocates tolerances
