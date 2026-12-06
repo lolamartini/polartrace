@@ -62,7 +62,7 @@ with pt.Engine() as eng:
 
 ## Parallel runs
 
-- **One request:** every request accepts `parallel: "auto" | "on" | "off"` and `threads`. Auto mode decides loop by loop from a timed first item (technical reference §15.2). The response's `parallel` block records what it decided.
+- **One request:** every request accepts `parallel: "auto" | "on" | "off"` and `threads`. Auto mode decides loop by loop from a timed first item ([technical reference §15.2](../technical-reference.md#152-the-parallel-module-and-the-auto-rule)). The response's `parallel` block records what it decided.
   - Example: the Tutorial 2 focus-only Monte Carlo ran 1 382 items in parallel and 97 353 serially, against a predicted 508 ms serial and 256 ms parallel on 2 threads.
 - **Many requests:** use `call_many`, or Python's own process pool, with one `Engine` per process.
 - **Reproducibility:** results do not depend on any of these choices. Per-item random streams make a parallel Monte Carlo bit-identical to a serial one (PAR-1/2).

@@ -120,7 +120,7 @@ The RSS estimate is +0.56 µm. The Monte Carlo gives median 2.63, p90 3.23, p98 
 
 The insensitive items are opened up to pay for this. The verification Monte Carlo puts 53 % of builds within 2.80 µm.
 
-If you need a higher yield, lower the budget and re-run; always judge by the Monte Carlo yield, not the RSS (technical reference, section 14).
+If you need a higher yield, lower the budget and re-run; always judge by the Monte Carlo yield, not the RSS ([technical reference, section 14](../technical-reference.md#14-tolerancing)).
 
 ## Step 7: document
 

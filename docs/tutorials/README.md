@@ -2,7 +2,7 @@
 
 Nov 22, 2026 · @Lola Martinez
 
-Nine step-by-step workflows, one per tab, from a specification to a released design. Each names the exact controls in the app and the engine request behind them, with the numbers this build produces. The formulas and assumptions behind every step are in the [technical reference](https://claude.ai/artifact/2PtSxdx8jocoub2iVKj8Vc).
+Nine step-by-step workflows, one per tab, from a specification to a released design. Each names the exact controls in the app and the engine request behind them, with the numbers this build produces. The formulas and assumptions behind every step are in the [technical reference](../technical-reference.md).
 
 ## The tutorials
 

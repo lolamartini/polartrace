@@ -2,7 +2,7 @@
 
 Nov 21, 2026 · @Lola Martinez
 
-> **Looking for step-by-step workflows?** The nine tutorials and the release checklist now have their own document, one tab per tutorial: [Polartrace workflow tutorials](https://claude.ai/artifact/B9xyUaDhRDwgwv65LPEXb2). This document is the reference behind them: every algorithm, formula and assumption.
+> **Looking for step-by-step workflows?** The nine tutorials and the release checklist now have their own document, one tab per tutorial: [Polartrace workflow tutorials](tutorials/README.md). This document is the reference behind them: every algorithm, formula and assumption.
 
 Polartrace traces rays with full polarization (3×3 polarization ray-tracing matrices) through lenses, mirrors, thin films, crystals and gratings. Two engines (Rust and a line-for-line JavaScript port) implement every algorithm below and are checked against each other. This tab states every model, formula and assumption; the second tab (Workflow tutorials) shows how an optical engineer uses them.
 

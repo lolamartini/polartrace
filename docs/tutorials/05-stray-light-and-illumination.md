@@ -31,7 +31,7 @@ The Monte Carlo tracer (`nsc_trace`) walks rays from real sources through the wh
 - mechanical rows marked `nonsequential` (barrels, baffles, prism side faces);
 - surfaces with a `scatter` model: Lambertian for a painted barrel, Gaussian for a ground face, Harvey (slope s, roll-off l) for a polished but dusty optic, with TIS the scattered fraction.
 
-Detectors separate direct, ghost and scattered light, so a single run gives the veiling-glare ratio. Use more rays until the bins you care about have at least about 100 hits; the noise falls as 1/√n (technical reference §11.1).
+Detectors separate direct, ghost and scattered light, so a single run gives the veiling-glare ratio. Use more rays until the bins you care about have at least about 100 hits; the noise falls as 1/√n ([technical reference §11.1](../technical-reference.md#111-scene-and-ray-splitting)).
 
 ```python
 r = eng.nsc_trace(prescription=p, wl=0.55, seed=7,
@@ -52,7 +52,7 @@ il = eng.illum_design(kind="lens", material=pt.catalog("N-BK7"), max_angle_deg=3
         steps=400, terms=6, verify_rays=20000, seed=3)
 ```
 
-The energy mapping and RK4 integration (technical reference §11.5) give the outer profile. Fitted as a paraboloid plus six even aspheric terms, it has an RMS fit error of 2.8 × 10⁻⁵ mm, so the lens is an ordinary row and can be toleranced like any other.
+The energy mapping and RK4 integration ([technical reference §11.5](../technical-reference.md#115-inverse-illumination-design)) give the outer profile. Fitted as a paraboloid plus six even aspheric terms, it has an RMS fit error of 2.8 × 10⁻⁵ mm, so the lens is an ordinary row and can be toleranced like any other.
 
 The 20 000-ray Monte Carlo verification finds:
 

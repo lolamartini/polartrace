@@ -5810,7 +5810,7 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
     document.body.append(ov);
     setTimeout(() => { if (ov.contains(document.activeElement)) return; const f = focusables(); const first = f.find((x) => !/^(Close)$/.test(x.textContent.trim())) || f[0]; if (first) first.focus(); }, 0);
   }
-  const DOC_TUTORIALS = 'https://claude.ai/artifact/B9xyUaDhRDwgwv65LPEXb2', DOC_REFERENCE = 'https://claude.ai/artifact/2PtSxdx8jocoub2iVKj8Vc';
+  const DOC_TUTORIALS = 'https://github.com/lolamartini/polartrace/blob/main/docs/tutorials/README.md', DOC_REFERENCE = 'https://github.com/lolamartini/polartrace/blob/main/docs/technical-reference.md';
   function showHelp() {
     const li = (b, t) => h('li', null, h('b', null, b), ' ', t);
     showDialog('Getting started with Polartrace', [

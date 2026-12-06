@@ -6,7 +6,7 @@
 
 **App:** Coatings → build the stack "SiO₂ 100 nm / Ag 200 nm" on N-BK7. Take the materials from Materials → database: `main/SiO2/Malitson`, `main/Ag/Johnson` and `main/Ta2O5/Bright-amorphous`. Then scan the wavelength from 450 to 650 nm at 45°.
 
-In the full system, Polarization → Pupil maps shows the retardance and diattenuation across the pupil (geometric rotation removed, technical reference §5.3). Polarization → Across the field shows how they change with field. The Jones pupil and Pauli–Zernike fit (Analysis) separate the uniform part (c₁, c₂) from the field-dependent tilt and astigmatism terms.
+In the full system, Polarization → Pupil maps shows the retardance and diattenuation across the pupil (geometric rotation removed, [technical reference §5.3](../technical-reference.md#53-diattenuation-retardance-and-transmission-of-a-jones-matrix)). Polarization → Across the field shows how they change with field. The Jones pupil and Pauli–Zernike fit (Analysis) separate the uniform part (c₁, c₂) from the field-dependent tilt and astigmatism terms.
 
 ## Step 2: design the protective layers for zero retardance
 
