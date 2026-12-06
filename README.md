@@ -6,8 +6,12 @@ polarization ray tracing (PRT) matrix, Jones and Mueller matrices and their
 cumulative products.
 
 It comes with a browser workbench (`web/`, built to one offline HTML file), a command-line tool, a Python
-package (`python/`) and a physics validation suite. **AI agents:** read `docs/agent-spec.md`, a compact
-reference to the request format and every command.
+package (`python/`) and a physics validation suite.
+
+**AI agents** can drive the engine through an MCP server (`python -m polartrace.mcp`): give an agent a
+lens-design brief and it designs, optimises, tolerances and reports, with no need to read this
+repository. Set-up and tools: [docs/agents/README.md](docs/agents/README.md). Agents working *on* the
+code: [AGENTS.md](AGENTS.md).
 
 ## Quick start
 
@@ -114,6 +118,7 @@ available as `pt api` on the command line). Two interchangeable back ends:
 * [Workflow tutorials](docs/tutorials/README.md): ten step-by-step jobs, from a specification to a released design, and the release checklist.
 * [Technical reference](docs/technical-reference.md): every algorithm and assumption, with formulas, validation cases and references.
 * [Agent spec](docs/agent-spec.md): the request format and every command, compactly.
+* [Polartrace for AI agents](docs/agents/README.md): the MCP server, the Python workspace and the [lens-design playbook](docs/agents/lens-design-playbook.md).
 * [Python package](python/README.md).
 
 ## Website

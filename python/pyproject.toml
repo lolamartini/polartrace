@@ -11,6 +11,9 @@ requires-python = ">=3.8"
 license = { text = "MIT OR Apache-2.0" }
 dependencies = []
 
+[project.scripts]
+polartrace-mcp = "polartrace.agent.mcp_server:main"
+
 [project.optional-dependencies]
 numpy = ["numpy>=1.20"]
 test = ["pytest>=7", "numpy>=1.20"]
@@ -22,4 +25,4 @@ module-name = "polartrace._native"
 python-source = "."
 python-packages = ["polartrace"]
 features = []
-include = [{ path = "polartrace/bin/*", format = "wheel" }]
+include = [{ path = "polartrace/bin/*", format = "wheel" }, { path = "polartrace/agent/docs/*.md", format = "sdist" }, { path = "polartrace/agent/docs/*.md", format = "wheel" }]

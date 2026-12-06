@@ -4,6 +4,7 @@ Polarization ray tracer + lens design. One JSON-in/JSON-out API, identical in Ru
 Units: lengths mm, wavelengths µm, angles deg, coating thickness nm. z = optical axis, light +z.
 
 ## Call
+- Agent tools (no code needed): MCP server `python -m polartrace.mcp --root <dir>` (named designs, checked edits with undo, optimiser results applied, compact answers; set-up in docs/agents/README.md). Same from Python: `from polartrace.agent import Workspace`.
 - Python: `import polartrace as pt`; `with pt.Engine() as eng:` (`backend="auto"|"native"|"process"`).
   `eng.call(req)`, `eng.call_many([req,…])`, `eng.<cmd>(**fields)`; when a field is named `from`, pass a dict: `eng.pol_synth({...})`.
   Error → `pt.PolartraceError`. Helpers below. Setup: `cargo build --release; pip install ./python`.

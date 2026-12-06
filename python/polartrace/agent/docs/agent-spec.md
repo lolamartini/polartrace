@@ -1,0 +1,153 @@
+# Polartrace agent spec
+
+Polarization ray tracer + lens design. One JSON-in/JSON-out API, identical in Rust and JS engines.
+Units: lengths mm, wavelengths µm, angles deg, coating thickness nm. z = optical axis, light +z.
+
+## Call
+- Agent tools (no code needed): MCP server `python -m polartrace.mcp --root <dir>` (named designs, checked edits with undo, optimiser results applied, compact answers; set-up in docs/agents/README.md). Same from Python: `from polartrace.agent import Workspace`.
+- Python: `import polartrace as pt`; `with pt.Engine() as eng:` (`backend="auto"|"native"|"process"`).
+  `eng.call(req)`, `eng.call_many([req,…])`, `eng.<cmd>(**fields)`; when a field is named `from`, pass a dict: `eng.pol_synth({...})`.
+  Error → `pt.PolartraceError`. Helpers below. Setup: `cargo build --release; pip install ./python`.
+- CLI: `pt api` — one request per stdin line → one response line. `pt report req.json --out r.html`. `pt validate`.
+- JS: `require('web/engine.js').call(req)`.
+- Request = `{"cmd": "<name>", ...fields}`. Response = object, or `{"error": str}` (`"internal": true` = engine bug).
+- Any request: `parallel: "auto"|"on"|"off"`, `threads`.
+
+## Files (what to hand a human)
+- Workbench (app) opens: `.ptdesign.json` (its own save; it also carries the engine request under `request`), a request `.json` (one JSON object with `prescription`; File → Export writes `{"format":"polartrace-request",…}`), `.jsonl` (uses the first line with a `prescription`), `.zmx`. A bare P loads with a default on-axis beam at 587.6 nm, so never deliver P alone: wrap it in a request with `source` and `wavelengths`. It never runs analysis lines; it only loads the design.
+- Deliver a design as `<name>.request.json`: ONE object `{"format":"polartrace-request","cmd":"metrics","prescription":P,"wl","wavelengths","source","polarization"}`, pretty-printed. Put command batches in a separate `<name>.requests.jsonl` (for `pt api < f`; one compact object per line, no blank lines, no trailing commas, no comments, no NaN/Infinity). Never name JSONL `.json`.
+- Reading files back: `pt.load_request(path)` (= `pt.load_design`) takes a `.ptdesign.json`, a request `.json`, a `.jsonl` (first line with a prescription) or a bare P (default beam, with a warning) → request dict. `pt report` takes a request or a `.ptdesign.json`.
+- Results for humans: `pt report <name>.request.json --out <name>.html` (or `pt.report`). Optimizer/tolerance outputs don't change P: write the updated P into a new request file.
+- The app keeps coatings, apertures, polarization (linear/circular), ambient. It drops gratings, crystals, stress, scatter, depolarizers, deformations, meshes, `global` placement and `kind:"list"` sources (it tells the user); keep those in Python/CLI.
+
+## Common fields (optical commands)
+`prescription` (P), `wl` (primary µm), `wavelengths` [µm] (default [wl]), `source` (S), `polarization` (J, optional).
+
+### P: prescription
+`{"name":str, "ambient":M, "rows":[R...], "stop":int|null}`. Rows in order; last row = image plane (radius null, thickness 0).
+`stop` = 0-based row index of aperture stop (needed for `source.aim:"stop"`, Seidel, pupils).
+
+### R: row (surface + the gap after it)
+Required: `thickness` (mm to next vertex; negative after a mirror), `material` (M filling the gap after this surface; for `mirror:true` it is the mirror substrate whose n,k (+coating) give the reflectance, e.g. Al/Ag via RiiDb or Constant(0.13,3.3); the light stays in the incident medium).
+Optional:
+- `name`, `radius` (null=flat; + = center at +z), `conic`, `asphere` [a4,a6,a8,…] (Σ aᵢ r^(2i+4)), `semi_diameter` (null=unlimited)
+- `coating` C (default none), `mirror` bool, `aperture` {"Circular":{radius}}|{"Annular":{inner,outer}}|{"Rectangular":{half_x,half_y}}|{"Elliptical":{half_x,half_y}}
+- `decenter` [x,y], `tilt` [x,y,z] deg, `follow` "None"(default, only this surface)|"Tilt"(coordinate break)|"Fold"(fold mirror: tilt applied twice; next thickness negative); `global` {origin:[x,y,z], tilt:[3]}
+- `kind` "standard"|"biconic"(`radius_x`,`conic_x`)|"polynomial"(`poly` [[i,j,a]] Σ a xⁱyʲ)|"zernike"(`zernike` [mm], `zernike_set` "standard"|Fringe default, `norm_radius`)|"qcon"(`qcon`,`norm_radius`)|"mesh"(`mesh` [[9 vertex coords]] triangles)
+- `deformation` {zernike:[mm], norm_radius, set} added to any surface
+- `grating` {period_um, order, model:"rcwa"(default)|"ideal", depth_um, fill(0.5), angle_deg, ridge:M, groove:M, harmonics(10), profile:"lamellar"|"polarization", t_pass,t_block(ideal)} — period_um>0
+- `crystal` {kind:"uniaxial"([no,ne])|"biaxial"([nx,ny,nz]), indices:[M], axis:[3], euler:[3], mode:"o"|"e"|"slow"|"fast", frame:"local"|"global", rotation_deg_per_mm} — bulk after this surface
+- `stress` {kind:"uniform"|"radial", nm_per_cm, angle_deg, radius, power}; `thermal_gradient` {delta_k, radius, youngs_gpa, stress_optic, cte}
+- `scatter` {model:"lambertian"|"gaussian"|"harvey", tis, side:"reflect"|"transmit"|"both", sigma_deg, slope, rolloff, depolarization, rings, azimuths}
+- `depolarizer` {mueller:4×4, combine:"after"|"replace", frame:"sp"|"global"}
+- `surface_mode` "auto"|"refract"|"reflect"|"split"|"absorb"|"pass"; `nonsequential` bool (non-sequential `pass` rows are screens for pass-through detectors; `absorb` + `scatter` = matte black: `tis` scatters back, the rest is absorbed and booked to that row)
+- `array` {nx, ny, pitch:[px,py], rows:k(1)}: this row and the next k−1 are repeated on an nx×ny grid centred on their position (offset along global x,y: added to `global.origin`, else to `decenter`). Expanded before anything else: copies follow x fastest, names get " [i,j]", `front_medium_of`/`back_medium_of`/`stop` are renumbered (inside a group to the same copy), and all row indices in the request (detectors, variables…) refer to the EXPANDED rows. `expand_arrays` → `prescription`, `rows`, `first_row` (new index of each original row).
+
+### M: material (one-key object)
+`{"Catalog":{"name":"N-BK7"}}` built-ins: AIR N-BK7 N-SF11 N-SK16 N-F2 SIO2 MGF2 AL2O3 CALCITE-O/E QUARTZ-O/E ·
+`{"RiiDb":{"page":"specs/SCHOTT-optical/N-SF5"}}` (refractiveindex.info, offline; find pages with `rii_catalog`) ·
+`{"Constant":{"n":1.5,"k":0}}` (k optional, default 0) · `{"Sellmeier":{"b":[…],"c":[…]}}` (c in µm²) · `{"Cauchy":{"a","b","c"}}` ·
+`{"Offset":{"base":M,"dn":x}}` · `{"Zemax":{"name","formula","coeffs"}}` · `{"Thermal":{"base":M,"dt":0,"data":{"dn_dt":1/K,"cte":1/K,"t_ref":20,"d0","d1","d2","e0","e1","ltk"}}}` (all data optional; Δn = dn_dt·ΔT + Schott terms).
+Temperature: `thermal_sweep`/temperature changes use each glass's thermal data. Catalog N-BK7 and AGF glasses have it; for anything else (polymers, Sellmeier, Constant) wrap it in `Thermal` with `dn_dt` and `cte`, or only the mount/spacings change (the response lists `warnings`).
+
+### C: coating
+`{"name":str, "items":[Item...]}` first item faces incoming light. Item = `{"Layer":{"medium":{"Iso":M}, "thickness":{"Nm":x}|{"Qwot":{"at_um":λ}}|{"Waves":{"waves","at_um"}}, "label":""}}`
+or `{"Repeat":{"times":n,"items":[...]}}`. Medium also `{"Biaxial":{"n":[M,M,M],"phi_deg","theta_deg","psi_deg"}}`, `{"Tensor":{"eps":3×3×[re,im]}}`. Max 100000 expanded layers.
+
+### S: source
+`{"kind":"collimated", "radius":mm, "fields":[[x°,y°],…], "pattern":"grid"|"fan_y"|"fan_x"|"cross", "n":k, "aim":"first"|"stop"}`
+(pupil disc of `radius` on z=0; `aim:"stop"` fills the stop instead). `{"kind":"point","points":[[x,y,z<0],…],"radius","pattern","n"}`.
+`{"kind":"list","rays":[{"r":[3],"k":[3],"wl":µm?,"jones":J?}]}`.
+
+### J: polarization
+`{"jones":[[Re,Im],[Re,Im]]}` (Ex,Ey) or `{"stokes":[S0,S1,S2,S3]}`. Absent = unpolarized/not tracked. Linear θ: `[[cosθ,0],[sinθ,0]]`.
+
+## Python helpers
+`pt.prescription(rows, name="", ambient=None, stop=None)`, `pt.row(radius, thickness, material, semi_diameter=None, **extra)`,
+`pt.catalog(name)`, `pt.constant(n,k=0)`, `pt.sellmeier(b,c)`, `pt.cauchy(a,b,c)`, `pt.AIR`, `pt.coating(name, items)`, `pt.layer(M, nm=|qwot_um=)`,
+`pt.repeat(n, items)`, `pt.NO_COATING`, `pt.collimated(radius, fields=[(0,0)], pattern="grid", n=7, aim=None)`, `pt.point_source(pos, radius,…)`,
+`pt.linear(deg)`, `pt.circular(right=True)`, `pt.load_request(path)`/`pt.load_design(path)` (see Files), `pt.report(eng, req, "out.html")`.
+
+## Workflow (minimal, verified)
+```python
+import polartrace as pt
+d = eng.design_start(kind="achromat", efl=100, fno=5, field_deg=1)      # kinds: singlet achromat triplet paraboloid
+p, base = d["prescription"], {k: d[k] for k in ("wl", "wavelengths", "source")}
+V = [{"row":0,"param":"curvature"},{"row":1,"param":"curvature"},{"row":2,"param":"curvature"},{"row":2,"param":"thickness","min":80}]
+o = eng.optimize(prescription=p, variables=V, operands={"spot_weight":1,"efl":{"value":100,"weight":10}}, max_iter=30, **base)
+for v in o["variables"]:                                     # results are NOT applied: copy them back
+    r = p["rows"][v["row"]]
+    if v["param"] == "curvature": r["radius"] = 1/v["value"] if v["value"] else None
+    else: r[v["param"]] = v["value"]
+t = eng.tolerance(prescription=p, tolerances={"radius_frac":0.005,"thickness_mm":0.1,"decenter_mm":0.05,"tilt_deg":0.05,"index":0.001},
+                  monte_carlo={"trials":500,"seed":7}, n=9, **base)  # t["nominal"], t["rss"], t["perturbations"], t["monte_carlo"]["p90"]
+m = eng.metrics(prescription=p, requirements=[{"metric":"efl_mm","min":99,"max":101},{"metric":"rms_spot_um","op":"<","value":5}], **base)
+```
+
+## Optimization
+`optimize`: `variables` [V], `operands` O, `max_iter`(10), `ignore_apertures`(true), `configs` [{prescription, operands?, weight?}] (multi-config; V.config picks one), `active`.
+- V: `{row, param, min?, max?, layer?, term?, tied?:[[row,layer]], config?}`; param: `curvature` `thickness` `conic` `a4` `a6` `a8` `tilt`(term 0/1/2) `decenter`(term 0/1) `zernike`|`qcon`|`poly`(term) `layer_nm`(layer) `crystal_euler`(term).
+- O: `spot_weight`(1; RMS spot over fields/wavelengths), `efl`, `track_max`, `retardance`(RMS°), `diattenuation`, `leak`, `transmission_min` — each `{value, weight}`;
+  `state_error` {target:[s1,s2,s3], value(°), weight} (needs polarization); `custom` [{cmd:{…any request}, path:"fields[*].rms", agg:"mean|max|min|sum|rms|maxabs", op:"target|min|max", value, weight}] (path reads the command's own output: spots `rms` is mm).
+- Merit = Σ residual², residual = (value − target)·weight in each operand's own unit: spot terms in µm, efl/track in mm, angles in °. Weights are not normalised; balance them as weight ≈ (spot µm you accept)/(error you accept in that unit). E.g. efl to ±1 µm against a 5 µm spot: weight 5/0.001 = 5000. `efl` targets the image-space f′ = n′/Φ (see Metrics).
+- Out: `variables` [{row,param,value,…}], `merit_start`, `merit`, `start`/`now` {rms_um, efl, track, …}, `converged`, `history`.
+`global_optimize`: optimize fields + `starts`, `seed`, `spread`, `glass` {rows:[i], candidates:[{name, material:M}], passes} → also `glass` [{row, pass, ranked:[{name,merit}], kept}] (apply ranked[0] where kept), `merit_initial`.
+`coating_optimize`: `coating`, `n_in` M, `n_out` M, `variables` [{layer, min?, max?}], `targets` [{quantity:"R"|"T"|"retardance_r"|…, wl:[a,b]|x, aoi_deg, value, kind:"target"|"min"|"max", points, weight}], `max_iter`, `remove_below_nm` → `coating`, `merit`.
+`stock_match`: `first`, `last` (row range of an element), `max_candidates` → `results` [{name, rms_spot_um}].
+
+## Tolerancing
+`tolerance`: `tolerances` {radius_frac, thickness_mm, decenter_mm, tilt_deg, index, coating_frac, stress_nm_per_cm} (applied to every row);
+`per_row` [{row, kind:"radius|thickness|decenter_x|decenter_y|tilt_x|tilt_y|index|coating|stress", tol}]; `criterion` "rms_spot_um"(default)|"retardance_rms_deg"|"diattenuation_mean"|"leak_mean"|"transmission_mean";
+`compensator` "focus"(default)|"none"; `compensators` [V + step?]; `monte_carlo` {trials, seed, distribution:"uniform"|"normal"}; `n` rays/field.
+→ `nominal`, `rss`, `perturbations` [{row, kind, tol, worst, …}] sorted, `monte_carlo` {mean, p50, p90, p98, max, values}.
+`tolerance_cost`: tolerance fields + `budget` (allowed criterion rise) + `cost` {kind:{c0,t0,min,max}} → `allocation`, `cost_nominal`, `cost`, `yield` = fraction of Monte Carlo builds (with the allocated tolerances) whose criterion ≤ nominal + budget, `yield_builds` [good, trials], `yield_note`. The allocation is linear (RSS of the single-tolerance changes = budget), so the yield is often well below 1: it is the check on that assumption.
+
+## Metrics & requirements
+`metrics` (+`requirements`, `wavefront`:bool, `pupil_n`, `polarization`: true or J) → `metrics` {name:value}, `requirements` [{metric,target,value,margin,pass}], `passed`, `failed`, `catalog`.
+Names: efl_mm efl_air_mm bfl_mm f_number total_track_mm rms_spot_um max_rms_spot_um rms_spot_refocused_um best_focus_shift_mm airy_radius_um spot_to_airy transmission distortion_pct wavefront_rms_waves strehl retardance_max_deg diattenuation_max.
+- `efl_mm` = image-space focal length f′ = n′/Φ; `efl_air_mm` = 1/Φ (equal when the image is in air). With the image in a medium n′ (encapsulant, immersion) target `efl_air_mm` for "focal length". `f_number` = efl_air/(2·beam radius); `distortion_pct` = worst field, chief ray vs efl_air·tanθ at `wl` (field_curves gives the same per field at its own wavelength). `first_order` also returns `n_image`, `efl_air`.
+- Spot/wavefront/strehl use the first field; with `polarization` set, `retardance_max_deg`/`diattenuation_max` are peaks over every field's pupil.
+Requirement: `{metric, op:"<"|"<="|">"|">=", value}` | `{metric, op:"=", value, tol}` | `{metric, min, max}`; optional `label`. `compare`: `a`, `b` (two P) + requirements → per-metric changes.
+
+## Commands (fields beyond the common ones → main outputs)
+Geometry/first order
+- first_order: object_z? → efl, bfl (from last row). layout → surfaces. stop_info → stop, epd, ep_z. seidel → surfaces, total, distortion_percent.
+- trace → rays[{points:[[x,y,z]…], status, transmission, k, jones, field_index, wl}]. inspect (one ray{r,k}|pupil[px,py] → hits[] full per-surface record), ray_table (surface, max_rows), pupil.
+- spots: surface? → fields[{rms (mm),airy (mm),…}], focus_shift, rms_at_best. Units: `spots`/`trace` lengths are mm; `metrics` and optimizer operands name their unit (`_um`, `_mm`). fans: n. field_curves: steps, max_field.
+Image quality
+- Single-field commands (jones_pupil, mtf, psf_matrix, pupil_fit, pupil_decompose, …): `field_index` (0-based into source.fields; past the end = error) or `field:[x°,y°]` (replaces the source's fields).
+- mtf: field_index|field, n (pupil grid, rounded up to odd, 33), m (FFT, rounded up to a power of two ≥ 2n, 128), nu_steps (100, ≤2000), nu_max (default cutoff; set it to the band you care about, e.g. 100 cyc/mm), weights, through_focus{range_mm,steps,nu}, ee_radius_mm → nu, tangential, sagittal, encircled, n, m.
+- psf_matrix: n, m, crop, decompose → mpsf, strehl. jones_pupil: n, field_index|field → points[{retardance_deg, diattenuation,…}], rms_waves, strehl, chief. pupil_fit: basis, terms. pupil_decompose. field_map: grid{nx,ny,x_max}.
+- image_sim: scene{pattern,period_um}, n, m, mode, analyzer → image, contrast. partial_coherence: object, illumination{kind,sigma_in,sigma_out}. sensor: input, sensor.
+Polarization
+- birefringence, split (threshold, max_scatter → paths), depolarize, coherence, poincare (states), mueller_decompose (mueller 4×4 → retardance_deg, diattenuation, depolarization_index, physical).
+- pol_synth (dict call): mode "connect"(from,to: "H|V|D|A|R|L" or {azimuth_deg,ellipticity_deg}, templates:[["QWP","HWP"],…], band:[µm,µm]) | "decompose"(retarder|jones) | "achromat"(target, plates, retardance_deg, band) | "compensate"(P,source) | "tolerance"(sequence, from, to, axis_tol_deg, retardance_tol_pct, trials, spec_deg, adjust) | "geometric_phase"(states).
+  Element: "QWP" "HWP" "LCVR@45" "rotator" or {type:"linear", retardance_deg:x|"free", axis_deg:x|"free", min_deg, max_deg}.
+- mueller_data: mode "parse"(text: CSV/AxoScan M11…M44) | "fit"(text, model{type:"film"|"sequence",…, free}, elements) | "simulate"(model, parameters, points, noise, format:"csv") | "map" | "fit_design"(P, variables[{path}]) | "simulate_design".
+- polarimeter: mode design|simulate|measure|calibrate. lc_cell: preset, voltages, cell, view. form_birefringence: ridge, groove, fill, period_um, depth_um, model. thermal_sweep: from_c, to_c, steps, mount_cte, mount_stress[{row,nm_per_cm_per_k}] → rows, summary{focus_um_per_k, athermal}, warnings (glasses without thermal data: see M `Thermal`).
+Stray light / illumination / beams
+- ghosts: beam_radius, n, threshold → paths[{description, sig, power, nominal}], ghost_power. `description` is plain language ("reflects at row 3 (L1 back), then row 1 (L1 front)", rows 1-based); `sig` is compact: per surface hit "<scene surface><T|R>" (T transmit, R reflect; scene surfaces are 0-based and skip dummy rows, see `surfaces[].rows`). ghost_focus: beam{radius_mm,m2}, laser{energy_j,lidt} → ghosts[{damage_margin,focus}].
+- nsc_trace: sources[{kind:"point"|"collimated"|"lambertian"|…,position,direction,cone_deg,radius,rays,power}], detectors[{row,nx,ny,pass}], far_field{nx,ny,max_deg,angular,axis}, paths (≤50000 drawn), seed → detectors[{direct,ghost,scattered,pass}], totals{detected,absorbed,escaped,lost,surface_loss}, absorbed_by, far_field.
+  `pass:true`: the detector records rays and lets them continue (stack screens; put them on non-sequential `pass` rows); totals.detected counts only stopping detectors. far_field counts light travelling along `axis` (default +z, Cartesian or `angular`). Row `scatter` adds scatter; `absorb`+`scatter` = matte black wall. Use row `array` for lenslet arrays; scenes over 24 surfaces get a bounding-volume hierarchy automatically (≈10⁴–10⁵ rays/s for thousands of surfaces).
+- illum_design: kind:"lens", material, max_angle_deg, target{distance_mm,radius_mm,profile} → prescription, verify. parse_ies/parse_ldt/parse_rays: text.
+- gaussian_beam: beam{waist,waist_z,m2}. pop: beam, n. fiber_coupling: beam, fiber{mfd_um} → efficiency. pulse: pulse{fwhm_fs}. eyebox/eye_rows.
+Coatings / gratings / materials
+- coating_scan: coating, n_in, n_out, scan:"wavelength"|"angle", from, to, steps, aoi_deg → x, rs, rp, ts, tp, phase_rs/rp. coating_field, coating_colour, colour.
+- grating_efficiency: grating, incident, substrate, theta_deg → orders. material: material, from,to,steps|wavelengths → n, k.
+- catalog → built-in names. rii_catalog: query, shelf("specs"|"main"), limit → pages[{page,name,has_n}]. rii_page. parse_agf/parse_rii: text|yaml.
+Design aids / IO
+- design_start: kind, efl, fno, field_deg, crown, flint → prescription, source, wl, wavelengths. design_review → findings[{severity,title}].
+- import_zmx: text → prescription, source, wavelengths, warnings. report: title, sections, requirements → html.
+- drawing: element, edge_margin, tolerances → elements[{diameter,center_thickness,edge_thickness,volume_mm3}], svg. cad_export: format "step"|"stl", edge_margin → text, file_name. Elements need `semi_diameter`/aperture on their surfaces, except a medium running up to the image row (it takes the front aperture). STEP writes spheres/planes exactly and conics, aspheres, Q-con as surfaces of revolution (cubic B-spline profile, < 0.1 nm); freeforms → STL.
+- stop_analysis, fit_deformation(nodes,norm_radius,terms), stock_catalog, version, validate.
+
+## Gotchas
+- Every material field is an M object, never a bare number: `n_in`, `n_out`, `ambient`, layer media, `ridge`/`groove`, crystal `indices`. Index 1.4941 → `{"Constant":{"n":1.4941}}`. Bare numbers → `{"error":"…invalid type: floating point…"}`.
+- Check every response for `error` before using it; one bad line in a JSONL batch doesn't stop the others.
+- Optimizer/global outputs never modify P; copy `variables` back (curvature c → radius 1/c).
+- Image in a medium (n′ ≠ 1): `efl` is n′/Φ; use `efl_air_mm` for the usual focal length (see Metrics).
+- Image row: keep last; its thickness 0. Image distance = thickness of the row before it (a common variable).
+- Fold mirror: `{radius:null, thickness:-d, material:<metal>, mirror:true, tilt:[45,0,0], follow:"Fold"}`; a mirror whose material is AIR reflects nothing (transmission 0).
+- `source.radius` is the beam radius on z=0; set it ≤ first `semi_diameter`. `aim:"stop"` requires `stop`.
+- Malformed P → error naming the field. Numeric options given null fall back to defaults.
+- Same request gives identical results in Rust and JS (conformance-tested); Monte Carlo seeds are reproducible across thread counts.

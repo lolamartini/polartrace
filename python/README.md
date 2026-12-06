@@ -92,6 +92,19 @@ with pt.Engine() as eng:
 The request and response fields of each command are described in the
 repository README and in the doc comments of `crates/pt-api/src`.
 
+## For AI agents
+
+`polartrace.agent` adds what an agent needs on top of the engine: designs held by name, checked edits
+with undo, optimiser results written back, requirements stored with each design, compact answers and
+the reference served a section at a time. Use it from Python (`from polartrace.agent import Workspace`)
+or as an MCP server for Claude Code, Claude Desktop and other agents:
+
+```bash
+python -m polartrace.mcp --root designs      # or: polartrace-mcp --root designs
+```
+
+Set-up and the tool list: [docs/agents/README.md](../docs/agents/README.md).
+
 ## Examples
 
 * `examples/overcoat_sweep.py` — retardance of an overcoated silver fold

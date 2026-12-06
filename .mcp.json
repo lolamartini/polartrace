@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "polartrace": {
+      "command": "python3",
+      "args": ["-m", "polartrace.mcp", "--root", "."],
+      "env": { "PYTHONPATH": "python" }
+    }
+  }
+}
