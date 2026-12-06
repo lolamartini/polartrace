@@ -93,7 +93,7 @@ The UI talks to the engine through one JSON API (`crates/pt-api`, also
 available as `pt api` on the command line). Two interchangeable back ends:
 
 * **JavaScript port** (`web/engine.js`) — what the shipped file uses. It is
-  checked against the Rust engine by `web/conformance.mjs` (545 requests, worst
+  checked against the Rust engine by `web/conformance.mjs` (558 requests, worst
   relative deviation ~7e-9; optimiser runs compared at 1e-4), and the app's Verify tab replays 395 of those
   cases on the device.
 * **WebAssembly engine** — the Rust code itself. Not built in this repository

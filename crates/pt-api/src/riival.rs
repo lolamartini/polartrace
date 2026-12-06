@@ -139,7 +139,7 @@ pub fn validation(rep: &mut pt_core::validation::Report) {
     // RII-5: a table that is not in wavelength order in the source
     {
         let n = Material::rii_db("main/CaMg_CO3_2/Querry-o").index(2.5);
-        rep.add("RII-5", g, "Dolomite, ordinary ray (Querry 1987) at 2.5 µm: its source table lists 3.1546 µm first, ahead of the 2.5 µm row", "The tabulated row (n, k) = (1.578, 0.000); the table must be put in wavelength order before interpolating (the YAML importer read 1.558 before 0.28)", "|Δn| + |Δk|", 0.0, (n.re - 1.578).abs() + n.im.abs(), 1e-12,
+        rep.add("RII-5", g, "Dolomite, ordinary ray (Querry 1987) at 2.5 µm: its source table lists 3.1546 µm first, ahead of the 2.5 µm row", "The tabulated row (n, k) = (1.578, 0.000); the table must be put in wavelength order before interpolating (read unsorted, the table gives 1.558)", "|Δn| + |Δk|", 0.0, (n.re - 1.578).abs() + n.im.abs(), 1e-12,
             &format!("n = {}, k = {}", n.re, n.im));
     }
 

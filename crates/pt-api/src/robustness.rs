@@ -88,7 +88,7 @@ pub fn extend(rep: &mut Report) {
             worst = worst.max((1.0 - last("rs")).abs()).max((1.0 - last("rp")).abs()).max(last("ts").abs()).max(last("tp").abs());
         }
         rep.add("ROB-1", g, "Reflection at exactly 90° incidence (bare dielectric both ways, silver, a 16-layer HR stack, a biaxial film)", "Grazing incidence: R → 1, T → 0, every coefficient finite (the p admittance N²/cos θ has no finite value there)", "max |R−1|, |T|", 0.0, worst + bad as f64, 1e-9,
-            &format!("{bad} non-finite numbers. Regression: before 0.27 both engines returned NaN at 90°."));
+            &format!("{bad} non-finite numbers. Regression guard: an earlier build returned NaN at 90° in both engines."));
     }
     // ROB-2: lossless stacks conserve energy through critical and Brewster angles
     {
@@ -118,7 +118,7 @@ pub fn extend(rep: &mut Report) {
             worst = worst.max(arr_max(&r["abs_s"], f64::abs)).max(arr_max(&r["abs_p"], f64::abs));
         }
         rep.add("ROB-3", g, "Uniaxial films with the optic axis normal, tilted and in-plane, a nearly isotropic film and a biaxial film, at 0–1e-6°, 0–1e-3° and 0–90° (ordinary and extraordinary waves degenerate near the axis)", "No failures; lossless films conserve energy to rounding", "max |1 − R − T|", 0.0, worst + errs as f64, 1e-12,
-            &format!("{errs} failures. Regression: before 0.27 the quartic's near-double roots (accurate only to √ε ≈ 1e-8) gave errors up to 1e-8 and a failed mode classification near 1e-4°; near-degenerate roots are now split on the wave matrix and polished."));
+            &format!("{errs} failures. Regression guard: in an earlier build the quartic's near-double roots (accurate only to √ε ≈ 1e-8) gave errors up to 1e-8 and a failed mode classification near 1e-4°; near-degenerate roots are now split on the wave matrix and polished."));
     }
     // ROB-4: RCWA collapses to thin films and bare interfaces
     {
@@ -233,7 +233,7 @@ pub fn extend(rep: &mut Report) {
         let rc = run_cmd(&json!({"cmd": "inspect", "prescription": pc, "wl": 0.55, "ray": {"r": [0.0, 0.0, -5.0], "k": [0.0, 0.0, 1.0]}}));
         let bad_c = nonfinite(&rc["hits"].as_array().map(|a| a.iter().map(|h| json!([h["flux_factor"], h["transmission_cum"], h["opl_cum"]])).collect::<Vec<_>>()).unwrap_or_default().into());
         rep.add("ROB-8", g, "A ray exactly tangent to the rim of a hemisphere (90° incidence) and a ray exactly at the critical angle of a tilted glass–air face", "Finite flux factor, transmission and path; the tangent ray carries no power across the surface (T = 0)", "|T| + non-finite count", 0.0, t.abs() + (bad_t + bad_c) as f64, 1e-12,
-            &format!("{} non-finite numbers. Regression: before 0.27 the tangent ray had flux factor n′cos θ′/(n cos θ) = NaN.", bad_t + bad_c));
+            &format!("{} non-finite numbers. Regression guard: in an earlier build the tangent ray had flux factor n′cos θ′/(n cos θ) = NaN.", bad_t + bad_c));
     }
     // ROB-9: dispersion formulas outside their range
     {
@@ -241,7 +241,7 @@ pub fn extend(rep: &mut Report) {
         let bad = run_cmd(&json!({"cmd": "first_order", "prescription": p, "wl": 0.243}));
         let good = run_cmd(&json!({"cmd": "first_order", "prescription": p, "wl": 0.55}));
         let ok = bad["error"].as_str().map(|e| e.contains("no real refractive index")).unwrap_or(false) && good["efl"].as_f64().map(|x| x.is_finite()).unwrap_or(false);
-        rep.add("ROB-9", g, "An N-SF11 lens traced at 0.243 µm, where its Sellmeier formula gives n² < 0, and at 0.55 µm", "A clear error naming the material and wavelength instead of NaN rays; normal results inside the range", "pass (1) / fail (0)", 1.0, if ok { 1.0 } else { 0.0 }, 0.0, "Regression: before 0.27 such requests returned NaN directions and null focal lengths without an explanation.");
+        rep.add("ROB-9", g, "An N-SF11 lens traced at 0.243 µm, where its Sellmeier formula gives n² < 0, and at 0.55 µm", "A clear error naming the material and wavelength instead of NaN rays; normal results inside the range", "pass (1) / fail (0)", 1.0, if ok { 1.0 } else { 0.0 }, 0.0, "Regression guard: an earlier build returned NaN directions and null focal lengths for such requests, without an explanation.");
     }
     // ROB-10: crystal plate with its optic axis swept through the ray, against the index ellipsoid
     {

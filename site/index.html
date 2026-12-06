@@ -6,6 +6,14 @@
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#090d13">
 <title>Polartrace: polarization ray tracing and lens design</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="canonical" href="https://polartrace.studio/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://polartrace.studio/">
+<meta property="og:title" content="Polartrace: polarization ray tracing and lens design">
+<meta property="og:description" content="A polarization ray tracer and lens-design workbench that runs in your browser.">
+<meta property="og:image" content="https://polartrace.studio/img/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="description" content="A polarization ray tracer and lens-design workbench that runs in your browser: lenses, coatings, crystals, gratings and scatter, with spots, MTF, optimisation and tolerancing.">
 <style>
 @font-face { font-family: "Plex"; src: url(fonts/ibm-plex-sans-latin-standard-normal.woff2) format("woff2"); font-weight: 100 700; font-stretch: 85% 100%; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215; }
@@ -57,11 +65,15 @@ figure { margin: 0; }
 
 /* ── hero ── */
 .hero { background: radial-gradient(1200px 520px at 75% 30%, #142036 0%, var(--dark) 60%); color: var(--dink); position: relative; overflow: hidden; }
-.hero::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--iri); }
-.hero .wrap { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 48px; align-items: center; padding-top: 64px; padding-bottom: 72px; }
+.hero .wrap { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 48px; align-items: center; padding-top: 88px; padding-bottom: 80px; }
+section.hero { padding: 0; }
 h1 { font-size: clamp(42px, 5.4vw, 70px); line-height: 1.0; font-weight: 600; font-stretch: 85%; letter-spacing: -.012em; margin: 0 0 22px; text-wrap: balance; }
 .lede { font-size: 19px; line-height: 1.55; color: #b8c3d2; max-width: 34em; margin: 0 0 30px; }
 .cta { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.sub { margin: 18px 0 0; font-size: 14.5px; color: var(--dmute); }
+.sub a { color: var(--blue2); text-decoration: none; margin-left: 6px; }
+.sub a:hover { text-decoration: underline; }
+.sub a::after { content: " →"; }
 .cta .note { font-size: 14px; color: var(--dmute); margin-left: 4px; }
 .bench { background: rgba(17, 23, 32, .72); border: 1px solid var(--dline); border-radius: 18px; padding: 16px 16px 14px; box-shadow: 0 30px 80px rgba(0,0,0,.45); }
 .bench .stage { position: relative; aspect-ratio: 16 / 9; }
@@ -87,7 +99,8 @@ h3 { font-size: 21px; line-height: 1.25; font-weight: 600; margin: 0 0 8px; }
 .shot img { width: 100%; height: auto; }
 
 /* the big screenshot under the hero */
-.showcase { padding: 0; margin-top: -1px; background: linear-gradient(var(--dark) 0, var(--dark) 120px, var(--paper) 120px); }
+.showcase { padding: 8px 0 0; margin-top: -1px; background: linear-gradient(var(--dark) 0, var(--dark) 22%, var(--paper) 70%); }
+.showcase .shot { border-color: #2a3a50; box-shadow: 0 0 0 1px rgba(255,255,255,.03), 0 40px 100px rgba(0,0,0,.55); }
 .shot { border-color: var(--line); }
 .showcase .shot { transform: translateY(0); }
 .showcase figcaption { text-align: center; font-size: 14.5px; color: var(--mute); padding: 16px 0 0; }
@@ -147,7 +160,6 @@ h3 { font-size: 21px; line-height: 1.25; font-weight: 600; margin: 0 0 8px; }
 .lc.big { grid-column: span 2; background: linear-gradient(135deg, #18263a, #101824); color: var(--dink); border-color: #2c3c52; position: relative; overflow: hidden; }
 .lc.big span { color: #b8c3d2; }
 .lc.big .where { color: #bfd247; }
-.lc.big::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--iri); }
 .keys { display: flex; gap: 22px; flex-wrap: wrap; margin-top: 26px; font-size: 14.5px; color: var(--ink2); }
 kbd { font: 500 12.5px var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px; background: var(--card); color: var(--ink); }
 
@@ -167,7 +179,6 @@ table.ref td.n { font-family: var(--mono); text-align: right; color: var(--ink);
 ol.tut { list-style: none; counter-reset: t; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 48px; }
 ol.tut li { counter-increment: t; padding: 18px 0 18px 54px; border-top: 1px solid var(--line); position: relative; }
 ol.tut li::before { content: counter(t); position: absolute; left: 0; top: 16px; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center; font: 500 15px var(--mono); color: var(--ink2); }
-ol.tut li.new::before { border-color: transparent; background: var(--blue); color: #08101c; }
 ol.tut b { display: block; font-weight: 600; font-size: 17px; }
 ol.tut span { color: var(--mute); font-size: 15px; line-height: 1.5; }
 
@@ -194,7 +205,13 @@ ol.tut a .go { font-size: 13.5px; font-weight: 600; color: var(--blue); margin-t
 footer { background: var(--dark); color: var(--dmute); padding: 48px 0 56px; font-size: 14.5px; }
 footer .wrap { display: flex; gap: 32px; flex-wrap: wrap; align-items: flex-start; }
 footer .logo { color: var(--dink); }
-footer p { margin: 6px 0 0; max-width: 46em; line-height: 1.6; }
+footer p { margin: 6px 0 0; max-width: 34em; line-height: 1.6; }
+footer .wrap > div:first-child { flex: 1 1 340px; }
+.fl { display: flex; flex-direction: column; gap: 8px; min-width: 160px; }
+.fl b { color: var(--dink); font-weight: 600; margin-bottom: 2px; }
+.fl a, .fl button { all: unset; cursor: pointer; color: var(--dmute); }
+.fl a:hover, .fl button:hover { color: var(--dink); }
+.fl a:focus-visible, .fl button:focus-visible { outline: 2px solid var(--blue2); outline-offset: 2px; border-radius: 4px; }
 
 /* ── playground overlay ── */
 .pg { position: fixed; inset: 0; z-index: 100; background: var(--dark); display: flex; flex-direction: column; animation: pgin .22s ease-out; }
@@ -209,6 +226,8 @@ footer p { margin: 6px 0 0; max-width: 46em; line-height: 1.6; }
 .pg .bar select { background: #0b1017; color: var(--dink); border: 1px solid var(--dline); border-radius: 8px; height: 34px; padding: 0 10px; font: 14px var(--sans); max-width: 300px; }
 .pg .bar .x { height: 34px; border-radius: 8px; border: 1px solid var(--dline); background: transparent; color: var(--dink); padding: 0 12px; font: 600 14px var(--sans); cursor: pointer; }
 .pg .bar .x:hover { border-color: #48566a; }
+.pg .bar label { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pg .bar .x { flex: none; }
 .pg .frame { flex: 1; position: relative; background: #0b1017; }
 .pg iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 .pg .loading { position: absolute; inset: 0; display: grid; place-items: center; background: var(--dark); color: var(--dmute); font-size: 15px; transition: opacity .3s; }
@@ -242,6 +261,11 @@ body.pg-open { overflow: hidden; }
   .bench { padding: 12px; }
   .bench .stage { aspect-ratio: 4 / 3; }
   .nav .btn span { display: none; }
+  .hero .wrap { padding-top: 40px; padding-bottom: 48px; }
+  .pg .bar { gap: 10px; padding: 0 10px 0 12px; }
+  .pg .bar .what, .pg .bar .sp { display: none; }
+  .pg .bar label { flex: 1; font-size: 0 !important; }
+  .pg .bar select { width: 100%; max-width: none; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } html { scroll-behavior: auto; } }
 </style>
@@ -258,7 +282,7 @@ body.pg-open { overflow: hidden; }
       <a href="#workflow">Workflow</a><a href="#polarization">Polarization</a><a href="#parts">Parts</a><a href="#specs">Specs</a><a href="#tobench">Bench</a><a href="#gallery">Gallery</a><a href="#accuracy">Accuracy</a><a href="#tutorials">Tutorials</a>
     </nav>
     <span class="sp"></span>
-    <button class="btn go" type="button" data-open=""><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 2.6v10.8L13 8z"/></svg><span>Open the playground</span></button>
+    <button class="btn go" type="button" data-open="" aria-label="Open the playground"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 2.6v10.8L13 8z"/></svg><span>Open the playground</span></button>
   </div>
 </header>
 
@@ -271,8 +295,8 @@ body.pg-open { overflow: hidden; }
       <div class="cta">
         <button class="btn go" type="button" data-open=""><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the playground</button>
         <a class="btn ghost" href="#workflow">See what it does</a>
-        <a class="btn ghost" href="https://github.com/lolamartini/polartrace/blob/main/docs/tutorials/README.md" target="_blank" rel="noopener">Read the tutorials</a>
       </div>
+      <p class="sub">Free, in the browser, no sign-up. <a href="#tutorials">Read the tutorials</a></p>
     </div>
 
     <figure class="bench" aria-label="Interactive demo: light through a polarizer and a waveplate">
@@ -513,9 +537,9 @@ body.pg-open { overflow: hidden; }
           <h3>Cells, polarimeters, metasurfaces, Mueller images</h3>
           <p>A twisted-nematic cell from the Oseen–Frank energy, its threshold and viewing cone; a polarimeter at κ = √3 and a calibration that recovers its errors; sub-wavelength gratings by Rytov’s exact equations; imaging-polarimeter maps with a Zernike fit; and any prescription value fitted to measured Mueller matrices.</p>
           <ul>
-            <li>The optimiser can now aim every ray at a point on the Poincaré sphere</li>
+            <li>The optimiser can aim every ray at a point on the Poincaré sphere</li>
             <li>Tilt, decentre and crystal-angle variables</li>
-            <li>22 new validation cases against closed forms and literature</li>
+            <li>Validation cases against closed forms and the literature</li>
           </ul>
           <button class="live" type="button" data-open="" data-view="lc"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the liquid-crystal cell</button>
         </div>
@@ -622,7 +646,7 @@ body.pg-open { overflow: hidden; }
       <p class="intro" style="margin-bottom:0">Each case compares the engine with a closed form, a published value or an independent algorithm, and states its tolerance. The app can re-run the comparison on your own machine from its Verify tab.</p>
       <div class="engines">
         <div><b>373 / 373</b><span>physics validation cases pass, in 58 groups</span></div>
-        <div><b>542 / 542</b><span>requests give the same numbers in the Rust engine and the in-browser JavaScript engine, worst deviation 7 × 10⁻⁹</span></div>
+        <div><b>558 / 558</b><span>requests give the same numbers in the Rust engine and the in-browser JavaScript engine, worst deviation 7 × 10⁻⁹</span></div>
       </div>
     </div>
     <table class="ref">
@@ -683,6 +707,18 @@ body.pg-open { overflow: hidden; }
       <a class="logo" href="#top"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width="1.5"/><ellipse cx="16" cy="16" rx="12.5" ry="5.6" transform="rotate(-32 16 16)" fill="none" stroke="url(#g)" stroke-width="2.6"/><circle cx="16" cy="16" r="1.9" fill="currentColor"/></svg>Polartrace</a>
       <p>A polarization ray tracer and lens-design workbench. A reference engine in Rust, an exact JavaScript port that runs in the page, and a Python package. Set in IBM Plex, under the SIL Open Font License.</p>
     </div>
+    <nav class="fl" aria-label="Footer">
+      <b>Use it</b>
+      <button type="button" data-open="">Open the playground</button>
+      <a href="#gallery">Examples</a>
+      <a href="#accuracy">Accuracy</a>
+    </nav>
+    <nav class="fl" aria-label="Documentation">
+      <b>Learn it</b>
+      <a href="https://github.com/lolamartini/polartrace/blob/main/docs/tutorials/README.md" target="_blank" rel="noopener">Tutorials</a>
+      <a href="https://github.com/lolamartini/polartrace/blob/main/docs/technical-reference.md" target="_blank" rel="noopener">Technical reference</a>
+      <a href="https://github.com/lolamartini/polartrace" target="_blank" rel="noopener">Source on GitHub</a>
+    </nav>
   </div>
 </footer>
 

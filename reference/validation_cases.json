@@ -910,7 +910,7 @@
       "computed": 1.3131675634067078e-11,
       "tolerance": 1e-9,
       "pass": true,
-      "note": "0 non-finite numbers. Regression: before 0.27 both engines returned NaN at 90°."
+      "note": "0 non-finite numbers. Regression guard: an earlier build returned NaN at 90° in both engines."
     },
     {
       "id": "ROB-2",
@@ -934,7 +934,7 @@
       "computed": 3.2085445411667024e-14,
       "tolerance": 1e-12,
       "pass": true,
-      "note": "0 failures. Regression: before 0.27 the quartic's near-double roots (accurate only to √ε ≈ 1e-8) gave errors up to 1e-8 and a failed mode classification near 1e-4°; near-degenerate roots are now split on the wave matrix and polished."
+      "note": "0 failures. Regression guard: in an earlier build the quartic's near-double roots (accurate only to √ε ≈ 1e-8) gave errors up to 1e-8 and a failed mode classification near 1e-4°; near-degenerate roots are now split on the wave matrix and polished."
     },
     {
       "id": "ROB-4",
@@ -994,7 +994,7 @@
       "computed": 0.0,
       "tolerance": 1e-12,
       "pass": true,
-      "note": "0 non-finite numbers. Regression: before 0.27 the tangent ray had flux factor n′cos θ′/(n cos θ) = NaN."
+      "note": "0 non-finite numbers. Regression guard: in an earlier build the tangent ray had flux factor n′cos θ′/(n cos θ) = NaN."
     },
     {
       "id": "ROB-9",
@@ -1006,7 +1006,7 @@
       "computed": 1.0,
       "tolerance": 0.0,
       "pass": true,
-      "note": "Regression: before 0.27 such requests returned NaN directions and null focal lengths without an explanation."
+      "note": "Regression guard: an earlier build returned NaN directions and null focal lengths for such requests, without an explanation."
     },
     {
       "id": "ROB-10",
@@ -1480,7 +1480,7 @@
       "id": "RII-5",
       "group": "Material database (refractiveindex.info)",
       "title": "Dolomite, ordinary ray (Querry 1987) at 2.5 µm: its source table lists 3.1546 µm first, ahead of the 2.5 µm row",
-      "reference": "The tabulated row (n, k) = (1.578, 0.000); the table must be put in wavelength order before interpolating (the YAML importer read 1.558 before 0.28)",
+      "reference": "The tabulated row (n, k) = (1.578, 0.000); the table must be put in wavelength order before interpolating (read unsorted, the table gives 1.558)",
       "unit": "|Δn| + |Δk|",
       "expected": 0.0,
       "computed": 0.0,

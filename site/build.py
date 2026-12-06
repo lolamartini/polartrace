@@ -20,6 +20,7 @@ if dist.exists():
 dist.mkdir()
 shutil.copy2(here / "index.html", dist / "index.html")
 shutil.copy2(here / "CNAME", dist / "CNAME")
+shutil.copy2(here / "favicon.svg", dist / "favicon.svg")
 shutil.copytree(here / "img", dist / "img")
 shutil.copytree(here / "media", dist / "media")
 shutil.copytree(root / "web" / "fonts", dist / "fonts")
