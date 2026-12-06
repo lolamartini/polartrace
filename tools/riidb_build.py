@@ -24,7 +24,9 @@ to be sorted and of repeated wavelengths is recorded in the index.
 import sys, os, json, zlib, yaml
 from decimal import Decimal
 
-ROOT = sys.argv[1] if len(sys.argv) > 1 else '/home/claude/ri/db'
+if len(sys.argv) < 2:
+    sys.exit('usage: python3 tools/riidb_build.py <refractiveindex.info checkout> [commit]')
+ROOT = sys.argv[1]
 COMMIT = sys.argv[2] if len(sys.argv) > 2 else ''
 DB = os.path.join(ROOT, 'database')
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data')

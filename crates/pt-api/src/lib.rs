@@ -777,7 +777,7 @@ fn handle(request: &str) -> Result<Value, String> {
     let req: Value = serde_json::from_str(request).map_err(|e| format!("bad request: {e}"))?;
     // the top-level request (not one issued internally, nor one on a worker thread) sets the parallel mode
     let top = rayon::current_thread_index().is_none() && DEPTH.with(|d| d.get()) == 0;
-    let t0 = std::time::Instant::now();
+    let t0 = pt_core::clock::Instant::now();
     if top {
         let (m, th) = parallel_setting(&req);
         pt_core::par::set_mode(m, th);

@@ -14,6 +14,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+          targets: wasm32-unknown-unknown
 
       - uses: Swatinem/rust-cache@v2
 
@@ -39,6 +40,11 @@ jobs:
 
       - name: Rust / JavaScript engine conformance
         run: node web/conformance.mjs
+
+      - name: WebAssembly engine
+        run: |
+          cargo build --release -p pt-api --target wasm32-unknown-unknown
+          node tools/wasm_check.mjs
 
       - name: Python tests
         run: |

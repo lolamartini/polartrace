@@ -6880,7 +6880,7 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
     const th = THEMES.find((x) => x[0] === t) || THEMES[0], b = $('#themeBtn');
     if (b) { b.replaceChildren(svgIcon(th[2])); b.title = th[1] + ' (click to change)'; b.setAttribute('aria-label', th[1]); }
     // canvases read their colours on draw: redraw happens through the data-theme observer, or now for 'auto'
-    if (t === 'auto' && refreshers[active]) requestAnimationFrame(() => refreshers[active]());
+    if (t === 'auto' && refreshers[active]) requestAnimationFrame(() => { if (state) refreshers[active](); });
   }
   themeSet(themeGet());
 
