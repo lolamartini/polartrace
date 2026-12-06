@@ -1,0 +1,28 @@
+"""Assemble the website for polartrace.studio into site/dist/.
+
+    python3 site/build.py
+
+Builds the workbench (web/build.py) and copies it in as app.html, next to the
+landing page (index.html), its screenshots (img/), recordings (media/) and the
+IBM Plex fonts shared with the workbench (web/fonts/). site/dist/ is what gets
+deployed; it is not committed.
+"""
+import pathlib, shutil, subprocess, sys
+
+here = pathlib.Path(__file__).resolve().parent
+root = here.parent
+dist = here / "dist"
+
+subprocess.run([sys.executable, str(root / "web" / "build.py")], check=True)
+
+if dist.exists():
+    shutil.rmtree(dist)
+dist.mkdir()
+shutil.copy2(here / "index.html", dist / "index.html")
+shutil.copy2(here / "CNAME", dist / "CNAME")
+shutil.copytree(here / "img", dist / "img")
+shutil.copytree(here / "media", dist / "media")
+shutil.copytree(root / "web" / "fonts", dist / "fonts")
+shutil.copy2(root / "web" / "dist" / "index.html", dist / "app.html")
+(dist / ".nojekyll").write_text("")
+print("wrote", dist)
