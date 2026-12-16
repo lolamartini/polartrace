@@ -1144,18 +1144,28 @@ Each element and housing part is written as a MANIFOLD\_SOLID\_BREP in an AP214 
 
 Faces meet at shared circular edges, one vertex each. Each loop's orientation is chosen so the face lies to the left of the edge, seen along the outward normal. same\_sense compares the surface's natural normal with the outward normal of the profile. Faces of revolution carry their profile curve as a seam edge, used once in each direction, with a vertex at the pole where they reach the axis.
 
-The output was checked with Open CASCADE: every solid is valid, and each volume equals the Pappus volume of the profile (for example, a triplet lens at 684.20 mm³, and an aspheric singlet and two Cassegrain mirrors to the printed digits). The engine's own STEP (`cad_export` with `format: "step"`) writes the coaxial elements from their optical surfaces; prisms, cubes and tilted parts are exported as meshes.
+The output was checked with Open CASCADE: every solid is valid, and each volume equals the Pappus volume of the profile (for example, a triplet lens at 684.20 mm³, and an aspheric singlet and two Cassegrain mirrors to the printed digits). The engine's own STEP (`cad_export` with `format: "step"`) writes the coaxial elements from their optical surfaces in the same way.
+
+Every other element (prisms, cubes, tilted or decentred parts, cylindrical lenses, freeforms) is written as a solid with B-spline or plane faces:
+
+- **Faces.** Each optical surface is sampled on a net in the element's frame: 32×32 over a rectangular aperture, or 128 angles × 24 radii over a round one. A flat net becomes an exact PLANE; a curved one becomes a bicubic B\_SPLINE\_SURFACE that interpolates the samples (uniform parameters and knots, a pivoted solve along each direction). A round face beyond its clear aperture continues as a ruled annulus to the edge.
+- **Walls.** A rectangular outline gets four planar walls; a corner where the two faces meet shares one vertex, and a wall of zero height is dropped. A round outline gets a cylinder with a seam line.
+- **Check.** Faces that cross inside the outline cannot make a solid, so the export stops with an error and suggests a mesh (the Fresnel rhomb and MacNeille cube examples model their faces this way).
+
+Checked with Open CASCADE, every such solid is valid: the two halves of a 24 mm cube are 6912.000000 mm³ each, a 10×12 mm wedge 1200.000000 mm³, and a 20×16 mm cylindrical lens (R 40 mm, 5 mm thick) 1514.147184 mm³, the value of its analytic integral. The app writes coaxial lenses from their edge profile, as above, and asks the engine for the rest.
 
 **Mesh formats.** STL (binary or text), 3MF and OBJ come from one exporter in the engine, so the app, Python and the CLI write the same files. Every part is a separate closed body: one `solid` block per body in STL, a named object in 3MF and OBJ. Each body is checked for its signed volume and wound outward.
 
 - **Round elements** are revolved from the edge profile of the Elements tab (chamfers, bores, flats) when the app exports them, or built by the engine from the two surfaces: a polar grid on each face out to the clear aperture, a flat annulus to the edge, and a cylindrical wall.
-- **Rectangular elements** (prisms, cubes, non-sequential rows) use a grid over the aperture rectangle on each face. The second face is found along the axis of the element's square face, so a 45° hypotenuse closes against its neighbour: the two halves of a 24 mm cube are 6912 mm³ each, half of 24³.
+- **Rectangular elements** (prisms, cubes) use a grid over the aperture rectangle on each face. The second face is found along the axis of the element's square face, so a 45° hypotenuse closes against its neighbour: the two halves of a 24 mm cube are 6912 mm³ each, half of 24³.
 - **Extras:** the housing parts (revolved), the traced rays as 8-sided tubes (0.2 mm), a stop plate (an annulus from the stop semi-diameter outward) and a detector plate at the image surface.
 - **Options:** mesh quality (segments and rings, or a chord tolerance), millimetres or inches, global coordinates or each part in its own frame, and one file or a zip with a file per part. 3MF stores the unit in the file; the other formats are unitless.
 
-**Zemax export** (File → Export Zemax) writes a sequential .zmx: the wavelengths and primary, the fields and entrance pupil from the ray source, and per surface the type (STANDARD, EVENASPH, FZERNSAG or SZERNSAG, XPOLYNOM), curvature, conic, terms, semi-diameter, stop, glass (catalogue name with n_d and V_d, or a model glass) and coating name. A tilt that later surfaces follow is a coordinate break before the surface; a tilt on its own is a break, the surface and the inverse break; a fold mirror is break, mirror, break. Exporting an aspheric doublet with a fold mirror and a tilted plate and importing it again gives the same spot centroids and RMS radii at three fields. What a .zmx cannot hold (crystals, gratings, non-sequential rows, global placement, rectangular apertures) is listed in the warnings. The importer reads `COAT` by name against the request's `coatings` and `MNUM`, keeping the base configuration.
+**Zemax export** (File → Export Zemax) writes a sequential .zmx: the wavelengths and primary, the fields and entrance pupil from the ray source, and per surface the type (STANDARD, EVENASPH, FZERNSAG or SZERNSAG, XPOLYNOM), curvature, conic, terms, semi-diameter, stop, glass (catalogue name with n_d and V_d, or a model glass) and coating name. A tilt that later surfaces follow is a coordinate break before the surface; a tilt on its own is a break, the surface and the inverse break; a fold mirror is break, mirror, break. Exporting an aspheric doublet with a fold mirror and a tilted plate and importing it again gives the same spot centroids and RMS radii at three fields. What a .zmx cannot hold (crystals, gratings, non-sequential rows, global placement, rectangular apertures) is listed in the warnings. Every coating used is written to a companion coating file, `<file>_coatings.dat`, in Zemax's COATING.DAT syntax: a `MATE` table of n and k (k negative for absorbing media) for each layer and substrate material over 0.35–1.8 µm, and a `COAT` block of layers in µm. Exported with the .zmx (as a zip in the app), it lets Zemax load the coatings themselves, not just their names; a metal mirror and a multilayer survive the round trip to 1e-9 in transmission with constant indices.
 
-**Release package** (File → Release package) collects into one zip: the design and its Python request, a prescription CSV, the .zmx, STEP solids (with the housing when it is on), a 3MF of every part, an ISO 10110 drawing per element, the design report (optionally with tolerancing) and a README listing the files and any notes.
+The importer reads `COAT` by name, first against the request's `coatings`, then against a coating file passed with the .zmx (`MATE` and `COAT` blocks; relative thicknesses are waves of optical thickness at the primary wavelength; ideal and table coatings are skipped with a warning). It reads `MNUM` by keeping the base configuration.
+
+**Release package** (File → Release package) collects into one zip: the design and its Python request, a prescription CSV, the .zmx, STEP solids (with the housing when it is on), a 3MF of every part, the coating file, an ISO 10110 drawing per element, the design report (optionally with tolerancing) and a README listing the files and any notes.
 
 ### 14.11 Working conditions
 
@@ -1267,7 +1277,7 @@ The same seed therefore gives the same Monte Carlo result whatever the thread co
 
 ### 16.1 The physics validation suite
 
-`pt validate` runs 455 cases in 63 groups, all passing in this build ([how the physics is checked](validation.md) explains the kinds of evidence and the known gaps). Each case compares the engine with an independent answer:
+`pt validate` runs 457 cases in 63 groups, all passing in this build ([how the physics is checked](validation.md) explains the kinds of evidence and the known gaps). Each case compares the engine with an independent answer:
 
 - a closed form (Fresnel, Airy, Seidel sums, the Strehl ratio of pure defocus);
 - a published value (Born & Wolf, Welford, Macleod, Chipman, Moharam);

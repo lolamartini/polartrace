@@ -5373,7 +5373,7 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
       h('h3', null, 'What validates the Rust engine itself'),
       h('p', null, 'The separate physics validation report: about 180 comparisons against Born and Wolf, Macleod, Mansuripur (1990), Welford, Goodman, Lu and Chipman, an independent Berreman 4×4 code and closed-form results, covering thin films, crystals, polarization aberrations, depolarization, ray splitting and the lens-design analyses.'),
       h('h3', null, 'Not in this app yet'),
-      h('ul', null, h('li', null, 'Importing STEP or IGES geometry (an STL mesh can be read as a lens surface; STEP, 3MF and OBJ are export only).'), h('li', null, 'Zemax files: sequential surfaces only. Merit functions and multi-configuration data are not read, and coatings are matched by name.'), h('li', null, 'Stray light from the mechanics: the housing is drawn and exported but not traced (ghosts, ray splitting and surface scatter are).')));
+      h('ul', null, h('li', null, 'Importing STEP or IGES geometry (an STL mesh can be read as a lens surface; STEP, 3MF and OBJ are export only).'), h('li', null, 'Zemax files: sequential surfaces only. Merit functions and multi-configuration data are not read; coatings come in and out through a Zemax coating file.'), h('li', null, 'Stray light from the mechanics: the housing is drawn and exported but not traced (ghosts, ray splitting and surface scatter are).')));
     if (!$('#verList').children.length) runVerify();
   }
   refreshers.verify = renderVerify;
@@ -5706,16 +5706,25 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
     catch (e) { toast(name + ' could not be opened: ' + e.message); return; }
     if (d.warnings && d.warnings.length) showDialog('Opened ' + name, [h('p', null, 'Check these before you analyse the design:'), h('ul', null, d.warnings.map((w) => h('li', null, w)))]);
   }
-  function importZemax() { readBinaryFile('.zmx,.ZMX,text/plain', (buf, name) => importZmxBuf(buf, name)); }
-  function importZmxBuf(buf, name) {
+  /** a .zmx, optionally with its coating file (.dat, Zemax's COATING.DAT format), chosen together */
+  function importZemax() {
+    const inp = h('input', { type: 'file', accept: '.zmx,.ZMX,.dat,.DAT,text/plain', multiple: true, style: 'display:none' });
+    inp.addEventListener('change', async () => {
+      const fs = [...(inp.files || [])]; inp.remove(); if (!fs.length) return;
+      const zf = fs.find((f) => /\.zmx$/i.test(f.name)) || fs[0], cf = fs.find((f) => f !== zf && /\.dat$/i.test(f.name));
+      try { importZmxBuf(await zf.arrayBuffer(), zf.name, cf ? decodeText(await cf.arrayBuffer()) : undefined); } catch (e) { toast('Could not read ' + zf.name); }
+    });
+    document.body.append(inp); inp.click();
+  }
+  function importZmxBuf(buf, name, coatingFile) {
     {
       let res;
       const glasses = Object.keys(state.materials).filter((k) => state.materials[k].Zemax).map((k) => ({ name: k, material: state.materials[k] }));
-      try { res = call({ cmd: 'import_zmx', text: decodeText(buf), glasses }); } catch (e) { toast('Could not import ' + name + ': ' + e.message); return; }
+      try { res = call(Object.assign({ cmd: 'import_zmx', text: decodeText(buf), glasses }, coatingFile !== undefined ? { coating_file: coatingFile } : {})); } catch (e) { toast('Could not import ' + name + ': ' + e.message); return; }
       try { adopt(stateFromImport(res), 'Imported ' + name, { src: 'zmx', file: name }); } catch (e) { toast('Could not import ' + name + ': ' + e.message); return; }
       showDialog('Imported ' + name, [h('p', null, res.prescription.rows.length + ' surfaces, ' + res.wavelengths.length + ' wavelength' + (res.wavelengths.length > 1 ? 's' : '') + ', ' + (res.source.fields || res.source.points).length + ' field' + ((res.source.fields || res.source.points).length > 1 ? 's' : '') + '.' + (res.source.aim === 'stop' ? ' Rays are aimed at the stop.' : '')),
         res.warnings.length ? h('ul', null, res.warnings.map((w) => h('li', null, w))) : h('p', null, 'No warnings.'),
-        h('p', { class: 'hint' }, 'Check the layout and the first-order data against the original. Coating, tolerance, merit-function and multi-configuration data are not read.')]);
+        h('p', { class: 'hint' }, 'Check the layout and the first-order data against the original. Coatings are read from a coating file (.dat) chosen together with the .zmx' + (coatingFile !== undefined ? ' (one was read)' : '') + '; tolerance, merit-function and multi-configuration data are not read.')]);
     }
   }
   const b64u = (s) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -5982,7 +5991,7 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
       h('div', { class: 'acts', style: 'flex-wrap:wrap;gap:6px 18px' },
         ck('Housing (barrel, spacers, retainers)', 'housing', 'cad-hs'),
         ck('Ray bundle (0.2 mm tubes)', 'rays', 'cad-rays', !mesh), ck('Aperture-stop plate', 'stop', 'cad-stop', !mesh), ck('Detector plate', 'detector', 'cad-det', !mesh)),
-      h('p', { class: 'hint' }, np + ' optical part' + (np === 1 ? '' : 's') + '. ' + (mesh ? 'Round lenses and mirrors carry the edges set in the Elements tab (chamfers, bores, flats); prisms, cubes and tilted parts are built from their surfaces, with a square outline where the aperture is rectangular. Every part is a closed solid named after its surfaces, so CAD programs and slicers see separate bodies. Binary STL is the smallest; 3MF also carries the part names and units; Per part (local) puts each part\u2019s first vertex at the origin.' : 'STEP writes exact spheres and planes and B-spline aspheres for round, coaxial parts' + (prisms ? '; ' + prisms + ' part' + (prisms === 1 ? '' : 's') + ' (prisms or tilted) need a mesh format.' : '.'))),
+      h('p', { class: 'hint' }, np + ' optical part' + (np === 1 ? '' : 's') + '. ' + (mesh ? 'Round lenses and mirrors carry the edges set in the Elements tab (chamfers, bores, flats); prisms, cubes and tilted parts are built from their surfaces, with a square outline where the aperture is rectangular. Every part is a closed solid named after its surfaces, so CAD programs and slicers see separate bodies. Binary STL is the smallest; 3MF also carries the part names and units; Per part (local) puts each part\u2019s first vertex at the origin.' : 'STEP writes exact solids: spheres, planes and cylinders exactly, aspheres as B-spline profiles, and prisms, cubes, tilted and freeform faces as plane or B-spline faces' + (prisms ? ' (' + prisms + ' part' + (prisms === 1 ? '' : 's') + ' here)' : '') + '. Rays and plates are mesh only.')),
       h('div', { class: 'acts' }, h('button', { class: 'btn pri', type: 'button', id: 'cad-go', onclick: () => { keep(); const d = document.getElementById('cad-dlg'); if (d) d.remove(); exportCad(cadUi); } }, 'Export'))], 'cad-dlg');
   }
   // ── Zemax export and the release package ──
@@ -5992,8 +6001,9 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
   function exportZemax() {
     let r; try { r = call(zmxReq()); } catch (e) { toast('Could not export: ' + e.message); return; }
     if (r.error) { toast(r.error); return; }
-    const name = fileStem() + '.zmx';
-    download(name, 'text/plain', r.text);
+    let name = fileStem() + '.zmx';
+    if (r.coating_file) { name = fileStem() + '_zemax.zip'; download(name, 'application/zip', zipFiles([[fileStem() + '.zmx', r.text], [fileStem() + '_coatings.dat', r.coating_file]])); }
+    else download(name, 'text/plain', r.text);
     toast(r.surfaces + ' surfaces written to ' + name + (r.warnings.length ? '. ' + r.warnings.length + ' note' + (r.warnings.length === 1 ? '' : 's') + ': ' + r.warnings.join('; ') : ''), r.warnings.length ? 12000 : undefined);
   }
   const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
@@ -6029,7 +6039,7 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
       files.push([st + '.ptdesign.json', JSON.stringify({ format: 'polartrace-design', version: APP_VERSION, saved: new Date().toISOString(), design: state, request }, null, 1)]);
       if (request) files.push([st + '.request.json', JSON.stringify(Object.assign({ format: 'polartrace-request', version: APP_VERSION, design: state.name || '' }, request), null, 1)]); });
     if (relUi.csv) keep('prescription', () => files.push([st + '_prescription.csv', prescriptionCsv()]));
-    if (relUi.zmx) keep('Zemax', () => { const r = call(zmxReq()); if (r.error) throw new Error(r.error); files.push(['cad/' + st + '.zmx', r.text]); if (r.warnings.length) notes.push('Zemax file: ' + r.warnings.join('; ')); });
+    if (relUi.zmx) keep('Zemax', () => { const r = call(zmxReq()); if (r.error) throw new Error(r.error); files.push(['cad/' + st + '.zmx', r.text]); if (r.coating_file) files.push(['cad/' + st + '_coatings.dat', r.coating_file]); if (r.warnings.length) notes.push('Zemax file: ' + r.warnings.join('; ')); });
     if (relUi.step) keep('STEP', () => { const hs = hsCfg().on, b = stepBodies(hs); if (!b.length) throw new Error('no elements'); files.push(['cad/' + st + (hs ? '_assembly' : '_elements') + '.step', stepFile(b, state.name || 'Optical design')]); });
     if (relUi.mesh) keep('3MF', () => { const r = call(cadMeshReq(Object.assign({}, cadUi, { fmt: '3mf', parts: 'bodies', housing: hsCfg().on, units: 'mm', frame: 'global' }))); if (r.error) throw new Error(r.error); files.push(['cad/' + st + '.3mf', b64bytes(r.data)]); if (r.warnings.length) notes.push('3MF: ' + r.warnings.join('; ')); });
     if (relUi.drawings) {
@@ -6053,7 +6063,7 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
     const list = files.map(([n, d]) => '  ' + n + '  (' + fmtInt(typeof d === 'string' ? new TextEncoder().encode(d).length : d.length) + ' bytes)');
     files.unshift(['README.txt', [(state.name || 'Optical design') + ': release package', 'Made with Polartrace ' + APP_VERSION + ' on ' + new Date().toISOString().slice(0, 10) + '.', '',
       'Files:', ...list, '', 'Units: mm and degrees; wavelengths in µm. CAD parts are in global coordinates, assembled in place.',
-      'The .ptdesign.json opens in the Polartrace app; the .request.json loads in Python with polartrace.load_request().', 'The .zmx is a sequential Zemax lens file; coatings are written by name only.', ...(notes.length ? ['', 'Notes:', ...notes.map((n) => '  ' + n)] : [])].join('\r\n')]);
+      'The .ptdesign.json opens in the Polartrace app; the .request.json loads in Python with polartrace.load_request().', 'The .zmx is a sequential Zemax lens file; its coatings are defined in _coatings.dat (add it to Zemax\u2019s COATING.DAT).', ...(notes.length ? ['', 'Notes:', ...notes.map((n) => '  ' + n)] : [])].join('\r\n')]);
     return { blob: zipFiles(files), count: files.length, notes };
   }
   function releaseDialog() {
@@ -9050,12 +9060,16 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
     const origin = W.ax2([0, 0, 0], [0, 0, 1], [1, 0, 0]);
     const solids = [], styled = [];
     for (const b of bodies) {
-      const s = stepSolid(W, b); solids.push(s);
+      // solids written by the engine (prisms, cubes, tilted and freeform parts): its entities, renumbered after ours
+      const ids = b.raw ? (() => { const base = W.L.length; for (const l of b.raw.entities) W.add(l.replace(/#(\d+)/g, (m, n) => '#' + (+n + base))); return b.raw.solids.map((n) => '#' + (n + base)); })() : [stepSolid(W, b)];
+      for (const s of ids) {
+      solids.push(s);
       if (b.colour) {
         const col = W.add("COLOUR_RGB(''," + b.colour.map(W.R).join(',') + ')');
         const fasc = W.add("FILL_AREA_STYLE_COLOUR(''," + col + ')'), fas = W.add("FILL_AREA_STYLE('',(" + fasc + '))'), ssfa = W.add('SURFACE_STYLE_FILL_AREA(' + fas + ')');
         const sss = W.add("SURFACE_SIDE_STYLE('',(" + ssfa + '))'), ssu = W.add('SURFACE_STYLE_USAGE(.BOTH.,' + sss + ')'), psa = W.add('PRESENTATION_STYLE_ASSIGNMENT((' + ssu + '))');
         styled.push(W.add("STYLED_ITEM('color',(" + psa + '),' + s + ')'));
+      }
       }
     }
     const rep = W.add("ADVANCED_BREP_SHAPE_REPRESENTATION(''," + '(' + solids.concat([origin]).join(',') + '),' + ctx + ')');
@@ -9072,21 +9086,30 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
     else if (P.m.back === 'contour' && rF) out['optic-b'] = { zc: P.sgn * rF + P.m.thick, R: Math.abs(rF) };
     return out;
   }
+  /** a round lens or mirror on one axis with surfaces of revolution: written from its Elements-tab profile (edges, bores, chamfers) */
+  const elRevolvable = (e) => elCoaxial(e) && [e.front].concat(e.mirror ? [] : [e.back]).every((i) => ['standard', 'qcon'].includes(state.rows[i].kind || 'standard'));
+  let stepErr = null;
   function stepBodies(withHousing) {
-    const bodies = [];
+    const bodies = [], viaEngine = []; stepErr = null;
     elList().forEach((e) => {
+      if (!elRevolvable(e)) { viaEngine.push(e.front); return; }
       const P = elProfile(e); if (P.err && P.err.length) { toast(e.name + ': ' + P.err[0]); return; }
       const fr = frameOf(e.front) || (() => { let z = 0; for (let k = 0; k < e.front; k++) z += Math.abs(state.rows[k].thickness || 0); return { O: [0, 0, z], X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] }; })();
       bodies.push({ name: e.name, pts: P.pts, tags: P.tags, ccw: P.ccw, frame: Object.assign({}, fr, { s: P.sgn }), spheres: elSpheres(e, P), colour: e.mirror ? [0.78, 0.8, 0.84] : [0.62, 0.78, 0.95] });
     });
+    if (viaEngine.length) {
+      let r; try { r = call(cadReq('cad_export', { format: 'step', step_fragment: true, rows: viaEngine })); } catch (err) { r = { error: err.message }; }
+      if (r.error) { stepErr = r.error; toast('STEP: ' + r.error); } else bodies.push({ raw: r, colour: [0.62, 0.78, 0.95] });
+    }
     if (withHousing) { const HS = housing(); if (!HS.err) for (const p of HS.parts) bodies.push({ name: p.name, pts: p.pts, tags: p.pts.map(() => 'metal'), ccw: p.ccw, frame: HS.frame, colour: p.kind === 'barrel' ? [0.2, 0.21, 0.23] : [0.55, 0.57, 0.6] }); }
     return bodies;
   }
   function elExportStep(withHousing) {
     const b = stepBodies(withHousing === undefined ? hsCfg().on : withHousing);
-    if (!b.length) { toast('No elements to export.'); return; }
+    if (!b.length) { toast(stepErr ? 'STEP: ' + stepErr : 'No elements to export.', stepErr ? 9000 : undefined); return; }
     download(fileStem() + (withHousing ? '_assembly' : '_elements') + '.step', 'application/step', stepFile(b, state.name || 'Optical design'));
-    toast(b.length + ' solid' + (b.length === 1 ? '' : 's') + ' written as STEP (global coordinates, mm).');
+    const ns = b.reduce((n, x) => n + (x.raw ? x.raw.solids.length : 1), 0);
+    toast(ns + ' solid' + (ns === 1 ? '' : 's') + ' written as STEP (global coordinates, mm).');
   }
 
   /** assembly half-section: lenses and metal parts in (u, r), mirrored about the axis */
@@ -9221,7 +9244,7 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
         h('button', { class: 'btn', type: 'button', id: 'el-stl', onclick: () => elExportStl(false) }, 'STL'), h('button', { class: 'btn', type: 'button', id: 'el-obj', onclick: elExportObj }, 'OBJ'),
         h('button', { class: 'btn', type: 'button', id: 'el-dxf', onclick: elExportDxf }, 'DXF profile'), h('button', { class: 'btn', type: 'button', id: 'el-svg', onclick: elExportSvg }, 'SVG drawing'),
         h('button', { class: 'btn', type: 'button', id: 'el-stl-all', onclick: () => elExportStl(true) }, 'All elements, STL (in place)'), h('button', { class: 'btn', type: 'button', id: 'el-step', onclick: () => elExportStep(false) }, 'All elements, STEP'), h('button', { class: 'btn', type: 'button', id: 'el-cad', onclick: cadDialog }, 'More formats…')),
-      h('p', { class: 'hint', style: 'grid-column:1/-1;margin:4px 0 0' }, 'Features are kept with the design (saved, undone and shared), and every export includes them. STEP writes true solids: planes, cylinders, cones and spheres exactly, aspheres as surfaces of revolution. Freeforms are revolved from their meridional cut.')];
+      h('p', { class: 'hint', style: 'grid-column:1/-1;margin:4px 0 0' }, 'Features are kept with the design (saved, undone and shared), and every export includes them. STEP writes true solids: planes, cylinders, cones and spheres exactly, aspheres as surfaces of revolution. Prisms, cubes, tilted parts and freeforms get plane or B-spline faces from their surfaces.')];
     const fb = $('#elForm'), st = fb.scrollTop; fb.replaceChildren(h('div', { class: 'form' }, ...items.filter(Boolean))); fb.scrollTop = st;
   }
   refreshers.elem = () => { elDraw(); recomputeLens(); };

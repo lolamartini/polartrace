@@ -4540,6 +4540,43 @@
     warn.push('glass ' + name + ': no catalog entry and no n_d/V_d on the GLAS line; using n = 1.5');
     return { Constant: { n: 1.5, k: 0 } };
   }
+  // Zemax coating file (mirrors zmx.rs parse_coating_file)
+  function zParseCoatingFile(text, refWl, warn) {
+    const pnum = (t) => (t !== undefined && /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(t) ? Number(t) : null);
+    const mates = [], coats = [], skipped = []; let st = '';
+    for (const line of text.split('\n')) {
+      const l = line.trim();
+      if (!l || l[0] === '!' || l[0] === '#') continue;
+      const tok = l.split(/\s+/), kw = tok[0].toUpperCase();
+      if (kw === 'MATE') { mates.push({ name: tok[1] || '', rows: [] }); st = 'm'; }
+      else if (kw === 'COAT') { coats.push({ name: tok[1] || '', layers: [] }); st = 'c'; }
+      else if (['IDEA', 'IDEAL', 'IDE2', 'IDEAL2', 'TAPR', 'TABL', 'TABLE', 'ENCO'].includes(kw)) { if (!skipped.includes(kw)) skipped.push(kw); st = 's'; }
+      else if (st === 'm') { const v = tok.map(pnum).filter((x) => x !== null); if (v.length >= 2 && tok.length === v.length) mates[mates.length - 1].rows.push([v[0], v[1], Math.abs(v.length > 2 ? v[2] : 0)]); }
+      else if (st === 'c') {
+        const t = pnum(tok[1]);
+        if (t !== null) {
+          const ab = pnum(tok[2]), lo = pnum(tok[3]);
+          if ((lo === null ? 0 : lo) !== 0) warn.push('coating file: coating ' + coats[coats.length - 1].name + ': a layer loop is not read');
+          coats[coats.length - 1].layers.push([tok[0], t, (ab === null ? 0 : ab) !== 0]);
+        } else warn.push('coating file: line "' + l + '" is not a layer (material thickness)');
+      }
+    }
+    for (const k of skipped) warn.push('coating file: ' + k + ' blocks are not read');
+    const out = [];
+    coat: for (const c of coats) {
+      const items = [];
+      for (const [m, t, ab] of c.layers) {
+        const x = mates.find((q) => q.name.toUpperCase() === m.toUpperCase());
+        let mat;
+        if (x && x.rows.length) { const r = x.rows.slice().sort((a, b) => a[0] - b[0]); mat = { Rii: { name: x.name, data: [{ Table: { wl: r.map((q) => q[0]), n: r.map((q) => q[1]), k: r.map((q) => q[2]) } }] } }; }
+        else if (CATALOG[m.toUpperCase()]) mat = { Catalog: { name: m } };
+        else { warn.push('coating file: coating ' + c.name + ': material ' + m + ' is not defined; the coating was left out'); continue coat; }
+        items.push({ Layer: { medium: { Iso: mat }, thickness: ab ? { Nm: t * 1000 } : { Waves: { waves: t, at_um: refWl } }, label: m } });
+      }
+      out.push([c.name, { name: c.name, items }]);
+    }
+    return out;
+  }
   function importZmx(req) {
     if (typeof req.text !== 'string') throw new Error("import_zmx needs the file contents in 'text'");
     const warn = [], surfs = [], num = (s) => { const v = Number(String(s).trim()); return s === undefined || String(s).trim() === '' || !Number.isFinite(v) ? NaN : v; };
@@ -4575,7 +4612,7 @@
       }
     }
     if (surfs.length < 2) throw new Error('no surfaces found: is this a Zemax sequential .zmx file (text)?');
-    const obj = surfs.shift(), rows = [], ns = surfs.length, gnames = [];
+    const obj = surfs.shift(), rows = [], ns = surfs.length, gnames = [], coatAt = [];
     let stop = null, medium = { Constant: { n: 1, k: 0 } }, curName = null;
     surfs.forEach((s, i) => {
       const last = i + 1 === ns;
@@ -4622,12 +4659,7 @@
       else if (s.glas) { curName = s.glas[0]; gnames.push(curName); medium = zGlass(s.glas[0], s.glas[1], s.glas[2], warn, Array.isArray(req.glasses) ? req.glasses.filter((g) => g && typeof g.name === 'string' && g.material) : []); row.material = medium; }
       else if (!last) { curName = null; gnames.push(null); medium = { Constant: { n: 1, k: 0 } }; row.material = medium; }
       else gnames.push(curName);
-      if (s.coat !== null) {
-        const c = s.coat, given = Array.isArray(req.coatings) ? req.coatings.find((g) => g && typeof g.name === 'string' && g.name.toUpperCase() === c.toUpperCase()) : null;
-        if (given && given.coating && typeof given.coating === 'object' && !Array.isArray(given.coating)) row.coating = given.coating;
-        else if (c.toUpperCase() === 'AR') row.coating = { name: 'AR (λ/4 MgF₂ at 550 nm)', items: [{ Layer: { medium: { Iso: { Catalog: { name: 'MgF2' } } }, thickness: { Qwot: { at_um: 0.55 } }, label: '' } }] };
-        else warn.push('surface ' + (i + 1) + ': coating ' + c + " is not in the request's coatings; left uncoated");
-      }
+      if (s.coat !== null) coatAt.push([rows.length, i, s.coat]);
       rows.push(row);
     });
     if (mnum > 1) warn.push('the file has ' + mnum + ' configurations; the base configuration was imported (multi-configuration data is not read)');
@@ -4635,6 +4667,15 @@
     if (!wls.length) { wls = wavl.slice(); primary = wavl[pwav - 1]; }
     if (!wls.length) { wls = [0.5876]; warn.push('no wavelengths found; using 587.6 nm'); }
     const wl = primary > 0 ? primary : wls[0];
+    const fromFile = typeof req.coating_file === 'string' ? zParseCoatingFile(req.coating_file, wl, warn) : [];
+    for (const [ri, i, c] of coatAt) {
+      const given = Array.isArray(req.coatings) ? req.coatings.find((g) => g && typeof g.name === 'string' && g.name.toUpperCase() === c.toUpperCase()) : null;
+      if (given && given.coating && typeof given.coating === 'object' && !Array.isArray(given.coating)) { rows[ri].coating = given.coating; continue; }
+      const ff = fromFile.find((x) => x[0].toUpperCase() === c.toUpperCase());
+      if (ff) rows[ri].coating = ff[1];
+      else if (c.toUpperCase() === 'AR') rows[ri].coating = { name: 'AR (λ/4 MgF₂ at 550 nm)', items: [{ Layer: { medium: { Iso: { Catalog: { name: 'MgF2' } } }, thickness: { Qwot: { at_um: 0.55 } }, label: '' } }] };
+      else warn.push('surface ' + (i + 1) + ': coating ' + c + " is not in the request's coatings or the coating file; left uncoated");
+    }
     const nf = Math.max(1, nfld > 0 ? nfld : Math.min(1, Math.max(xfln.length, yfln.length)));
     const fv = (v, i) => (Number.isFinite(v[i]) ? v[i] : 0), fields = Array.from({ length: nf }, (_, i) => [fv(xfln, i), fv(yfln, i)]);
     const radius = enpd !== null ? enpd * unit / 2 : (surfs[0] && surfs[0].diam ? surfs[0].diam * unit : 5);
@@ -4688,7 +4729,7 @@
     const surf = (body) => { k += 1; t.push('SURF ' + k + '\n' + body); };
     const cb = (dx, dy, tl, order, disz) => { let b = '  TYPE COORDBRK\n  CURV 0\n'; [dx, dy, tl[0], tl[1], tl[2]].forEach((v, i) => { b += '  PARM ' + (i + 1) + ' ' + zn(v) + '\n'; }); if (order) b += '  PARM 6 1\n'; return b + '  DISZ ' + zn(disz) + '\n'; };
     const KN = { biconic: 'Biconic', mesh: 'Mesh', qcon: 'Qcon', polynomial: 'Polynomial', zernike: 'Zernike', standard: 'Standard' };
-    const names = Array.isArray(req.material_names) ? req.material_names : null, n = p.rows.length;
+    const names = Array.isArray(req.material_names) ? req.material_names : null, n = p.rows.length, coats = [];
     p.rows.forEach((r, i) => {
       const last = i + 1 === n, rname = r.name || '';
       if (r.nonsequential) { warn.push('row ' + (i + 1) + ' (' + rname + '): non-sequential rows are not written'); return; }
@@ -4748,7 +4789,7 @@
       if (r.coating && flatten(r.coating.items).length > 0) {
         let cn = String(r.coating.name || '').trim().replace(/ /g, '_'); if (!cn) cn = 'COATING';
         b += '  COAT ' + cn + '\n';
-        warn.push('row ' + (i + 1) + ' (' + rname + '): coating ' + cn + ' is written by name; Zemax needs a coating of that name in its coating file');
+        if (!coats.some((q) => q[0] === cn)) coats.push([cn, r.coating]);
       }
       const ex = r.aperture ? apExtent(r.aperture) : null, exm = ex ? Math.max(ex[0], ex[1]) : null;
       const sd = exm !== null && exm > 0 && Number.isFinite(exm) ? exm : typeof r.semi_diameter === 'number' && r.semi_diameter > 0 ? r.semi_diameter : null;
@@ -4759,8 +4800,43 @@
         else if (follow === 'Fold') { surf(cb(0, 0, tl, false, thick)); warn.push('row ' + (i + 1) + ' (' + rname + '): fold written as coordinate break, mirror, coordinate break; check the layout'); }
       }
     });
-    const file = Array.from(name).map((c) => (/^[A-Za-z0-9_-]$/.test(c) ? c : '_')).join('');
-    return { text: t.join(''), file_name: (file || 'polartrace') + '.zmx', surfaces: k, warnings: warn };
+    const file = Array.from(name).map((c) => (/^[A-Za-z0-9_-]$/.test(c) ? c : '_')).join('') || 'polartrace';
+    let cfile = null, cname = null;
+    if (coats.length) {
+      const wmin = Math.min(...wls), wmax = Math.max(0, ...wls), lo = Math.min(0.35, 0.9 * wmin), hi = Math.max(1.8, 1.1 * wmax), mats = [];
+      let body = '', cl = '';
+      for (const [cn, c] of coats) {
+        cl += 'COAT ' + cn + '\n';
+        for (const l of flatten(c.items)) {
+          const key = JSON.stringify(l.medium), had = mats.find((m) => m[1] === key);
+          let mname;
+          if (had) mname = had[0];
+          else {
+            let base;
+            if (l.medium.Iso) {
+              const m = l.medium.Iso;
+              base = m.Catalog ? m.Catalog.name : m.Rii ? m.Rii.name : m.Zemax ? m.Zemax.name : m.RiiDb ? (m.RiiDb.page.split('/')[1] !== undefined ? m.RiiDb.page.split('/')[1] : m.RiiDb.page) : m.Constant ? 'N' + m.Constant.n.toFixed(4) : (l.label || '');
+            } else { warn.push('coating ' + cn + ': an anisotropic layer is written with its first principal index'); base = l.label || ''; }
+            let nm = Array.from('PT_' + String(base).toUpperCase()).map((ch) => (/^[A-Za-z0-9_]$/.test(ch) ? ch : '_')).slice(0, 20).join('');
+            if (nm === 'PT_') nm = 'PT_MAT';
+            if (mats.some((m) => m[0] === nm)) { const tail = '_' + (mats.length + 1); nm = Array.from(nm).slice(0, 20 - tail.length).join('') + tail; }
+            mats.push([nm, key, l.medium]); mname = nm;
+          }
+          cl += mname + ' ' + zn(thicknessNm(l) / 1000) + ' 1\n';
+        }
+      }
+      for (const [nm, , med] of mats) {
+        body += 'MATE ' + nm + '\n';
+        for (let q = 0; q <= 60; q++) {
+          const w = lo + (hi - lo) * q / 60, nk = med.Iso ? index(med.Iso, w) : [refIndex(med, w), 0];
+          body += zn(w) + ' ' + zn(nk[0]) + ' ' + zn(-Math.abs(nk[1])) + '\n';
+        }
+      }
+      const head = '! Coatings of ' + name + ", written by Polartrace.\n! Add these lines to Zemax's COATING.DAT, or copy this file to the Coatings folder and choose it as the coating file.\n! MATE: wavelength (um), n, k (negative k absorbs). COAT: material, physical thickness (um), 1 = absolute.\n";
+      warn.push('coatings ' + coats.map((c) => c[0]).join(', ') + ' are defined in ' + file + "_coatings.dat: add its lines to Zemax's COATING.DAT, or choose it as the system's coating file");
+      cfile = head + body + cl; cname = file + '_coatings.dat';
+    }
+    return { text: t.join(''), file_name: file + '.zmx', surfaces: k, warnings: warn, coating_file: cfile, coating_file_name: cname };
   }
   // ───────── tolerancing (mirrors tolerance.rs) ─────────
   // parallel parts (0.28): with `_part: {kind, i, n}` compute chunk i of n of a command's `n` independent
@@ -7822,8 +7898,163 @@
     if (!best) throw new Error('surface ' + s.name + ': could not fit its profile');
     return [best[1], best[2]];
   }
+  // ── general STEP solids (mirrors cad.rs step_general) ──
+  function cadKnotLists(kn) {
+    const kv = [], km = [];
+    for (const k of kn) { if (kv.length && Math.abs(k - kv[kv.length - 1]) < 1e-15) km[km.length - 1]++; else { kv.push(k); km.push(1); } }
+    return [km.join(','), kv.map((k) => cadFmt(k, 12)).join(',')];
+  }
+  function cadUniformKnots(n) { const k = [0, 0, 0, 0]; for (let j = 1; j < n - 3; j++) k.push(j / (n - 3)); k.push(1, 1, 1, 1); return k; }
+  function cadInterpRows(rows) {
+    const n = rows.length ? rows[0].length : 0;
+    if (n < 4) throw new Error('too few points for a B-spline');
+    const kn = cadUniformKnots(n), a = Array.from({ length: n }, () => new Array(n).fill(0));
+    for (let i = 0; i < n; i++) { const u = i / (n - 1), k = bsSpan(kn, n, u), b = bsBasis(kn, k, u); for (let j = 0; j < 4; j++) a[i][k - 3 + j] = b[j]; }
+    const perm = Array.from({ length: n }, (_, i) => i);
+    for (let c = 0; c < n; c++) {
+      let piv = c; for (let r = c; r < n; r++) if (Math.abs(a[r][c]) >= Math.abs(a[piv][c])) piv = r;
+      if (Math.abs(a[piv][c]) < 1e-14) throw new Error('singular B-spline interpolation');
+      [a[c], a[piv]] = [a[piv], a[c]]; [perm[c], perm[piv]] = [perm[piv], perm[c]];
+      for (let r = c + 1; r < n; r++) { const f = a[r][c] / a[c][c]; a[r][c] = f; if (f !== 0) for (let k = c + 1; k < n; k++) a[r][k] -= f * a[c][k]; }
+    }
+    return rows.map((row) => {
+      const y = perm.map((i) => row[i].slice());
+      for (let r = 0; r < n; r++) for (let k = 0; k < r; k++) { const t = y[k]; for (let q = 0; q < 3; q++) y[r][q] -= t[q] * a[r][k]; }
+      for (let r = n - 1; r >= 0; r--) { for (let k = r + 1; k < n; k++) { const t = y[k]; for (let q = 0; q < 3; q++) y[r][q] -= t[q] * a[r][k]; } for (let q = 0; q < 3; q++) y[r][q] /= a[r][r]; }
+      return y;
+    });
+  }
+  function cadInterpGrid(g) {
+    const nv = g[0].length, c1 = cadInterpRows(g);
+    const cols = []; for (let j = 0; j < nv; j++) cols.push(c1.map((r) => r[j]));
+    const c2 = cadInterpRows(cols);
+    return g.map((_, i) => { const r = []; for (let j = 0; j < nv; j++) r.push(c2[j][i]); return r; });
+  }
+  function cadStepW(st) {
+    const add = (x) => { st.push(x); return st.length; };
+    const pt = (q) => add("CARTESIAN_POINT('',(" + cadFmt(q[0], 6) + ',' + cadFmt(q[1], 6) + ',' + cadFmt(q[2], 6) + '))');
+    const dr = (q) => add("DIRECTION('',(" + cadFmt(q[0], 9) + ',' + cadFmt(q[1], 9) + ',' + cadFmt(q[2], 9) + '))');
+    const ax = (o, z, x) => { const a = pt(o), b = dr(z), c = dr(x); return add("AXIS2_PLACEMENT_3D('',#" + a + ',#' + b + ',#' + c + ')'); };
+    const W = { add, pt, dr, ax };
+    W.curve = (cp, deg) => { const kn = deg === 1 ? [0, 0, 1, 1] : cadUniformKnots(cp.length), ids = cp.map((q) => '#' + pt(q)), [ms, ks] = cadKnotLists(kn); return add("B_SPLINE_CURVE_WITH_KNOTS(''," + deg + ',(' + ids.join(',') + '),.UNSPECIFIED.,.F.,.F.,(' + ms + '),(' + ks + '),.UNSPECIFIED.)'); };
+    W.surface = (net, dv) => {
+      const rows = net.map((r) => '(' + r.map((q) => '#' + pt(q)).join(',') + ')');
+      const [mu, ku] = cadKnotLists(cadUniformKnots(net.length)), [mv, kv] = cadKnotLists(dv === 1 ? [0, 0, 1, 1] : cadUniformKnots(net[0].length));
+      return add("B_SPLINE_SURFACE_WITH_KNOTS('',3," + dv + ',(' + rows.join(',') + '),.UNSPECIFIED.,.F.,.F.,.F.,(' + mu + '),(' + mv + '),(' + ku + '),(' + kv + '),.UNSPECIFIED.)');
+    };
+    W.lineEdge = (va, vb, a, b) => { const d = vsub(b, a), l = norm(d), pa = pt(a), dd = dr([d[0] / l, d[1] / l, d[2] / l]), vc = add("VECTOR('',#" + dd + ',' + cadFmt(l, 6) + ')'), ln = add("LINE('',#" + pa + ',#' + vc + ')'); return add("EDGE_CURVE('',#" + va + ',#' + vb + ',#' + ln + ',.T.)'); };
+    W.vertex = (q) => { const i = pt(q); return add("VERTEX_POINT('',#" + i + ')'); };
+    W.face = (loops, surf, same) => {
+      const b = loops.map((lp, k) => { const oes = lp.map(([e2, f]) => '#' + add("ORIENTED_EDGE('',*,*,#" + e2 + ',' + (f ? '.T.' : '.F.') + ')')), l = add("EDGE_LOOP('',(" + oes.join(',') + '))'); return '#' + add((k === 0 ? 'FACE_OUTER_BOUND' : 'FACE_BOUND') + "('',#" + l + ',.T.)'); });
+      return add("ADVANCED_FACE('',(" + b.join(',') + '),#' + surf + ',' + (same ? '.T.' : '.F.') + ')');
+    };
+    W.plane = (o, n0) => { const l = norm(n0), n = [n0[0] / l, n0[1] / l, n0[2] / l], t = Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0], x0 = vsub(t, vsc(n, dot(t, n))), lx = norm(x0), a = ax(o, n, [x0[0] / lx, x0[1] / lx, x0[2] / lx]); return add("PLANE('',#" + a + ')'); };
+    return W;
+  }
+  function cadNetNormal(net) {
+    const i = Math.floor(net.length / 2), j = Math.floor(net[0].length / 2), i0 = Math.max(i - 1, 0), i1 = Math.min(i + 1, net.length - 1), j0 = Math.max(j - 1, 0), j1 = Math.min(j + 1, net[0].length - 1);
+    return cross(vsub(net[i1][j], net[i0][j]), vsub(net[i][j1], net[i][j0]));
+  }
+  const CAD_CROSS = ': the two faces of this element cross inside its outline; STEP needs a solid without self-intersection (export a mesh instead)';
+  function cadStepGeneral(st, sys, e) {
+    const W = cadStepW(st), sf = sys.surfaces[e.axis];
+    const on = (i, x, y) => (i === e.axis ? cadSag(sf, x, y) : cadCapZ(sf, sys.surfaces[i], x, y));
+    const front = (x, y) => on(e.front, x, y), back = (x, y) => (e.back !== null ? on(e.back, x, y) : e.zb);
+    const g = (q) => cadGlob(sf, q), gz = m3v(sf.rot, [0, 0, 1]), neg = (v) => [-v[0], -v[1], -v[2]];
+    const solidName = 'element ' + (e.front + 1), faces = [];
+    const finish = () => { const sh = W.add("CLOSED_SHELL('',(" + faces.map((f) => '#' + f).join(',') + '))'); return W.add("MANIFOLD_SOLID_BREP('" + solidName + "',#" + sh + ')'); };
+    if (e.outline) {
+      const [hx, hy] = e.outline, m = 32;
+      const gx = hx >= hy ? m : Math.max(Math.round(m * hx / hy), 4), gy = hx >= hy ? Math.max(Math.round(m * hy / hx), 4) : m;
+      const xy = (i, j) => [-hx + 2 * hx * i / gx, -hy + 2 * hy * j / gy];
+      const zf = [], zb = []; let sum = 0;
+      for (let i = 0; i <= gx; i++) { zf.push([]); zb.push([]); for (let j = 0; j <= gy; j++) { const [x, y] = xy(i, j); zf[i].push(front(x, y)); zb[i].push(back(x, y)); sum += zb[i][j] - zf[i][j]; } }
+      const up = sum >= 0, sc = Math.max(hx, hy), tol = 1e-7 * Math.max(sc, 1);
+      for (let i = 0; i <= gx; i++) for (let j = 0; j <= gy; j++) { const f = zf[i][j], bb = zb[i][j]; if (up ? bb - f < -tol : f - bb < -tol) throw new Error('row ' + (e.front + 1) + CAD_CROSS); }
+      const planar = (z) => {
+        const c = z[0][0], b = (z[gx][0] - c) / (2 * hx), d = (z[0][gy] - c) / (2 * hy), pl = (x, y) => c + b * (x + hx) + d * (y + hy);
+        for (let i = 0; i <= gx; i++) for (let j = 0; j <= gy; j++) { const [x, y] = xy(i, j); if (Math.abs(z[i][j] - pl(x, y)) > 1e-9 * Math.max(sc, 1)) return null; }
+        return [c, b, d];
+      };
+      const pls = [planar(zf), planar(zb)], zs = [zf, zb];
+      const nets = [0, 1].map((k) => { if (pls[k]) return null; const grid = []; for (let i = 0; i <= gx; i++) { const r = []; for (let j = 0; j <= gy; j++) { const [x, y] = xy(i, j); r.push(g([x, y, zs[k][i][j]])); } grid.push(r); } return cadInterpGrid(grid); });
+      const ci = [[0, 0], [gx, 0], [gx, gy], [0, gy]];
+      const cpt = (k, c) => { const [i, j] = ci[c], [x, y] = xy(i, j); return g([x, y, zs[k][i][j]]); };
+      const vf = [], vb = [], merged = [];
+      for (let c = 0; c < 4; c++) { vf.push(W.vertex(cpt(0, c))); const [i, j] = ci[c]; merged.push(Math.abs(zb[i][j] - zf[i][j]) <= tol); vb.push(merged[c] ? vf[c] : W.vertex(cpt(1, c))); }
+      const side = (c) => { const o = []; if (c === 0) for (let i = 0; i <= gx; i++) o.push([i, 0]); else if (c === 1) for (let j = 0; j <= gy; j++) o.push([gx, j]); else if (c === 2) for (let i = gx; i >= 0; i--) o.push([i, gy]); else for (let j = gy; j >= 0; j--) o.push([0, j]); return o; };
+      const edge = (k, c, va, vb2) => { if (!nets[k]) return W.lineEdge(va, vb2, cpt(k, c), cpt(k, (c + 1) % 4)); const cv = W.curve(side(c).map(([i, j]) => nets[k][i][j]), 3); return W.add("EDGE_CURVE('',#" + va + ',#' + vb2 + ',#' + cv + ',.T.)'); };
+      const ef = [], eb = [], wall = [true, true, true, true];
+      for (let c = 0; c < 4; c++) {
+        ef.push(edge(0, c, vf[c], vf[(c + 1) % 4]));
+        const gone = merged[c] && merged[(c + 1) % 4] && side(c).every(([i, j]) => Math.abs(zb[i][j] - zf[i][j]) <= tol);
+        if (gone) { wall[c] = false; eb.push(ef[c]); } else eb.push(edge(1, c, vb[c], vb[(c + 1) % 4]));
+      }
+      const vert = [null, null, null, null];
+      for (let c = 0; c < 4; c++) if (!merged[c]) vert[c] = W.lineEdge(vf[c], vb[c], cpt(0, c), cpt(1, c));
+      for (let k = 0; k < 2; k++) {
+        const es = k === 0 ? ef : eb, outUp = (k === 1) === up;
+        const lp = outUp ? [0, 1, 2, 3].map((c) => [es[c], true]) : [3, 2, 1, 0].map((c) => [es[c], false]);
+        const outward = outUp ? gz : neg(gz);
+        let surf, same;
+        if (nets[k]) { surf = W.surface(nets[k], 3); same = dot(cadNetNormal(nets[k]), outward) > 0; }
+        else { const [, b, d] = pls[k]; let n = m3v(sf.rot, [-b, -d, 1]); if (!(dot(n, outward) > 0)) n = neg(n); surf = W.plane(cpt(k, 0), n); same = true; }
+        faces.push(W.face([lp], surf, same));
+      }
+      const wn = [[0, -1, 0], [1, 0, 0], [0, 1, 0], [-1, 0, 0]];
+      for (let c = 0; c < 4; c++) {
+        if (!wall[c]) continue;
+        const d = (c + 1) % 4; let lp = [[ef[c], true]];
+        if (vert[d] !== null) lp.push([vert[d], true]);
+        lp.push([eb[c], false]);
+        if (vert[c] !== null) lp.push([vert[c], false]);
+        if (!up) lp = lp.reverse().map(([e2, f]) => [e2, !f]);
+        const pl = W.plane(cpt(0, c), m3v(sf.rot, wn[c]));
+        faces.push(W.face([lp], pl, true));
+      }
+      return finish();
+    }
+    const na = 128, nr = 24, c1 = 0.9987954562051724, s1 = 0.049067674327418015, cs = [[1, 0]];
+    for (let a = 1; a < na; a++) { const [c, sn] = cs[a - 1]; cs.push([c * c1 - sn * s1, sn * c1 + c * s1]); }
+    const cosa = (a) => cs[a % na][0], sina = (a) => cs[a % na][1];
+    const capNet = (zfn, sd) => {
+      const z0 = zfn(0, 0), grid = [];
+      for (let a = 0; a <= na; a++) { const c = cosa(a), s2 = sina(a), r0 = []; for (let k = 0; k <= nr; k++) { const r = sd * k / nr; r0.push(k === 0 ? [0, 0, z0] : [r * c, r * s2, zfn(r * c, r * s2)]); } grid.push(r0); }
+      return cadInterpGrid(grid);
+    };
+    const sdb = e.back !== null ? e.sdB : e.rmax, nf = capNet(front, e.sdF), nb = capNet(back, sdb);
+    const up = nb[0][0][2] >= nf[0][0][2], tol = 1e-7 * Math.max(e.rmax, 1);
+    for (let a = 0; a < na; a++) for (let k = 0; k <= 16; k++) {
+      const r = e.rmax * k / 16, rf = Math.min(r, e.sdF), rb = Math.min(r, sdb), d = back(rb * cosa(a), rb * sina(a)) - front(rf * cosa(a), rf * sina(a));
+      if ((up && d < -tol) || (!up && d > tol)) throw new Error('row ' + (e.front + 1) + CAD_CROSS);
+    }
+    const gnet = (net) => net.map((r) => r.map(g));
+    const sideOf = (net, sd, outUp) => {
+      const outward = outUp ? gz : neg(gz), rim = net.map((r) => r[nr]);
+      const v = W.vertex(g(rim[0])), cv = W.curve(rim.map(g), 3), ed = W.add("EDGE_CURVE('',#" + v + ',#' + v + ',#' + cv + ',.T.)');
+      const gn = gnet(net), surf = W.surface(gn, 3);
+      faces.push(W.face([[[ed, outUp]]], surf, dot(cadNetNormal(gn), outward) > 0));
+      if (e.rmax > sd + 1e-9) {
+        const s = e.rmax / sd, outer = rim.map((q) => [q[0] * s, q[1] * s, q[2]]);
+        const vo = W.vertex(g(outer[0])), co = W.curve(outer.map(g), 3), eo = W.add("EDGE_CURVE('',#" + vo + ',#' + vo + ',#' + co + ',.T.)');
+        const ruled = rim.map((q, i) => [g(q), g(outer[i])]), sr = W.surface(ruled, 1);
+        const same = dot(cross(vsub(ruled[Math.floor(na / 4)][0], ruled[0][0]), vsub(ruled[0][1], ruled[0][0])), outward) > 0;
+        faces.push(W.face([[[eo, outUp]], [[ed, !outUp]]], sr, same));
+        return [eo, vo];
+      }
+      return [ed, v];
+    };
+    const fr = sideOf(nf, e.sdF, !up), br = sideOf(nb, sdb, up);
+    const [bot, top] = up ? [fr, br] : [br, fr];
+    const zr = (net) => net[0][nr][2], [zbot, ztop] = up ? [zr(nf), zr(nb)] : [zr(nb), zr(nf)];
+    const seam = W.lineEdge(bot[1], top[1], g([e.rmax, 0, zbot]), g([e.rmax, 0, ztop]));
+    const ac = W.ax(sf.origin, gz, m3v(sf.rot, [1, 0, 0])), cyl = W.add("CYLINDRICAL_SURFACE('',#" + ac + ',' + cadFmt(e.rmax, 6) + ')');
+    faces.push(W.face([[[bot[0], true], [seam, true], [top[0], false], [seam, false]]], cyl, true));
+    return finish();
+  }
+  function cadStepElement(st, p, sys, e) { const id = cadStepSolid(st, p, sys, e); return id !== null ? id : cadStepGeneral(st, sys, e); }
   function cadStepSolid(st, p, sys, e) {
-    if (e.outline || e.axis !== e.front) throw new Error('row ' + (e.front + 1) + ': STEP export writes round elements; this one has a rectangular outline (export a mesh: stl, stl_binary, obj or 3mf)');
+    if (e.outline || e.axis !== e.front) return null;
     const sf = sys.surfaces[e.front], zx = m3v(sf.rot, [0, 0, 1]), xx = m3v(sf.rot, [1, 0, 0]);
     const add = (x) => { st.push(x); return st.length; };
     const pt = (q) => add("CARTESIAN_POINT('',(" + cadFmt(q[0], 6) + ',' + cadFmt(q[1], 6) + ',' + cadFmt(q[2], 6) + '))');
@@ -7836,16 +8067,15 @@
       const plain = kind === 'standard' && (r.asphere || []).every((a) => a === 0) && !(r.conic || 0);
       return [plain ? cadR(p, i) : { rev: i }];
     };
-    const NEED = ': STEP export needs rotationally symmetric surfaces (sphere, conic, asphere, Q-con); export STL instead';
-    const s1 = simple(e.front); if (!s1) throw new Error('row ' + (e.front + 1) + NEED);
+    const s1 = simple(e.front); if (!s1) return null;
     const r1 = s1[0]; let r2 = null, tb;
     if (e.back !== null) {
       const sb = sys.surfaces[e.back], s2 = simple(e.back);
-      if (!s2) throw new Error('row ' + (e.back + 1) + NEED);
+      if (!s2) return null;
       r2 = s2[0];
       const rel = m3mul(sf.rotT, sb.rot), off = m3v(sf.rotT, vsub(sb.origin, sf.origin));
       let mx = 0; for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) mx = Math.max(mx, Math.abs(rel[a][b] - (a === b ? 1 : 0)));
-      if (mx > 1e-9 || Math.abs(off[0]) > 1e-9 || Math.abs(off[1]) > 1e-9) throw new Error('rows ' + (e.front + 1) + ' and ' + (e.back + 1) + ': STEP export needs the two surfaces of an element on a common axis (export STL instead)');
+      if (mx > 1e-9 || Math.abs(off[0]) > 1e-9 || Math.abs(off[1]) > 1e-9) return null;
       tb = off[2];
     } else tb = e.zb;
     const up = tb > 0, gp = (z, r) => vadd(vadd(sf.origin, vsc(zx, z)), vsc(xx, r));
@@ -7905,7 +8135,7 @@
     const add = (x) => { st.push(x); return st.length; };
     const a = add("CARTESIAN_POINT('',(0.000000,0.000000,0.000000))"), b = add("DIRECTION('',(0.000000000,0.000000000,1.000000000))"), c = add("DIRECTION('',(1.000000000,0.000000000,0.000000000))");
     const origin = add("AXIS2_PLACEMENT_3D('',#" + a + ',#' + b + ',#' + c + ')'), solids = ['#' + origin];
-    for (const e of els) solids.push('#' + cadStepSolid(st, p, sys, e));
+    for (const e of els) solids.push('#' + cadStepElement(st, p, sys, e));
     const rep = add("ADVANCED_BREP_SHAPE_REPRESENTATION('" + nm + "',(" + solids.join(',') + '),#14)');
     add('SHAPE_DEFINITION_REPRESENTATION(#9,#' + rep + ')');
     let s = "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Polartrace optical elements'),'2;1');\n";
@@ -8021,6 +8251,7 @@
     if (format === 'step') {
       if (extra || req.stop_plate === true || req.detector === true) warnings.push('STEP holds the optical elements only; rays, plates and other bodies are written to the mesh formats (stl, stl_binary, obj, 3mf)');
       if (!els.length) throw new Error(CAD_NO_ELEMENTS);
+      if (req.step_fragment === true) { const st = [], ids = els.map((e) => cadStepElement(st, p, sys, e)); return { format: 'step', entities: st, solids: ids, elements: summaries, warnings }; }
       text = cadStep(p, sys, els, name); ext = 'step'; mime = 'application/step';
     } else {
       if (!['stl', 'stl_binary', 'obj', '3mf'].includes(format)) throw new Error("unknown CAD format '" + format + "' (step, stl, stl_binary, obj or 3mf)");

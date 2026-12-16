@@ -771,9 +771,404 @@ fn asphere_profile(s: &Surface, sd: f64) -> Result<(Vec<(f64, f64)>, Vec<f64>), 
     best.map(|b| (b.1, b.2)).ok_or_else(|| format!("surface {}: could not fit its profile", s.name))
 }
 
-fn step_solid(st: &mut Step, p: &Prescription, sys: &System, e: &Elem) -> Result<usize, String> {
+/// Distinct knot values and their multiplicities, as STEP lists them.
+fn knot_lists(kn: &[f64]) -> (String, String) {
+    let (mut kv, mut km): (Vec<f64>, Vec<usize>) = (vec![], vec![]);
+    for &k in kn {
+        if kv.last().is_some_and(|l: &f64| (k - l).abs() < 1e-15) {
+            *km.last_mut().unwrap() += 1;
+        } else {
+            kv.push(k);
+            km.push(1);
+        }
+    }
+    (km.iter().map(|m| m.to_string()).collect::<Vec<_>>().join(","), kv.iter().map(|k| fmt(*k, 12)).collect::<Vec<_>>().join(","))
+}
+
+/// Knots of a clamped cubic B-spline through `n` points at uniform parameters (averaged knots: uniform inside).
+fn uniform_knots(n: usize) -> Vec<f64> {
+    let mut k = vec![0.0; 4];
+    for j in 1..n - 3 {
+        k.push(j as f64 / (n - 3) as f64);
+    }
+    k.extend([1.0; 4]);
+    k
+}
+
+/// Control points of the clamped cubic B-splines through each row of points (uniform parameters, all rows the same length ≥ 4).
+fn interp_rows(rows: &[Vec<V3>]) -> Result<Vec<Vec<V3>>, String> {
+    let n = rows.first().map(|r| r.len()).unwrap_or(0);
+    if n < 4 {
+        return Err("too few points for a B-spline".into());
+    }
+    let kn = uniform_knots(n);
+    let mut a = vec![vec![0.0; n]; n];
+    for (i, row) in a.iter_mut().enumerate() {
+        let u = i as f64 / (n - 1) as f64;
+        let k = bs_span(&kn, n, u);
+        let b = bs_basis(&kn, k, u);
+        for j in 0..4 {
+            row[k - 3 + j] = b[j];
+        }
+    }
+    // LU with partial pivoting, reused for every row
+    let mut perm: Vec<usize> = (0..n).collect();
+    for c in 0..n {
+        let piv = (c..n).max_by(|&x, &y| a[x][c].abs().total_cmp(&a[y][c].abs())).unwrap();
+        if a[piv][c].abs() < 1e-14 {
+            return Err("singular B-spline interpolation".into());
+        }
+        a.swap(c, piv);
+        perm.swap(c, piv);
+        for r in c + 1..n {
+            let f = a[r][c] / a[c][c];
+            a[r][c] = f;
+            if f != 0.0 {
+                for k in c + 1..n {
+                    a[r][k] -= f * a[c][k];
+                }
+            }
+        }
+    }
+    Ok(rows
+        .iter()
+        .map(|row| {
+            let mut y: Vec<V3> = perm.iter().map(|&i| row[i]).collect();
+            for r in 0..n {
+                for k in 0..r {
+                    let t = y[k];
+                    y[r] -= t * a[r][k];
+                }
+            }
+            for r in (0..n).rev() {
+                for k in r + 1..n {
+                    let t = y[k];
+                    y[r] -= t * a[r][k];
+                }
+                y[r] /= a[r][r];
+            }
+            y
+        })
+        .collect())
+}
+
+/// Control net of the bicubic B-spline surface through a grid of points `g[i][j]` (i along u, j along v).
+fn interp_grid(g: &[Vec<V3>]) -> Result<Vec<Vec<V3>>, String> {
+    let nv = g[0].len();
+    // along v for each i, then along u for each j
+    let c1 = interp_rows(g)?;
+    let cols: Vec<Vec<V3>> = (0..nv).map(|j| c1.iter().map(|r| r[j]).collect()).collect();
+    let c2 = interp_rows(&cols)?;
+    Ok((0..g.len()).map(|i| (0..nv).map(|j| c2[j][i]).collect()).collect())
+}
+
+fn bs_curve(st: &mut Step, cp: &[V3], deg: usize) -> usize {
+    let kn = if deg == 1 { vec![0.0, 0.0, 1.0, 1.0] } else { uniform_knots(cp.len()) };
+    let ids: Vec<String> = cp.iter().map(|q| format!("#{}", st.pt(*q))).collect();
+    let (ms, ks) = knot_lists(&kn);
+    st.add(format!("B_SPLINE_CURVE_WITH_KNOTS('',{deg},({}),.UNSPECIFIED.,.F.,.F.,({ms}),({ks}),.UNSPECIFIED.)", ids.join(",")))
+}
+
+/// B-spline surface from a control net (degree 3 along u; 3 along v, or 1 for a ruled surface).
+fn bs_surface(st: &mut Step, net: &[Vec<V3>], dv: usize) -> usize {
+    let rows: Vec<String> = net.iter().map(|r| format!("({})", r.iter().map(|q| format!("#{}", st.pt(*q))).collect::<Vec<_>>().join(","))).collect();
+    let (mu, ku) = knot_lists(&uniform_knots(net.len()));
+    let (mv, kv) = knot_lists(&if dv == 1 { vec![0.0, 0.0, 1.0, 1.0] } else { uniform_knots(net[0].len()) });
+    st.add(format!("B_SPLINE_SURFACE_WITH_KNOTS('',3,{dv},({}),.UNSPECIFIED.,.F.,.F.,.F.,({mu}),({mv}),({ku}),({kv}),.UNSPECIFIED.)", rows.join(",")))
+}
+
+fn line_edge(st: &mut Step, va: usize, vb: usize, a: V3, b: V3) -> usize {
+    let d = b - a;
+    let pa = st.pt(a);
+    let dd = st.dir(d / d.norm());
+    let vc = st.add(format!("VECTOR('',#{dd},{})", fmt(d.norm(), 6)));
+    let ln = st.add(format!("LINE('',#{pa},#{vc})"));
+    st.add(format!("EDGE_CURVE('',#{va},#{vb},#{ln},.T.)"))
+}
+
+fn vertex(st: &mut Step, p: V3) -> usize {
+    let q = st.pt(p);
+    st.add(format!("VERTEX_POINT('',#{q})"))
+}
+
+/// Face from loops of (edge, forward) and a surface, with its sense.
+fn face(st: &mut Step, loops: &[Vec<(usize, bool)>], surf: usize, same: bool) -> usize {
+    let mut b = vec![];
+    for (k, lp) in loops.iter().enumerate() {
+        let oes: Vec<String> = lp.iter().map(|(e, f)| format!("#{}", st.add(format!("ORIENTED_EDGE('',*,*,#{e},{})", if *f { ".T." } else { ".F." })))).collect();
+        let l = st.add(format!("EDGE_LOOP('',({}))", oes.join(",")));
+        b.push(format!("#{}", st.add(format!("{}('',#{l},.T.)", if k == 0 { "FACE_OUTER_BOUND" } else { "FACE_BOUND" }))));
+    }
+    st.add(format!("ADVANCED_FACE('',({}),#{surf},{})", b.join(","), if same { ".T." } else { ".F." }))
+}
+
+fn plane(st: &mut Step, o: V3, n: V3) -> usize {
+    let n = n / n.norm();
+    let t = if n.x.abs() < 0.9 { V3::x() } else { V3::y() };
+    let x = (t - n * t.dot(&n)).normalize();
+    let a = st.ax(o, n, x);
+    st.add(format!("PLANE('',#{a})"))
+}
+
+/// Natural normal ∂S/∂u × ∂S/∂v of a control net near its middle.
+fn net_normal(net: &[Vec<V3>]) -> V3 {
+    let (i, j) = (net.len() / 2, net[0].len() / 2);
+    let (i0, i1) = (i.saturating_sub(1), (i + 1).min(net.len() - 1));
+    let (j0, j1) = (j.saturating_sub(1), (j + 1).min(net[0].len() - 1));
+    (net[i1][j] - net[i0][j]).cross(&(net[i][j1] - net[i][j0]))
+}
+
+/// Solid of an element that is not a coaxial lens of revolution: a prism, a cube half or a rectangular part
+/// (rectangular outline: plane faces exactly, curved faces as interpolating bicubic B-splines, plane walls), or a
+/// round part with a tilted, decentred or freeform face (faces as polar B-spline patches, a ruled annulus out to
+/// the edge, a cylindrical wall).
+fn step_general(st: &mut Step, sys: &System, e: &Elem) -> Result<usize, String> {
+    let sf = &sys.surfaces[e.axis];
+    let on = |i: usize, x: f64, y: f64| if i == e.axis { sag(sf, x, y) } else { cap_z(sf, &sys.surfaces[i], x, y) };
+    let front = |x: f64, y: f64| on(e.front, x, y);
+    let back = |x: f64, y: f64| match e.back {
+        Some(b) => on(b, x, y),
+        None => Ok(e.zb),
+    };
+    let g = |q: V3| glob(sf, q);
+    let gz = sf.rotation * V3::z();
+    let solid_name = format!("element {}", e.front + 1);
+    match e.outline {
+        Outline::Rect(hx, hy) => {
+            let m = 32usize;
+            let (gx, gy) = if hx >= hy { (m, ((m as f64 * hy / hx).round() as usize).max(4)) } else { (((m as f64 * hx / hy).round() as usize).max(4), m) };
+            let xy = |i: usize, j: usize| (-hx + 2.0 * hx * i as f64 / gx as f64, -hy + 2.0 * hy * j as f64 / gy as f64);
+            let mut zf = vec![vec![0.0; gy + 1]; gx + 1];
+            let mut zb = vec![vec![0.0; gy + 1]; gx + 1];
+            let mut sum = 0.0;
+            for i in 0..=gx {
+                for j in 0..=gy {
+                    let (x, y) = xy(i, j);
+                    zf[i][j] = front(x, y)?;
+                    zb[i][j] = back(x, y)?;
+                    sum += zb[i][j] - zf[i][j];
+                }
+            }
+            let up = sum >= 0.0;
+            let sc = hx.max(hy);
+            let tol = 1e-7 * sc.max(1.0);
+            if zf.iter().zip(&zb).any(|(a, b)| a.iter().zip(b).any(|(f, bb)| if up { bb - f < -tol } else { f - bb < -tol })) {
+                return Err(format!("row {}: the two faces of this element cross inside its outline; STEP needs a solid without self-intersection (export a mesh instead)", e.front + 1));
+            }
+            // a face that is a plane is written as one
+            let planar = |z: &Vec<Vec<f64>>| -> Option<(f64, f64, f64)> {
+                let c = z[0][0];
+                let b = (z[gx][0] - c) / (2.0 * hx);
+                let d = (z[0][gy] - c) / (2.0 * hy);
+                let pl = |x: f64, y: f64| c + b * (x + hx) + d * (y + hy);
+                for (i, row) in z.iter().enumerate() {
+                    for (j, v) in row.iter().enumerate() {
+                        let (x, y) = xy(i, j);
+                        if (v - pl(x, y)).abs() > 1e-9 * sc.max(1.0) {
+                            return None;
+                        }
+                    }
+                }
+                Some((c, b, d))
+            };
+            let pls = [planar(&zf), planar(&zb)];
+            let zs = [&zf, &zb];
+            let nets: Vec<Option<Vec<Vec<V3>>>> = (0..2)
+                .map(|k| -> Result<Option<Vec<Vec<V3>>>, String> {
+                    if pls[k].is_some() {
+                        return Ok(None);
+                    }
+                    let grid: Vec<Vec<V3>> = (0..=gx).map(|i| (0..=gy).map(|j| { let (x, y) = xy(i, j); g(V3::new(x, y, zs[k][i][j])) }).collect()).collect();
+                    interp_grid(&grid).map(Some)
+                })
+                .collect::<Result<_, _>>()?;
+            // corners counterclockwise seen from +z, as grid indices
+            let ci = [(0, 0), (gx, 0), (gx, gy), (0, gy)];
+            let cpt = |k: usize, c: usize| { let (i, j) = ci[c]; let (x, y) = xy(i, j); g(V3::new(x, y, zs[k][i][j])) };
+            let mut vf = [0usize; 4];
+            let mut vb = [0usize; 4];
+            let mut merged = [false; 4];
+            for c in 0..4 {
+                vf[c] = vertex(st, cpt(0, c));
+                let (i, j) = ci[c];
+                merged[c] = (zb[i][j] - zf[i][j]).abs() <= tol;
+                vb[c] = if merged[c] { vf[c] } else { vertex(st, cpt(1, c)) };
+            }
+            // side c runs from corner c to c+1: its grid points
+            let side = |c: usize| -> Vec<(usize, usize)> {
+                match c {
+                    0 => (0..=gx).map(|i| (i, 0)).collect(),
+                    1 => (0..=gy).map(|j| (gx, j)).collect(),
+                    2 => (0..=gx).rev().map(|i| (i, gy)).collect(),
+                    _ => (0..=gy).rev().map(|j| (0, j)).collect(),
+                }
+            };
+            let edge = |st: &mut Step, k: usize, c: usize, va: usize, vb2: usize| -> usize {
+                match &nets[k] {
+                    None => line_edge(st, va, vb2, cpt(k, c), cpt(k, (c + 1) % 4)),
+                    Some(net) => {
+                        let cp: Vec<V3> = side(c).iter().map(|&(i, j)| net[i][j]).collect();
+                        let cv = bs_curve(st, &cp, 3);
+                        st.add(format!("EDGE_CURVE('',#{va},#{vb2},#{cv},.T.)"))
+                    }
+                }
+            };
+            let mut ef = [0usize; 4];
+            let mut eb = [0usize; 4];
+            let mut wall = [true; 4];
+            for c in 0..4 {
+                ef[c] = edge(st, 0, c, vf[c], vf[(c + 1) % 4]);
+                let gone = merged[c] && merged[(c + 1) % 4] && side(c).iter().all(|&(i, j)| (zb[i][j] - zf[i][j]).abs() <= tol);
+                if gone {
+                    wall[c] = false;
+                    eb[c] = ef[c];
+                } else {
+                    eb[c] = edge(st, 1, c, vb[c], vb[(c + 1) % 4]);
+                }
+            }
+            let mut vert = [None; 4];
+            for c in 0..4 {
+                if !merged[c] {
+                    vert[c] = Some(line_edge(st, vf[c], vb[c], cpt(0, c), cpt(1, c)));
+                }
+            }
+            let mut faces = vec![];
+            // caps: counterclockwise seen from +z, reversed when the outward side is −z
+            for k in 0..2 {
+                let es = if k == 0 { ef } else { eb };
+                let out_up = (k == 1) == up;
+                let lp: Vec<(usize, bool)> = if out_up { (0..4).map(|c| (es[c], true)).collect() } else { (0..4).rev().map(|c| (es[c], false)).collect() };
+                let outward = if out_up { gz } else { -gz };
+                let (surf, same) = match (&nets[k], pls[k]) {
+                    (Some(net), _) => (bs_surface(st, net, 3), net_normal(net).dot(&outward) > 0.0),
+                    (None, Some((_, b, d))) => {
+                        let n = sf.rotation * V3::new(-b, -d, 1.0);
+                        let n = if n.dot(&outward) > 0.0 { n } else { -n };
+                        (plane(st, cpt(k, 0), n), true)
+                    }
+                    _ => unreachable!(),
+                };
+                faces.push(face(st, &[lp], surf, same));
+            }
+            // walls: plane x = ±hx or y = ±hy with the outward normal
+            let wn = [V3::new(0.0, -1.0, 0.0), V3::new(1.0, 0.0, 0.0), V3::new(0.0, 1.0, 0.0), V3::new(-1.0, 0.0, 0.0)];
+            for c in 0..4 {
+                if !wall[c] {
+                    continue;
+                }
+                let d = (c + 1) % 4;
+                let mut lp = vec![(ef[c], true)];
+                if let Some(v) = vert[d] {
+                    lp.push((v, true));
+                }
+                lp.push((eb[c], false));
+                if let Some(v) = vert[c] {
+                    lp.push((v, false));
+                }
+                let outward = sf.rotation * wn[c];
+                // the loop above runs counterclockwise seen from outside when the back lies above the front
+                let lp: Vec<(usize, bool)> = if up { lp } else { lp.into_iter().rev().map(|(e2, f)| (e2, !f)).collect() };
+                let pl = plane(st, cpt(0, c), outward);
+                faces.push(face(st, &[lp], pl, true));
+            }
+            let fl: Vec<String> = faces.iter().map(|f| format!("#{f}")).collect();
+            let sh = st.add(format!("CLOSED_SHELL('',({}))", fl.join(",")));
+            Ok(st.add(format!("MANIFOLD_SOLID_BREP('{solid_name}',#{sh})")))
+        }
+        Outline::Round => {
+            let (na, nr) = (128usize, 24usize);
+            // cos and sin of 2πa/128 by rotation from fixed constants: the same arithmetic in every engine
+            let (c1, s1) = (0.9987954562051724, 0.049067674327418015);
+            let mut cs = vec![(1.0f64, 0.0f64); na];
+            for a in 1..na {
+                let (c, sn) = cs[a - 1];
+                cs[a] = (c * c1 - sn * s1, sn * c1 + c * s1);
+            }
+            let cosa = |a: usize| cs[a % na].0;
+            let sina = |a: usize| cs[a % na].1;
+            // local nets: [angle][radius], radius 0 … sd
+            let cap_net = |zf: &dyn Fn(f64, f64) -> Result<f64, String>, sd: f64| -> Result<Vec<Vec<V3>>, String> {
+                let z0 = zf(0.0, 0.0)?;
+                let grid: Vec<Vec<V3>> = (0..=na)
+                    .map(|a| {
+                        let (c, s2) = (cosa(a), sina(a));
+                        (0..=nr).map(|k| { let r = sd * k as f64 / nr as f64; if k == 0 { Ok(V3::new(0.0, 0.0, z0)) } else { zf(r * c, r * s2).map(|z| V3::new(r * c, r * s2, z)) } }).collect::<Result<Vec<_>, _>>()
+                    })
+                    .collect::<Result<_, _>>()?;
+                interp_grid(&grid)
+            };
+            let sdb = if e.back.is_some() { e.sd_b } else { e.rmax };
+            let nf = cap_net(&front, e.sd_f)?;
+            let nb = cap_net(&back, sdb)?;
+            let up = nb[0][0].z >= nf[0][0].z;
+            let tol = 1e-7 * e.rmax.max(1.0);
+            // the faces as written: each cap out to its clear aperture, then level at its rim out to the edge
+            for a in 0..na {
+                for k in 0..=16 {
+                    let r = e.rmax * k as f64 / 16.0;
+                    let (rf, rb) = (r.min(e.sd_f), r.min(sdb));
+                    let d = back(rb * cosa(a), rb * sina(a))? - front(rf * cosa(a), rf * sina(a))?;
+                    if (up && d < -tol) || (!up && d > tol) {
+                        return Err(format!("row {}: the two faces of this element cross inside its outline; STEP needs a solid without self-intersection (export a mesh instead)", e.front + 1));
+                    }
+                }
+            }
+            let gnet = |net: &Vec<Vec<V3>>| -> Vec<Vec<V3>> { net.iter().map(|r| r.iter().map(|q| g(*q)).collect()).collect() };
+            let mut faces = vec![];
+            // one side: cap (+ ruled annulus to rmax); returns the outer rim edge, its vertex and the rim curve's control points (local)
+            let mut side = |st: &mut Step, net: &Vec<Vec<V3>>, sd: f64, out_up: bool| -> (usize, usize) {
+                let outward = if out_up { gz } else { -gz };
+                let rim: Vec<V3> = net.iter().map(|r| r[nr]).collect();
+                let v = vertex(st, g(rim[0]));
+                let cv = bs_curve(st, &rim.iter().map(|q| g(*q)).collect::<Vec<_>>(), 3);
+                let ed = st.add(format!("EDGE_CURVE('',#{v},#{v},#{cv},.T.)"));
+                let gn = gnet(net);
+                let surf = bs_surface(st, &gn, 3);
+                let same = net_normal(&gn).dot(&outward) > 0.0;
+                faces.push(face(st, &[vec![(ed, out_up)]], surf, same));
+                if e.rmax > sd + 1e-9 {
+                    let s = e.rmax / sd;
+                    let outer: Vec<V3> = rim.iter().map(|q| V3::new(q.x * s, q.y * s, q.z)).collect();
+                    let vo = vertex(st, g(outer[0]));
+                    let co = bs_curve(st, &outer.iter().map(|q| g(*q)).collect::<Vec<_>>(), 3);
+                    let eo = st.add(format!("EDGE_CURVE('',#{vo},#{vo},#{co},.T.)"));
+                    let ruled: Vec<Vec<V3>> = rim.iter().zip(&outer).map(|(a, b)| vec![g(*a), g(*b)]).collect();
+                    let sr = bs_surface(st, &ruled, 1);
+                    let same = (ruled[na / 4][0] - ruled[0][0]).cross(&(ruled[0][1] - ruled[0][0])).dot(&outward) > 0.0;
+                    faces.push(face(st, &[vec![(eo, out_up)], vec![(ed, !out_up)]], sr, same));
+                    (eo, vo)
+                } else {
+                    (ed, v)
+                }
+            };
+            let fr = side(st, &nf, e.sd_f, !up);
+            let br = side(st, &nb, sdb, up);
+            let (bot, top) = if up { (fr, br) } else { (br, fr) };
+            // the wall: a cylinder of radius rmax; seam at angle 0
+            let zb_ = |net: &Vec<Vec<V3>>| net[0][nr].z;
+            let (zbot, ztop) = if up { (zb_(&nf), zb_(&nb)) } else { (zb_(&nb), zb_(&nf)) };
+            let seam = line_edge(st, bot.1, top.1, g(V3::new(e.rmax, 0.0, zbot)), g(V3::new(e.rmax, 0.0, ztop)));
+            let ac = st.ax(sf.origin, gz, sf.rotation * V3::x());
+            let cyl = st.add(format!("CYLINDRICAL_SURFACE('',#{ac},{})", fmt(e.rmax, 6)));
+            faces.push(face(st, &[vec![(bot.0, true), (seam, true), (top.0, false), (seam, false)]], cyl, true));
+            let fl: Vec<String> = faces.iter().map(|f| format!("#{f}")).collect();
+            let sh = st.add(format!("CLOSED_SHELL('',({}))", fl.join(",")));
+            Ok(st.add(format!("MANIFOLD_SOLID_BREP('{solid_name}',#{sh})")))
+        }
+    }
+}
+
+/// Exact B-rep of one element: a coaxial lens or mirror of revolution (`step_solid`), anything else (`step_general`).
+fn step_element(st: &mut Step, p: &Prescription, sys: &System, e: &Elem) -> Result<usize, String> {
+    match step_solid(st, p, sys, e)? {
+        Some(id) => Ok(id),
+        None => step_general(st, sys, e),
+    }
+}
+
+fn step_solid(st: &mut Step, p: &Prescription, sys: &System, e: &Elem) -> Result<Option<usize>, String> {
     if e.outline != Outline::Round || e.axis != e.front {
-        return Err(format!("row {}: STEP export writes round elements; this one has a rectangular outline (export a mesh: stl, stl_binary, obj or 3mf)", e.front + 1));
+        return Ok(None);
     }
     let sf = &sys.surfaces[e.front];
     let (zx, xx) = (sf.rotation * V3::z(), sf.rotation * V3::x());
@@ -791,16 +1186,16 @@ fn step_solid(st: &mut Step, p: &Prescription, sys: &System, e: &Elem) -> Result
         let plain = r.kind == SurfaceKind::Standard && r.asphere.iter().all(|a| *a == 0.0) && r.conic == 0.0;
         Some(if plain { Cap::Elem(r.radius.filter(|x| x.is_finite() && *x != 0.0)) } else { Cap::Rev(i) })
     };
-    let r1 = simple(e.front).ok_or_else(|| format!("row {}: STEP export needs rotationally symmetric surfaces (sphere, conic, asphere, Q-con); export STL instead", e.front + 1))?;
+    let Some(r1) = simple(e.front) else { return Ok(None) };
     // the back surface in the front frame
     let (r2, tb) = match e.back {
         Some(b) => {
             let sb = &sys.surfaces[b];
-            let r2 = simple(b).ok_or_else(|| format!("row {}: STEP export needs rotationally symmetric surfaces (sphere, conic, asphere, Q-con); export STL instead", b + 1))?;
+            let Some(r2) = simple(b) else { return Ok(None) };
             let rel = sf.rotation.transpose() * sb.rotation;
             let off = sf.rotation.transpose() * (sb.origin - sf.origin);
             if (rel - M3::identity()).abs().max() > 1e-9 || off.x.abs() > 1e-9 || off.y.abs() > 1e-9 {
-                return Err(format!("rows {} and {}: STEP export needs the two surfaces of an element on a common axis (export STL instead)", e.front + 1, b + 1));
+                return Ok(None);
             }
             (r2, off.z)
         }
@@ -931,7 +1326,7 @@ fn step_solid(st: &mut Step, p: &Prescription, sys: &System, e: &Elem) -> Result
     faces.push(st.add(format!("ADVANCED_FACE('',(#{fb}),#{cyl},.T.)")));
     let fl: Vec<String> = faces.iter().map(|f| format!("#{f}")).collect();
     let sh = st.add(format!("CLOSED_SHELL('',({}))", fl.join(",")));
-    Ok(st.add(format!("MANIFOLD_SOLID_BREP('element {}',#{sh})", e.front + 1)))
+    Ok(Some(st.add(format!("MANIFOLD_SOLID_BREP('element {}',#{sh})", e.front + 1))))
 }
 
 fn step(p: &Prescription, sys: &System, els: &[Elem], name: &str) -> Result<String, String> {
@@ -954,7 +1349,7 @@ fn step(p: &Prescription, sys: &System, els: &[Elem], name: &str) -> Result<Stri
     let origin = st.ax(V3::zeros(), V3::z(), V3::x());
     let mut solids = vec![format!("#{origin}")];
     for e in els {
-        solids.push(format!("#{}", step_solid(&mut st, p, sys, e)?));
+        solids.push(format!("#{}", step_element(&mut st, p, sys, e)?));
     }
     let rep = st.add(format!("ADVANCED_BREP_SHAPE_REPRESENTATION('{nm}',({}),#14)", solids.join(",")));
     st.add(format!("SHAPE_DEFINITION_REPRESENTATION(#9,#{rep})"));
@@ -1186,6 +1581,12 @@ pub fn run_cad(req: &Value) -> Result<Value, String> {
         }
         if els.is_empty() {
             return Err(NO_ELEMENTS.into());
+        }
+        if req["step_fragment"].as_bool() == Some(true) {
+            // the solids' entities alone, numbered from 1, for a client that writes them into its own STEP file
+            let mut st = Step { lines: vec![] };
+            let ids: Vec<usize> = els.iter().map(|e| step_element(&mut st, &p, &sys, e)).collect::<Result<_, _>>()?;
+            return Ok(json!({"format": "step", "entities": st.lines, "solids": ids, "elements": summaries, "warnings": warnings}));
         }
         (Some(step(&p, &sys, &els, &name)?), None, "step", "application/step")
     } else {

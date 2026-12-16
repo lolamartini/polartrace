@@ -83,6 +83,104 @@ fn glass(name: &str, nd: f64, vd: f64, lib: &[(String, Material)], warn: &mut Ve
     Material::constant(1.5)
 }
 
+/// Coatings defined in a Zemax coating file (`COATING.DAT` format): `MATE` blocks of
+/// `λ n k` lines become tabulated materials (|k|, either sign accepted), `COAT` blocks of
+/// `material thickness [absolute [loop]]` lines become layer stacks (thickness in waves of
+/// optical thickness at `ref_wl` when not absolute, else µm). A layer material not defined
+/// in the file is taken from the built-in catalogue (MGF2, SIO2, AL2O3, …) when it is
+/// there; other blocks (ideal and tabulated coatings, tapers) are not read.
+fn parse_coating_file(text: &str, ref_wl: f64, warn: &mut Vec<String>) -> Vec<(String, Value)> {
+    struct Mate {
+        name: String,
+        rows: Vec<(f64, f64, f64)>,
+    }
+    struct Coat {
+        name: String,
+        layers: Vec<(String, f64, bool)>,
+    }
+    let (mut mates, mut coats): (Vec<Mate>, Vec<Coat>) = (vec![], vec![]);
+    #[derive(PartialEq)]
+    enum St {
+        None,
+        Mate,
+        Coat,
+        Skip,
+    }
+    let mut st = St::None;
+    let mut skipped: Vec<String> = vec![];
+    for line in text.lines() {
+        let l = line.trim();
+        if l.is_empty() || l.starts_with('!') || l.starts_with('#') {
+            continue;
+        }
+        let tok: Vec<&str> = l.split_whitespace().collect();
+        let kw = tok[0].to_ascii_uppercase();
+        match kw.as_str() {
+            "MATE" => {
+                mates.push(Mate { name: tok.get(1).unwrap_or(&"").to_string(), rows: vec![] });
+                st = St::Mate;
+            }
+            "COAT" => {
+                coats.push(Coat { name: tok.get(1).unwrap_or(&"").to_string(), layers: vec![] });
+                st = St::Coat;
+            }
+            "IDEA" | "IDEAL" | "IDE2" | "IDEAL2" | "TAPR" | "TABL" | "TABLE" | "ENCO" => {
+                if !skipped.contains(&kw) {
+                    skipped.push(kw.clone());
+                }
+                st = St::Skip;
+            }
+            _ => match st {
+                St::Mate => {
+                    let v: Vec<f64> = tok.iter().filter_map(|t| t.parse::<f64>().ok()).collect();
+                    if v.len() >= 2 && tok.len() == v.len() {
+                        mates.last_mut().unwrap().rows.push((v[0], v[1], v.get(2).cloned().unwrap_or(0.0).abs()));
+                    }
+                }
+                St::Coat => {
+                    let t = tok.get(1).and_then(|x| x.parse::<f64>().ok());
+                    match t {
+                        Some(t) => {
+                            let abs = tok.get(2).and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.0) != 0.0;
+                            if tok.get(3).and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.0) != 0.0 {
+                                warn.push(format!("coating file: coating {}: a layer loop is not read", coats.last().unwrap().name));
+                            }
+                            coats.last_mut().unwrap().layers.push((tok[0].to_string(), t, abs));
+                        }
+                        None => warn.push(format!("coating file: line \"{l}\" is not a layer (material thickness)")),
+                    }
+                }
+                _ => {}
+            },
+        }
+    }
+    for k in &skipped {
+        warn.push(format!("coating file: {k} blocks are not read"));
+    }
+    let mut out = vec![];
+    'coat: for c in &coats {
+        let mut items = vec![];
+        for (m, t, abs) in &c.layers {
+            let mat = match mates.iter().find(|x| x.name.eq_ignore_ascii_case(m)) {
+                Some(x) if !x.rows.is_empty() => {
+                    let mut r = x.rows.clone();
+                    r.sort_by(|a, b| a.0.total_cmp(&b.0));
+                    json!({"Rii": {"name": x.name, "data": [{"Table": {"wl": r.iter().map(|q| q.0).collect::<Vec<_>>(), "n": r.iter().map(|q| q.1).collect::<Vec<_>>(), "k": r.iter().map(|q| q.2).collect::<Vec<_>>()}}]}})
+                }
+                _ if Material::builtin(m).is_some() => json!({"Catalog": {"name": m}}),
+                _ => {
+                    warn.push(format!("coating file: coating {}: material {m} is not defined; the coating was left out", c.name));
+                    continue 'coat;
+                }
+            };
+            let th = if *abs { json!({"Nm": t * 1000.0}) } else { json!({"Waves": {"waves": t, "at_um": ref_wl}}) };
+            items.push(json!({"Layer": {"medium": {"Iso": mat}, "thickness": th, "label": m}}));
+        }
+        out.push((c.name.clone(), json!({"name": c.name, "items": items})));
+    }
+    out
+}
+
 pub(crate) fn run(req: &Value) -> Result<Value, String> {
     let text = req.get("text").and_then(|v| v.as_str()).ok_or("import_zmx needs the file contents in 'text'")?;
     // optional glasses: [{name, material}] (e.g. from parse_agf)
@@ -180,6 +278,7 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
     }
     let obj = surfs.remove(0);
     let mut rows: Vec<Value> = vec![];
+    let mut coat_at: Vec<(usize, usize, String)> = vec![];
     let mut gnames: Vec<Value> = vec![];
     let mut cur_name: Option<String> = None;
     let mut stop: Option<usize> = None;
@@ -290,12 +389,7 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
             row["material"] = serde_json::to_value(&medium).unwrap();
         }
         if let Some(c) = &s.coat {
-            let given = req["coatings"].as_array().and_then(|a| a.iter().find(|g| g["name"].as_str().map(|n| n.eq_ignore_ascii_case(c)).unwrap_or(false)));
-            match given {
-                Some(g) if g["coating"].is_object() => row["coating"] = g["coating"].clone(),
-                _ if c.eq_ignore_ascii_case("AR") => row["coating"] = coat_ar(),
-                _ => warn.push(format!("surface {}: coating {c} is not in the request's coatings; left uncoated", i + 1)),
-            }
+            coat_at.push((rows.len(), i, c.clone()));
         }
         rows.push(row);
     }
@@ -314,6 +408,19 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
         warn.push("no wavelengths found; using 587.6 nm".into());
     }
     let wl = primary.filter(|w| *w > 0.0).unwrap_or(wls[0]);
+    // coatings: the request's, then the coating file's (relative thicknesses are waves at the primary wavelength), then AR
+    let from_file = req["coating_file"].as_str().map(|t| parse_coating_file(t, wl, &mut warn)).unwrap_or_default();
+    for (ri, i, c) in &coat_at {
+        let given = req["coatings"].as_array().and_then(|a| a.iter().find(|g| g["name"].as_str().map(|n| n.eq_ignore_ascii_case(c)).unwrap_or(false)));
+        match given {
+            Some(g) if g["coating"].is_object() => rows[*ri]["coating"] = g["coating"].clone(),
+            _ => match from_file.iter().find(|(n, _)| n.eq_ignore_ascii_case(c)) {
+                Some((_, v)) => rows[*ri]["coating"] = v.clone(),
+                None if c.eq_ignore_ascii_case("AR") => rows[*ri]["coating"] = coat_ar(),
+                None => warn.push(format!("surface {}: coating {c} is not in the request's coatings or the coating file; left uncoated", i + 1)),
+            },
+        }
+    }
     // fields
     let nf = if nfld > 0 { nfld } else { xfln.len().max(yfln.len()).min(1) };
     let nf = nf.max(1);
@@ -451,6 +558,7 @@ pub(crate) fn run_export(req: &Value) -> Result<Value, String> {
         b
     };
     let n = p.rows.len();
+    let mut coats: Vec<(String, &pt_core::thinfilm::coating::Coating)> = vec![];
     for (i, r) in p.rows.iter().enumerate() {
         let last = i + 1 == n;
         if r.nonsequential {
@@ -562,7 +670,9 @@ pub(crate) fn run_export(req: &Value) -> Result<Value, String> {
             let cn = r.coating.name.trim().replace(' ', "_");
             let cn = if cn.is_empty() { "COATING".to_string() } else { cn };
             b += &format!("  COAT {cn}\n");
-            warn.push(format!("row {} ({}): coating {cn} is written by name; Zemax needs a coating of that name in its coating file", i + 1, r.name));
+            if !coats.iter().any(|(n, _)| *n == cn) {
+                coats.push((cn, &r.coating));
+            }
         }
         if let Some(sd) = r.aperture.as_ref().and_then(|a| a.extent()).map(|(a, b2)| a.max(b2)).filter(|x| *x > 0.0 && x.is_finite()).or(r.semi_diameter.filter(|x| *x > 0.0)) {
             b += &format!("  DIAM {} 1 0 0 1 \"\"\n", zn(sd));
@@ -580,5 +690,65 @@ pub(crate) fn run_export(req: &Value) -> Result<Value, String> {
         }
     }
     let file: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
-    Ok(json!({"text": t, "file_name": format!("{}.zmx", if file.is_empty() { "polartrace" } else { &file }), "surfaces": k, "warnings": warn}))
+    let file = if file.is_empty() { "polartrace".to_string() } else { file };
+    // the coatings' definitions, in Zemax's coating-file format
+    let (cfile, cname) = if coats.is_empty() {
+        (Value::Null, Value::Null)
+    } else {
+        let wmin = wls.iter().cloned().fold(f64::INFINITY, f64::min);
+        let wmax = wls.iter().cloned().fold(0.0, f64::max);
+        let (lo, hi) = ((0.35f64).min(0.9 * wmin), (1.8f64).max(1.1 * wmax));
+        let mut mats: Vec<(String, String, &pt_core::thinfilm::coating::Medium)> = vec![];
+        let mut body = String::new();
+        let mut cl = String::new();
+        for (cn, c) in &coats {
+            cl += &format!("COAT {cn}\n");
+            for l in c.flatten() {
+                let key = serde_json::to_string(&l.medium).unwrap_or_default();
+                let mname = match mats.iter().find(|m| m.1 == key) {
+                    Some(m) => m.0.clone(),
+                    None => {
+                        let base = match &l.medium {
+                            pt_core::thinfilm::coating::Medium::Iso(m) => match m {
+                                Material::Catalog { name } | Material::Rii { name, .. } | Material::Zemax { name, .. } => name.clone(),
+                                Material::RiiDb { page, .. } => page.split('/').nth(1).unwrap_or(page).to_string(),
+                                Material::Constant { n, .. } => format!("N{n:.4}"),
+                                _ => l.label.clone(),
+                            },
+                            _ => {
+                                warn.push(format!("coating {cn}: an anisotropic layer is written with its first principal index"));
+                                l.label.clone()
+                            }
+                        };
+                        let mut nm: String = format!("PT_{}", base.to_uppercase()).chars().map(|ch| if ch.is_ascii_alphanumeric() || ch == '_' { ch } else { '_' }).take(20).collect();
+                        if nm == "PT_" {
+                            nm = "PT_MAT".into();
+                        }
+                        if mats.iter().any(|m| m.0 == nm) {
+                            let tail = format!("_{}", mats.len() + 1);
+                            nm = nm.chars().take(20 - tail.len()).collect::<String>() + &tail;
+                        }
+                        mats.push((nm.clone(), key, &l.medium));
+                        nm
+                    }
+                };
+                cl += &format!("{mname} {} 1\n", zn(l.thickness_nm() / 1000.0));
+            }
+        }
+        for (nm, _, med) in &mats {
+            body += &format!("MATE {nm}\n");
+            for q in 0..=60 {
+                let w = lo + (hi - lo) * q as f64 / 60.0;
+                let (nr, ki) = match med {
+                    pt_core::thinfilm::coating::Medium::Iso(m) => { let x = m.index(w); (x.re, x.im) }
+                    other => (other.reference_index(w), 0.0),
+                };
+                body += &format!("{} {} {}\n", zn(w), zn(nr), zn(-ki.abs()));
+            }
+        }
+        let head = format!("! Coatings of {name}, written by Polartrace.\n! Add these lines to Zemax's COATING.DAT, or copy this file to the Coatings folder and choose it as the coating file.\n! MATE: wavelength (um), n, k (negative k absorbs). COAT: material, physical thickness (um), 1 = absolute.\n");
+        warn.push(format!("coatings {} are defined in {file}_coatings.dat: add its lines to Zemax's COATING.DAT, or choose it as the system's coating file", coats.iter().map(|c| c.0.clone()).collect::<Vec<_>>().join(", ")));
+        (json!(head + &body + &cl), json!(format!("{file}_coatings.dat")))
+    };
+    Ok(json!({"text": t, "file_name": format!("{file}.zmx"), "surfaces": k, "warnings": warn, "coating_file": cfile, "coating_file_name": cname}))
 }

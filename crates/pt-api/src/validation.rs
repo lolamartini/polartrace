@@ -1138,6 +1138,36 @@ pub fn extend(rep: &mut Report) {
             dz = dz.max((a["rms"].as_f64().unwrap_or(f64::NAN) - b["rms"].as_f64().unwrap_or(0.0)).abs());
         }
         rep.add("CAD-5", g, "Aspheric doublet with an AR coat, a 45° fold mirror and a tilted plate, three fields: written as a Zemax .zmx and read back", "Coordinate breaks reproduce the folds and tilts and the glasses keep n_d and V_d: the same spots (centroids and RMS radii)", "max |Δ| (mm)", 0.0, dz, 1e-9, &format!("{} surfaces written; RMS {:.6} / {:.6} / {:.6} mm.", ex["surfaces"], f0.first().and_then(|f| f["rms"].as_f64()).unwrap_or(f64::NAN), f0.get(1).and_then(|f| f["rms"].as_f64()).unwrap_or(f64::NAN), f0.get(2).and_then(|f| f["rms"].as_f64()).unwrap_or(f64::NAN)));
+        // STEP of parts that are not coaxial lenses of revolution: topology of every shell
+        let topo = |text: &str| -> (usize, usize, usize) {
+            let mut uses: std::collections::BTreeMap<String, (i32, i32)> = Default::default();
+            for l in text.lines() {
+                if let Some(i) = l.find("ORIENTED_EDGE('',*,*,#") {
+                    let rest = &l[i + 22..];
+                    let (id, tail) = rest.split_at(rest.find(',').unwrap_or(0));
+                    let e = uses.entry(id.to_string()).or_default();
+                    if tail.starts_with(",.T.") { e.0 += 1 } else { e.1 += 1 }
+                }
+            }
+            (uses.values().filter(|(a, b)| *a != 1 || *b != 1).count(), text.matches("MANIFOLD_SOLID_BREP(").count(), uses.len())
+        };
+        let cylp = json!({"name": "cyl", "ambient": cst(1.0), "rows": [
+            {"radius": 40.0, "kind": "biconic", "radius_x": 1e18, "thickness": 5.0, "material": cat("N-BK7"), "aperture": {"Rectangular": {"half_x": 10.0, "half_y": 8.0}}},
+            {"radius": null, "thickness": 40.0, "material": cst(1.0), "aperture": {"Rectangular": {"half_x": 10.0, "half_y": 8.0}}},
+            {"radius": null, "thickness": 0.0, "material": cst(1.0), "semi_diameter": 5.0}]});
+        let wedged = json!({"name": "wedged", "ambient": cst(1.0), "rows": [
+            {"radius": 60.0, "thickness": 5.0, "material": cat("N-BK7"), "semi_diameter": 10.0},
+            {"radius": null, "thickness": 40.0, "material": cst(1.0), "semi_diameter": 10.0, "tilt": [3.0, 0.0, 0.0]},
+            {"radius": null, "thickness": 0.0, "material": cst(1.0)}]});
+        let mut bad6 = 0usize;
+        let mut note6 = vec![];
+        for (nm, pp, margin) in [("cube", &cube, 0.0), ("cylindrical lens", &cylp, 0.0), ("wedged lens", &wedged, 0.7)] {
+            let sx = run_cmd(&json!({"cmd": "cad_export", "prescription": pp, "wl": 0.55, "format": "step", "edge_margin": margin}));
+            let (b, so, ne) = topo(sx["text"].as_str().unwrap_or(""));
+            bad6 += b + if so == 0 { 1 } else { 0 };
+            note6.push(format!("{nm}: {so} solid(s), {ne} edges"));
+        }
+        rep.add("CAD-6", g, "STEP of a beamsplitter cube (two prisms), a rectangular cylindrical lens (R = 40 mm) and a round lens with a 3° wedged back: topology", "Closed, orientable shells: every edge used once in each direction (plane faces exact, curved faces as interpolating B-splines); checked separately with Open CASCADE: valid solids, volumes 6912 + 6912 mm³ and 1514.147184 mm³ = 20·∫(5 − 40 + √(1600 − y²)) dy", "edges used wrongly", 0.0, bad6 as f64, 0.0, &format!("{}.", note6.join("; ")));
     }
 
     {
@@ -1538,6 +1568,26 @@ pub fn extend(rep: &mut Report) {
         let m: Material = serde_json::from_value(gl["prescription"]["rows"][0]["material"].clone()).unwrap();
         let (nd, nf, nc) = (m.index(0.5875618).re, m.index(0.4861327).re, m.index(0.6562725).re);
         rep.add("ZMX-3", g, "Glass not in the catalog (n_d = 1.6, V_d = 40): Cauchy model from the GLAS line", "Reproduces n_d and n_F − n_C = (n_d − 1)/V_d exactly", "max |Δ|", 0.0, (nd - 1.6).abs().max((nf - nc - 0.6 / 40.0).abs()), 1e-12, "");
+        // coatings through a Zemax coating file: written with the .zmx, read back with it
+        {
+            let lay = |n: f64, k: f64, t: Value| json!({"Layer": {"medium": {"Iso": {"Constant": {"n": n, "k": k}}}, "thickness": t, "label": ""}});
+            let ar = json!({"name": "AR 2", "items": [lay(1.38, 0.0, json!({"Qwot": {"at_um": 0.55}})), lay(2.1, 0.0, json!({"Nm": 32.0})), lay(1.38, 0.0, json!({"Waves": {"waves": 0.25, "at_um": 0.6}}))]});
+            let ag = json!({"name": "Silver", "items": [lay(0.05, 3.5, json!({"Nm": 400.0}))]}); // opaque: the imported mirror sits on aluminium
+            let cst2 = |n: f64| json!({"Constant": {"n": n, "k": 0.0}});
+            let cp = json!({"name": "coated", "ambient": cst2(1.0), "stop": 0, "rows": [
+                {"name": "F", "radius": 61.47, "thickness": 6.0, "material": cst2(1.5168), "semi_diameter": 12.7, "coating": ar},
+                {"name": "B", "radius": -44.64, "thickness": 50.0, "material": cst2(1.0), "semi_diameter": 12.7, "coating": ar},
+                {"name": "M", "radius": null, "thickness": -40.0, "material": cst2(1.0), "semi_diameter": 20.0, "mirror": true, "tilt": [45.0, 0.0, 0.0], "follow": "Fold", "coating": ag},
+                {"name": "Image", "radius": null, "thickness": 0.0, "material": cst2(1.0), "semi_diameter": 15.0}]});
+            let src = json!({"kind": "collimated", "radius": 10.0, "fields": [[0.0, 0.0], [0.0, 3.0]], "n": 3});
+            let ex = run_cmd(&json!({"cmd": "export_zmx", "prescription": cp, "wl": 0.55, "source": src}));
+            let im = run_cmd(&json!({"cmd": "import_zmx", "text": ex["text"], "coating_file": ex["coating_file"]}));
+            let tr = |p: &Value| -> Vec<f64> { run_cmd(&json!({"cmd": "trace", "prescription": p, "wl": 0.55, "source": src}))["rays"].as_array().map(|a| a.iter().map(|r| r["transmission"].as_f64().unwrap_or(f64::NAN)).collect()).unwrap_or_default() };
+            let (t0, t1) = (tr(&cp), tr(&im["prescription"]));
+            let d = if t0.len() == t1.len() && !t0.is_empty() { t0.iter().zip(&t1).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max) } else { f64::INFINITY };
+            let d = if d.is_nan() { f64::INFINITY } else { d };
+            rep.add("ZMX-4", g, "Doublet with a three-layer AR coat on both faces and a silver-coated fold mirror: written as .zmx plus a Zemax coating file (MATE, COAT) and read back", "Layer indices tabulated, thicknesses physical: the same transmission for every ray (polarization ray trace, 2 fields)", "max |ΔT|", 0.0, d, 1e-9, &format!("{} rays; T = {:.6} on axis.", t0.len(), t0.first().cloned().unwrap_or(f64::NAN)));
+        }
         // tolerancing: a window in the collimated beam before a perfect paraboloid
         let sys_rows = vec![
             RowSpec::simple(None, 5.0, Material::constant(1.5), Some(15.0)), RowSpec::simple(None, 20.0, Material::constant(1.0), Some(15.0)),

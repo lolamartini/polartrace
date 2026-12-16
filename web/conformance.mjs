@@ -636,6 +636,21 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
     reqs.push({ cmd: 'cad_export', prescription: cube, wl: 0.55, format: 'stl', segments: 16, detector: true });
     reqs.push({ cmd: 'cad_export', prescription: cube, wl: 0.55, format: '3mf', segments: 12, frame: 'local' });
     reqs.push({ cmd: 'cad_export', prescription: cube, wl: 0.55, format: 'step' });
+    {
+      const R = (hx, hy) => ({ Rectangular: { half_x: hx, half_y: hy } });
+      const wedge = { name: 'wedge', ambient: C(1), rows: [row(null, 5, C(1.5), null, { aperture: R(10, 6) }), row(null, 20, C(1), null, { tilt: [8, 0, 0], aperture: R(10, 7) }), row(null, 0, C(1), 5)] };
+      const cyl = { name: 'cyl', ambient: C(1), rows: [row(40, 5, cat('N-BK7'), null, { kind: 'biconic', radius_x: 1e18, aperture: R(10, 8) }), row(null, 40, C(1), null, { aperture: R(10, 8) }), row(null, 0, C(1), 5)] };
+      const wl2 = { name: 'wedged lens', ambient: C(1), rows: [row(60, 5, cat('N-BK7'), 10), row(null, 40, C(1), 10, { tilt: [3, 0, 0] }), row(null, 0, C(1), null)] };
+      const ffm = { name: 'ffm', ambient: C(1), rows: [row(-200, -80, C(1), 20, { mirror: true, kind: 'zernike', zernike: [0, 0, 0.01, 0.02], norm_radius: 20 }), row(null, 0, C(1), null)] };
+      reqs.push({ cmd: 'cad_export', prescription: wedge, wl: 0.55, format: 'step' });
+      reqs.push({ cmd: 'cad_export', prescription: wedge, wl: 0.55, format: 'step', edge_margin: 0.7 });
+      reqs.push({ cmd: 'cad_export', prescription: cyl, wl: 0.55, format: 'step' });
+      reqs.push({ cmd: 'cad_export', prescription: wl2, wl: 0.55, format: 'step', edge_margin: 0.7 });
+      reqs.push({ cmd: 'cad_export', prescription: ffm, wl: 0.55, format: 'step' });
+      reqs.push({ cmd: 'cad_export', prescription: cube, wl: 0.55, format: 'step', edge_margin: 0.7 });
+      reqs.push({ cmd: 'cad_export', prescription: ach, wl: 0.5876, format: 'step', step_fragment: true });
+      reqs.push({ cmd: 'cad_export', prescription: cube, wl: 0.55, format: 'step', step_fragment: true, elements: [1] });
+    }
     reqs.push({ cmd: 'cad_export', prescription: { name: 'air', ambient: C(1), rows: [row(null, 10, C(1), 5), row(null, 0, C(1), null)] }, wl: 0.55, format: 'stl', rays: [[[0, 0, 0], [0, 0, 10]]] });
     reqs.push({ cmd: 'cad_export', prescription: achS, wl: 0.5876, format: 'gltf' });
     {
@@ -660,6 +675,22 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
         { name: 'img', radius: null, thickness: 0, material: C(1), semi_diameter: 8 }] };
       reqs.push({ cmd: 'export_zmx', prescription: zf, wl: 0.5876 });
       reqs.push({ cmd: 'export_zmx', wl: 0.5876 });
+      {
+        const L = (m, t) => ({ Layer: { medium: { Iso: m }, thickness: t, label: '' } });
+        const ar3 = { name: 'AR 3-layer', items: [L(K('MgF2'), { Qwot: { at_um: 0.55 } }), L({ RiiDb: { page: 'main/ZrO2/Wood' } }, { Waves: { waves: 0.5, at_um: 0.55 } }), { Repeat: { times: 2, items: [L(K('Al2O3'), { Nm: 40 })] } }] };
+        const metal = { name: 'Silver', items: [L({ Constant: { n: 0.05, k: 3.5 } }, { Nm: 150 })] };
+        const cp = { name: 'Coated', ambient: C(1), stop: 0, rows: [
+          { name: 'F', radius: 61.47, thickness: 6, material: K('N-BK7'), semi_diameter: 12.7, coating: ar3 },
+          { name: 'B', radius: -44.64, thickness: 50, material: C(1), semi_diameter: 12.7, coating: ar3 },
+          { name: 'M', radius: null, thickness: -40, material: C(1), semi_diameter: 20, mirror: true, tilt: [45, 0, 0], follow: 'Fold', coating: metal },
+          { name: 'Image', radius: null, thickness: 0, material: C(1), semi_diameter: 15 }] };
+        const csrc = { kind: 'collimated', radius: 10, fields: [[0, 0], [0, 3]] };
+        reqs.push({ cmd: 'export_zmx', prescription: cp, wl: 0.55, wavelengths: [0.48, 0.55, 0.65, 2.2], source: csrc });
+        const ex = engine.call({ cmd: 'export_zmx', prescription: cp, wl: 0.55, wavelengths: [0.48, 0.55, 0.65], source: csrc });
+        reqs.push({ cmd: 'import_zmx', text: ex.text, coating_file: ex.coating_file });
+        const cf = '! test\nMATE LOW\n0.4 1.46 0\n0.8 1.45 0\n0.6 1.455 -0.001\nbad line here\nMATE HI\n0.5 2.3 0\nCOAT TWO\nLOW 0.25\nHI 0.1 1\nMGF2 0.25 0 2\nCOAT MISSING\nNOPE 0.25\nTAPR X\n1 2 3\nIDEAL ID 0.9 0.1\nCOAT AR\nHI zz\n';
+        reqs.push({ cmd: 'import_zmx', text: 'VERS 1\nUNIT MM\nWAVM 1 0.6 1\nPWAV 1\nSURF 0\n DISZ INFINITY\nSURF 1\n STOP\n CURV 0.02\n DISZ 4\n GLAS XG 0 0 1.62 40\n COAT two\n DIAM 8\nSURF 2\n CURV -0.01\n DISZ 30\n COAT MISSING\n DIAM 8\nSURF 3\n COAT AR\n', coating_file: cf });
+      }
       reqs.push({ cmd: 'import_zmx', text: 'VERS 1\nMNUM 3 1\nUNIT MM\nWAVM 1 0.55 1\nSURF 0\n DISZ INFINITY\nSURF 1\n STOP\n CURV 0.02\n DISZ 4\n GLAS XG 0 0 1.62 0\n COAT AR\n DIAM 8\nSURF 2\n CURV -0.01\n DISZ 30\n COAT MYCOAT\n DIAM 8\nSURF 3\n COAT V2\n', coatings: [{ name: 'v2', coating: ar }] });
     }
     reqs.push({ cmd: 'drawing', prescription: cube, wl: 0.55, element: 1 });

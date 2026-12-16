@@ -576,7 +576,7 @@ body.pg-open { overflow: hidden; }
           <p>Spheres, aspheres, Q-con and Zernike freeforms, decentres and folds. Thin-film stacks on any surface, birefringent and optically active crystals, stress birefringence, and rigorous RCWA gratings.</p>
           <ul>
             <li>The refractiveindex.info database built in: 3,576 pages of glasses, crystals and metals</li>
-            <li>Zemax files imported with their glasses; STEP and STL exported</li>
+            <li>Zemax files in and out, with their glasses and coatings; one-click release package</li>
             <li>A design assistant that starts singlets, achromats, triplets and mirrors from a specification</li>
           </ul>
           <button class="live" type="button" data-open="Grating spectrometer (600 lines/mm, RCWA)" data-tab="grat"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the grating spectrometer</button>
@@ -680,7 +680,7 @@ body.pg-open { overflow: hidden; }
           <ul>
             <li>Warns on thin edges, D/t, aperture margin, steep slopes and crossing surfaces</li>
             <li>Measure tool that snaps to corners</li>
-            <li>STL, OBJ, all elements in place, DXF profile, SVG drawing</li>
+            <li>STEP, STL, 3MF and OBJ, every part in place; DXF profile, SVG drawing</li>
           </ul>
           <button class="live" type="button" data-open="Cassegrain telescope (aluminium mirrors)" data-tab="elem"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the Cassegrain's mirrors</button>
         </div>
@@ -694,7 +694,7 @@ body.pg-open { overflow: hidden; }
           <ul>
             <li>Loads from the end that needs fewer sleeves, or the one you choose</li>
             <li>Warns about short spacers, thin walls and lenses that touch</li>
-            <li>STEP solids that open as valid in CAD: spheres, cones and planes exact</li>
+            <li>STEP solids that open as valid in CAD, prisms and freeforms included: spheres, cones and planes exact</li>
           </ul>
           <button class="live" type="button" data-open="Cooke triplet, three fields" data-tab="elem"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the triplet and press Housing</button>
         </div>
@@ -880,7 +880,7 @@ body.pg-open { overflow: hidden; }
       <h2 id="ah">Checked against the books, every build.</h2>
       <p class="intro" style="margin-bottom:0">Each case compares the engine with a closed form, a published value or an independent algorithm, and states its tolerance. The app can re-run the comparison on your own machine from its Verify tab.</p>
       <div class="engines">
-        <div><b>455 / 455</b><span>physics validation cases pass, in 63 groups</span></div>
+        <div><b>457 / 457</b><span>physics validation cases pass, in 63 groups</span></div>
         <div><b>558 / 558</b><span>requests give the same numbers in the Rust engine and the in-browser JavaScript engine, worst deviation 7 × 10⁻⁹</span></div>
       </div>
     </div>
@@ -912,7 +912,7 @@ body.pg-open { overflow: hidden; }
     <div class="docs">
       <a class="doc" href="https://github.com/lolamartini/polartrace/blob/main/docs/tutorials/README.md" target="_blank" rel="noopener"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 5h14l6 6v16H6z" stroke-linejoin="round"/><path d="M11 14h10M11 19h10M11 24h6"/></svg><div><b>Workflow tutorials</b><span>Ten step-by-step jobs, from a specification to a released design, plus the release checklist.</span><em>Open the tutorials</em></div></a>
       <a class="doc" href="https://github.com/lolamartini/polartrace/blob/main/docs/technical-reference.md" target="_blank" rel="noopener"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 5h18v22H7z" stroke-linejoin="round"/><path d="M12 11c2-2 6-2 8 0M12 17h8M12 22l3-3 2 2 3-3"/></svg><div><b>Technical reference</b><span>Every algorithm and assumption, with the formulas, the validation cases and the references.</span><em>Open the reference</em></div></a>
-      <a class="doc" style="grid-column: 1 / -1" href="https://github.com/lolamartini/polartrace/blob/main/docs/validation.md" target="_blank" rel="noopener"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 5h18v22H7z" stroke-linejoin="round"/><path d="M12 11c2-2 6-2 8 0M12 17h8M12 22l3-3 2 2 3-3"/></svg><div><b>How the physics is checked</b><span>455 validation cases: what each compares against, the continuity sweeps, the random checks, and the known gaps.</span><em>Read the validation page</em></div></a>
+      <a class="doc" style="grid-column: 1 / -1" href="https://github.com/lolamartini/polartrace/blob/main/docs/validation.md" target="_blank" rel="noopener"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 5h18v22H7z" stroke-linejoin="round"/><path d="M12 11c2-2 6-2 8 0M12 17h8M12 22l3-3 2 2 3-3"/></svg><div><b>How the physics is checked</b><span>457 validation cases: what each compares against, the continuity sweeps, the random checks, and the known gaps.</span><em>Read the validation page</em></div></a>
     </div>
     <ol class="tut">
       <li><a href="https://github.com/lolamartini/polartrace/blob/main/docs/tutorials/01-achromatic-doublet.md" target="_blank" rel="noopener"><b>An achromatic doublet</b><span>From a specification to a toleranced, documented design: glass substitution, coatings, Monte Carlo and cost-aware tolerances.</span><span class="go">Read tutorial 1</span></a></li>
