@@ -19,8 +19,8 @@ The screenshots `img/tolerance.webp`, `img/measured.webp`, `img/synth.webp` and 
 `media/` are made by `tools/site_media/capture.mjs` (Playwright, dark theme); see the
 comment at its top to re-run it after the workbench changes.
 
-The hero's polarizer-and-waveplate bench and the five demos in the "Try the physics"
-carousel are drawn by the script at the end of `index.html` from closed forms (Jones
-calculus, Fresnel, thin-film matrices, exact meridional ray tracing, uniaxial plate
-retardance, Frocht's disk stresses), with the engine's conventions; they do not load
-the engine.
+The eight demos in the "Try the physics" carousel at the top of the page are drawn by
+the script at the end of `index.html` from closed forms (Jones calculus, Fresnel,
+thin-film matrices, exact meridional ray tracing, the Hankel transform of an annular
+pupil, uniaxial plate retardance, Lyot stages, Frocht's disk stresses), with the
+engine's conventions; they do not load the engine.

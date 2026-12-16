@@ -8335,9 +8335,24 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
     // rays (assembly)
     if (el.asm && el.rays && Array.isArray(lens.rays) && lens.rays.length) {
       const seg = []; const rs = lens.rays.slice(0, 240);
-      for (const ray of rs) { const p = ray.points || []; for (let k = 0; k + 1 < p.length; k++) seg.push(p[k][0], p[k][1], p[k][2], p[k + 1][0], p[k + 1][1], p[k + 1][2]); }
+      // Exploded: move each ray segment with the element it runs through, so the rays still meet the glass.
+      // A sequential ray's points are the start and then one hit per surface, in order (point k is on row k − 1).
+      const L = el.explode > 0 ? elList() : null, sh = L ? L.map((e, i) => { const f = frameOf(e.front), Z = f ? f.Z : [0, 0, 1]; return [Z[0] * el.explode * i, Z[1] * el.explode * i, Z[2] * el.explode * i]; }) : null;
+      const inside = (row) => L.findIndex((e) => !e.mirror && e.front === row), upTo = (row) => { let k = 0; L.forEach((e, i) => { if (e.front <= row) k = i; }); return k; };
+      for (const ray of rs) {
+        const p = ray.points || [];
+        for (let k = 0; k + 1 < p.length; k++) {
+          let a = [0, 0, 0], b = a;
+          if (L && L.length && !ray.nsc) {
+            const ra = k - 1, rb = k, ins = ra >= 0 ? inside(ra) : -1;
+            if (ins >= 0) a = b = sh[ins];                 // through the glass of one element
+            else { const ib = inside(rb); b = sh[ib >= 0 ? ib : upTo(rb)]; a = ra < 0 ? b : sh[upTo(ra)]; } // across a gap: from one element to the next
+          }
+          seg.push(p[k][0] + a[0], p[k][1] + a[1], p[k][2] + a[2], p[k + 1][0] + b[0], p[k + 1][1] + b[1], p[k + 1][2] + b[2]);
+        }
+      }
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      drawLines(new Float32Array(seg), I, [acc[0], acc[1], acc[2], 0.55], 'rays:' + lens.rays.length + ':' + (lens.rays[0] && lens.rays[0].points ? lens.rays[0].points.length : 0));
+      drawLines(new Float32Array(seg), I, [acc[0], acc[1], acc[2], 0.55], 'rays:' + lens.rays.length + ':' + (lens.rays[0] && lens.rays[0].points ? lens.rays[0].points.length : 0) + ':' + el.explode);
     }
     const meshProg = G.mesh;
     const drawMesh = (p, cull, dim) => {

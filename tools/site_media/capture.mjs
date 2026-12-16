@@ -2,7 +2,7 @@
 //
 //   python3 site/build.py                        # builds site/dist/app.html
 //   python3 -m http.server -d site/dist 8765 &
-//   node tools/site_media/capture.mjs shots      # site/img/tolerance.webp, measured.webp, synth.webp, grating.webp
+//   node tools/site_media/capture.mjs shots      # site/img/tolerance.webp, measured.webp, synth.webp, grating.webp, ghosts.webp, elements.webp
 //   node tools/site_media/capture.mjs videos [workbench|solver|measured]   # site/media/*.mp4 and *_poster.jpg
 //
 // Needs Playwright with Chromium, ffmpeg and Python Pillow (for WebP). Dark theme,
@@ -122,8 +122,41 @@ async function shots() {
       webp(join(tmp, 'grating.png'), join(ROOT, 'site/img/grating.webp'));
       await ctx.close();
     }
+    // ghosts.webp: the pancake fold's ghost paths, with the strongest extra-bounce ghost selected against the folded nominal path
+    {
+      const { ctx, page } = await open(browser, { scale: 1.5 });
+      await app(page, 'example=' + encodeURIComponent('Pancake fold (demo)') + '&tab=ghost');
+      await page.waitForFunction(() => /arrivals in/.test(document.querySelector('#tab-ghost')?.textContent || ''), null, { timeout: 60000 });
+      await sleep(1000);
+      await page.locator('#tab-ghost', { hasText: '6-reflection ghost' }).getByText('6-reflection ghost').first().click();
+      await sleep(1200);
+      await page.evaluate(() => document.querySelector('#toast')?.classList.remove('on'));
+      await page.mouse.move(5, 875);
+      await sleep(400);
+      await page.screenshot({ path: join(tmp, 'ghosts.png') });
+      webp(join(tmp, 'ghosts.png'), join(ROOT, 'site/img/ghosts.webp'));
+      await ctx.close();
+    }
+    // elements.webp: the Cooke triplet as glass in its places, exploded along the axis, with the traced rays following the parts
+    {
+      const { ctx, page } = await open(browser, { scale: 1.5 });
+      await app(page, 'example=' + encodeURIComponent('Cooke triplet, three fields') + '&tab=elem');
+      await sleep(800);
+      const asm = page.getByRole('button', { name: 'Assembly', exact: true }).first();
+      if ((await asm.getAttribute('aria-pressed')) !== 'true') await asm.click();
+      await sleep(800);
+      await page.locator('#el-explode').fill('8'); await page.locator('#el-explode').dispatchEvent('input');
+      await page.getByRole('button', { name: 'Iso', exact: true }).first().click(); await sleep(300);
+      await page.getByRole('button', { name: 'Fit', exact: true }).first().click(); await sleep(1200);
+      await page.evaluate(() => document.querySelector('#toast')?.classList.remove('on'));
+      await page.mouse.move(5, 875);
+      await sleep(400);
+      await page.screenshot({ path: join(tmp, 'elements.png') });
+      webp(join(tmp, 'elements.png'), join(ROOT, 'site/img/elements.webp'));
+      await ctx.close();
+    }
   } finally { rmSync(tmp, { recursive: true, force: true }); await browser.close(); }
-  console.log('wrote site/img/tolerance.webp, site/img/measured.webp, site/img/synth.webp, site/img/grating.webp');
+  console.log('wrote site/img/tolerance.webp, site/img/measured.webp, site/img/synth.webp, site/img/grating.webp, site/img/ghosts.webp, site/img/elements.webp');
 }
 
 const what = process.argv[2];
