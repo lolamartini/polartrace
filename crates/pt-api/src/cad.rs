@@ -85,7 +85,7 @@ fn rect_half(s: &Surface) -> Option<(f64, f64)> {
     }
 }
 
-fn sag(s: &Surface, x: f64, y: f64) -> Result<f64, String> {
+pub(crate) fn sag(s: &Surface, x: f64, y: f64) -> Result<f64, String> {
     s.intersect_local(&V3::new(x, y, -1.0e3), &V3::z()).map(|h| h.1.z).ok_or_else(|| format!("surface {} has no sag at ({x:.3}, {y:.3})", s.name))
 }
 

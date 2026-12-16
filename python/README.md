@@ -71,7 +71,7 @@ with pt.Engine() as eng:
 * `eng.gaussian_beam(...)`, `eng.fiber_coupling(...)`,
   `eng.global_optimize(...)`, `eng.drawing(...)` (SVG in `["svg"]`) and
   `eng.cad_export(format="step" | "stl" | "stl_binary" | "3mf" | "obj", ...)` and
-  `eng.export_zmx(...)`; save either with `polartrace.write_file(result, path)` (a Zemax export also writes its `<stem>_coatings.dat`)
+  `eng.export_zmx(...)`; save either with `polartrace.write_file(result, path)` (a Zemax export also writes its coating file beside it, under the name the .zmx refers to)
   (text in `["text"]`, binary formats base64 in `["data"]`); see
   `examples/fibre_and_cad.py`.
 * Every engine command is a method: `eng.<cmd>(**fields)` sends

@@ -37,7 +37,8 @@ def report(engine: Engine, request: Dict[str, Any], path: Optional[str] = None, 
 def write_file(result: Dict[str, Any], path: str) -> str:
     """Write the file an export command returned (``cad_export``, ``export_zmx``):
     its ``text``, or its ``data`` decoded from base64 (binary STL, 3MF, zip).
-    A Zemax export with coatings also writes ``<name>_coatings.dat`` beside it.
+    A Zemax export with coatings also writes its coating file beside it, under
+    the name the .zmx refers to (``coating_file_name``).
     Returns the path written."""
     import base64
     if "error" in result:
@@ -50,10 +51,10 @@ def write_file(result: Dict[str, Any], path: str) -> str:
             f.write(result["text"])
     else:
         raise ValueError("the result holds no file (no 'text' or 'data')")
-    # export_zmx: the coatings' definitions go beside the lens file, as <name>_coatings.dat
+    # export_zmx: the coatings' definitions go beside the lens file, under the name its COFN line gives
     if isinstance(result.get("coating_file"), str):
         import os
-        stem = os.path.splitext(str(path))[0]
-        with open(stem + "_coatings.dat", "w", encoding="utf-8", newline="") as f:
+        cname = result.get("coating_file_name") or (os.path.splitext(os.path.basename(str(path)))[0] + "_coatings.dat")
+        with open(os.path.join(os.path.dirname(os.path.abspath(str(path))), cname), "w", encoding="utf-8", newline="") as f:
             f.write(result["coating_file"])
     return path

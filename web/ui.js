@@ -6002,7 +6002,7 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
     let r; try { r = call(zmxReq()); } catch (e) { toast('Could not export: ' + e.message); return; }
     if (r.error) { toast(r.error); return; }
     let name = fileStem() + '.zmx';
-    if (r.coating_file) { name = fileStem() + '_zemax.zip'; download(name, 'application/zip', zipFiles([[fileStem() + '.zmx', r.text], [fileStem() + '_coatings.dat', r.coating_file]])); }
+    if (r.coating_file) { name = fileStem() + '_zemax.zip'; download(name, 'application/zip', zipFiles([[r.file_name, r.text], [r.coating_file_name, r.coating_file]])); }
     else download(name, 'text/plain', r.text);
     toast(r.surfaces + ' surfaces written to ' + name + (r.warnings.length ? '. ' + r.warnings.length + ' note' + (r.warnings.length === 1 ? '' : 's') + ': ' + r.warnings.join('; ') : ''), r.warnings.length ? 12000 : undefined);
   }
@@ -6039,7 +6039,7 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
       files.push([st + '.ptdesign.json', JSON.stringify({ format: 'polartrace-design', version: APP_VERSION, saved: new Date().toISOString(), design: state, request }, null, 1)]);
       if (request) files.push([st + '.request.json', JSON.stringify(Object.assign({ format: 'polartrace-request', version: APP_VERSION, design: state.name || '' }, request), null, 1)]); });
     if (relUi.csv) keep('prescription', () => files.push([st + '_prescription.csv', prescriptionCsv()]));
-    if (relUi.zmx) keep('Zemax', () => { const r = call(zmxReq()); if (r.error) throw new Error(r.error); files.push(['cad/' + st + '.zmx', r.text]); if (r.coating_file) files.push(['cad/' + st + '_coatings.dat', r.coating_file]); if (r.warnings.length) notes.push('Zemax file: ' + r.warnings.join('; ')); });
+    if (relUi.zmx) keep('Zemax', () => { const r = call(zmxReq()); if (r.error) throw new Error(r.error); files.push(['cad/' + r.file_name, r.text]); if (r.coating_file) files.push(['cad/' + r.coating_file_name, r.coating_file]); if (r.warnings.length) notes.push('Zemax file: ' + r.warnings.join('; ')); });
     if (relUi.step) keep('STEP', () => { const hs = hsCfg().on, b = stepBodies(hs); if (!b.length) throw new Error('no elements'); files.push(['cad/' + st + (hs ? '_assembly' : '_elements') + '.step', stepFile(b, state.name || 'Optical design')]); });
     if (relUi.mesh) keep('3MF', () => { const r = call(cadMeshReq(Object.assign({}, cadUi, { fmt: '3mf', parts: 'bodies', housing: hsCfg().on, units: 'mm', frame: 'global' }))); if (r.error) throw new Error(r.error); files.push(['cad/' + st + '.3mf', b64bytes(r.data)]); if (r.warnings.length) notes.push('3MF: ' + r.warnings.join('; ')); });
     if (relUi.drawings) {
@@ -6063,7 +6063,7 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
     const list = files.map(([n, d]) => '  ' + n + '  (' + fmtInt(typeof d === 'string' ? new TextEncoder().encode(d).length : d.length) + ' bytes)');
     files.unshift(['README.txt', [(state.name || 'Optical design') + ': release package', 'Made with Polartrace ' + APP_VERSION + ' on ' + new Date().toISOString().slice(0, 10) + '.', '',
       'Files:', ...list, '', 'Units: mm and degrees; wavelengths in µm. CAD parts are in global coordinates, assembled in place.',
-      'The .ptdesign.json opens in the Polartrace app; the .request.json loads in Python with polartrace.load_request().', 'The .zmx is a sequential Zemax lens file; its coatings are defined in _coatings.dat (add it to Zemax\u2019s COATING.DAT).', ...(notes.length ? ['', 'Notes:', ...notes.map((n) => '  ' + n)] : [])].join('\r\n')]);
+      'The .ptdesign.json opens in the Polartrace app; the .request.json loads in Python with polartrace.load_request().', 'The .zmx is a sequential Zemax lens file; its coatings are defined in the _coatings.dat beside it, which the .zmx names as its coating file (copy both to Zemax\u2019s folders, or add its lines to COATING.DAT).', ...(notes.length ? ['', 'Notes:', ...notes.map((n) => '  ' + n)] : [])].join('\r\n')]);
     return { blob: zipFiles(files), count: files.length, notes };
   }
   function releaseDialog() {

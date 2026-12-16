@@ -4594,7 +4594,7 @@
       else if (key === 'FTYP') { ftyp = Math.trunc(arg(0)); if (rest.length >= 3) nfld = Math.trunc(Math.max(arg(2), 0)); }
       else if (key === 'XFLN') xfln = rest.map(num);
       else if (key === 'YFLN') yfln = rest.map(num);
-      else if (key === 'SURF') surfs.push({ kind: 'STANDARD', curv: 0, disz: 0, coni: 0, parm: [0, 0, 0, 0, 0, 0, 0, 0, 0], diam: null, stop: false, comm: '', glas: null, xdat: [], coat: null });
+      else if (key === 'SURF') surfs.push({ kind: 'STANDARD', curv: 0, disz: 0, coni: 0, parm: [0, 0, 0, 0, 0, 0, 0, 0, 0], diam: null, stop: false, comm: '', glas: null, xdat: [], coat: null, ap: null });
       else if (key === 'MNUM') { const v = Math.max(arg(0), 1); mnum = Number.isFinite(v) ? Math.trunc(v) : 1; }
       else if (surfs.length) {
         const s = surfs[surfs.length - 1];
@@ -4602,7 +4602,8 @@
         else if (key === 'CURV') s.curv = arg(0);
         else if (key === 'DISZ') s.disz = (rest[0] || '').toUpperCase().startsWith('INF') ? Infinity : arg(0);
         else if (key === 'CONI') s.coni = arg(0);
-        else if (key === 'PARM') { const i = Math.trunc(arg(0)); if (i >= 1 && i <= 8) s.parm[i] = arg(1); }
+        else if (key === 'PARM') { const i = Math.trunc(arg(0)); if (i >= 0 && i <= 8 && rest[0] !== undefined && rest[0] !== '') s.parm[i] = arg(1); }
+        else if ((key === 'SQAP' || key === 'ELAP') && rest.length >= 2) s.ap = [arg(0), arg(1), key === 'ELAP'];
         else if (key === 'XDAT') { const i = Math.trunc(arg(0)); if (i >= 1 && i <= 400) { while (s.xdat.length <= i) s.xdat.push(0); s.xdat[i] = arg(1); } }
         else if (key === 'DIAM') s.diam = arg(0);
         else if (key === 'STOP') s.stop = true;
@@ -4613,7 +4614,10 @@
     }
     if (surfs.length < 2) throw new Error('no surfaces found: is this a Zemax sequential .zmx file (text)?');
     const obj = surfs.shift(), rows = [], ns = surfs.length, gnames = [], coatAt = [];
-    let stop = null, medium = { Constant: { n: 1, k: 0 } }, curName = null;
+    const libG = Array.isArray(req.glasses) ? req.glasses.filter((g) => g && typeof g.name === 'string' && g.material) : [];
+    // a glass on the object surface: the medium around the lens
+    const ambient = obj.glas && obj.glas[0].toUpperCase() !== 'MIRROR' ? zGlass(obj.glas[0], obj.glas[1], obj.glas[2], warn, libG) : null;
+    let stop = null, medium = ambient || { Constant: { n: 1, k: 0 } }, curName = null;
     surfs.forEach((s, i) => {
       const last = i + 1 === ns;
       const row = { name: s.comm || 'S' + (i + 1), radius: null, thickness: last || !Number.isFinite(s.disz) ? 0 : s.disz * unit, material: medium, semi_diameter: s.diam > 0 ? s.diam * unit : null };
@@ -4623,15 +4627,26 @@
         rows.push(row); gnames.push(curName); return;
       }
       const ff = s.kind === 'FZERNSAG' || s.kind === 'SZERNSAG' || s.kind === 'XPOLYNOM';
-      if (!ff && s.kind !== 'STANDARD' && s.kind !== 'EVENASPH') warn.push('surface ' + (i + 1) + ': type ' + s.kind + ' is not supported; imported as a standard surface');
+      if (!ff && s.kind !== 'STANDARD' && s.kind !== 'EVENASPH' && s.kind !== 'BINARY_2' && s.kind !== 'DGRATING') warn.push('surface ' + (i + 1) + ': type ' + s.kind + ' is not supported; imported as a standard surface');
       if (s.curv !== 0 && Number.isFinite(s.curv)) row.radius = unit / s.curv;
       row.conic = s.coni;
-      if (s.kind === 'EVENASPH') {
+      if (s.kind === 'EVENASPH' || s.kind === 'BINARY_2') {
         if (s.parm[1] !== 0) warn.push('surface ' + (i + 1) + ': the r² aspheric term (' + s.parm[1] + ') is not supported and was ignored');
         const a = []; for (let k = 2; k <= 8; k++) a.push(s.parm[k] / Math.pow(unit, 2 * k - 1));
         while (a.length && a[a.length - 1] === 0) a.pop();
         row.asphere = a;
       }
+      if (s.kind === 'BINARY_2') {
+        const x = (k) => (s.xdat[k] === undefined ? 0 : s.xdat[k]);
+        const nterm = Math.min(Math.trunc(Math.max(x(1), 0)), Math.max(s.xdat.length - 3, 0)), rn = x(2) * unit, order = s.parm[0] !== 0 ? Math.round(s.parm[0]) : 1;
+        if (rn > 0 && nterm > 0) { const coeffs = []; for (let t = 0; t < nterm; t++) coeffs.push(x(3 + t)); row.grating = { model: 'ideal', period_um: 1, order, phase: { kind: 'radial', coeffs, norm_radius: rn, efficiency: 'ideal' } }; }
+        else warn.push('surface ' + (i + 1) + ': BINARY_2 without phase terms; imported as an even asphere');
+      }
+      if (s.kind === 'DGRATING') {
+        const lpu = s.parm[1];
+        if (lpu !== 0 && Number.isFinite(lpu)) { const order = Math.round(s.parm[2]); row.grating = { model: 'ideal', period_um: 1 / Math.abs(lpu), order: lpu < 0 ? -order : order, angle_deg: 90 }; }
+      }
+      if (s.ap && s.ap[0] > 0 && s.ap[1] > 0) row.aperture = s.ap[2] ? { Elliptical: { half_x: s.ap[0] * unit, half_y: s.ap[1] * unit } } : { Rectangular: { half_x: s.ap[0] * unit, half_y: s.ap[1] * unit } };
       if (ff) {
         const x = (k) => (s.xdat[k] === undefined ? 0 : s.xdat[k]);
         const nterm = Math.min(Math.trunc(Math.max(x(1), 0)), Math.max(s.xdat.length - 3, 0)), rn = x(2) * unit;
@@ -4655,8 +4670,9 @@
         }
       }
       if (s.stop) stop = i;
-      if (s.glas && s.glas[0].toUpperCase() === 'MIRROR') { gnames.push('MIRROR'); row.mirror = true; row.material = { Constant: { n: 0.958, k: 6.69 } }; }
-      else if (s.glas) { curName = s.glas[0]; gnames.push(curName); medium = zGlass(s.glas[0], s.glas[1], s.glas[2], warn, Array.isArray(req.glasses) ? req.glasses.filter((g) => g && typeof g.name === 'string' && g.material) : []); row.material = medium; }
+      if (s.glas && s.glas[0].toUpperCase() === 'MIRROR' && s.comm.endsWith('[TIR]')) { gnames.push(curName); row.name = s.comm.replace(/\[TIR\]$/, '').trim() || 'S' + (i + 1); row.material = { Constant: { n: 1, k: 0 } }; }
+      else if (s.glas && s.glas[0].toUpperCase() === 'MIRROR') { gnames.push('MIRROR'); row.mirror = true; row.material = { Constant: { n: 0.958, k: 6.69 } }; }
+      else if (s.glas) { curName = s.glas[0]; gnames.push(curName); medium = zGlass(s.glas[0], s.glas[1], s.glas[2], warn, libG); row.material = medium; }
       else if (!last) { curName = null; gnames.push(null); medium = { Constant: { n: 1, k: 0 } }; row.material = medium; }
       else gnames.push(curName);
       if (s.coat !== null) coatAt.push([rows.length, i, s.coat]);
@@ -4688,23 +4704,90 @@
       source.fields = fields;
     }
     if (enpd !== null && stop !== null && (stop > 0 || surfs[stop].diam !== null)) source.aim = 'stop';
-    const p = { name: name || 'Imported', ambient: { Constant: { n: 1, k: 0 } }, rows };
+    const p = { name: name || 'Imported', ambient: ambient || { Constant: { n: 1, k: 0 } }, rows };
     if (stop !== null) p.stop = stop;
     buildSystem(p);
     return { prescription: p, glass_names: gnames, source, wl, wavelengths: wls, warnings: warn, units_mm_per: unit };
   }
   // ───────── Zemax .zmx export (mirrors zmx.rs run_export) ─────────
   const zn = (x) => (x === 0 || !Number.isFinite(x) ? '0' : x.toExponential(11).replace('e+', 'e'));
+  // least squares by Householder QR, step for step as zmx.rs `lsq`
+  function zmxLsq(a, b) {
+    const m = a.length, n = m ? a[0].length : 0;
+    for (let k = 0; k < n; k++) {
+      let nn = 0; for (let i = k; i < m; i++) nn += a[i][k] * a[i][k];
+      const norm = Math.sqrt(nn); if (norm === 0) continue;
+      const alpha = a[k][k] > 0 ? -norm : norm, v = []; for (let i = k; i < m; i++) v.push(a[i][k]);
+      v[0] -= alpha; let vn = 0; for (const x of v) vn += x * x; if (vn === 0) continue;
+      for (let j = k; j < n; j++) { let sum = 0; v.forEach((x, q) => { sum += x * a[k + q][j]; }); const f = 2 * sum / vn; v.forEach((x, q) => { a[k + q][j] -= f * x; }); }
+      let sum = 0; v.forEach((x, q) => { sum += x * b[k + q]; }); const f = 2 * sum / vn; v.forEach((x, q) => { b[k + q] -= f * x; });
+    }
+    const x = new Array(n).fill(0);
+    for (let k = n - 1; k >= 0; k--) { let sum = b[k]; for (let j = k + 1; j < n; j++) sum -= a[k][j] * x[j]; x[k] = Math.abs(a[k][k]) > 1e-300 ? sum / a[k][k] : 0; }
+    return x;
+  }
+  const zIpow = (x, n) => { let p = 1; for (let i = 0; i < n; i++) p *= x; return p; };
+  const zConicSag = (c, k, r2) => { const q = 1 - (1 + k) * c * c * r2; return q < 0 ? NaN : c * r2 / (1 + Math.sqrt(q)); };
+  function zFitEven(s, c, k, rmax) {
+    const a = [], b = [];
+    for (let j = 0; j < 48; j++) {
+      const r = rmax * j / 47, t = (r / rmax) * (r / rmax), row = []; let p = t;
+      for (let q = 0; q < 7; q++) { p *= t; row.push(p); }
+      a.push(row); b.push(cadSag(s, r, 0) - zConicSag(c, k, r * r));
+    }
+    const coef = zmxLsq(a, b).map((v, m) => v / zIpow(rmax, 2 * m + 4));
+    let err = 0;
+    for (let j = 0; j < 191; j++) { const r = rmax * (j + 0.5) / 191; let z = zConicSag(c, k, r * r); coef.forEach((v, m) => { z += v * zIpow(r, 2 * m + 4); }); err = Math.max(err, Math.abs(z - cadSag(s, r, 0))); }
+    if (!Number.isFinite(err)) throw new Error('the fit failed');
+    return [coef, err];
+  }
+  function zFitXpoly(s, hx, hy, round, rn) {
+    const pw = []; for (let d = 1; d <= 7; d++) for (let bb = 0; bb <= d; bb++) pw.push([2 * (d - bb), 2 * bb]);
+    const inside = (x, y) => !round || (x / hx) * (x / hx) + (y / hy) * (y / hy) <= 1 + 1e-12;
+    const a = [], b = [];
+    for (let iy = 0; iy < 25; iy++) for (let ix = 0; ix < 25; ix++) {
+      const x = hx * (ix / 12 - 1), y = hy * (iy / 12 - 1); if (!inside(x, y)) continue;
+      a.push(pw.map(([p, q]) => zIpow(x / rn, p) * zIpow(y / rn, q))); b.push(cadSag(s, x, y));
+    }
+    const c = zmxLsq(a, b); let err = 0;
+    for (let iy = 0; iy < 49; iy++) for (let ix = 0; ix < 49; ix++) {
+      const x = hx * (ix / 24 - 1), y = hy * (iy / 24 - 1); if (!inside(x, y)) continue;
+      let z = 0; c.forEach((v, i) => { z += v * zIpow(x / rn, pw[i][0]) * zIpow(y / rn, pw[i][1]); }); err = Math.max(err, Math.abs(z - cadSag(s, x, y)));
+    }
+    const terms = [];
+    c.forEach((v, i) => { const [p, q] = pw[i], d = p + q, tix = (d - 1) * (d + 2) / 2 + q; while (terms.length <= tix) terms.push(0); terms[tix] = v; });
+    if (!Number.isFinite(err)) throw new Error('the fit failed');
+    return [terms, err];
+  }
+  function zFitBinary2(ph, rn) {
+    const a = [], b = [];
+    for (let j = 0; j < 48; j++) { const r = rn * j / 47, t = (r / rn) * (r / rn), row = []; let p = 1; for (let q = 0; q < 8; q++) { p *= t; row.push(p); } a.push(row); b.push(phaseValue(ph, r, 0)); }
+    const c = zmxLsq(a, b); let err = 0;
+    for (let j = 0; j < 191; j++) { const r = rn * (j + 0.5) / 191, t = (r / rn) * (r / rn); let z = 0, p = 1; for (const v of c) { p *= t; z += v * p; } err = Math.max(err, Math.abs(z - phaseValue(ph, r, 0))); }
+    return [c, err];
+  }
+  const zExp2 = (x) => x.toExponential(2).replace('e+', 'e');
+  const zTiltAngles = (r) => { const d = 180 / Math.PI; return [Math.atan2(-r[1][2], r[2][2]) * d, Math.asin(Math.min(1, Math.max(-1, r[0][2]))) * d, Math.atan2(-r[0][1], r[0][0]) * d]; };
+  function zGlassCatalog(m) {
+    if (m && m.Catalog && String(m.Catalog.name).startsWith('N-')) return 'SCHOTT';
+    if (m && m.RiiDb) { const shelf = m.RiiDb.page.split('/')[1]; if (shelf === undefined) return null; const v = shelf.split('-')[0].toUpperCase(); return ['SCHOTT', 'OHARA', 'HOYA', 'CDGM', 'HIKARI', 'SUMITA', 'NHG'].includes(v) ? v : null; }
+    return null;
+  }
+  function zGlasLine(m, given, nd, nF, nC) {
+    const vd = Math.abs(nF - nC) > 1e-12 ? (nd - 1) / (nF - nC) : 0;
+    const cat = m && m.Catalog ? m.Catalog.name : m && m.Zemax ? m.Zemax.name : m && m.RiiDb && zGlassCatalog(m) && m.RiiDb.page.split('/')[2] !== undefined ? m.RiiDb.page.split('/')[2] : null;
+    const raw = typeof given === 'string' ? given : cat, gname = raw !== null && raw !== undefined ? raw.split(' (')[0].trim().replace(/ /g, '_').toUpperCase() : '';
+    return gname ? '  GLAS ' + gname + ' 0 0 ' + zn(nd) + ' ' + zn(vd) + ' 0 0 0 0 0 0\n' : '  GLAS ___BLANK 1 0 ' + zn(nd) + ' ' + zn(vd) + ' 0 0 0 0 0 0\n';
+  }
   function exportZmx(req) {
     const p = req.prescription; if (!p || !Array.isArray(p.rows)) throw new Error('bad request: missing prescription');
-    buildSystem(p);
+    const sys = buildSystem(p);
     const wl = typeof req.wl === 'number' ? req.wl : 0.5876;
     let wls = Array.isArray(req.wavelengths) ? req.wavelengths.filter((w) => typeof w === 'number' && w > 0) : [];
     if (!wls.length) wls = [wl];
     let pwav = 0; wls.forEach((w, k) => { if (Math.abs(w - wl) < Math.abs(wls[pwav] - wl)) pwav = k; });
     const warn = [], ld = 0.5875618, lf = 0.4861327, lc = 0.6562725;
-    const amb = index(p.ambient, ld);
-    if (Math.abs(amb[0] - 1) > 1e-6 || Math.abs(amb[1]) > 1e-9) warn.push('the ambient medium (n = ' + amb[0].toFixed(4) + ') is not air; Zemax takes air around the lens');
+    const amb = index(p.ambient, ld), ambAir = Math.abs(amb[0] - 1) < 1e-6 && Math.abs(amb[1]) < 1e-9;
     const src = req.source || {}, point = src.kind === 'point' && Array.isArray(src.points) && src.points.length > 0;
     const firstSd = p.rows.length && typeof p.rows[0].semi_diameter === 'number' ? p.rows[0].semi_diameter : 5;
     const radius = typeof src.radius === 'number' && src.radius > 0 ? src.radius : firstSd;
@@ -4722,46 +4805,107 @@
     if (fx.length > 12) warn.push(fx.length + ' fields: Zemax files hold 12; the first 12 were written');
     const nf = Math.min(fx.length, 12), flist = (v) => Array.from({ length: 12 }, (_, i) => zn(i < nf ? v[i] : 0)).join(' ');
     const name = String(p.name || '').trim() || 'Polartrace design', t = [];
-    t.push('VERS 190000 0 0\nMODE SEQ\n', 'NAME ' + name + '\n', 'UNIT MM X W X CM MR CPMM\n', 'ENPD ' + zn(2 * radius) + '\n', 'FTYP ' + ftyp + ' 0 ' + nf + ' ' + Math.min(wls.length, 24) + ' 0 0 0\n', 'XFLN ' + flist(fx) + '\nYFLN ' + flist(fy) + '\n');
+    t.push('VERS 190000 0 0\nMODE SEQ\n', 'NAME ' + name + '\n', 'UNIT MM X W X CM MR CPMM\n', '\u0001HEAD\u0001', 'ENPD ' + zn(2 * radius) + '\n', 'FTYP ' + ftyp + ' 0 ' + nf + ' ' + Math.min(wls.length, 24) + ' 0 0 0\n', 'XFLN ' + flist(fx) + '\nYFLN ' + flist(fy) + '\n');
     wls.slice(0, 24).forEach((w, k) => t.push('WAVM ' + (k + 1) + ' ' + zn(w) + ' 1\n'));
     t.push('PWAV ' + (pwav + 1) + '\n', 'SURF 0\n  TYPE STANDARD\n  CURV 0\n', objd !== null ? '  DISZ ' + zn(objd) + '\n' : '  DISZ INFINITY\n');
+    if (!ambAir) t.push(zGlasLine(p.ambient, null, amb[0], index(p.ambient, lf)[0], index(p.ambient, lc)[0]));
     let k = 0;
     const surf = (body) => { k += 1; t.push('SURF ' + k + '\n' + body); };
     const cb = (dx, dy, tl, order, disz) => { let b = '  TYPE COORDBRK\n  CURV 0\n'; [dx, dy, tl[0], tl[1], tl[2]].forEach((v, i) => { b += '  PARM ' + (i + 1) + ' ' + zn(v) + '\n'; }); if (order) b += '  PARM 6 1\n'; return b + '  DISZ ' + zn(disz) + '\n'; };
     const KN = { biconic: 'Biconic', mesh: 'Mesh', qcon: 'Qcon', polynomial: 'Polynomial', zernike: 'Zernike', standard: 'Standard' };
-    const names = Array.isArray(req.material_names) ? req.material_names : null, n = p.rows.length, coats = [];
+    const names = Array.isArray(req.material_names) ? req.material_names : null, n = p.rows.length, coats = [], cats = [];
+    const rad = Math.PI / 180, tiltM = (q) => m3mul(m3mul(rotX(q[0] * rad), rotY(q[1] * rad)), rotZ(q[2] * rad)), small = (v) => (Math.abs(v) < 1e-12 ? 0 : v);
+    let origin = [0, 0, 0], frame = M3I();
     p.rows.forEach((r, i) => {
       const last = i + 1 === n, rname = r.name || '';
       if (r.nonsequential) { warn.push('row ' + (i + 1) + ' (' + rname + '): non-sequential rows are not written'); return; }
-      if (r.global) warn.push('row ' + (i + 1) + ' (' + rname + '): its global placement is not written (Zemax places surfaces along the axis)');
-      if (r.crystal || r.grating) warn.push('row ' + (i + 1) + ' (' + rname + '): crystals and gratings are not written; the medium is written as its ordinary index');
-      if (r.aperture && (r.aperture.Rectangular || r.aperture.Elliptical)) warn.push('row ' + (i + 1) + ' (' + rname + '): a rectangular or elliptical aperture is written as a circular semi-diameter');
-      const tl = r.tilt || [0, 0, 0], de = r.decenter || [0, 0], follow = r.follow || 'None';
+      const follow = r.follow || 'None', g = r.global;
+      const vertex = g ? g.origin.slice() : vadd(origin, m3v(frame, [(r.decenter || [0, 0])[0], (r.decenter || [0, 0])[1], 0]));
+      const pose = g ? tiltM(g.tilt || [0, 0, 0]) : m3mul(frame, tiltM(r.tilt || [0, 0, 0]));
+      let gdz = 0, de = r.decenter || [0, 0], tl = r.tilt || [0, 0, 0];
+      if (g) {
+        const d = m3v(m3T(frame), vsub(vertex, origin)), relG = m3mul(m3T(frame), pose);
+        tl = zTiltAngles(relG).map((v) => (Math.abs(v) < 1e-12 ? 0 : v)); gdz = small(d[2]); de = [small(d[0]), small(d[1])];
+      }
+      const rel = m3mul(m3T(frame), pose);
+      if (follow === 'Tilt') { frame = pose; origin = vertex; } else if (follow === 'Fold') { frame = m3mul(pose, rel); origin = vertex; }
+      origin = vadd(origin, m3v(frame, [0, 0, r.thickness]));
+      if (g) warn.push('row ' + (i + 1) + ' (' + rname + '): its global placement is written as coordinate breaks from the running axis');
+      if (r.crystal) warn.push('row ' + (i + 1) + ' (' + rname + '): crystals are not written; the medium is written as its ordinary index');
       const tilted = tl.some((x) => x !== 0) || de.some((x) => x !== 0), thick = last ? 0 : r.thickness;
+      if (gdz !== 0) surf('  TYPE STANDARD\n  COMM placement of ' + rname.trim() + '\n  CURV 0\n  DISZ ' + zn(gdz) + '\n');
       if (tilted) {
         surf(cb(de[0], de[1], tl, false, 0));
-        if (follow === 'None') warn.push('row ' + (i + 1) + ' (' + rname + '): tilted on its own; written between a coordinate break and its inverse (order flag 1)');
+        if (follow === 'None' && !g) warn.push('row ' + (i + 1) + ' (' + rname + '): tilted on its own; written between a coordinate break and its inverse (order flag 1)');
       }
+      const gr = r.grating || null, ph0 = gr && gr.phase ? gr.phase : null;
+      const phase = ph0 && (ph0.kind === 'radial' || ph0.kind === 'hyperbolic') ? ph0 : null;
+      const lin = gr && !phase ? (ph0 && ph0.kind === 'linear' ? [typeof ph0.period_um === 'number' ? ph0.period_um : gr.period_um, typeof ph0.angle_deg === 'number' ? ph0.angle_deg : 0] : [gr.period_um, gr.angle_deg || 0]) : null;
+      let grot = 0;
+      if (lin) { let d = lin[1] - 90; while (d > 180) d -= 360; while (d <= -180) d += 360; grot = Math.abs(d) < 1e-9 ? 0 : d; }
+      if (grot !== 0) surf(cb(0, 0, [0, 0, grot], false, 0));
       let b = '';
       if (p.stop === i) b += '  STOP\n';
-      const curv = typeof r.radius === 'number' && Number.isFinite(r.radius) && r.radius !== 0 ? 1 / r.radius : 0, kn = r.kind || 'standard', asph = r.asphere || [];
+      let curv = typeof r.radius === 'number' && Number.isFinite(r.radius) && r.radius !== 0 ? 1 / r.radius : 0, conic = r.conic || 0;
+      const kn = r.kind || 'standard', asph = r.asphere || [], sf = sys.surfaces[i];
+      const ap = r.aperture;
+      let extX, extY, round;
+      if (ap && ap.Rectangular) { extX = ap.Rectangular.half_x; extY = ap.Rectangular.half_y; round = false; }
+      else if (ap && ap.Elliptical) { extX = ap.Elliptical.half_x; extY = ap.Elliptical.half_y; round = true; }
+      else if (ap) { const e = apExtent(ap); extX = e ? e[0] : 0; extY = e ? e[1] : 0; round = true; }
+      else { extX = extY = typeof r.semi_diameter === 'number' ? r.semi_diameter : 0; round = true; }
+      const rmax = Math.max(extX, extY);
       let kind;
-      if (kn === 'standard') kind = asph.some((a) => a !== 0) ? 'EVENASPH' : 'STANDARD';
+      if (kn === 'standard') kind = asph.length > 7 ? 'FIT_EVEN' : asph.some((a) => a !== 0) ? 'EVENASPH' : 'STANDARD';
       else if (kn === 'zernike') kind = r.zernike_set === 'standard' ? 'SZERNSAG' : 'FZERNSAG';
       else if (kn === 'polynomial') kind = 'XPOLYNOM';
-      else { warn.push('row ' + (i + 1) + ' (' + rname + '): a ' + (KN[kn] || kn) + ' surface is written as a standard surface with its base radius'); kind = 'STANDARD'; }
+      else if (kn === 'qcon') kind = 'FIT_EVEN';
+      else if (kn === 'biconic') kind = 'FIT_XPOLY';
+      else kind = 'OTHER';
+      let even = asph.slice(0, 7), xterms = null;
+      if (kind === 'FIT_EVEN') {
+        let fit = null; if (rmax > 0) { try { fit = zFitEven(sf, curv, conic, rmax); } catch (e) { fit = null; } }
+        if (fit) { even = fit[0]; warn.push('row ' + (i + 1) + ' (' + rname + '): written as an even asphere (r⁴…r¹⁶) fitted to its sag; largest deviation ' + (fit[1] * 1e6).toFixed(3) + ' nm'); kind = 'EVENASPH'; }
+        else { warn.push('row ' + (i + 1) + ' (' + rname + '): could not be fitted as an even asphere; written as a standard surface with its base radius'); kind = 'STANDARD'; }
+      } else if (kind === 'FIT_XPOLY') {
+        let fit = null; if (rmax > 0) { try { fit = zFitXpoly(sf, extX, extY, round, rmax); } catch (e) { fit = null; } }
+        if (fit) { warn.push('row ' + (i + 1) + ' (' + rname + '): written as an extended polynomial (to x¹⁴, y¹⁴) on a flat base, fitted to its sag; largest deviation ' + (fit[1] * 1e6).toFixed(3) + ' nm'); xterms = [fit[0], rmax]; kind = 'XPOLYNOM'; curv = 0; conic = 0; }
+        else { warn.push('row ' + (i + 1) + ' (' + rname + '): could not be fitted as a polynomial; written as a standard surface with its base radius'); kind = 'STANDARD'; }
+      } else if (kind === 'OTHER') { warn.push('row ' + (i + 1) + ' (' + rname + '): a ' + (KN[kn] || kn) + ' surface is written as a standard surface with its base radius'); kind = 'STANDARD'; }
+      let bin = null;
+      if (gr && phase) {
+        if (kind === 'STANDARD' || kind === 'EVENASPH') {
+          const rn = phase.kind === 'radial' ? (typeof phase.norm_radius === 'number' && phase.norm_radius > 0 ? phase.norm_radius : 1) : Math.max(rmax, 1e-9);
+          let terms;
+          if (phase.kind === 'radial') terms = (phase.coeffs || []).slice();
+          else { const [c, e] = zFitBinary2(phase, rn); warn.push('row ' + (i + 1) + ' (' + rname + '): the hyperbolic phase is written as Binary 2 terms to ρ¹⁶ fitted over the aperture; largest deviation ' + zExp2(e / (2 * Math.PI)) + ' waves'); terms = c; }
+          bin = [terms, rn, gr.order || 0]; kind = 'BINARY_2';
+          if (gr.model !== 'ideal' || phase.efficiency === 'kinoform') warn.push('row ' + (i + 1) + ' (' + rname + '): the diffraction efficiency model is not written (Zemax takes the order at 100 %)');
+        } else warn.push('row ' + (i + 1) + ' (' + rname + '): a diffractive phase on a ' + kind + ' surface is not written');
+      } else if (gr && lin) {
+        if (kind === 'STANDARD' && lin[0] > 0) {
+          kind = 'DGRATING';
+          if (gr.profile === 'polarization') warn.push('row ' + (i + 1) + ' (' + rname + '): a polarization grating is written as a plain grating in order ' + (gr.order || 0) + ' (Zemax does not split by handedness)');
+          else if (gr.model !== 'ideal') warn.push('row ' + (i + 1) + ' (' + rname + '): the grating is written as its period and order; Zemax does not compute its RCWA efficiencies');
+        } else warn.push('row ' + (i + 1) + ' (' + rname + '): a grating on a ' + kind + ' surface is not written');
+      }
+      const tir = !r.mirror && follow === 'Fold';
       b += '  TYPE ' + kind + '\n';
-      if (rname.trim()) b += '  COMM ' + rname.trim() + '\n';
+      if (tir) { b += '  COMM ' + rname.trim() + ' [TIR]\n'; warn.push('row ' + (i + 1) + ' (' + rname + '): total internal reflection written as a mirror; Zemax applies its coating to it as to a mirror'); }
+      else if (rname.trim()) b += '  COMM ' + rname.trim() + '\n';
       b += '  CURV ' + zn(curv) + '\n';
-      if ((r.conic || 0) !== 0) b += '  CONI ' + zn(r.conic) + '\n';
-      if (kind === 'EVENASPH') {
-        if (asph.length > 7) warn.push('row ' + (i + 1) + ' (' + rname + '): aspheric terms beyond r¹⁶ are not written');
-        asph.slice(0, 7).forEach((a, j) => { b += '  PARM ' + (j + 2) + ' ' + zn(a) + '\n'; });
+      if (conic !== 0) b += '  CONI ' + zn(conic) + '\n';
+      if (kind === 'EVENASPH' || kind === 'BINARY_2') even.forEach((a, j) => { if (a !== 0 || kind === 'EVENASPH') b += '  PARM ' + (j + 2) + ' ' + zn(a) + '\n'; });
+      if (kind === 'DGRATING') b += '  PARM 1 ' + zn(1 / lin[0]) + '\n  PARM 2 ' + (gr.order || 0) + '\n';
+      if (bin) {
+        b += '  PARM 0 ' + bin[2] + '\n  XDAT 1 ' + bin[0].length + '\n  XDAT 2 ' + zn(bin[1]) + '\n';
+        bin[0].forEach((c, j) => { b += '  XDAT ' + (j + 3) + ' ' + zn(c) + '\n'; });
       }
       if (kind === 'FZERNSAG' || kind === 'SZERNSAG' || kind === 'XPOLYNOM') {
-        const rn = typeof r.norm_radius === 'number' ? r.norm_radius : typeof r.semi_diameter === 'number' ? r.semi_diameter : 1;
-        let terms;
-        if (kind === 'XPOLYNOM') {
+        let terms, rn;
+        if (xterms) { terms = xterms[0]; rn = xterms[1]; }
+        else if (kind === 'XPOLYNOM') {
+          rn = typeof r.norm_radius === 'number' ? r.norm_radius : typeof r.semi_diameter === 'number' ? r.semi_diameter : 1;
           terms = [];
           for (const q of r.poly || []) {
             const ii = Math.trunc(Math.max(q[0], 0)), j = Math.trunc(Math.max(q[1], 0)), d = ii + j;
@@ -4770,20 +4914,18 @@
             while (terms.length <= tix) terms.push(0);
             terms[tix] += q[2] * powi(rn, d);
           }
-        } else terms = (r.zernike || []).slice();
+        } else { terms = (r.zernike || []).slice(); rn = typeof r.norm_radius === 'number' ? r.norm_radius : typeof r.semi_diameter === 'number' ? r.semi_diameter : 1; }
         b += '  XDAT 1 ' + terms.length + '\n  XDAT 2 ' + zn(rn) + '\n';
         terms.forEach((c, j) => { b += '  XDAT ' + (j + 3) + ' ' + zn(c) + '\n'; });
       }
       const own = tilted && (follow === 'None' || follow === 'Fold') ? 0 : thick;
       b += '  DISZ ' + zn(own) + '\n';
-      if (r.mirror) b += '  GLAS MIRROR\n';
+      if (r.mirror || tir) b += '  GLAS MIRROR\n';
       else {
         const m = r.material, nd = index(m, ld)[0], nF = index(m, lf)[0], nC = index(m, lc)[0], air = Math.abs(nd - 1) < 1e-6 && Math.abs(index(m, ld)[1]) < 1e-9;
         if (!air && !last) {
-          const vd = Math.abs(nF - nC) > 1e-12 ? (nd - 1) / (nF - nC) : 0;
-          const given = names && typeof names[i] === 'string' ? names[i] : null, cat = m && m.Catalog ? m.Catalog.name : m && m.Zemax ? m.Zemax.name : null;
-          const raw = given !== null ? given : cat, gname = raw !== null ? raw.split(' (')[0].trim().replace(/ /g, '_').toUpperCase() : '';
-          b += gname ? '  GLAS ' + gname + ' 0 0 ' + zn(nd) + ' ' + zn(vd) + ' 0 0 0 0 0 0\n' : '  GLAS ___BLANK 1 0 ' + zn(nd) + ' ' + zn(vd) + ' 0 0 0 0 0 0\n';
+          b += zGlasLine(m, names ? names[i] : null, nd, nF, nC);
+          const c = zGlassCatalog(m); if (c && !cats.includes(c)) cats.push(c);
         }
       }
       if (r.coating && flatten(r.coating.items).length > 0) {
@@ -4794,11 +4936,14 @@
       const ex = r.aperture ? apExtent(r.aperture) : null, exm = ex ? Math.max(ex[0], ex[1]) : null;
       const sd = exm !== null && exm > 0 && Number.isFinite(exm) ? exm : typeof r.semi_diameter === 'number' && r.semi_diameter > 0 ? r.semi_diameter : null;
       if (sd !== null) b += '  DIAM ' + zn(sd) + ' 1 0 0 1 ""\n';
+      if (ap && ap.Rectangular) b += '  SQAP ' + zn(ap.Rectangular.half_x) + ' ' + zn(ap.Rectangular.half_y) + '\n';
+      else if (ap && ap.Elliptical) b += '  ELAP ' + zn(ap.Elliptical.half_x) + ' ' + zn(ap.Elliptical.half_y) + '\n';
       surf(b);
+      if (grot !== 0) surf(cb(0, 0, [0, 0, -grot], true, 0));
       if (tilted) {
-        if (follow === 'None') surf(cb(-de[0], -de[1], [-tl[0], -tl[1], -tl[2]], true, thick));
+        if (follow === 'None') surf(cb(-de[0], -de[1], [-tl[0], -tl[1], -tl[2]], true, thick - gdz));
         else if (follow === 'Fold') { surf(cb(0, 0, tl, false, thick)); warn.push('row ' + (i + 1) + ' (' + rname + '): fold written as coordinate break, mirror, coordinate break; check the layout'); }
-      }
+      } else if (gdz !== 0 && follow === 'None') surf('  TYPE STANDARD\n  COMM back from ' + rname.trim() + '\n  CURV 0\n  DISZ ' + zn(-gdz) + '\n');
     });
     const file = Array.from(name).map((c) => (/^[A-Za-z0-9_-]$/.test(c) ? c : '_')).join('') || 'polartrace';
     let cfile = null, cname = null;
@@ -4833,10 +4978,13 @@
         }
       }
       const head = '! Coatings of ' + name + ", written by Polartrace.\n! Add these lines to Zemax's COATING.DAT, or copy this file to the Coatings folder and choose it as the coating file.\n! MATE: wavelength (um), n, k (negative k absorbs). COAT: material, physical thickness (um), 1 = absolute.\n";
-      warn.push('coatings ' + coats.map((c) => c[0]).join(', ') + ' are defined in ' + file + "_coatings.dat: add its lines to Zemax's COATING.DAT, or choose it as the system's coating file");
+      warn.push('coatings ' + coats.map((c) => c[0]).join(', ') + ' are defined in ' + file + "_coatings.dat, which the .zmx names as its coating file: keep the two together (copy it to Zemax's Coatings folder), or add its lines to COATING.DAT");
       cfile = head + body + cl; cname = file + '_coatings.dat';
     }
-    return { text: t.join(''), file_name: file + '.zmx', surfaces: k, warnings: warn, coating_file: cfile, coating_file_name: cname };
+    let head = '';
+    if (cats.length) head += 'GCAT ' + cats.join(' ') + '\n';
+    if (coats.length) head += 'COFN QF "' + file + '_coatings.dat" "SCATTER_PROFILE.DAT" "ABG_DATA.DAT" "PROFILE.GRD"\n';
+    return { text: t.join('').replace('\u0001HEAD\u0001', head), file_name: file + '.zmx', surfaces: k, warnings: warn, coating_file: cfile, coating_file_name: cname };
   }
   // ───────── tolerancing (mirrors tolerance.rs) ─────────
   // parallel parts (0.28): with `_part: {kind, i, n}` compute chunk i of n of a command's `n` independent

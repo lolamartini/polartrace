@@ -691,6 +691,28 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
         const cf = '! test\nMATE LOW\n0.4 1.46 0\n0.8 1.45 0\n0.6 1.455 -0.001\nbad line here\nMATE HI\n0.5 2.3 0\nCOAT TWO\nLOW 0.25\nHI 0.1 1\nMGF2 0.25 0 2\nCOAT MISSING\nNOPE 0.25\nTAPR X\n1 2 3\nIDEAL ID 0.9 0.1\nCOAT AR\nHI zz\n';
         reqs.push({ cmd: 'import_zmx', text: 'VERS 1\nUNIT MM\nWAVM 1 0.6 1\nPWAV 1\nSURF 0\n DISZ INFINITY\nSURF 1\n STOP\n CURV 0.02\n DISZ 4\n GLAS XG 0 0 1.62 40\n COAT two\n DIAM 8\nSURF 2\n CURV -0.01\n DISZ 30\n COAT MISSING\n DIAM 8\nSURF 3\n COAT AR\n', coating_file: cf });
       }
+      // surfaces Zemax has no exact type for (fitted), gratings and phases, global placement, an ambient medium, TIR folds, apertures
+      {
+        const img = (sd) => row(null, 0, C(1), sd);
+        const zcases = [
+          { name: 'qcon', ambient: C(1), rows: [row(51.5, 8, cat('N-BK7'), 14, { kind: 'qcon', qcon: [-0.021295838, -0.00020411772, -2.3806957e-06], norm_radius: 14 }), row(null, 94.4, C(1), 14), img(4)] },
+          { name: 'long asphere', ambient: C(1), rows: [row(-5, 5, cat('N-BK7'), 3.2), row(-4.8656, 490, C(1), 5.13, { conic: -1, asphere: [-5.13e-4, -2.30e-4, 5.12e-5, -6.91e-6, 5.38e-7, -2.44e-8, 5.95e-10, -6.10e-12] }), img(195)] },
+          { name: 'cylinder', ambient: C(1), rows: [row(60, 6, cat('N-BK7'), null, { kind: 'biconic', aperture: { Rectangular: { half_x: 12, half_y: 10 } } }), row(null, 110.9, C(1), null, { aperture: { Rectangular: { half_x: 12, half_y: 10 } } }), row(null, 0, C(1), null, { aperture: { Elliptical: { half_x: 12, half_y: 6 } } })] },
+          { name: 'hybrid', ambient: C(1), rows: [row(54.46, 4, cat('N-BK7'), 12.5), row(null, 97.6, C(1), 12.5, { grating: { model: 'ideal', period_um: 1, order: 1, phase: { kind: 'radial', design_um: 0.5876, efficiency: 'kinoform', coeffs: [-426.68, 1.5], norm_radius: 12.5 } } }), img(5)] },
+          { name: 'metalens', ambient: C(1), rows: [row(null, 0.5, cat('N-BK7'), 5), row(null, 20, C(1), 5, { grating: { model: 'ideal', period_um: 1, order: 1, phase: { kind: 'hyperbolic', design_um: 0.55, efficiency: 'ideal', focal_mm: 20 } } }), img(2)] },
+          { name: 'gratings', ambient: C(1), rows: [row(null, 3, cat('N-BK7'), 10, { grating: { model: 'rcwa', period_um: 1.6667, depth_um: 0.6, angle_deg: 90, order: 1, ridge: cat('N-BK7') } }), row(null, 20, C(1), 10, { grating: { model: 'ideal', period_um: 2, angle_deg: 0, order: -1, profile: 'polarization' } }), img(20)] },
+          { name: 'off-axis', ambient: C(1), rows: [row(null, -98, C(1.52), null, { mirror: true, follow: 'Fold', kind: 'polynomial', poly: [[2, 0, -0.0025], [0, 2, -0.0025], [0, 3, 2e-6]], aperture: { Elliptical: { half_x: 16, half_y: 20 } }, global: { origin: [1, 0, 20], tilt: [8, 2, 0] } }), row(null, 0, C(1), null, { aperture: { Rectangular: { half_x: 4, half_y: 4 } } })] },
+          { name: 'placed window', ambient: C(1.33), rows: [row(40, 5, cat('N-BK7'), 10), row(null, 10, C(1.33), 10), row(null, 3, cat('N-SF11'), 8, { global: { origin: [0.5, 0, 18], tilt: [0, 3, 0] } }), row(null, 30, C(1.33), 8), img(10)] },
+          { name: 'rhomb', ambient: C(1), rows: [row(null, 15, C(1.51), 10), row(null, -20, C(1), 30, { tilt: [54.6, 0, 0], follow: 'Fold' }), row(null, -15, C(1), 30, { tilt: [54.6, 0, 0], follow: 'Fold' }), row(null, -15, C(1), 10), img(10)] },
+          { name: 'riidb glass', ambient: C(1), rows: [row(60, 5, { RiiDb: { page: 'specs/OHARA-optical/S-BSL7' } }, 10), row(-60, 50, C(1), 10), img(5)] },
+        ];
+        for (const zc of zcases) {
+          const zs = { kind: 'collimated', radius: 4, fields: [[0, 0], [0, 1]] };
+          reqs.push({ cmd: 'export_zmx', prescription: zc, wl: 0.5876, source: zs });
+          const ex = engine.call({ cmd: 'export_zmx', prescription: zc, wl: 0.5876, source: zs });
+          if (ex.text) reqs.push({ cmd: 'import_zmx', text: ex.text, coating_file: ex.coating_file || undefined });
+        }
+      }
       reqs.push({ cmd: 'import_zmx', text: 'VERS 1\nMNUM 3 1\nUNIT MM\nWAVM 1 0.55 1\nSURF 0\n DISZ INFINITY\nSURF 1\n STOP\n CURV 0.02\n DISZ 4\n GLAS XG 0 0 1.62 0\n COAT AR\n DIAM 8\nSURF 2\n CURV -0.01\n DISZ 30\n COAT MYCOAT\n DIAM 8\nSURF 3\n COAT V2\n', coatings: [{ name: 'v2', coating: ar }] });
     }
     reqs.push({ cmd: 'drawing', prescription: cube, wl: 0.55, element: 1 });

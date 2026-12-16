@@ -1588,6 +1588,51 @@ pub fn extend(rep: &mut Report) {
             let d = if d.is_nan() { f64::INFINITY } else { d };
             rep.add("ZMX-4", g, "Doublet with a three-layer AR coat on both faces and a silver-coated fold mirror: written as .zmx plus a Zemax coating file (MATE, COAT) and read back", "Layer indices tabulated, thicknesses physical: the same transmission for every ray (polarization ray trace, 2 fields)", "max |ΔT|", 0.0, d, 1e-9, &format!("{} rays; T = {:.6} on axis.", t0.len(), t0.first().cloned().unwrap_or(f64::NAN)));
         }
+        // surfaces, phases and placements a .zmx holds only by refitting or re-expressing: written and read back
+        {
+            let c = |n: f64| json!({"Constant": {"n": n, "k": 0.0}});
+            let bk7 = json!({"Catalog": {"name": "N-BK7"}});
+            let rw = |r: Value, t: f64, m: Value, sd: Value, extra: Value| {
+                let mut o = json!({"name": "", "radius": r, "thickness": t, "material": m, "semi_diameter": sd});
+                if let Some(e) = extra.as_object() {
+                    for (k, v) in e {
+                        o[k] = v.clone();
+                    }
+                }
+                o
+            };
+            let n0 = json!({});
+            let cases = [
+                ("Q-con singlet (3 terms)", json!([rw(json!(51.5), 8.0, bk7.clone(), json!(14.0), json!({"kind": "qcon", "qcon": [-0.021295838, -0.00020411772, -2.3806957e-06], "norm_radius": 14.0})), rw(Value::Null, 94.3777, c(1.0), json!(14.0), n0.clone()), rw(Value::Null, 0.0, c(1.0), json!(4.0), n0.clone())]), 1.0),
+                ("cylindrical lens (biconic, R 60 mm, 24 × 20 mm)", json!([rw(json!(60.0), 6.0, bk7.clone(), Value::Null, json!({"kind": "biconic", "aperture": {"Rectangular": {"half_x": 12.0, "half_y": 10.0}}})), rw(Value::Null, 110.918, c(1.0), Value::Null, json!({"aperture": {"Rectangular": {"half_x": 12.0, "half_y": 10.0}}})), rw(Value::Null, 0.0, c(1.0), json!(20.0), n0.clone())]), 1.0),
+                ("hybrid achromat (Binary 2 phase)", json!([rw(json!(54.4615), 4.0, bk7.clone(), json!(12.5), n0.clone()), rw(Value::Null, 97.6223, c(1.0), json!(12.5), json!({"grating": {"model": "ideal", "period_um": 1.0, "order": 1, "phase": {"kind": "radial", "coeffs": [-426.6807], "norm_radius": 12.5}}})), rw(Value::Null, 0.0, c(1.0), json!(5.0), n0.clone())]), 1.0),
+                ("metalens (hyperbolic phase, f = 20 mm)", json!([rw(Value::Null, 0.5, bk7.clone(), json!(5.0), n0.clone()), rw(Value::Null, 20.0, c(1.0), json!(5.0), json!({"grating": {"model": "ideal", "period_um": 1.0, "order": 1, "phase": {"kind": "hyperbolic", "design_um": 0.55, "focal_mm": 20.0}}})), rw(Value::Null, 0.0, c(1.0), json!(2.0), n0.clone())]), 1.0),
+                ("off-axis freeform mirror placed globally", json!([rw(Value::Null, -98.0, c(1.52), Value::Null, json!({"mirror": true, "follow": "Fold", "kind": "polynomial", "poly": [[2, 0, -0.0025], [0, 2, -0.0025], [0, 3, 2e-6]], "aperture": {"Elliptical": {"half_x": 16.0, "half_y": 20.0}}, "global": {"origin": [0.0, 0.0, 20.0], "tilt": [8.0, 0.0, 0.0]}})), rw(Value::Null, 0.0, c(1.0), json!(8.0), n0.clone())]), 1.0),
+                ("singlet in water (ambient n = 1.33)", json!([rw(json!(40.0), 5.0, bk7.clone(), json!(10.0), n0.clone()), rw(json!(-80.0), 60.0, c(1.33), json!(10.0), n0.clone()), rw(Value::Null, 0.0, c(1.33), json!(10.0), n0.clone())]), 1.33),
+                ("Fresnel rhomb (two TIR folds)", json!([rw(Value::Null, 15.0, c(1.51), json!(10.0), n0.clone()), rw(Value::Null, -20.0, c(1.0), json!(30.0), json!({"tilt": [54.6, 0.0, 0.0], "follow": "Fold"})), rw(Value::Null, -15.0, c(1.0), json!(30.0), json!({"tilt": [54.6, 0.0, 0.0], "follow": "Fold"})), rw(Value::Null, -15.0, c(1.0), json!(10.0), n0.clone()), rw(Value::Null, 0.0, c(1.0), json!(10.0), n0.clone())]), 1.0),
+            ];
+            let src = json!({"kind": "collimated", "radius": 4.0, "fields": [[0.0, 0.0], [0.0, 1.0]], "pattern": "grid", "n": 7});
+            let mut worst: f64 = 0.0;
+            let mut note = vec![];
+            for (nm, rows, amb) in cases.iter() {
+                let p = json!({"name": nm, "ambient": c(*amb), "stop": 0, "rows": rows});
+                let ex = run_cmd(&json!({"cmd": "export_zmx", "prescription": p, "wl": 0.5876, "source": src}));
+                let im = run_cmd(&json!({"cmd": "import_zmx", "text": ex["text"]}));
+                let ends = |q: &Value| -> Vec<[f64; 3]> {
+                    run_cmd(&json!({"cmd": "trace", "prescription": q, "wl": 0.5876, "source": src}))["rays"].as_array().map(|a| a.iter().filter_map(|r| {
+                        let pts = r["points"].as_array()?;
+                        let e = pts.last()?;
+                        Some([e[0].as_f64()?, e[1].as_f64()?, e[2].as_f64()?])
+                    }).collect()).unwrap_or_default()
+                };
+                let (a, b) = (ends(&p), ends(&im["prescription"]));
+                let d = if a.len() == b.len() && !a.is_empty() { a.iter().zip(&b).map(|(u, v)| (0..3).map(|k| (u[k] - v[k]).abs()).fold(0.0, f64::max)).fold(0.0, f64::max) } else { f64::INFINITY };
+                let d = if d.is_nan() { f64::INFINITY } else { d };
+                worst = worst.max(d);
+                note.push(format!("{nm}: {:.1e} mm over {} rays", d, a.len()));
+            }
+            rep.add("ZMX-5", g, "Seven designs written as .zmx and read back: a Q-con refitted as an even asphere, a cylinder as an extended polynomial, a radial and a hyperbolic phase as Binary 2, a globally placed off-axis mirror as coordinate breaks, a lens in water (object-space glass), a rhomb's total internal reflections", "Every ray (7 × 7 grid, 2 fields) ends at the same point on the last surface", "max |Δ| (mm)", 0.0, worst, 1e-8, &note.join("; "));
+        }
         // tolerancing: a window in the collimated beam before a perfect paraboloid
         let sys_rows = vec![
             RowSpec::simple(None, 5.0, Material::constant(1.5), Some(15.0)), RowSpec::simple(None, 20.0, Material::constant(1.0), Some(15.0)),

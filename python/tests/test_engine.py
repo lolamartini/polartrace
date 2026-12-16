@@ -191,7 +191,8 @@ def test_zemax_coating_file(tmp_path, eng):
     p["rows"][0]["coating"] = {"name": "AR", "items": [{"Layer": {"medium": {"Iso": {"Constant": {"n": 1.38, "k": 0.0}}}, "thickness": {"Nm": 99.6}, "label": ""}}]}
     z = eng.export_zmx(prescription=p, wl=0.5876)
     pt.write_file(z, tmp_path / "lens.zmx")
-    cf = (tmp_path / "lens_coatings.dat").read_text()
+    cf = (tmp_path / z["coating_file_name"]).read_text()
+    assert 'COFN QF "' + z["coating_file_name"] + '"' in (tmp_path / "lens.zmx").read_text()
     assert "COAT AR" in cf and "MATE PT_N1_3800" in cf
     back = eng.import_zmx(text=(tmp_path / "lens.zmx").read_text(), coating_file=cf)
     lay = back["prescription"]["rows"][0]["coating"]["items"][0]["Layer"]
