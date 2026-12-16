@@ -67,6 +67,11 @@ struct Elem {
     /// surface when only that one sits square on the axis (the second half of a
     /// cube, the exit wedge of a Wollaston prism).
     axis: usize,
+    /// A prism of flat faces (see [`poly_build`]): its rows in order, empty for other elements.
+    poly: Vec<usize>,
+    /// Prism sides from the convex hull of its end faces (a run joined by total internal reflection), or
+    /// else from the face `axis` drawn along its own axis (a cube half whose faces meet inside its outline).
+    hull: bool,
 }
 
 /// Whether a row sits square on the running axis (no tilt, decentre or placement of its own).
@@ -105,14 +110,204 @@ fn cap_z(sf: &Surface, s: &Surface, x: f64, y: f64) -> Result<f64, String> {
     Ok((sf.rotation.transpose() * (glob(s, h.1) - sf.origin)).z)
 }
 
+fn flat_row(r: &RowSpec) -> bool {
+    !r.mirror && r.kind == SurfaceKind::Standard && r.radius.is_none_or(|x| !x.is_finite() || x == 0.0) && r.asphere.iter().all(|a| *a == 0.0) && r.deformation.is_none()
+}
+
+/// Whether the plane of row `b` meets the plane of row `a` inside `a`'s outline (or only touches it there).
+fn crossing(sys: &System, a: usize, b: usize) -> bool {
+    let (sa, sb) = (&sys.surfaces[a], &sys.surfaces[b]);
+    let pts: Vec<(f64, f64)> = match (rect_half(sa), extent(sa)) {
+        (Some((hx, hy)), _) => vec![(-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy)],
+        (None, Some(r)) => (0..16).map(|k| { let t = 2.0 * std::f64::consts::PI * k as f64 / 16.0; (r * t.cos(), r * t.sin()) }).collect(),
+        _ => return false,
+    };
+    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+    for (x, y) in pts {
+        match cap_z(sa, sb, x, y) {
+            Ok(z) => {
+                lo = lo.min(z);
+                hi = hi.max(z);
+            }
+            Err(_) => return true,
+        }
+    }
+    let tol = 1e-9 * (1.0 + hi.abs().max(lo.abs()));
+    lo < tol && hi > -tol
+}
+
+fn pdot(a: &V3, b: &V3) -> f64 {
+    a.x * b.x + a.y * b.y + a.z * b.z
+}
+fn pcross(a: &V3, b: &V3) -> V3 {
+    V3::new(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+}
+fn punit(a: V3) -> V3 {
+    let l = pdot(&a, &a).sqrt();
+    V3::new(a.x / l, a.y / l, a.z / l)
+}
+
+/// A prism of flat faces: its corners, and its faces as corner loops (anticlockwise seen from outside) with their
+/// outward normal and the row each optical face comes from.
+struct Poly {
+    v: Vec<V3>,
+    f: Vec<(Vec<usize>, V3, Option<usize>)>,
+}
+
+/// The solid bounded by the planes of the rows `e.poly`, each on its glass side (the side the axis enters it from;
+/// for the first face, the side it leaves into), and by side walls: for a total-internal-reflection run the convex
+/// hull of the two end faces (each its aperture rectangle; a round aperture its circumscribed square), otherwise the
+/// outline of face `e.axis` drawn along its own axis.
+fn poly_build(sys: &System, e: &Elem) -> Result<Poly, String> {
+    let rows = &e.poly;
+    let m = rows.len();
+    let s = |k: usize| &sys.surfaces[rows[k]];
+    let name = format!("rows {}–{}", rows[0] + 1, rows[m - 1] + 1);
+    let half = |q: &Surface, r: usize| rect_half(q).or_else(|| extent(q).map(|x| (x, x))).ok_or_else(|| format!("row {} needs a clear aperture for its prism", r + 1));
+    let mut dirs = vec![];
+    for k in 0..m - 1 {
+        let d = s(k + 1).origin - s(k).origin;
+        if pdot(&d, &d) == 0.0 {
+            return Err(format!("{name}: two faces of the prism share a vertex"));
+        }
+        dirs.push(punit(d));
+    }
+    let mut pl: Vec<(V3, f64, Option<usize>)> = vec![];
+    for k in 0..m {
+        let n = s(k).rotation * V3::z();
+        let c = pdot(&n, &dirs[if k == 0 { 0 } else { k - 1 }]);
+        if c.abs() < 1e-9 {
+            return Err(format!("row {}: the axis runs along this face", rows[k] + 1));
+        }
+        let mo = if (k == 0) == (c > 0.0) { V3::new(-n.x, -n.y, -n.z) } else { n };
+        pl.push((mo, pdot(&mo, &s(k).origin), Some(rows[k])));
+    }
+    let mut pts: Vec<V3> = vec![];
+    let ends: Vec<usize> = if e.hull { vec![rows[0], rows[m - 1]] } else { vec![e.axis] };
+    for &r in &ends {
+        let q = &sys.surfaces[r];
+        let (hx, hy) = half(q, r)?;
+        for (x, y) in [(-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy)] {
+            pts.push(glob(q, V3::new(x, y, 0.0)));
+        }
+    }
+    let mut sc: f64 = 1.0;
+    for q in &pts {
+        sc = sc.max(q.x.abs()).max(q.y.abs()).max(q.z.abs());
+    }
+    let (tol, dtol) = (1e-7 * sc, 1e-6 * sc);
+    if e.hull {
+        let np = pts.len();
+        for a in 0..np {
+            for b in a + 1..np {
+                for c in b + 1..np {
+                    let nn = pcross(&(pts[b] - pts[a]), &(pts[c] - pts[a]));
+                    let l = pdot(&nn, &nn).sqrt();
+                    if l < 1e-9 * sc * sc {
+                        continue;
+                    }
+                    let n = V3::new(nn.x / l, nn.y / l, nn.z / l);
+                    let d = pdot(&n, &pts[a]);
+                    let (mut pos, mut neg) = (false, false);
+                    for q in &pts {
+                        let t = pdot(&n, q) - d;
+                        if t > tol {
+                            pos = true;
+                        } else if t < -tol {
+                            neg = true;
+                        }
+                    }
+                    if pos && neg {
+                        continue;
+                    }
+                    pl.push(if pos { (V3::new(-n.x, -n.y, -n.z), -d, None) } else { (n, d, None) });
+                }
+            }
+        }
+    } else {
+        let q = &sys.surfaces[e.axis];
+        let (hx, hy) = half(q, e.axis)?;
+        let (ax, ay) = (q.rotation * V3::x(), q.rotation * V3::y());
+        for (n, h) in [(ax, hx), (V3::new(-ax.x, -ax.y, -ax.z), hx), (ay, hy), (V3::new(-ay.x, -ay.y, -ay.z), hy)] {
+            pl.push((n, pdot(&n, &q.origin) + h, None));
+        }
+    }
+    let mut planes: Vec<(V3, f64, Option<usize>)> = vec![];
+    for q in pl {
+        if !planes.iter().any(|p| pdot(&p.0, &q.0) > 1.0 - 1e-9 && (p.1 - q.1).abs() < dtol) {
+            planes.push(q);
+        }
+    }
+    let mut v: Vec<V3> = vec![];
+    let np = planes.len();
+    for i in 0..np {
+        for j in i + 1..np {
+            for k in j + 1..np {
+                let (a, b, c) = (&planes[i], &planes[j], &planes[k]);
+                let bc = pcross(&b.0, &c.0);
+                let det = pdot(&a.0, &bc);
+                if det.abs() < 1e-9 {
+                    continue;
+                }
+                let (ca, ab) = (pcross(&c.0, &a.0), pcross(&a.0, &b.0));
+                let x = V3::new((a.1 * bc.x + b.1 * ca.x + c.1 * ab.x) / det, (a.1 * bc.y + b.1 * ca.y + c.1 * ab.y) / det, (a.1 * bc.z + b.1 * ca.z + c.1 * ab.z) / det);
+                if planes.iter().any(|p| pdot(&p.0, &x) - p.1 > dtol) {
+                    continue;
+                }
+                if v.iter().any(|w| { let d = w - x; pdot(&d, &d) < dtol * dtol }) {
+                    continue;
+                }
+                v.push(x);
+            }
+        }
+    }
+    let mut f = vec![];
+    for p in &planes {
+        let mut ids: Vec<usize> = (0..v.len()).filter(|&i| (pdot(&p.0, &v[i]) - p.1).abs() <= dtol).collect();
+        if ids.len() < 3 {
+            continue;
+        }
+        let mut c = V3::zeros();
+        for &i in &ids {
+            c += v[i];
+        }
+        let c = c / ids.len() as f64;
+        let u = punit(v[ids[0]] - c);
+        let w = pcross(&p.0, &u);
+        let ang = |i: usize| {
+            let d = v[i] - c;
+            pdot(&d, &w).atan2(pdot(&d, &u))
+        };
+        ids.sort_by(|a, b| ang(*a).partial_cmp(&ang(*b)).unwrap_or(std::cmp::Ordering::Equal));
+        f.push((ids, p.0, p.2));
+    }
+    // a closed solid: every edge in exactly two faces, once each way
+    let mut used: Vec<(usize, usize, i32)> = vec![];
+    for (ids, _, _) in &f {
+        for t in 0..ids.len() {
+            let (a, b) = (ids[t], ids[(t + 1) % ids.len()]);
+            let (lo, hi, d) = if a < b { (a, b, 1) } else { (b, a, -1) };
+            match used.iter_mut().find(|q| q.0 == lo && q.1 == hi) {
+                Some(q) => q.2 += d * 10,
+                None => used.push((lo, hi, d)),
+            }
+        }
+    }
+    if v.len() < 4 || f.len() < 4 || used.iter().any(|q| q.2.abs() != 9) {
+        return Err(format!("{name}: the prism's faces do not close a solid (check the clear apertures)"));
+    }
+    Ok(Poly { v, f })
+}
+
 fn elements(p: &Prescription, sys: &System, wl: f64, req: &Value) -> Result<Vec<Elem>, String> {
     let n_amb = sys.ambient.index(wl).re;
     let margin = req.get("edge_margin").and_then(|v| v.as_f64()).unwrap_or(0.0).max(0.0);
     let mut out = vec![];
     let n = p.rows.len();
+    let mut skip = 0;
     for i in 0..n.saturating_sub(1) {
         let row = &p.rows[i];
-        if row.nonsequential {
+        if row.nonsequential || i < skip {
             continue;
         }
         let s = &sys.surfaces[i];
@@ -131,11 +326,28 @@ fn elements(p: &Prescription, sys: &System, wl: f64, req: &Value) -> Result<Vec<
                 hi = hi.max(z);
             }
             let zb = if dir > 0.0 { hi.max(0.0) + tsub } else { lo.min(0.0) - tsub };
-            out.push(Elem { mirror: true, front: i, back: None, zb, rmax, sd_f: sd, sd_b: rmax, outline, axis });
+            out.push(Elem { mirror: true, front: i, back: None, zb, rmax, sd_f: sd, sd_b: rmax, outline, axis, poly: vec![], hull: false });
             continue;
         }
         let glassy = (row.material.index(wl).re - n_amb).abs() > 1e-6;
         if glassy && i + 1 < n {
+            // flat faces joined by total internal reflection (a right-angle prism, a rhomb) make one solid; so does a
+            // pair of flat faces that meet inside the outline (a cube half)
+            let mut j = i + 1;
+            while j + 1 < n && !p.rows[j].mirror && p.rows[j].follow == pt_core::system::Follow::Fold && !p.rows[j].nonsequential {
+                j += 1;
+            }
+            let tir = j > i + 1 && (i..=j).all(|k| flat_row(&p.rows[k]));
+            if tir || (flat_row(row) && flat_row(&p.rows[i + 1]) && crossing(sys, i, i + 1)) {
+                let last = if tir { j } else { i + 1 };
+                let s0 = &sys.surfaces[i];
+                let (hx, hy) = rect_half(&sys.surfaces[axis]).or_else(|| extent(&sys.surfaces[axis]).map(|r| (r, r))).ok_or_else(|| format!("row {} needs a clear aperture for its prism", axis + 1))?;
+                let sd_f = extent(s0).unwrap_or(hx.max(hy));
+                let sd_b = extent(&sys.surfaces[last]).unwrap_or(sd_f);
+                out.push(Elem { mirror: false, front: i, back: Some(last), zb: 0.0, rmax: hx.max(hy), sd_f, sd_b, outline: Outline::Rect(hx, hy), axis, poly: (i..=last).collect(), hull: tir });
+                skip = if tir { j } else { 0 };
+                continue;
+            }
             let sd_f = extent(s).ok_or_else(|| format!("row {} needs a clear aperture (semi-diameter) for its element", i + 1))?;
             // a medium that runs up to the image plane (an encapsulant, an immersion layer) takes the front aperture there
             let sd_b = extent(&sys.surfaces[i + 1])
@@ -145,7 +357,7 @@ fn elements(p: &Prescription, sys: &System, wl: f64, req: &Value) -> Result<Vec<
                 Outline::Rect(a, b) => a.max(b),
                 Outline::Round => sd_f.max(sd_b) + margin,
             };
-            out.push(Elem { mirror: false, front: i, back: Some(i + 1), zb: 0.0, rmax, sd_f, sd_b, outline, axis });
+            out.push(Elem { mirror: false, front: i, back: Some(i + 1), zb: 0.0, rmax, sd_f, sd_b, outline, axis, poly: vec![], hull: false });
         }
     }
     if out.is_empty() {
@@ -199,6 +411,17 @@ fn orient(tris: &mut [[V3; 3]]) {
 /// Closed triangle mesh of one element (global coordinates, outward normals),
 /// and whether its two faces had to be kept from crossing.
 fn mesh_el(sys: &System, e: &Elem, na: usize, nr: usize) -> Result<(Vec<[V3; 3]>, bool), String> {
+    if !e.poly.is_empty() {
+        let pp = poly_build(sys, e)?;
+        let mut tris: Vec<[V3; 3]> = vec![];
+        for (ids, _, _) in &pp.f {
+            for t in 1..ids.len() - 1 {
+                tris.push([pp.v[ids[0]], pp.v[ids[t]], pp.v[ids[t + 1]]]);
+            }
+        }
+        orient(&mut tris);
+        return Ok((tris, false));
+    }
     let sf = &sys.surfaces[e.axis];
     let mut tris: Vec<[V3; 3]> = vec![];
     let on = |i: usize, x: f64, y: f64| if i == e.axis { sag(sf, x, y) } else { cap_z(sf, &sys.surfaces[i], x, y) };
@@ -291,6 +514,23 @@ fn material_name(p: &Prescription, i: usize, req: &Value) -> String {
 
 /// Element summaries (numbers) shared by both commands.
 fn summary(p: &Prescription, sys: &System, e: &Elem, req: &Value, na: usize, nr: usize) -> Result<Value, String> {
+    if !e.poly.is_empty() {
+        let tris = mesh(sys, e, na, nr)?;
+        // glass path along the axis
+        let mut path = 0.0;
+        for w in e.poly.windows(2) {
+            let d = sys.surfaces[w[1]].origin - sys.surfaces[w[0]].origin;
+            path += pdot(&d, &d).sqrt();
+        }
+        let (hx, hy) = match e.outline {
+            Outline::Rect(a, b) => (a, b),
+            Outline::Round => (e.rmax, e.rmax),
+        };
+        return Ok(json!({"kind": "prism", "front": e.front, "back": e.back, "rows": e.poly, "material": material_name(p, e.front, req),
+            "radius_front": null, "radius_back": null, "sd_front": e.sd_f, "sd_back": e.sd_b, "diameter": 2.0 * e.rmax,
+            "center_thickness": path, "edge_thickness": path, "sag_front": 0.0, "sag_back": 0.0, "volume_mm3": volume(&tris),
+            "outline": [2.0 * hx, 2.0 * hy]}));
+    }
     let sf = &sys.surfaces[e.front];
     let z1 = sag(sf, 0.0, e.sd_f)?;
     let (ct, et, z2) = match e.back {
@@ -1159,7 +1399,39 @@ fn step_general(st: &mut Step, sys: &System, e: &Elem) -> Result<usize, String> 
 }
 
 /// Exact B-rep of one element: a coaxial lens or mirror of revolution (`step_solid`), anything else (`step_general`).
+/// B-rep of a prism of flat faces ([`poly_build`]): planes bounded by straight edges.
+fn step_poly(st: &mut Step, sys: &System, e: &Elem) -> Result<usize, String> {
+    let pp = poly_build(sys, e)?;
+    let vid: Vec<usize> = pp.v.iter().map(|q| vertex(st, *q)).collect();
+    let mut edges: Vec<(usize, usize, usize)> = vec![];
+    let mut faces = vec![];
+    for (ids, n, _) in &pp.f {
+        let mut lp = vec![];
+        for t in 0..ids.len() {
+            let (a, b) = (ids[t], ids[(t + 1) % ids.len()]);
+            let (lo, hi) = (a.min(b), a.max(b));
+            let id = match edges.iter().find(|q| q.0 == lo && q.1 == hi) {
+                Some(q) => q.2,
+                None => {
+                    let id = line_edge(st, vid[lo], vid[hi], pp.v[lo], pp.v[hi]);
+                    edges.push((lo, hi, id));
+                    id
+                }
+            };
+            lp.push((id, a == lo));
+        }
+        let pl = plane(st, pp.v[ids[0]], *n);
+        faces.push(face(st, &[lp], pl, true));
+    }
+    let fl: Vec<String> = faces.iter().map(|f| format!("#{f}")).collect();
+    let sh = st.add(format!("CLOSED_SHELL('',({}))", fl.join(",")));
+    Ok(st.add(format!("MANIFOLD_SOLID_BREP('element {}',#{sh})", e.front + 1)))
+}
+
 fn step_element(st: &mut Step, p: &Prescription, sys: &System, e: &Elem) -> Result<usize, String> {
+    if !e.poly.is_empty() {
+        return step_poly(st, sys, e);
+    }
     match step_solid(st, p, sys, e)? {
         Some(id) => Ok(id),
         None => step_general(st, sys, e),
@@ -1219,6 +1491,10 @@ fn step_solid(st: &mut Step, p: &Prescription, sys: &System, e: &Elem) -> Result
     };
     let z1 = sag_r(r1, e.sd_f, 0.0)?;
     let z2 = sag_r(r2, e.sd_b, tb)?;
+    let et = if up { z2 - z1 } else { z1 - z2 };
+    if et <= 0.0 {
+        return Err(format!("row {}: the two faces of this element meet before its edge (edge thickness {} mm); add centre thickness or reduce the clear apertures", e.front + 1, fmt(et, 3)));
+    }
     // circles: (z, radius) → (edge id, vertex id)
     let circle = |st: &mut Step, z: f64, r: f64| -> (usize, usize) {
         let a = st.ax(sf.origin + zx * z, zx, xx);
@@ -1604,6 +1880,12 @@ pub fn run_cad(req: &Value) -> Result<Value, String> {
             };
             if clamped {
                 warnings.push(format!("{nm}: its faces cross inside the outline; the solid was closed where they meet"));
+            } else if e.back.is_some() && e.outline == Outline::Round {
+                let (ct, et) = (summaries[k]["center_thickness"].as_f64().unwrap_or(0.0), summaries[k]["edge_thickness"].as_f64().unwrap_or(0.0));
+                if ct * et <= 0.0 {
+                    let s = if ct < 0.0 { -1.0 } else { 1.0 };
+                    warnings.push(format!("{nm}: its faces meet before the edge (edge thickness {} mm), so the mesh crosses itself; add centre thickness or reduce the clear apertures", fmt(et * s, 3)));
+                }
             }
             let sf = &sys.surfaces[e.axis];
             bodies.push(Body { name: nm, kind: if e.mirror { "mirror" } else { "lens" }, tris, origin: sf.origin, rot: sf.rotation });

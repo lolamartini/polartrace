@@ -120,10 +120,10 @@
       src: { kind: 'collimated', pos: [0, 0, -50], aim: 5, csv: '', fill: 'stop' }, show: { tab: 'ana', ana: 'eyebox', tip: 'Analysis → Eye box: a Navarro eye looks through the telescope from 49 positions. The eyepiece\'s spherical aberration makes the image wander as the eye moves (pupil swim) and blurs the edge of the field; the eye\'s 4 mm pupil sees only part of the 5 mm exit beam.' }, rows: [
       row('Objective front', 61.47, 6, 'N-BK7', 12.7, { stop: true }),
       row('Objective cement', -44.64, 2.5, 'N-SF11', 12.7),
-      row('Objective back', -129.94, 142.25, 'Air', 12.7),
+      row('Objective back', -129.94, 140.6, 'Air', 12.7),
       row('Eyepiece flint', 32.49, 0.8, 'N-SF11', 7),
-      row('Eyepiece cement', 11.16, 2.5, 'N-BK7', 7),
-      row('Eyepiece back', -15.37, 35.2, 'Air', 7),
+      row('Eyepiece cement', 11.16, 5, 'N-BK7', 7),
+      row('Eyepiece back', -15.37, 35.21, 'Air', 7),
       row('Eye position (exit pupil)', null, 0, 'Air', 10)] },
     'Hybrid achromat: refractive + diffractive': { wl: 587.6, wls: [587.6, 486.1, 656.3], field: [0, 0], fields: [[0, 0], [0, 2]], beam: 12, pattern: 'fan_y', nrays: 11, ambient: 'Air', focus: true,
       show: { tab: 'ana', ana: 'field', tip: 'Analysis → Field curvature: one N-BK7 element with a diffractive surface on its flat side. The diffractive part has an Abbe number of −3.45, so a weak one cancels the glass\'s colour (blue and red now focus together). Set the phase profile to None to see the singlet\'s colour come back.' }, rows: [
@@ -344,15 +344,15 @@
       row('Detector', null, 0, 'Air', 30)] },
     'Fresnel rhomb: circular from two TIRs': { wl: 589.3, field: [0, 0], beam: 3, pattern: 'cross', nrays: 7, ambient: 'Air', pol: { kind: 'lin', angle: 45 },
       show: { tab: 'pol', pol: 'sphere', tip: 'Polarization → Poincaré sphere: each total internal reflection at 54.6° in n = 1.51 glass adds 45° of retardance, carrying 45° linear light to the pole (circular).' }, rows: [
-      row('Entrance face', null, 15, 'Glass n=1.51', 10),
-      row('TIR 1 at 54.6°', null, -20, 'Air', 30, { tx: 54.6, follow: 'Fold' }),
-      row('TIR 2 at 54.6°', null, -15, 'Air', 30, { tx: 54.6, follow: 'Fold' }),
-      row('Exit face', null, -15, 'Air', 10),
+      row('Entrance face', null, 14.071367, 'Glass n=1.51', 10),
+      row('TIR 1 at 54.6°', null, -28.142734, 'Air', 30, { tx: 54.6, follow: 'Fold' }),
+      row('TIR 2 at 54.6°', null, 14.071367, 'Air', 30, { tx: -54.6, follow: 'Fold' }),
+      row('Exit face', null, 15, 'Air', 10),
       row('Detector', null, 0, 'Air', 10)] },
     'MacNeille polarizing beamsplitter cube': { wl: 550, field: [0, 0], beam: 6, pattern: 'cross', nrays: 9, ambient: 'Air', pol: { kind: 'lin', angle: 0 },
       src: { kind: 'point', pos: [0, 0, -30], aim: 6, csv: '' }, show: { tab: 'pol', pol: 'scalar', metric: 'throughput', n: 31, tip: 'Polarization → throughput of s-polarized light through the cube: the thin-film polarizer works only near 45°, so the leak grows as an hourglass across this ±11° cone.' }, rows: [
-      row('Entrance face', null, 10, 'Cube glass n=1.683', 12, { ap: 'rect', hx: 12, hy: 12 }),
-      row('Hypotenuse (HL stack)', null, 0.001, 'Cube glass n=1.683', null, { tx: 45, coating: 'MacNeille polarizer (HL)⁷H at 45°', ap: 'rect', hx: 12, hy: 17 }),
+      row('Entrance face', null, 12, 'Cube glass n=1.683', 12, { ap: 'rect', hx: 12, hy: 12 }),
+      row('Hypotenuse (HL stack)', null, 12, 'Cube glass n=1.683', null, { tx: 45, coating: 'MacNeille polarizer (HL)⁷H at 45°', ap: 'rect', hx: 12, hy: 16.9706 }),
       row('Exit face', null, 15, 'Air', 12, { tz: 0, ap: 'rect', hx: 12, hy: 12, dy: 0 }),
       row('Detector', null, 0, 'Air', 20)] },
     'Conoscopic figure: liquid-crystal C-plate': { wl: 550, field: [0, 0], beam: 14, pattern: 'cross', nrays: 9, ambient: 'Air', pol: { kind: 'lin', angle: 45 },
@@ -6040,7 +6040,7 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
       if (request) files.push([st + '.request.json', JSON.stringify(Object.assign({ format: 'polartrace-request', version: APP_VERSION, design: state.name || '' }, request), null, 1)]); });
     if (relUi.csv) keep('prescription', () => files.push([st + '_prescription.csv', prescriptionCsv()]));
     if (relUi.zmx) keep('Zemax', () => { const r = call(zmxReq()); if (r.error) throw new Error(r.error); files.push(['cad/' + r.file_name, r.text]); if (r.coating_file) files.push(['cad/' + r.coating_file_name, r.coating_file]); if (r.warnings.length) notes.push('Zemax file: ' + r.warnings.join('; ')); });
-    if (relUi.step) keep('STEP', () => { const hs = hsCfg().on, b = stepBodies(hs); if (!b.length) throw new Error('no elements'); files.push(['cad/' + st + (hs ? '_assembly' : '_elements') + '.step', stepFile(b, state.name || 'Optical design')]); });
+    if (relUi.step) keep('STEP', () => { const hs = hsCfg().on, b = stepBodies(hs); if (!b.length) throw new Error(stepSkipped.concat(stepErr ? [stepErr] : []).join('; ') || 'no elements'); stepSkipped.concat(stepErr ? [stepErr] : []).forEach((m) => notes.push('STEP, not written: ' + m)); files.push(['cad/' + st + (hs ? '_assembly' : '_elements') + '.step', stepFile(b, state.name || 'Optical design')]); });
     if (relUi.mesh) keep('3MF', () => { const r = call(cadMeshReq(Object.assign({}, cadUi, { fmt: '3mf', parts: 'bodies', housing: hsCfg().on, units: 'mm', frame: 'global' }))); if (r.error) throw new Error(r.error); files.push(['cad/' + st + '.3mf', b64bytes(r.data)]); if (r.warnings.length) notes.push('3MF: ' + r.warnings.join('; ')); });
     if (relUi.drawings) {
       say('Drawing the elements…');
@@ -9088,28 +9088,29 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
   }
   /** a round lens or mirror on one axis with surfaces of revolution: written from its Elements-tab profile (edges, bores, chamfers) */
   const elRevolvable = (e) => elCoaxial(e) && [e.front].concat(e.mirror ? [] : [e.back]).every((i) => ['standard', 'qcon'].includes(state.rows[i].kind || 'standard'));
-  let stepErr = null;
+  let stepErr = null, stepSkipped = [];
   function stepBodies(withHousing) {
-    const bodies = [], viaEngine = []; stepErr = null;
+    const bodies = [], viaEngine = []; stepErr = null; stepSkipped = [];
     elList().forEach((e) => {
       if (!elRevolvable(e)) { viaEngine.push(e.front); return; }
-      const P = elProfile(e); if (P.err && P.err.length) { toast(e.name + ': ' + P.err[0]); return; }
+      const P = elProfile(e); if (P.err && P.err.length) { stepSkipped.push(e.name + ': ' + P.err[0]); return; }
       const fr = frameOf(e.front) || (() => { let z = 0; for (let k = 0; k < e.front; k++) z += Math.abs(state.rows[k].thickness || 0); return { O: [0, 0, z], X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] }; })();
       bodies.push({ name: e.name, pts: P.pts, tags: P.tags, ccw: P.ccw, frame: Object.assign({}, fr, { s: P.sgn }), spheres: elSpheres(e, P), colour: e.mirror ? [0.78, 0.8, 0.84] : [0.62, 0.78, 0.95] });
     });
     if (viaEngine.length) {
       let r; try { r = call(cadReq('cad_export', { format: 'step', step_fragment: true, rows: viaEngine })); } catch (err) { r = { error: err.message }; }
-      if (r.error) { stepErr = r.error; toast('STEP: ' + r.error); } else bodies.push({ raw: r, colour: [0.62, 0.78, 0.95] });
+      if (r.error) stepErr = r.error; else bodies.push({ raw: r, colour: [0.62, 0.78, 0.95] });
     }
     if (withHousing) { const HS = housing(); if (!HS.err) for (const p of HS.parts) bodies.push({ name: p.name, pts: p.pts, tags: p.pts.map(() => 'metal'), ccw: p.ccw, frame: HS.frame, colour: p.kind === 'barrel' ? [0.2, 0.21, 0.23] : [0.55, 0.57, 0.6] }); }
     return bodies;
   }
   function elExportStep(withHousing) {
     const b = stepBodies(withHousing === undefined ? hsCfg().on : withHousing);
-    if (!b.length) { toast(stepErr ? 'STEP: ' + stepErr : 'No elements to export.', stepErr ? 9000 : undefined); return; }
+    const missed = stepSkipped.concat(stepErr ? [stepErr] : []);
+    if (!b.length) { toast(missed.length ? 'STEP: ' + missed.join(' · ') : 'No elements to export.', missed.length ? 9000 : undefined); return; }
     download(fileStem() + (withHousing ? '_assembly' : '_elements') + '.step', 'application/step', stepFile(b, state.name || 'Optical design'));
     const ns = b.reduce((n, x) => n + (x.raw ? x.raw.solids.length : 1), 0);
-    toast(ns + ' solid' + (ns === 1 ? '' : 's') + ' written as STEP (global coordinates, mm).');
+    toast(ns + ' solid' + (ns === 1 ? '' : 's') + ' written as STEP (global coordinates, mm).' + (missed.length ? ' Not written: ' + missed.join(' · ') : ''), missed.length ? 12000 : undefined);
   }
 
   /** assembly half-section: lenses and metal parts in (u, r), mirrored about the axis */

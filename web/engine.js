@@ -7747,11 +7747,104 @@
     if (!h) throw new Error('surface ' + s.name + " is not met at (" + x.toFixed(3) + ', ' + y.toFixed(3) + ") of the element's outline");
     return m3v(sf.rotT, vsub(cadGlob(s, h.p), sf.origin))[2];
   }
+  const cadFlatRow = (r) => !r.mirror && (r.kind || 'standard') === 'standard' && (r.radius === null || r.radius === undefined || !Number.isFinite(r.radius) || r.radius === 0) && (r.asphere || []).every((a) => a === 0) && r.deformation == null;
+  // whether the plane of row b meets the plane of row a inside a's outline (or only touches it there)
+  function cadCrossing(sys, a, b) {
+    const sa = sys.surfaces[a], sb = sys.surfaces[b], rh = cadRect(sa), ex = cadExtent(sa);
+    let pts;
+    if (rh) pts = [[-rh[0], -rh[1]], [rh[0], -rh[1]], [rh[0], rh[1]], [-rh[0], rh[1]]];
+    else if (ex !== null) { pts = []; for (let k = 0; k < 16; k++) { const t = 2 * Math.PI * k / 16; pts.push([ex * Math.cos(t), ex * Math.sin(t)]); } }
+    else return false;
+    let lo = Infinity, hi = -Infinity;
+    for (const [x, y] of pts) { let z; try { z = cadCapZ(sa, sb, x, y); } catch (err) { return true; } lo = Math.min(lo, z); hi = Math.max(hi, z); }
+    const tol = 1e-9 * (1 + Math.max(Math.abs(hi), Math.abs(lo)));
+    return lo < tol && hi > -tol;
+  }
+  const cadUnit = (a) => { const l = Math.sqrt(dot(a, a)); return [a[0] / l, a[1] / l, a[2] / l]; };
+  // a prism of flat faces (see cad.rs poly_build): corners, and faces as loops anticlockwise from outside
+  function cadPolyBuild(sys, e) {
+    const rows = e.poly, m = rows.length, S = (k) => sys.surfaces[rows[k]], name = 'rows ' + (rows[0] + 1) + '–' + (rows[m - 1] + 1);
+    const half = (q, r) => { const h = cadRect(q); if (h) return h; const x = cadExtent(q); if (x !== null) return [x, x]; throw new Error('row ' + (r + 1) + ' needs a clear aperture for its prism'); };
+    const dirs = [];
+    for (let k = 0; k < m - 1; k++) { const d = vsub(S(k + 1).origin, S(k).origin); if (dot(d, d) === 0) throw new Error(name + ': two faces of the prism share a vertex'); dirs.push(cadUnit(d)); }
+    const pl = [];
+    for (let k = 0; k < m; k++) {
+      const n = m3v(S(k).rot, [0, 0, 1]), c = dot(n, dirs[k === 0 ? 0 : k - 1]);
+      if (Math.abs(c) < 1e-9) throw new Error('row ' + (rows[k] + 1) + ': the axis runs along this face');
+      const mo = (k === 0) === (c > 0) ? [-n[0], -n[1], -n[2]] : n;
+      pl.push([mo, dot(mo, S(k).origin), rows[k]]);
+    }
+    const pts = [], ends = e.hull ? [rows[0], rows[m - 1]] : [e.axis];
+    for (const r of ends) { const q = sys.surfaces[r], [hx, hy] = half(q, r); for (const [x, y] of [[-hx, -hy], [hx, -hy], [hx, hy], [-hx, hy]]) pts.push(cadGlob(q, [x, y, 0])); }
+    let sc = 1; for (const q of pts) sc = Math.max(sc, Math.abs(q[0]), Math.abs(q[1]), Math.abs(q[2]));
+    const tol = 1e-7 * sc, dtol = 1e-6 * sc;
+    if (e.hull) {
+      const np = pts.length;
+      for (let a = 0; a < np; a++) for (let b = a + 1; b < np; b++) for (let c = b + 1; c < np; c++) {
+        const nn = cross(vsub(pts[b], pts[a]), vsub(pts[c], pts[a])), l = Math.sqrt(dot(nn, nn));
+        if (l < 1e-9 * sc * sc) continue;
+        const n = [nn[0] / l, nn[1] / l, nn[2] / l], d = dot(n, pts[a]);
+        let pos = false, neg = false;
+        for (const q of pts) { const t = dot(n, q) - d; if (t > tol) pos = true; else if (t < -tol) neg = true; }
+        if (pos && neg) continue;
+        pl.push(pos ? [[-n[0], -n[1], -n[2]], -d, null] : [n, d, null]);
+      }
+    } else {
+      const q = sys.surfaces[e.axis], [hx, hy] = half(q, e.axis), ax = m3v(q.rot, [1, 0, 0]), ay = m3v(q.rot, [0, 1, 0]);
+      for (const [n, h] of [[ax, hx], [[-ax[0], -ax[1], -ax[2]], hx], [ay, hy], [[-ay[0], -ay[1], -ay[2]], hy]]) pl.push([n, dot(n, q.origin) + h, null]);
+    }
+    const planes = [];
+    for (const q of pl) if (!planes.some((p) => dot(p[0], q[0]) > 1 - 1e-9 && Math.abs(p[1] - q[1]) < dtol)) planes.push(q);
+    const v = [], np = planes.length;
+    for (let i = 0; i < np; i++) for (let j = i + 1; j < np; j++) for (let k = j + 1; k < np; k++) {
+      const a = planes[i], b = planes[j], c = planes[k], bc = cross(b[0], c[0]), det = dot(a[0], bc);
+      if (Math.abs(det) < 1e-9) continue;
+      const ca = cross(c[0], a[0]), ab = cross(a[0], b[0]);
+      const x = [(a[1] * bc[0] + b[1] * ca[0] + c[1] * ab[0]) / det, (a[1] * bc[1] + b[1] * ca[1] + c[1] * ab[1]) / det, (a[1] * bc[2] + b[1] * ca[2] + c[1] * ab[2]) / det];
+      if (planes.some((p) => dot(p[0], x) - p[1] > dtol)) continue;
+      if (v.some((w) => { const d = vsub(w, x); return dot(d, d) < dtol * dtol; })) continue;
+      v.push(x);
+    }
+    const f = [];
+    for (const p of planes) {
+      const ids = []; for (let i = 0; i < v.length; i++) if (Math.abs(dot(p[0], v[i]) - p[1]) <= dtol) ids.push(i);
+      if (ids.length < 3) continue;
+      let c = [0, 0, 0]; for (const i of ids) c = vadd(c, v[i]);
+      c = [c[0] / ids.length, c[1] / ids.length, c[2] / ids.length];
+      const u = cadUnit(vsub(v[ids[0]], c)), w = cross(p[0], u);
+      const ang = (i) => { const d = vsub(v[i], c); return Math.atan2(dot(d, w), dot(d, u)); };
+      ids.sort((a, b) => ang(a) - ang(b));
+      f.push([ids, p[0], p[2]]);
+    }
+    const used = new Map();
+    for (const [ids] of f) for (let t = 0; t < ids.length; t++) {
+      const a = ids[t], b = ids[(t + 1) % ids.length], key = Math.min(a, b) + ',' + Math.max(a, b), d = a < b ? 1 : -1;
+      used.set(key, used.has(key) ? used.get(key) + d * 10 : d);
+    }
+    if (v.length < 4 || f.length < 4 || [...used.values()].some((q) => Math.abs(q) !== 9)) throw new Error(name + ": the prism's faces do not close a solid (check the clear apertures)");
+    return { v, f };
+  }
+  function cadStepPoly(st, sys, e) {
+    const W = cadStepW(st), pp = cadPolyBuild(sys, e), vid = pp.v.map((q) => W.vertex(q)), edges = new Map(), faces = [];
+    for (const [ids, n] of pp.f) {
+      const lp = [];
+      for (let t = 0; t < ids.length; t++) {
+        const a = ids[t], b = ids[(t + 1) % ids.length], lo = Math.min(a, b), hi = Math.max(a, b), key = lo + ',' + hi;
+        if (!edges.has(key)) edges.set(key, W.lineEdge(vid[lo], vid[hi], pp.v[lo], pp.v[hi]));
+        lp.push([edges.get(key), a === lo]);
+      }
+      const pl = W.plane(pp.v[ids[0]], n);
+      faces.push(W.face([lp], pl, true));
+    }
+    const sh = W.add("CLOSED_SHELL('',(" + faces.map((x) => '#' + x).join(',') + '))');
+    return W.add("MANIFOLD_SOLID_BREP('element " + (e.front + 1) + "',#" + sh + ')');
+  }
   function cadElements(p, sys, wl, req) {
     const nAmb = index(p.ambient, wl)[0], margin = Math.max(typeof req.edge_margin === 'number' ? req.edge_margin : 0, 0), out = [], n = p.rows.length;
+    let skip = 0;
     for (let i = 0; i < Math.max(n - 1, 0); i++) {
       const row = p.rows[i];
-      if (row.nonsequential) continue;
+      if (row.nonsequential || i < skip) continue;
       const s = sys.surfaces[i];
       const axis = !row.mirror && i + 1 < n && !cadSquare(row) && cadSquare(p.rows[i + 1]) ? i + 1 : i;
       const rh = cadRect(sys.surfaces[axis]), outline = rh ? [rh[0] + margin, rh[1] + margin] : null;
@@ -7762,17 +7855,33 @@
         let lo = Infinity, hi = -Infinity;
         for (let j = 0; j < 64; j++) { const a = 2 * Math.PI * j / 64, z = cadSag(s, sd * Math.cos(a), sd * Math.sin(a)); lo = Math.min(lo, z); hi = Math.max(hi, z); }
         const zb = dir > 0 ? Math.max(hi, 0) + tsub : Math.min(lo, 0) - tsub;
-        out.push({ mirror: true, front: i, back: null, zb, rmax, sdF: sd, sdB: rmax, outline, axis });
+        out.push({ mirror: true, front: i, back: null, zb, rmax, sdF: sd, sdB: rmax, outline, axis, poly: [], hull: false });
         continue;
       }
       const glassy = Math.abs(index(row.material, wl)[0] - nAmb) > 1e-6;
       if (glassy && i + 1 < n) {
+        // flat faces joined by total internal reflection (a right-angle prism, a rhomb) make one solid; so does a
+        // pair of flat faces that meet inside the outline (a cube half)
+        let j = i + 1;
+        while (j + 1 < n && !p.rows[j].mirror && p.rows[j].follow === 'Fold' && !p.rows[j].nonsequential) j++;
+        let tir = j > i + 1;
+        for (let k = i; tir && k <= j; k++) if (!cadFlatRow(p.rows[k])) tir = false;
+        if (tir || (cadFlatRow(row) && cadFlatRow(p.rows[i + 1]) && cadCrossing(sys, i, i + 1))) {
+          const last = tir ? j : i + 1, sa = sys.surfaces[axis];
+          let hh = cadRect(sa); if (!hh) { const r = cadExtent(sa); if (r !== null) hh = [r, r]; }
+          if (!hh) throw new Error('row ' + (axis + 1) + ' needs a clear aperture for its prism');
+          const sdF0 = cadExtent(s), sdF = sdF0 !== null ? sdF0 : Math.max(hh[0], hh[1]), sdB0 = cadExtent(sys.surfaces[last]), sdB = sdB0 !== null ? sdB0 : sdF;
+          const poly = []; for (let k = i; k <= last; k++) poly.push(k);
+          out.push({ mirror: false, front: i, back: last, zb: 0, rmax: Math.max(hh[0], hh[1]), sdF, sdB, outline: hh, axis, poly, hull: tir });
+          skip = tir ? j : 0;
+          continue;
+        }
         const sdF = cadExtent(s); if (sdF === null) throw new Error('row ' + (i + 1) + ' needs a clear aperture (semi-diameter) for its element');
         // a medium that runs up to the image plane (an encapsulant, an immersion layer) takes the front aperture there
         let sdB = cadExtent(sys.surfaces[i + 1]); if (sdB === null && i + 1 === n - 1) sdB = sdF;
         if (sdB === null) throw new Error('row ' + (i + 2) + ' needs a clear aperture (semi-diameter) for its element');
         const rmax = outline ? Math.max(outline[0], outline[1]) : Math.max(sdF, sdB) + margin;
-        out.push({ mirror: false, front: i, back: i + 1, zb: 0, rmax, sdF, sdB, outline, axis });
+        out.push({ mirror: false, front: i, back: i + 1, zb: 0, rmax, sdF, sdB, outline, axis, poly: [], hull: false });
       }
     }
     if (!out.length) throw new Error(CAD_NO_ELEMENTS);
@@ -7794,6 +7903,12 @@
   }
   // closed mesh of one element (global, outward normals) and whether its faces were kept from crossing
   function cadMeshEl(sys, e, na, nr) {
+    if (e.poly.length) {
+      const pp = cadPolyBuild(sys, e), tris = [];
+      for (const [ids] of pp.f) for (let t = 1; t < ids.length - 1; t++) tris.push([pp.v[ids[0]], pp.v[ids[t]], pp.v[ids[t + 1]]]);
+      cadOrient(tris);
+      return { tris, clamped: false };
+    }
     const sf = sys.surfaces[e.axis], tris = [];
     const on = (i, x, y) => (i === e.axis ? cadSag(sf, x, y) : cadCapZ(sf, sys.surfaces[i], x, y));
     const front = (x, y) => on(e.front, x, y), back = (x, y) => (e.back !== null ? on(e.back, x, y) : e.zb);
@@ -7834,6 +7949,13 @@
   }
   const cadR = (p, i) => { const r = p.rows[i].radius; return typeof r === 'number' && Number.isFinite(r) && r !== 0 ? r : null; };
   function cadSummary(p, sys, e, req, na, nr) {
+    if (e.poly.length) {
+      const tris = cadMeshEl(sys, e, na, nr).tris;
+      let path = 0;
+      for (let k = 0; k + 1 < e.poly.length; k++) { const d = vsub(sys.surfaces[e.poly[k + 1]].origin, sys.surfaces[e.poly[k]].origin); path += Math.sqrt(dot(d, d)); }
+      return { kind: 'prism', front: e.front, back: e.back, rows: e.poly.slice(), material: cadMatName(p, e.front, req), radius_front: null, radius_back: null, sd_front: e.sdF, sd_back: e.sdB, diameter: 2 * e.rmax,
+        center_thickness: path, edge_thickness: path, sag_front: 0, sag_back: 0, volume_mm3: cadVolume(tris), outline: [2 * e.outline[0], 2 * e.outline[1]] };
+    }
     const sf = sys.surfaces[e.front], z1 = cadSag(sf, 0, e.sdF);
     let ct, et, z2;
     if (e.back !== null) {
@@ -8200,7 +8322,7 @@
     faces.push(W.face([[[bot[0], true], [seam, true], [top[0], false], [seam, false]]], cyl, true));
     return finish();
   }
-  function cadStepElement(st, p, sys, e) { const id = cadStepSolid(st, p, sys, e); return id !== null ? id : cadStepGeneral(st, sys, e); }
+  function cadStepElement(st, p, sys, e) { if (e.poly.length) return cadStepPoly(st, sys, e); const id = cadStepSolid(st, p, sys, e); return id !== null ? id : cadStepGeneral(st, sys, e); }
   function cadStepSolid(st, p, sys, e) {
     if (e.outline || e.axis !== e.front) return null;
     const sf = sys.surfaces[e.front], zx = m3v(sf.rot, [0, 0, 1]), xx = m3v(sf.rot, [1, 0, 0]);
@@ -8229,6 +8351,7 @@
     const up = tb > 0, gp = (z, r) => vadd(vadd(sf.origin, vsc(zx, z)), vsc(xx, r));
     const sagR = (rad, r, v) => { if (rad !== null && typeof rad === 'object') return v + cadSag(sys.surfaces[rad.rev], r, 0); if (rad === null) return v; const c = 1 / rad, q = 1 - c * c * r * r; if (q < 0) throw new Error('a clear aperture is larger than its sphere'); return v + c * r * r / (1 + Math.sqrt(q)); };
     const z1 = sagR(r1, e.sdF, 0), z2 = sagR(r2, e.sdB, tb);
+    if ((up ? z2 - z1 : z1 - z2) <= 0) throw new Error('row ' + (e.front + 1) + ': the two faces of this element meet before its edge (edge thickness ' + cadFmt(up ? z2 - z1 : z1 - z2, 3) + ' mm); add centre thickness or reduce the clear apertures');
     const tf = (b) => (b ? '.T.' : '.F.');
     const circle = (z, r) => { const a = ax(vadd(sf.origin, vsc(zx, z)), zx, xx), c = add("CIRCLE('',#" + a + ',' + cadFmt(r, 6) + ')'), pv = pt(gp(z, r)), v = add("VERTEX_POINT('',#" + pv + ')'), ec = add("EDGE_CURVE('',#" + v + ',#' + v + ',#' + c + ',.T.)'); return [ec, v]; };
     const faces = [];
@@ -8411,6 +8534,7 @@
         else if (e.back === null && rn(e.front)) nm = rn(e.front);
         else nm = (e.mirror ? 'Mirror' : 'Element') + ' ' + (k + 1);
         if (m.clamped) warnings.push(nm + ': its faces cross inside the outline; the solid was closed where they meet');
+        else if (e.back !== null && e.outline === null && summaries[k].center_thickness * summaries[k].edge_thickness <= 0) warnings.push(nm + ': its faces meet before the edge (edge thickness ' + cadFmt(summaries[k].edge_thickness * Math.sign(summaries[k].center_thickness || 1), 3) + ' mm), so the mesh crosses itself; add centre thickness or reduce the clear apertures');
         const sf = sys.surfaces[e.axis];
         bodies.push({ name: nm, kind: e.mirror ? 'mirror' : 'lens', tris: m.tris, origin: sf.origin, rot: sf.rot });
       });
