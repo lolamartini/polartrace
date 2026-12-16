@@ -89,6 +89,13 @@ h1 { font-size: clamp(42px, 5.4vw, 70px); line-height: 1.0; font-weight: 600; fo
 .readout b { font: 500 14.5px var(--mono); color: var(--dink); font-weight: 500; }
 .readout .state { margin-left: auto; color: var(--dink); }
 
+.sweep { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.swb { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 13px 0 11px; border-radius: 8px; border: 1px solid #3a4a20; background: rgba(191,210,71,.10); color: #dbe88a; font: 600 13.5px var(--sans); cursor: pointer; }
+.swb:hover { background: rgba(191,210,71,.18); }
+.swb svg { width: 13px; height: 13px; }
+.swb[aria-pressed="true"] { background: #bfd247; color: #10150a; border-color: #bfd247; }
+.swb .pa { display: none; } .swb[aria-pressed="true"] .pa { display: block; } .swb[aria-pressed="true"] .pl { display: none; }
+
 /* ── sections ── */
 section { padding: 96px 0; }
 .kicker { font-size: 15px; font-weight: 600; color: var(--blue); margin: 0 0 10px; }
@@ -136,6 +143,43 @@ h3 { font-size: 21px; line-height: 1.25; font-weight: 600; margin: 0 0 8px; }
 .facts > div + div { padding-left: 22px; border-left: 1px solid var(--dline); }
 .facts b { display: block; font: 500 26px/1.15 var(--mono); color: var(--dink); letter-spacing: -.01em; }
 .facts span { font-size: 14.5px; color: var(--dmute); line-height: 1.45; display: block; margin-top: 6px; }
+
+/* demos: a carousel of small live experiments */
+.demos { background: radial-gradient(900px 420px at 20% 0%, #142036 0%, var(--dark) 70%); color: var(--dink); border-top: 1px solid var(--dline); border-bottom: 1px solid var(--dline); padding-bottom: 72px; overflow: hidden; }
+.demos .intro { color: #b8c3d2; margin-bottom: 36px; }
+.demos .kicker { color: #bfd247; }
+.dhead { display: flex; align-items: flex-end; gap: 24px; justify-content: space-between; flex-wrap: wrap; }
+.dhead > div:first-child { flex: 1 1 520px; }
+.track { position: relative; display: flex; gap: 22px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-behavior: smooth; overscroll-behavior-x: contain; padding: 6px max(28px, calc((100vw - var(--wrap)) / 2 + 28px)) 18px; scrollbar-width: none; cursor: grab; }
+.track::-webkit-scrollbar { display: none; }
+.track.drag { scroll-snap-type: none; scroll-behavior: auto; cursor: grabbing; user-select: none; }
+.track:focus-visible { outline: none; }
+.track:focus-visible .slide.on { box-shadow: 0 0 0 2px var(--blue2), 0 30px 80px rgba(0,0,0,.45); }
+.slide { flex: 0 0 min(calc(var(--wrap) - 56px), calc(100vw - 56px)); scroll-snap-align: center; scroll-snap-stop: always; display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); background: rgba(17, 23, 32, .82); border: 1px solid var(--dline); border-radius: 18px; overflow: hidden; box-shadow: 0 30px 80px rgba(0,0,0,.45); transition: opacity .35s, transform .35s; opacity: .38; transform: scale(.97); }
+.slide.on { opacity: 1; transform: none; }
+.slide .viz { position: relative; min-height: 420px; background: #0a0f16; border-right: 1px solid var(--dline); cursor: default; }
+.slide canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.slide .side { padding: 26px 26px 22px; display: flex; flex-direction: column; gap: 14px; cursor: default; }
+.slide .num { font: 500 13px var(--mono); color: var(--dmute); letter-spacing: .04em; }
+.slide .num b { color: #bfd247; font-weight: 500; }
+.slide h3 { font-size: 24px; margin: -6px 0 0; font-stretch: 90%; }
+.slide p { margin: 0; color: #b8c3d2; font-size: 15.5px; line-height: 1.55; }
+.slide .ctl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 14px; align-items: center; font-size: 14px; color: var(--dmute); }
+.slide .ctl .seg { justify-self: start; flex-wrap: wrap; }
+.slide .ro { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; padding-top: 12px; border-top: 1px solid var(--dline); font-size: 13.5px; color: var(--dmute); }
+.slide .ro b { display: block; font: 500 17px var(--mono); color: var(--dink); }
+.slide .live { margin-top: auto; padding-top: 4px; color: var(--blue2); }
+.carnav { display: flex; align-items: center; gap: 14px; margin-top: 8px; }
+.carnav .arr { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--dline); background: #0f151e; color: var(--dink); display: grid; place-items: center; cursor: pointer; transition: border-color .15s, background .15s; }
+.carnav .arr:hover:not(:disabled) { border-color: #4b5b70; background: #151d29; }
+.carnav .arr:disabled { opacity: .35; cursor: default; }
+.carnav .arr svg { width: 18px; height: 18px; }
+.dots { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.dots button { border: 0; background: transparent; color: var(--dmute); font: 500 13.5px var(--sans); padding: 6px 10px; border-radius: 999px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+.dots button::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #3a4656; transition: background .2s, width .2s; }
+.dots button[aria-current="true"] { color: var(--dink); background: #151d29; }
+.dots button[aria-current="true"]::before { background: var(--iri); width: 22px; border-radius: 4px; }
+.swipehint { font-size: 13.5px; color: var(--dmute); white-space: nowrap; }
 
 /* gallery */
 .gal { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; }
@@ -246,6 +290,9 @@ body.pg-open { overflow: hidden; }
 @media (max-width: 980px) {
   .hero .wrap, .step, .step:nth-child(even), .pol .grid, .acc { grid-template-columns: minmax(0, 1fr); gap: 32px; }
   .step:nth-child(even) .txt { order: 0; }
+  .slide { grid-template-columns: minmax(0, 1fr); }
+  .slide .viz { min-height: 0; aspect-ratio: 4 / 3; border-right: 0; border-bottom: 1px solid var(--dline); }
+  .dots button span { display: none; }
   .gal { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .t2, .t3 { grid-column: span 1; }
   .launch { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -263,6 +310,12 @@ body.pg-open { overflow: hidden; }
   .seg { flex-wrap: wrap; }
   .bench { padding: 12px; }
   .bench .stage { aspect-ratio: 4 / 3; }
+  .slide .side { padding: 20px 18px 18px; }
+  .slide .viz { aspect-ratio: 1 / 1; }
+  .slide .ctl { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .track { gap: 14px; padding-left: 18px; padding-right: 18px; }
+  .slide { flex-basis: calc(100vw - 36px); }
+  .swipehint { display: none; }
   .nav .btn span { display: none; }
   .hero .wrap { padding-top: 40px; padding-bottom: 48px; }
   .pg .bar { gap: 10px; padding: 0 10px 0 12px; }
@@ -282,7 +335,7 @@ body.pg-open { overflow: hidden; }
       Polartrace
     </a>
     <nav aria-label="Sections">
-      <a href="#workflow">Workflow</a><a href="#polarization">Polarization</a><a href="#parts">Parts</a><a href="#specs">Specs</a><a href="#tobench">Bench</a><a href="#gallery">Gallery</a><a href="#accuracy">Accuracy</a><a href="#tutorials">Tutorials</a>
+      <a href="#workflow">Workflow</a><a href="#polarization">Polarization</a><a href="#parts">Parts</a><a href="#specs">Specs</a><a href="#tobench">Bench</a><a href="#demos">Demos</a><a href="#gallery">Gallery</a><a href="#accuracy">Accuracy</a><a href="#tutorials">Tutorials</a>
     </nav>
     <span class="sp"></span>
     <button class="btn go" type="button" data-open="" aria-label="Open the playground"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 2.6v10.8L13 8z"/></svg><span>Open the playground</span></button>
@@ -315,6 +368,13 @@ body.pg-open { overflow: hidden; }
         <div class="slider"><input id="al" type="range" min="0" max="180" step="0.5" value="0"><output id="alo">0.0°</output></div>
         <label for="de" id="del" hidden>Retardance</label>
         <div class="slider" id="des" hidden><input id="de" type="range" min="0" max="360" step="1" value="120"><output id="deo">120°</output></div>
+        <span>Sweep</span>
+        <div class="sweep">
+          <button class="swb" id="sw" type="button" aria-pressed="false"><svg class="pl" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.4v11.2L13.4 8z"/></svg><svg class="pa" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3.5 2.5h3.2v11H3.5zM9.3 2.5h3.2v11H9.3z"/></svg><span>Sweep</span></button>
+          <div class="seg" id="swWhat" role="group" aria-label="What to sweep">
+            <button type="button" data-w="al" aria-pressed="true">Polarizer</button><button type="button" data-w="th" aria-pressed="false">Fast axis</button><button type="button" data-w="both" aria-pressed="false">Both</button>
+          </div>
+        </div>
       </div>
       <figcaption class="readout" aria-live="polite">
         <span>Azimuth <b id="ro-a">0.0°</b></span><span>Ellipticity <b id="ro-e">45.0°</b></span><span class="state" id="ro-s">Right-circular</span>
@@ -350,7 +410,7 @@ body.pg-open { overflow: hidden; }
           </ul>
           <button class="live" type="button" data-open="Grating spectrometer (600 lines/mm, RCWA)" data-tab="grat"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the grating spectrometer</button>
         </div>
-        <div class="shot" data-zoom><img src="img/grating.webp" width="2160" height="1320" alt="RCWA efficiency of a 600 lines/mm grating against angle of incidence" loading="lazy"></div>
+        <div class="shot" data-zoom><img src="img/grating.webp" width="2160" height="1320" alt="RCWA efficiencies of an aluminium wire grid against its period: the zero order in TE and TM, then orders ±1, ±2 and ±3 switching on one after another as the period grows" loading="lazy"></div>
       </article>
       <article class="step">
         <div class="txt">
@@ -402,7 +462,7 @@ body.pg-open { overflow: hidden; }
     <h2 id="ph">Ask for the state. Get the waveplates.</h2>
     <p class="intro">The polarization synthesis view solves the inverse problems: which plates, variable retarders and rotators, at which angles, give the state or the retarder you need. Then it tells you which answer survives a real bench.</p>
     <div class="grid">
-      <div class="shot" data-zoom><img src="img/synth.webp" width="2160" height="1320" alt="The polarization synthesis view: a quarter-wave and a half-wave plate taking horizontal light to an ellipse, drawn on the Poincaré sphere" loading="lazy"></div>
+      <div class="shot" data-zoom><img src="img/synth.webp" width="2160" height="1320" alt="The retarder solver on the Poincaré sphere: an elliptical 120° retarder written as quarter-, half- and quarter-wave plates, the path of horizontal light through each plate in its own colour, and the cloud of outputs from a Monte Carlo of axis and retardance errors" loading="lazy"></div>
       <dl class="modes">
         <div><dt>Connect two states</dt><dd>Every setting of QWP, HWP, LCVR, rotator or your own parts that takes one state to another, including continuous families.</dd></div>
         <div><dt>Decompose a retarder</dt><dd>Any Jones or Mueller matrix as quarter–half–quarter plates, LCVR Euler angles or retarder plus rotator, or its inverse as a compensator.</dd></div>
@@ -604,6 +664,103 @@ body.pg-open { overflow: hidden; }
   </div>
 </section>
 
+<section class="demos" id="demos" aria-labelledby="dh">
+  <div class="wrap dhead">
+    <div>
+      <p class="kicker">Try the physics</p>
+      <h2 id="dh">Five small experiments, computed as you drag.</h2>
+      <p class="intro">Each is a slice of what the workbench does in full, worked out in this page with the same conventions as the engine. Swipe or use the arrows for the next one, and open any of them in the playground to go further.</p>
+    </div>
+  </div>
+  <div class="car" role="region" aria-roledescription="carousel" aria-label="Interactive demos">
+    <div class="track" id="track" tabindex="0" aria-label="Demos: use the left and right arrow keys to move between them">
+      <article class="slide" id="demo-fr" role="group" aria-roledescription="slide" aria-label="1 of 5: Fresnel, Brewster and total reflection">
+        <div class="viz"><canvas id="fr-cv" role="img" aria-label="Fresnel, Brewster and total reflection, drawn live from the settings beside it"></canvas></div>
+        <div class="side">
+          <div class="num"><b>01</b> / 05</div>
+          <h3>Fresnel, Brewster and total reflection</h3>
+          <p>How much light an interface reflects depends on the angle and on the polarization. p light vanishes at Brewster’s angle; inside glass, past the critical angle, everything comes back with a phase step between s and p. Two of those steps make a Fresnel rhomb.</p>
+          <div class="ctl">
+            <span>Interface</span><div class="seg" id="fr-m" role="group" aria-label="Interface"><button type="button" data-v="ag" aria-pressed="true">Air → glass</button><button type="button" data-v="ga" aria-pressed="false">Glass → air</button><button type="button" data-v="al" aria-pressed="false">Air → aluminium</button></div>
+            <label for="fr-a">Angle</label><div class="slider"><input id="fr-a" type="range" min="0" max="89.5" step="0.1" value="54.6"><output id="fr-ao">54.6°</output></div>
+          </div>
+          <div class="ro" aria-live="polite"><div>R<sub>s</sub><b id="fr-rs">—</b></div><div>R<sub>p</sub><b id="fr-rp">—</b></div><div>Phase p − s<b id="fr-ph">—</b></div><div>Landmark<b id="fr-lm">—</b></div></div>
+          <button class="live" type="button" data-open="Fresnel rhomb: circular from two TIRs"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the Fresnel rhomb</button>
+        </div>
+      </article>
+      <article class="slide" id="demo-tf" role="group" aria-roledescription="slide" aria-label="2 of 5: An anti-reflection coating">
+        <div class="viz"><canvas id="tf-cv" role="img" aria-label="An anti-reflection coating, drawn live from the settings beside it"></canvas></div>
+        <div class="side">
+          <div class="num"><b>02</b> / 05</div>
+          <h3>An anti-reflection coating</h3>
+          <p>Films a quarter or half a wave thick on N-BK7. Interference cancels the reflection near the design wavelength, and the residual colours the surface. Tilt the light and the minimum moves to the blue, and s and p part ways.</p>
+          <div class="ctl">
+            <span>Stack</span><div class="seg" id="tf-d" role="group" aria-label="Coating"><button type="button" data-v="0" aria-pressed="false">Uncoated</button><button type="button" data-v="1" aria-pressed="false">MgF₂ ¼ wave</button><button type="button" data-v="3" aria-pressed="true">¼–½–¼ broadband</button></div>
+            <label for="tf-w">Design λ₀</label><div class="slider"><input id="tf-w" type="range" min="400" max="750" step="1" value="550"><output id="tf-wo">550 nm</output></div>
+            <label for="tf-a">Angle</label><div class="slider"><input id="tf-a" type="range" min="0" max="60" step="0.5" value="0"><output id="tf-ao">0.0°</output></div>
+          </div>
+          <div class="ro" aria-live="polite"><div>Mean R, 430–670 nm<b id="tf-av">—</b></div><div>Photopic R<sub>v</sub><b id="tf-rv">—</b></div><div>Minimum<b id="tf-mn">—</b></div><div>Reflected hue<b id="tf-hue">—</b></div></div>
+          <button class="live" type="button" data-open="Coating designer: broadband AR at 0–30°"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the coating designer</button>
+        </div>
+      </article>
+      <article class="slide" id="demo-sg" role="group" aria-roledescription="slide" aria-label="3 of 5: Spherical aberration of a singlet">
+        <div class="viz"><canvas id="sg-cv" role="img" aria-label="Spherical aberration of a singlet, drawn live from the settings beside it"></canvas></div>
+        <div class="side">
+          <div class="num"><b>03</b> / 05</div>
+          <h3>Spherical aberration of a singlet</h3>
+          <p>A 100 mm N-BK7 lens traced with real rays at 587.6 nm. The edge of the beam focuses short of the paraxial focus; open the aperture and the blur grows with its cube. Which way round the lens faces matters, and the bent “best form” does better still.</p>
+          <div class="ctl">
+            <span>Lens</span><div class="seg" id="sg-f" role="group" aria-label="Lens form"><button type="button" data-v="cf" aria-pressed="true">Convex first</button><button type="button" data-v="ff" aria-pressed="false">Flat first</button><button type="button" data-v="bf" aria-pressed="false">Best form</button><button type="button" data-v="bc" aria-pressed="false">Biconvex</button></div>
+            <label for="sg-h">Beam radius</label><div class="slider"><input id="sg-h" type="range" min="1" max="20" step="0.25" value="12"><output id="sg-ho">12.0 mm</output></div>
+          </div>
+          <div class="ro" aria-live="polite"><div>f-number<b id="sg-fn">—</b></div><div>Longitudinal aberration<b id="sg-lsa">—</b></div><div>RMS spot, best focus<b id="sg-rms">—</b></div><div>Airy radius<b id="sg-airy">—</b></div></div>
+          <button class="live" type="button" data-open="Uncoated asphere"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open an asphere that removes it</button>
+        </div>
+      </article>
+      <article class="slide" id="demo-cs" role="group" aria-roledescription="slide" aria-label="4 of 5: A conoscopic figure">
+        <div class="viz"><canvas id="cs-cv" role="img" aria-label="A conoscopic figure, drawn live from the settings beside it"></canvas></div>
+        <div class="side">
+          <div class="num"><b>04</b> / 05</div>
+          <h3>A conoscopic figure</h3>
+          <p>A uniaxial plate cut across its optic axis, in a converging cone between polarizers. Each direction through the plate sees its own retardance: rings of equal retardance, crossed by dark brushes where the light meets the plate as pure o or e. In white light the rings take the interference colours.</p>
+          <div class="ctl">
+            <span>Plate</span><div class="seg" id="cs-m" role="group" aria-label="Material"><button type="button" data-v="q" aria-pressed="true">Quartz</button><button type="button" data-v="c" aria-pressed="false">Calcite</button></div>
+            <label for="cs-d">Thickness</label><div class="slider"><input id="cs-d" type="range" min="0.5" max="25" step="0.1" value="4"><output id="cs-do">4.0 mm</output></div>
+            <span>Between</span><div class="seg" id="cs-p" role="group" aria-label="Polarizers"><button type="button" data-v="x" aria-pressed="true">Crossed</button><button type="button" data-v="par" aria-pressed="false">Parallel</button><button type="button" data-v="c" aria-pressed="false">Circular</button></div>
+            <span>Light</span><div class="seg" id="cs-l" role="group" aria-label="Light"><button type="button" data-v="w" aria-pressed="true">White</button><button type="button" data-v="g" aria-pressed="false">546 nm</button></div>
+            <label for="cs-n">Cone NA</label><div class="slider"><input id="cs-n" type="range" min="0.1" max="0.85" step="0.01" value="0.5"><output id="cs-no">0.50</output></div>
+          </div>
+          <div class="ro" aria-live="polite"><div>Δn = n<sub>e</sub> − n<sub>o</sub><b id="cs-dn">—</b></div><div>Retardance at the rim<b id="cs-rim">—</b></div></div>
+          <button class="live" type="button" data-open="Conoscopic figure: liquid-crystal C-plate"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the conoscope in the workbench</button>
+        </div>
+      </article>
+      <article class="slide" id="demo-pe" role="group" aria-roledescription="slide" aria-label="5 of 5: Photoelastic fringes">
+        <div class="viz"><canvas id="pe-cv" role="img" aria-label="Photoelastic fringes, drawn live from the settings beside it"></canvas></div>
+        <div class="side">
+          <div class="num"><b>05</b> / 05</div>
+          <h3>Photoelastic fringes</h3>
+          <p>A polycarbonate disk squeezed across a diameter, between polarizers. Stress makes it birefringent, so each fringe is a contour of equal difference of principal stresses. In a plane polariscope dark isoclinics also show where the stress axes line up with the polarizer; a circular polariscope removes them.</p>
+          <div class="ctl">
+            <label for="pe-p">Load</label><div class="slider"><input id="pe-p" type="range" min="0" max="1200" step="5" value="300"><output id="pe-po">300 N</output></div>
+            <span>Polariscope</span><div class="seg" id="pe-c" role="group" aria-label="Polariscope"><button type="button" data-v="c" aria-pressed="true">Circular</button><button type="button" data-v="p" aria-pressed="false">Plane</button></div>
+            <label for="pe-a" id="pe-al" hidden>Polarizer</label><div class="slider" id="pe-as" hidden><input id="pe-a" type="range" min="0" max="90" step="0.5" value="0"><output id="pe-ao">0.0°</output></div>
+            <span>Light</span><div class="seg" id="pe-l" role="group" aria-label="Light"><button type="button" data-v="w" aria-pressed="true">White</button><button type="button" data-v="na" aria-pressed="false">589 nm</button></div>
+          </div>
+          <div class="ro" aria-live="polite"><div>Fringe order at the centre<b id="pe-n0">—</b></div><div>σ₁ − σ₂ at the centre<b id="pe-ds">—</b></div></div>
+          <button class="live" type="button" data-open="Stress birefringence: edge-clamped window"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open stress birefringence in the workbench</button>
+        </div>
+      </article>
+    </div>
+    <div class="wrap carnav">
+      <button class="arr" type="button" id="dprev" aria-label="Previous demo"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg></button>
+      <button class="arr" type="button" id="dnext" aria-label="Next demo"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></button>
+      <div class="dots" role="group" aria-label="Choose a demo"><button type="button" data-i="0" aria-label="Demo 1: Fresnel" aria-current="true"><span>Fresnel</span></button><button type="button" data-i="1" aria-label="Demo 2: Coating"><span>Coating</span></button><button type="button" data-i="2" aria-label="Demo 3: Singlet"><span>Singlet</span></button><button type="button" data-i="3" aria-label="Demo 4: Conoscope"><span>Conoscope</span></button><button type="button" data-i="4" aria-label="Demo 5: Photoelasticity"><span>Photoelasticity</span></button></div>
+      <span class="sp" style="flex:1"></span>
+      <span class="swipehint">Swipe, drag or use ← →</span>
+    </div>
+  </div>
+</section>
+
 <section id="gallery" aria-labelledby="gh">
   <div class="wrap">
     <p class="kicker">Every picture here is live</p>
@@ -735,7 +892,7 @@ body.pg-open { overflow: hidden; }
 
   // ───── the bench: light through a polarizer and a waveplate ─────
   // Jones calculus with the engine's conventions: exp[i(kz − ωt)], fast axis gets e^{−iδ/2}, S3 > 0 for (1, −i)/√2.
-  const st = { d: 90, th: 45, al: 0, dv: 120, t: 0 };
+  const st = { d: 90, th: 45, al: 0, dv: 120, t: 0 }, trail = [];
   const cv = $('#bench'), g = cv.getContext('2d');
   const C = (re, im) => ({ re, im }), cm = (a, b) => C(a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re), ca = (a, b) => C(a.re + b.re, a.im + b.im), cs = (a, s) => C(a.re * s, a.im * s);
   function plate(th, d) {
@@ -831,6 +988,13 @@ body.pg-open { overflow: hidden; }
     g.stroke();
     const lab = (s, t) => { const p = proj(s); g.fillStyle = 'rgba(184,195,210,.75)'; g.fillText(t, p[0] + (s[0] > 0.5 ? 0 : 0), p[1] + (s[2] > 0.5 ? -6 : s[2] < -0.5 ? 14 : 4)); };
     lab([1.18, 0, 0], 'H'); lab([0, 0, 1.12], 'R'); lab([0, 0, -1.12], 'L'); lab([0, 1.2, 0], '45°');
+    if (trail.length > 1) { // the output states visited during a sweep, newest brightest; dimmer on the far side
+      for (let i = 1; i < trail.length; i++) {
+        const a = proj(trail[i - 1]), b = proj(trail[i]), age = i / trail.length, back = a[2] + b[2] > 0;
+        g.strokeStyle = back ? 'rgba(242,205,67,' + (0.12 + 0.2 * age).toFixed(3) + ')' : 'rgba(242,205,67,' + (0.4 + 0.55 * age).toFixed(3) + ')';
+        g.lineWidth = back ? 1 : 1.8; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+      }
+    }
     const pin = proj(Sin), po = proj(S);
     g.strokeStyle = '#e6ecf3'; g.lineWidth = 1.6; g.beginPath(); g.arc(pin[0], pin[1], 4.5, 0, 7); g.stroke();
     g.fillStyle = '#f2cd43'; g.beginPath(); g.arc(po[0], po[1], 5, 0, 7); g.fill();
@@ -840,18 +1004,407 @@ body.pg-open { overflow: hidden; }
     const az = 0.5 * Math.atan2(S[1], S[0]) / D, el = 0.5 * Math.asin(Math.max(-1, Math.min(1, S[2]))) / D;
     $('#ro-a').textContent = (Math.abs(el) > 44.9 ? '—' : az.toFixed(1) + '°'); $('#ro-e').textContent = el.toFixed(1) + '°';
     $('#ro-s').textContent = el > 44.9 ? 'Right-circular' : el < -44.9 ? 'Left-circular' : Math.abs(el) < 0.1 ? 'Linear' : (el > 0 ? 'Right' : 'Left') + '-handed elliptical';
+    return S;
   }
-  function loop() { st.t += 0.05; draw(); if (!reduce && running) requestAnimationFrame(loop); }
-  let running = true;
-  new IntersectionObserver((es) => { const v = es[0].isIntersecting; if (v && !running) { running = true; requestAnimationFrame(loop); } running = v; }).observe(cv);
-  addEventListener('resize', () => { fit(); draw(); });
-  document.querySelectorAll('.seg button').forEach((b) => b.addEventListener('click', () => {
-    document.querySelectorAll('.seg button').forEach((x) => x.setAttribute('aria-pressed', x === b ? 'true' : 'false'));
-    st.d = b.dataset.d === 'v' ? 'v' : +b.dataset.d; const v = st.d === 'v'; $('#del').hidden = !v; $('#des').hidden = !v; draw();
+  // sweep: turn the polarizer, the fast axis or both, and trace the output on the sphere
+  const sw = { on: false, what: 'al' }, swBtn = $('#sw');
+  const setAngle = (key, v) => { st[key] = v; $('#' + key).value = v; $('#' + key + 'o').textContent = v.toFixed(1) + '°'; };
+  function setSweep(on) {
+    sw.on = on; swBtn.setAttribute('aria-pressed', on ? 'true' : 'false'); swBtn.querySelector('span').textContent = on ? 'Stop' : 'Sweep';
+    if (on) trail.length = 0;
+    schedule();
+  }
+  function advance(dt) { // 30°/s; with both, the fast axis turns at 0.382 of that so the pair never repeats and the trail covers the sphere
+    const r = 30 * dt;
+    if (sw.what !== 'th') setAngle('al', (st.al + r) % 180);
+    if (sw.what !== 'al') setAngle('th', (st.th + (sw.what === 'both' ? r * 0.382 : r)) % 180);
+  }
+  swBtn.addEventListener('click', () => setSweep(!sw.on));
+  document.querySelectorAll('#swWhat button').forEach((b) => b.addEventListener('click', () => {
+    document.querySelectorAll('#swWhat button').forEach((x) => x.setAttribute('aria-pressed', x === b ? 'true' : 'false'));
+    sw.what = b.dataset.w; trail.length = 0;
+    if (!sw.on) setSweep(true);
   }));
-  const bind = (id, key, fmt) => { const i = $('#' + id), o = $('#' + id + 'o'); i.addEventListener('input', () => { st[key] = +i.value; o.textContent = fmt(+i.value); draw(); }); };
+  let visible = true, raf = 0, last = 0;
+  function tick(ts) {
+    raf = 0;
+    const dt = last ? Math.min(0.05, (ts - last) / 1000) : 0; last = ts;
+    if (!reduce) st.t += 0.05;
+    if (sw.on) advance(dt);
+    const S = draw();
+    if (sw.on) { trail.push(S); if (trail.length > 900) trail.shift(); }
+    schedule();
+  }
+  function schedule() { if (visible && (!reduce || sw.on)) { if (!raf) raf = requestAnimationFrame(tick); } else last = 0; }
+  new IntersectionObserver((es) => { visible = es[0].isIntersecting; schedule(); }).observe(cv);
+  addEventListener('resize', () => { fit(); draw(); });
+  document.querySelectorAll('.bench .seg[aria-label="Waveplate"] button').forEach((b) => b.addEventListener('click', () => {
+    document.querySelectorAll('.bench .seg[aria-label="Waveplate"] button').forEach((x) => x.setAttribute('aria-pressed', x === b ? 'true' : 'false'));
+    st.d = b.dataset.d === 'v' ? 'v' : +b.dataset.d; const v = st.d === 'v'; $('#del').hidden = !v; $('#des').hidden = !v; trail.length = 0; draw();
+  }));
+  const bind = (id, key, fmt) => { const i = $('#' + id), o = $('#' + id + 'o'); i.addEventListener('input', () => {
+    // dragging the angle being swept takes it over; anything else keeps the sweep going with a fresh trail
+    if (sw.on && (sw.what === key || (sw.what === 'both' && (key === 'al' || key === 'th')))) setSweep(false);
+    trail.length = 0; st[key] = +i.value; o.textContent = fmt(+i.value); draw();
+  }); };
   bind('th', 'th', (v) => v.toFixed(1) + '°'); bind('al', 'al', (v) => v.toFixed(1) + '°'); bind('de', 'dv', (v) => v + '°');
-  fit(); draw(); if (!reduce) requestAnimationFrame(loop);
+  fit(); draw(); schedule();
+
+  // ───── demos: five small experiments in a carousel ─────
+  // Same conventions as the engine; closed forms only, so each redraw is a few milliseconds.
+  const cdiv = (a, b) => { const d = b.re * b.re + b.im * b.im; return C((a.re * b.re + a.im * b.im) / d, (a.im * b.re - a.re * b.im) / d); };
+  const csqrt = (z) => { const r = Math.hypot(z.re, z.im); return C(Math.sqrt(Math.max(0, (r + z.re) / 2)), (z.im < 0 ? -1 : 1) * Math.sqrt(Math.max(0, (r - z.re) / 2))); };
+  const abs2 = (z) => z.re * z.re + z.im * z.im;
+  const FONT = 'px Plex, system-ui, sans-serif', MONO = 'px "Plex Mono", ui-monospace, monospace';
+  const INK = '#e6ecf3', INK2 = 'rgba(184,195,210,.85)', MUTE = 'rgba(133,147,166,.9)', GRID = 'rgba(230,236,243,.08)', AXIS = 'rgba(230,236,243,.25)';
+  const CS = '#5b9cf5', CP = '#e7843a', CPH = '#bfd247', CAVG = '#e6ecf3';
+  function cfit(cv) {
+    const r = cv.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1), w = Math.max(1, Math.round(r.width * d)), hh = Math.max(1, Math.round(r.height * d));
+    if (cv.width !== w || cv.height !== hh) { cv.width = w; cv.height = hh; }
+    const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, r.width, r.height);
+    return { g, w: r.width, h: r.height, d };
+  }
+  function segBind(id, fn) {
+    const bs = document.querySelectorAll('#' + id + ' button');
+    bs.forEach((b) => b.addEventListener('click', () => { bs.forEach((x) => x.setAttribute('aria-pressed', x === b ? 'true' : 'false')); fn(b.dataset.v); }));
+    return document.querySelector('#' + id + ' [aria-pressed="true"]').dataset.v;
+  }
+  function sliderBind(id, fmt, fn) {
+    const i = $('#' + id), o = $('#' + id + 'o');
+    const set = () => { o.textContent = fmt(+i.value); fn(+i.value); };
+    i.addEventListener('input', set); o.textContent = fmt(+i.value);
+    return +i.value;
+  }
+  // an x–y chart frame: returns mappers
+  function frame(g, x0, y0, w, h, xr, yr, o = {}) {
+    const X = (v) => x0 + (v - xr[0]) / (xr[1] - xr[0]) * w, Y = (v) => y0 + h - (v - yr[0]) / (yr[1] - yr[0]) * h;
+    g.lineWidth = 1; g.font = '11' + MONO; g.fillStyle = MUTE;
+    g.textAlign = 'center'; g.textBaseline = 'top';
+    for (const t of o.xt || []) { g.strokeStyle = GRID; g.beginPath(); g.moveTo(X(t), y0); g.lineTo(X(t), y0 + h); g.stroke(); g.fillText(o.xf ? o.xf(t) : t, X(t), y0 + h + 5); }
+    g.textAlign = 'right'; g.textBaseline = 'middle';
+    for (const t of o.yt || []) { g.strokeStyle = GRID; g.beginPath(); g.moveTo(x0, Y(t)); g.lineTo(x0 + w, Y(t)); g.stroke(); g.fillText(o.yf ? o.yf(t) : t, x0 - 6, Y(t)); }
+    g.strokeStyle = AXIS; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0, y0 + h); g.lineTo(x0 + w, y0 + h); g.stroke();
+    g.font = '12' + FONT; g.fillStyle = INK2; g.textBaseline = 'alphabetic';
+    if (o.xl) { g.textAlign = 'center'; g.fillText(o.xl, x0 + w / 2, y0 + h + 32); }
+    if (o.yl) { g.save(); g.translate(x0 - 40, y0 + h / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(o.yl, 0, 0); g.restore(); }
+    return { X, Y };
+  }
+  function curve(g, xs, ys, X, Y, col, w, dash) {
+    g.strokeStyle = col; g.lineWidth = w || 2; g.setLineDash(dash || []); g.beginPath();
+    let pen = false;
+    for (let i = 0; i < xs.length; i++) { const y = ys[i]; if (!Number.isFinite(y)) { pen = false; continue; } if (pen) g.lineTo(X(xs[i]), Y(y)); else { g.moveTo(X(xs[i]), Y(y)); pen = true; } }
+    g.stroke(); g.setLineDash([]);
+  }
+  function legend(g, x, y, items) {
+    g.font = '12' + FONT; g.textAlign = 'left'; g.textBaseline = 'middle';
+    for (const [col, t, dash] of items) { g.strokeStyle = col; g.lineWidth = 2.4; g.setLineDash(dash || []); g.beginPath(); g.moveTo(x, y); g.lineTo(x + 18, y); g.stroke(); g.setLineDash([]); g.fillStyle = INK2; g.fillText(t, x + 24, y); x += 30 + g.measureText(t).width + 14; }
+  }
+
+  // colour: CIE 1931 observer (multi-lobe fit of Wyman, Sloan & Shirley 2013), equal-energy white, sRGB
+  const gl = (x, m, a, b) => { const t = (x - m) / (x < m ? a : b); return Math.exp(-0.5 * t * t); };
+  const cmf = (l) => [1.056 * gl(l, 599.8, 37.9, 31.0) + 0.362 * gl(l, 442.0, 16.0, 26.7) - 0.065 * gl(l, 501.1, 20.4, 26.2), 0.821 * gl(l, 568.8, 46.9, 40.5) + 0.286 * gl(l, 530.9, 16.3, 31.1), 1.217 * gl(l, 437.0, 11.8, 36.0) + 0.681 * gl(l, 459.0, 26.0, 13.8)];
+  const lin = (v) => [3.2406 * v[0] - 1.5372 * v[1] - 0.4986 * v[2], -0.9689 * v[0] + 1.8758 * v[1] + 0.0415 * v[2], 0.0557 * v[0] - 0.2040 * v[1] + 1.0570 * v[2]];
+  const enc = (c) => { c = Math.max(0, Math.min(1, c)); return Math.round(255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055)); };
+  const WL = []; for (let l = 400; l <= 700; l += 7.5) WL.push(l);
+  const WRGB = (() => { // each wavelength's share of white, in linear sRGB, so that T = 1 everywhere gives (1, 1, 1)
+    const c = WL.map((l) => lin(cmf(l))), wt = [0, 0, 0];
+    c.forEach((v) => { wt[0] += v[0]; wt[1] += v[1]; wt[2] += v[2]; });
+    return c.map((v) => [v[0] / wt[0], v[1] / wt[1], v[2] / wt[2]]);
+  })();
+  const spectral = (l) => { const v = lin(cmf(l)), m = Math.min(0, v[0], v[1], v[2]), w = [v[0] - m, v[1] - m, v[2] - m], mx = Math.max(...w) || 1; return w.map((x) => x / mx); };
+  const rgbCss = (v, k = 1) => 'rgb(' + enc(v[0] * k) + ',' + enc(v[1] * k) + ',' + enc(v[2] * k) + ')';
+
+  const demos = [];
+  function demo(key, init) { const cv = $('#' + key + '-cv'); const d = { key, cv, draw: null, dirty: true, shown: false }; d.draw = init(d); demos.push(d); return d; }
+  const redraw = (d) => { d.dirty = true; if (d.shown) requestAnimationFrame(() => { if (d.dirty) { d.dirty = false; d.draw(); } }); };
+
+  // 1. Fresnel ───────────────────────────────────────────
+  demo('fr', (d) => {
+    const MED = { ag: [1, C(1.5168, 0), 'air', 'N-BK7'], ga: [1.5168, C(1, 0), 'N-BK7', 'air'], al: [1, C(0.958, 6.69), 'air', 'aluminium'] };
+    let m = segBind('fr-m', (v) => { m = v; redraw(d); }), ang = sliderBind('fr-a', (v) => v.toFixed(1) + '°', (v) => { ang = v; redraw(d); });
+    function fres(n1, n2, th) { // Born & Wolf signs: r_p = −r_s at normal incidence, so the phase reads as ellipsometry's Δ
+      const s = n1 * Math.sin(th), c = Math.cos(th), n2s = cm(n2, n2), q = csqrt(C(n2s.re - s * s, n2s.im)), a = C(n1 * c, 0);
+      const rs = cdiv(ca(a, cs(q, -1)), ca(a, q)), u = cs(q, n1), v = cs(n2s, c), rp = cdiv(ca(v, cs(u, -1)), ca(v, u));
+      const z = cdiv(rp, rs);
+      let ph = Math.atan2(z.im, z.re) / D; if (ph <= -179.95) ph = 180; // r_p and r_s both real and opposite: call it +180°
+      return { Rs: abs2(rs), Rp: abs2(rp), ph, tir: n2.im === 0 && s > n2.re, q };
+    }
+    return () => {
+      const { g, w, h } = cfit(d.cv), [n1, n2, a1, a2] = MED[m], small = w < 520;
+      const xs = [], rs = [], rp = [], ph = [];
+      for (let i = 0; i <= 360; i++) { const t = i / 4; const r = fres(n1, n2, Math.min(t, 89.99) * D); xs.push(t); rs.push(r.Rs); rp.push(r.Rp); ph.push(Math.abs(r.ph)); }
+      // the interface, on the left (or on top when narrow)
+      const pw = small ? w : w * 0.34, ph0 = small ? h * 0.36 : h, cx = pw / 2, cy = ph0 / 2 + (small ? 4 : 10), L = Math.min(pw, ph0) * 0.42;
+      g.fillStyle = m === 'ga' ? 'rgba(91,156,245,.10)' : 'rgba(0,0,0,0)'; g.fillRect(0, 0, pw, cy);
+      g.fillStyle = m === 'al' ? 'rgba(190,200,214,.20)' : m === 'ag' ? 'rgba(91,156,245,.10)' : 'rgba(0,0,0,0)'; g.fillRect(0, cy, pw, ph0 - cy);
+      g.strokeStyle = AXIS; g.lineWidth = 1; g.beginPath(); g.moveTo(8, cy); g.lineTo(pw - 8, cy); g.stroke();
+      g.setLineDash([3, 4]); g.beginPath(); g.moveTo(cx, cy - L); g.lineTo(cx, cy + L); g.stroke(); g.setLineDash([]);
+      g.font = '12' + FONT; g.fillStyle = MUTE; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+      g.fillText(a1 + (m === 'ga' ? '  n = 1.517' : '  n = 1'), 10, 18); g.fillText(a2 + (m === 'ag' ? '  n = 1.517' : m === 'al' ? '  0.96 + 6.69i' : '  n = 1'), 10, ph0 - 10);
+      const th = ang * D, r = fres(n1, n2, th), Ravg = (r.Rs + r.Rp) / 2;
+      const ray = (x1, y1, x2, y2, alpha, col) => { if (alpha < 0.01) return; g.strokeStyle = col; g.globalAlpha = Math.max(0.12, alpha); g.lineWidth = 1 + 4 * alpha; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+        const an = Math.atan2(y2 - y1, x2 - x1), mx = (x1 + x2) / 2, my = (y1 + y2) / 2; g.fillStyle = col; g.beginPath(); g.moveTo(mx + 7 * Math.cos(an), my + 7 * Math.sin(an)); g.lineTo(mx + 7 * Math.cos(an + 2.5), my + 7 * Math.sin(an + 2.5)); g.lineTo(mx + 7 * Math.cos(an - 2.5), my + 7 * Math.sin(an - 2.5)); g.fill(); g.globalAlpha = 1; };
+      ray(cx - L * Math.sin(th), cy - L * Math.cos(th), cx, cy, 1, INK);
+      ray(cx, cy, cx + L * Math.sin(th), cy - L * Math.cos(th), Ravg, '#f2cd43');
+      if (!r.tir && m !== 'al') { const st_ = n1 * Math.sin(th) / n2.re, tt = Math.asin(Math.min(1, st_)); ray(cx, cy, cx + L * Math.sin(tt), cy + L * Math.cos(tt), 1 - Ravg, '#22ad9c'); }
+      if (r.tir) { g.fillStyle = '#bfd247'; g.font = '12' + FONT; g.textAlign = 'center'; g.fillText('evanescent only', cx + L * 0.55, cy + 18); }
+      g.strokeStyle = 'rgba(230,236,243,.35)'; g.beginPath(); g.arc(cx, cy, 26, -Math.PI / 2 - th, -Math.PI / 2); g.stroke();
+      g.fillStyle = INK2; g.font = '12' + MONO; g.textAlign = 'center'; g.fillText(ang.toFixed(1) + '°', cx - 34 * Math.sin(th / 2) - 6, cy - 34 * Math.cos(th / 2) - 4);
+      // the chart
+      const gx = small ? 52 : pw + 46, gy = small ? ph0 + 34 : 44, gw = w - gx - (small ? 44 : 52), gh = (small ? h - ph0 : h) - (small ? 34 : 44) - 52;
+      const { X, Y } = frame(g, gx, gy, gw, gh, [0, 90], [0, 1], { xt: [0, 15, 30, 45, 60, 75, 90], yt: [0, 0.25, 0.5, 0.75, 1], xl: 'Angle of incidence (°)', yl: 'Reflectance' });
+      // right axis for the phase
+      g.font = '11' + MONO; g.fillStyle = 'rgba(191,210,71,.8)'; g.textAlign = 'left'; g.textBaseline = 'middle';
+      for (const t of [0, 45, 90, 135, 180]) g.fillText(t + '°', gx + gw + 6, Y(t / 180));
+      const cr = m === 'ga' ? Math.asin(1 / n1) / D : null, br = m === 'al' ? null : Math.atan(n2.re / n1) / D;
+      if (cr) { g.fillStyle = 'rgba(191,210,71,.07)'; g.fillRect(X(cr), gy, X(90) - X(cr), gh); }
+      const mark = (v, t) => { g.strokeStyle = 'rgba(230,236,243,.3)'; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(X(v), gy); g.lineTo(X(v), gy + gh); g.stroke(); g.setLineDash([]); g.fillStyle = MUTE; g.font = '11' + FONT; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillText(t, X(v), gy - 6); };
+      if (br) mark(br, 'Brewster'); if (cr) mark(cr, 'critical');
+      curve(g, xs, ph.map((v) => v / 180), X, Y, CPH, 1.6, [5, 4]);
+      curve(g, xs, rs, X, Y, CS, 2.4); curve(g, xs, rp, X, Y, CP, 2.4);
+      g.strokeStyle = 'rgba(230,236,243,.55)'; g.beginPath(); g.moveTo(X(ang), gy); g.lineTo(X(ang), gy + gh); g.stroke();
+      for (const [v, c] of [[r.Rs, CS], [r.Rp, CP], [Math.abs(r.ph) / 180, CPH]]) { g.fillStyle = c; g.beginPath(); g.arc(X(ang), Y(v), 4.2, 0, 7); g.fill(); }
+      legend(g, gx, small ? ph0 + 14 : 18, [[CS, 'Rs'], [CP, 'Rp'], [CPH, '|phase p − s|', [5, 4]]]);
+      $('#fr-rs').textContent = (100 * r.Rs).toFixed(2) + ' %'; $('#fr-rp').textContent = (100 * r.Rp).toFixed(2) + ' %';
+      $('#fr-ph').textContent = (r.ph > 0 ? '+' : '') + r.ph.toFixed(1) + '°';
+      let lm;
+      if (m === 'al') { let best = 0, bv = 9; for (let t = 40; t < 89.9; t += 0.05) { const v = Math.abs(Math.abs(fres(n1, n2, t * D).ph) - 90); if (v < bv) { bv = v; best = t; } } lm = 'principal ' + best.toFixed(1) + '°'; }
+      else if (m === 'ga') lm = r.tir ? (Math.abs(ang - 54.6) < 0.3 ? 'rhomb angle: 45°' : 'TIR past ' + cr.toFixed(1) + '°') : 'Brewster ' + br.toFixed(1) + '°';
+      else lm = 'Brewster ' + br.toFixed(1) + '°';
+      $('#fr-lm').textContent = lm;
+    };
+  });
+
+  // 2. thin-film AR coating (characteristic matrices, s and p) ───────────
+  demo('tf', (d) => {
+    let des = +segBind('tf-d', (v) => { des = +v; redraw(d); }), l0 = sliderBind('tf-w', (v) => v + ' nm', (v) => { l0 = v; redraw(d); }), aoi = sliderBind('tf-a', (v) => v.toFixed(1) + '°', (v) => { aoi = v; redraw(d); });
+    const bk7 = (l) => { const x = (l / 1000) ** 2; return Math.sqrt(1 + 1.03961212 * x / (x - 0.00600069867) + 0.231792344 * x / (x - 0.0200179144) + 1.01046945 * x / (x - 103.560653)); };
+    const stack = () => des === 0 ? [] : des === 1 ? [[1.38, l0 / (4 * 1.38)]] : [[1.38, l0 / (4 * 1.38)], [2.10, l0 / (2 * 2.10)], [1.65, l0 / (4 * 1.65)]];
+    function R(layers, lam, s0, pol) { // films from the air side; thickness in nm
+      const eta = (n) => { const c = Math.sqrt(1 - (s0 / n) ** 2); return pol ? n / c : n * c; };
+      let m11 = 1, m12 = 0, m21 = 0, m22 = 1; // M = [[m11, i m12], [i m21, m22]]
+      for (const [n, t] of layers) {
+        const c = Math.sqrt(1 - (s0 / n) ** 2), dl = 2 * Math.PI * n * t * c / lam, e = eta(n), a = Math.cos(dl), b = Math.sin(dl) / e, k = e * Math.sin(dl);
+        const n11 = m11 * a - m12 * k, n12 = m11 * b + m12 * a, n21 = m21 * a + m22 * k, n22 = -m21 * b + m22 * a; m11 = n11; m12 = n12; m21 = n21; m22 = n22;
+      }
+      const es = eta(bk7(lam)), e0 = eta(1), B = C(m11, m12 * es), Cc = C(m22 * es, m21);
+      return abs2(cdiv(C(e0 * B.re - Cc.re, e0 * B.im - Cc.im), C(e0 * B.re + Cc.re, e0 * B.im + Cc.im)));
+    }
+    return () => {
+      const { g, w, h } = cfit(d.cv), L = stack(), s0 = Math.sin(aoi * D), xs = [], Rs = [], Rp = [], Ra = [];
+      for (let l = 380; l <= 780; l += 2) { const a = R(L, l, s0, 0), b = R(L, l, s0, 1); xs.push(l); Rs.push(100 * a); Rp.push(100 * b); Ra.push(50 * (a + b)); }
+      const top = Math.max(2, ...Ra.filter((_, i) => xs[i] >= 420 && xs[i] <= 700)) * 1.15, ymax = top <= 2 ? 2 : top <= 5 ? 5 : top <= 8 ? 8 : 12;
+      const gx = 54, gy = 40, gw = w - gx - 22, gh = h - gy - 92;
+      const yt = []; for (let v = 0; v <= ymax + 1e-9; v += ymax <= 2 ? 0.5 : ymax <= 5 ? 1 : 2) yt.push(v);
+      const { X, Y } = frame(g, gx, gy, gw, gh, [380, 780], [0, ymax], { xt: [400, 450, 500, 550, 600, 650, 700, 750], yt, yf: (v) => v + '%', yl: 'Reflectance' });
+      for (let l = 380; l < 780; l += 2) { g.fillStyle = rgbCss(spectral(l), 0.85); g.fillRect(X(l), gy + gh + 22, X(l + 2) - X(l) + 0.5, 8); }
+      g.fillStyle = INK2; g.font = '12' + FONT; g.textAlign = 'center'; g.fillText('Wavelength (nm)', gx + gw / 2, gy + gh + 48);
+      g.fillStyle = 'rgba(230,236,243,.05)'; g.fillRect(X(430), gy, X(670) - X(430), gh);
+      g.strokeStyle = 'rgba(230,236,243,.3)'; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(X(l0), gy); g.lineTo(X(l0), gy + gh); g.stroke(); g.setLineDash([]);
+      g.fillStyle = MUTE; g.font = '11' + FONT; g.fillText('λ₀', X(l0), gy - 6);
+      const clip = (v) => Math.min(v, ymax * 1.02);
+      if (aoi > 0.5) { curve(g, xs, Rs.map(clip), X, Y, CS, 1.6, [5, 3]); curve(g, xs, Rp.map(clip), X, Y, CP, 1.6, [5, 3]); }
+      curve(g, xs, Ra.map(clip), X, Y, CAVG, 2.6);
+      legend(g, gx, 18, aoi > 0.5 ? [[CAVG, 'unpolarized'], [CS, 's', [5, 3]], [CP, 'p', [5, 3]]] : [[CAVG, 'reflectance, normal incidence']]);
+      // the stack, drawn to scale in the corner
+      const sx = gx + gw - 118, sy = gy + 10, tot = L.reduce((a, l) => a + l[1], 0) || 1, sc = 64 / Math.max(tot, 200);
+      g.fillStyle = 'rgba(91,156,245,.18)'; g.fillRect(sx, sy + 8 + tot * sc, 110, 16); g.fillStyle = MUTE; g.font = '11' + FONT; g.textAlign = 'left'; g.fillText('N-BK7', sx + 6, sy + 20 + tot * sc);
+      let yy = sy + 8 + tot * sc;
+      for (let i = L.length - 1; i >= 0; i--) { const [n, t] = L[i], hh = t * sc; yy -= hh; g.fillStyle = n > 2 ? 'rgba(242,205,67,.55)' : n > 1.5 ? 'rgba(231,132,58,.5)' : 'rgba(34,173,156,.55)'; g.fillRect(sx, yy, 110, hh); g.fillStyle = '#0a0f16'; g.font = '10' + MONO; if (hh > 9) g.fillText((n > 2 ? 'H ' : n > 1.5 ? 'M ' : 'L ') + n.toFixed(2) + ' · ' + t.toFixed(0) + ' nm', sx + 4, yy + hh / 2 + 3); }
+      if (!L.length) { g.fillStyle = MUTE; g.fillText('bare glass', sx + 6, sy + 2); }
+      // numbers
+      let sa = 0, na = 0, rv = 0, wv = 0, mn = 1e9, ml = 0, X_ = 0, Y_ = 0, Z_ = 0;
+      xs.forEach((l, i) => { const r = Ra[i] / 100; if (l >= 430 && l <= 670) { sa += r; na++; if (r < mn) { mn = r; ml = l; } } const c = cmf(l); rv += r * c[1]; wv += c[1]; X_ += r * c[0]; Y_ += r * c[1]; Z_ += r * c[2]; });
+      $('#tf-av').textContent = (100 * sa / na).toFixed(2) + ' %'; $('#tf-rv').textContent = (100 * rv / wv).toFixed(2) + ' %'; $('#tf-mn').textContent = (100 * mn).toFixed(2) + ' % at ' + ml + ' nm';
+      const wl = lin([xs.reduce((a, l) => a + cmf(l)[0], 0), wv, xs.reduce((a, l) => a + cmf(l)[2], 0)]), v = lin([X_, Y_, Z_]).map((x, i) => Math.max(0, x / wl[i])), mx = Math.max(...v) || 1;
+      const hue = $('#tf-hue'); hue.innerHTML = '<i style="display:inline-block;width:42px;height:14px;border-radius:4px;vertical-align:-2px;border:1px solid rgba(255,255,255,.15);background:' + rgbCss(v, 0.9 / mx) + '"></i>';
+    };
+  });
+
+  // 3. singlet: exact meridional rays through two spherical surfaces ───────────
+  demo('sg', (d) => {
+    const n = 1.5168, T = 5, lam = 587.6e-6;
+    const FORMS = { cf: [51.68, Infinity], ff: [Infinity, -51.68], bf: [59.41, -397.1], bc: [103.36, -103.36] };
+    let form = segBind('sg-f', (v) => { form = v; redraw(d); }), hb = sliderBind('sg-h', (v) => v.toFixed(1) + ' mm', (v) => { hb = v; redraw(d); });
+    function refract(dz, dy, nz, ny, n1, n2) { // unit direction, unit normal (any orientation)
+      let c = -(dz * nz + dy * ny); if (c < 0) { nz = -nz; ny = -ny; c = -c; }
+      const e = n1 / n2, k = 1 - e * e * (1 - c * c); if (k < 0) return null;
+      const f = e * c - Math.sqrt(k); return [e * dz + f * nz, e * dy + f * ny];
+    }
+    function hit(z, y, dz, dy, zv, R) { // intersection with a sphere of vertex zv and radius R (or a plane)
+      if (!Number.isFinite(R)) { const s = (zv - z) / dz; return [zv, y + s * dy, 1, 0]; }
+      const cz = zv + R, oz = z - cz, b = oz * dz + y * dy, cc = oz * oz + y * y - R * R, disc = b * b - cc; if (disc < 0) return null;
+      const s1 = -b - Math.sqrt(disc), s2 = -b + Math.sqrt(disc), pz1 = z + s1 * dz, pz2 = z + s2 * dz, s = Math.abs(pz1 - zv) < Math.abs(pz2 - zv) ? s1 : s2;
+      const pz = z + s * dz, py = y + s * dy; return [pz, py, (pz - cz) / R, py / R];
+    }
+    function trace(y0) { // returns the segments and the exit ray
+      const [R1, R2] = FORMS[form], pts = [[-30, y0]];
+      const a = hit(-30, y0, 1, 0, 0, R1); if (!a) return null; pts.push([a[0], a[1]]);
+      const t1 = refract(1, 0, a[2], a[3], 1, n); if (!t1) return null;
+      const b = hit(a[0], a[1], t1[0], t1[1], T, R2); if (!b) return null; pts.push([b[0], b[1]]);
+      const t2 = refract(t1[0], t1[1], b[2], b[3], n, 1); if (!t2) return null;
+      return { pts, z: b[0], y: b[1], dz: t2[0], dy: t2[1] };
+    }
+    const yAt = (r, z) => r.y + (z - r.z) * r.dy / r.dz;
+    return () => {
+      const { g, w, h } = cfit(d.cv), [R1, R2] = FORMS[form];
+      const p = trace(1e-3), zpar = p.z - p.y * p.dz / p.dy; // paraxial focus
+      const N = 41, rays = [];
+      for (let i = 0; i < N; i++) { const y0 = -hb + 2 * hb * i / (N - 1); const r = trace(y0 === 0 ? 1e-9 : y0); if (r) rays.push([y0, r]); }
+      const marg = rays[rays.length - 1][1], zmar = marg.z - marg.y * marg.dz / marg.dy;
+      // best focus: smallest area-weighted RMS over the fan, by a scan and a golden-section refinement
+      const rms = (z) => { let s = 0, ww = 0; for (const [y0, r] of rays) { const wt = Math.abs(y0) + 1e-6, y = yAt(r, z); s += wt * y * y; ww += wt; } return Math.sqrt(s / ww); };
+      let lo = Math.min(zmar, zpar) - 2, hi = Math.max(zmar, zpar) + 1;
+      for (let k = 0; k < 60; k++) { const m1 = lo + (hi - lo) * 0.382, m2 = lo + (hi - lo) * 0.618; if (rms(m1) < rms(m2)) hi = m2; else lo = m1; }
+      const zb = (lo + hi) / 2, rb = rms(zb);
+      // layout: the lens and rays across the top, the caustic magnified below
+      const zA = -22, zB = zpar + 16, mainH = h * 0.56, sc = Math.min((w - 36) / (zB - zA), (mainH - 30) / 44), ox = 18 - zA * sc, oy = 18 + mainH / 2;
+      const P = (z, y) => [ox + z * sc, oy - y * sc];
+      g.strokeStyle = 'rgba(230,236,243,.18)'; g.setLineDash([3, 4]); g.beginPath(); g.moveTo(...P(zA, 0)); g.lineTo(...P(zB, 0)); g.stroke(); g.setLineDash([]);
+      // the lens outline
+      const sag = (R, y) => Number.isFinite(R) ? R - Math.sign(R) * Math.sqrt(R * R - y * y) : 0, ap = 21;
+      g.beginPath();
+      for (let i = 0; i <= 40; i++) { const y = -ap + 2 * ap * i / 40; const q = P(sag(R1, y), y); i ? g.lineTo(...q) : g.moveTo(...q); }
+      for (let i = 40; i >= 0; i--) { const y = -ap + 2 * ap * i / 40; g.lineTo(...P(T + sag(R2, y), y)); }
+      g.closePath(); g.fillStyle = 'rgba(91,156,245,.16)'; g.fill(); g.strokeStyle = 'rgba(138,184,255,.7)'; g.lineWidth = 1.3; g.stroke();
+      const col = (y0) => { const t = (y0 / hb + 1) / 2; return iriStops[2 + Math.min(7, Math.floor(t * 7.999))]; };
+      g.lineWidth = 1.1;
+      for (const [y0, r] of rays) { if (rays.length > 25 && Math.round((y0 + hb) / (2 * hb) * (N - 1)) % 2) continue; g.strokeStyle = col(y0); g.globalAlpha = 0.85; g.beginPath(); g.moveTo(...P(...r.pts[0])); for (const q of r.pts.slice(1)) g.lineTo(...P(...q)); g.lineTo(...P(zB, yAt(r, zB))); g.stroke(); }
+      g.globalAlpha = 1;
+      const tick_ = (z, t, c) => { const q = P(z, 0); g.strokeStyle = c; g.lineWidth = 1.5; g.beginPath(); g.moveTo(q[0], q[1] - 7); g.lineTo(q[0], q[1] + 7); g.stroke(); g.fillStyle = c; g.font = '11' + FONT; g.textAlign = 'center'; g.fillText(t, q[0], q[1] - 11); };
+      // the magnified view of the focus
+      const iz0 = Math.min(zmar, zb) - 0.6 * (zpar - zmar + 0.2), iz1 = zpar + 0.35 * (zpar - zmar + 0.2), iy = Math.max(rb * 4, 0.02);
+      const bx = 18, by = mainH + 26, bw = w - 36, bh = h - by - 26;
+      const Q = (z, y) => [bx + (z - iz0) / (iz1 - iz0) * bw, by + bh / 2 - y / iy * bh / 2];
+      g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(bx, by, bw, bh); g.strokeStyle = 'rgba(230,236,243,.12)'; g.strokeRect(bx, by, bw, bh);
+      g.save(); g.beginPath(); g.rect(bx, by, bw, bh); g.clip();
+      for (const [y0, r] of rays) { g.strokeStyle = col(y0); g.globalAlpha = 0.75; g.lineWidth = 1; g.beginPath(); g.moveTo(...Q(iz0, yAt(r, iz0))); g.lineTo(...Q(iz1, yAt(r, iz1))); g.stroke(); }
+      g.globalAlpha = 1;
+      const vm = (z, t, c, row) => { const a = Q(z, iy), b = Q(z, -iy); g.strokeStyle = c; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); g.setLineDash([]);
+        g.font = '11' + FONT; const tw = g.measureText(t).width, tx = Math.max(bx + 4 + tw / 2, Math.min(bx + bw - 4 - tw / 2, a[0])); g.fillStyle = 'rgba(10,15,22,.75)'; g.fillRect(tx - tw / 2 - 3, by + 4 + row * 15, tw + 6, 14); g.fillStyle = c; g.textAlign = 'center'; g.fillText(t, tx, by + 15 + row * 15); };
+      vm(zpar, 'paraxial focus', '#e6ecf3', 0); vm(zb, 'best focus', '#bfd247', 1); vm(zmar, 'marginal focus', '#e7843a', 2);
+      g.restore();
+      g.fillStyle = MUTE; g.font = '11' + FONT; g.textAlign = 'left';
+      g.fillText('near focus, magnified: ' + ((iz1 - iz0)).toFixed(1) + ' mm along, ±' + (iy * 1000).toFixed(0) + ' µm across', bx, by + bh + 16);
+      tick_(zpar, 'F′', '#e6ecf3');
+      const c1 = 1 / R1, c2 = 1 / R2, efl = 1 / ((n - 1) * (c1 - c2 + (n - 1) * T * c1 * c2 / n)); // thick-lens focal length (1/∞ = 0)
+      $('#sg-fn').textContent = 'f/' + (efl / (2 * hb)).toFixed(1);
+      $('#sg-lsa').textContent = (zpar - zmar).toFixed(2) + ' mm';
+      $('#sg-rms').textContent = (rb * 1000).toFixed(rb < 0.01 ? 2 : 1) + ' µm';
+      $('#sg-airy').textContent = (1.22 * lam * efl / (2 * hb) * 1000).toFixed(1) + ' µm';
+    };
+  });
+
+  // 4. conoscopic figure: a c-cut uniaxial plate between polarizers ───────────
+  demo('cs', (d) => {
+    const MAT = { q: { no: 1.5443, ne: 1.5534, r: [0.5, 25, 0.1, 6], u: 'mm' }, c: { no: 1.6584, ne: 1.4864, r: [0.005, 0.2, 0.001, 0.04], u: 'mm' } };
+    const din = $('#cs-d');
+    let mat = segBind('cs-m', (v) => { mat = v; const M = MAT[v]; din.min = M.r[0]; din.max = M.r[1]; din.step = M.r[2]; din.value = M.r[3]; thick = M.r[3]; $('#cs-do').textContent = fmtT(thick); redraw(d); });
+    const fmtT = (v) => v < 0.1 ? (v * 1000).toFixed(0) + ' µm' : v.toFixed(v < 1 ? 2 : 1) + ' mm';
+    let thick = sliderBind('cs-d', fmtT, (v) => { thick = v; redraw(d); });
+    let pz = segBind('cs-p', (v) => { pz = v; redraw(d); }), light = segBind('cs-l', (v) => { light = v; redraw(d); }), na = sliderBind('cs-n', (v) => v.toFixed(2), (v) => { na = v; redraw(d); });
+    const off = document.createElement('canvas'), N = 240; off.width = off.height = N; const og = off.getContext('2d'), img = og.createImageData(N, N);
+    const G = spectral(546);
+    return () => {
+      const { g, w, h } = cfit(d.cv), { no, ne } = MAT[mat], dnm = thick * 1e6, px = img.data;
+      const gam = (s) => dnm * ((no / ne) * Math.sqrt(ne * ne - s * s) - Math.sqrt(no * no - s * s)); // path difference e − o, nm
+      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+        const x = (i + 0.5) / N * 2 - 1, y = (j + 0.5) / N * 2 - 1, r = Math.hypot(x, y), k = 4 * (j * N + i);
+        if (r > 1) { px[k + 3] = 0; continue; }
+        const G_ = gam(na * r), phi = Math.atan2(y, x), s2 = Math.sin(2 * phi) ** 2; // polarizer along x
+        let R = 0, Gr = 0, B = 0;
+        const T = (l) => { const sd = Math.sin(Math.PI * G_ / l) ** 2; return pz === 'x' ? s2 * sd : pz === 'par' ? 1 - s2 * sd : sd; };
+        if (light === 'w') { for (let q = 0; q < WL.length; q++) { const t = T(WL[q]), c = WRGB[q]; R += t * c[0]; Gr += t * c[1]; B += t * c[2]; } }
+        else { const t = T(546); R = t * G[0]; Gr = t * G[1]; B = t * G[2]; }
+        px[k] = enc(R); px[k + 1] = enc(Gr); px[k + 2] = enc(B); px[k + 3] = 255;
+      }
+      og.putImageData(img, 0, 0);
+      const D_ = Math.min(w, h) - 56, x0 = (w - D_) / 2, y0 = (h - D_) / 2 + 4;
+      g.imageSmoothingEnabled = true; g.drawImage(off, x0, y0, D_, D_);
+      g.strokeStyle = 'rgba(230,236,243,.25)'; g.lineWidth = 1; g.beginPath(); g.arc(x0 + D_ / 2, y0 + D_ / 2, D_ / 2, 0, 7); g.stroke();
+      // polarizer and analyzer directions
+      const arrow = (cx, cy, ang, t, c) => { g.strokeStyle = c; g.fillStyle = c; g.lineWidth = 1.6; const dx = Math.cos(ang) * 14, dy = -Math.sin(ang) * 14; g.beginPath(); g.moveTo(cx - dx, cy - dy); g.lineTo(cx + dx, cy + dy); g.stroke(); g.font = '11' + FONT; g.textAlign = 'left'; g.fillText(t, cx + 22, cy + 4); };
+      if (pz === 'c') { g.fillStyle = MUTE; g.font = '11' + FONT; g.textAlign = 'left'; g.fillText('circular polarizer and analyzer: no brushes', 14, 20); }
+      else { arrow(26, 22, 0, 'polarizer', INK2); arrow(26, 44, pz === 'x' ? Math.PI / 2 : 0, 'analyzer', INK2); }
+      g.fillStyle = MUTE; g.font = '11' + FONT; g.textAlign = 'right'; g.fillText('optic axis ⊙ out of the page', w - 14, h - 12);
+      g.textAlign = 'left'; g.fillText('NA ' + na.toFixed(2) + ' at the rim', 14, h - 12);
+      const dn = ne - no, rim = gam(na) / 550;
+      $('#cs-dn').textContent = (dn > 0 ? '+' : '') + dn.toFixed(4); $('#cs-rim').textContent = Math.abs(rim).toFixed(2) + ' waves at 550 nm';
+    };
+  });
+
+  // 5. photoelasticity: a disk in diametral compression (Frocht's closed form) ───────────
+  demo('pe', (d) => {
+    const R = 0.025, Cso = 7.8e-11; // disk radius (m); stress-optic coefficient of polycarbonate (1/Pa): fringe value ≈ 7 kN/m at 546 nm
+    let P = sliderBind('pe-p', (v) => v.toFixed(0) + ' N', (v) => { P = v; redraw(d); }), alpha = sliderBind('pe-a', (v) => v.toFixed(1) + '°', (v) => { alpha = v; redraw(d); });
+    let pol = segBind('pe-c', (v) => { pol = v; $('#pe-al').hidden = v !== 'p'; $('#pe-as').hidden = v !== 'p'; redraw(d); }), light = segBind('pe-l', (v) => { light = v; redraw(d); });
+    const off = document.createElement('canvas'), N = 260; off.width = off.height = N; const og = off.getContext('2d'), img = og.createImageData(N, N);
+    const Na = spectral(589);
+    function stress(x, y) { // bracketed terms of σx, σy, τxy per unit 2P/(π t); load along y at (0, ±R)
+      const a = R - y, b = R + y, r1 = x * x + a * a, r2 = x * x + b * b, r14 = r1 * r1, r24 = r2 * r2;
+      return [-(a * x * x / r14 + b * x * x / r24 - 1 / (2 * R)), -(a * a * a / r14 + b * b * b / r24 - 1 / (2 * R)), a * a * x / r14 - b * b * x / r24];
+    }
+    return () => {
+      const { g, w, h } = cfit(d.cv), px = img.data, K = 2 * P / Math.PI * Cso * 1e9, al = alpha * D; // Γ (nm) = C (2P/π) × bracket
+      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+        const x = ((i + 0.5) / N * 2 - 1) * R, y = (1 - (j + 0.5) / N * 2) * R, k = 4 * (j * N + i);
+        if (x * x + y * y > R * R) { px[k + 3] = 0; continue; }
+        const [sx, sy, txy] = stress(x, y), G_ = K * Math.hypot(sx - sy, 2 * txy), phi = 0.5 * Math.atan2(2 * txy, sx - sy);
+        const iso = pol === 'p' ? Math.sin(2 * (phi - al)) ** 2 : 1;
+        let r = 0, gg = 0, b = 0;
+        if (light === 'w') { for (let q = 0; q < WL.length; q++) { const t = iso * Math.sin(Math.PI * G_ / WL[q]) ** 2, c = WRGB[q]; r += t * c[0]; gg += t * c[1]; b += t * c[2]; } }
+        else { const t = iso * Math.sin(Math.PI * G_ / 589) ** 2; r = t * Na[0]; gg = t * Na[1]; b = t * Na[2]; }
+        px[k] = enc(r); px[k + 1] = enc(gg); px[k + 2] = enc(b); px[k + 3] = 255;
+      }
+      og.putImageData(img, 0, 0);
+      const D_ = Math.min(w, h) - 80, x0 = (w - D_) / 2, y0 = (h - D_) / 2;
+      g.imageSmoothingEnabled = true; g.drawImage(off, x0, y0, D_, D_);
+      g.strokeStyle = 'rgba(230,236,243,.35)'; g.lineWidth = 1.2; g.beginPath(); g.arc(x0 + D_ / 2, y0 + D_ / 2, D_ / 2, 0, 7); g.stroke();
+      // the jaws and the load
+      const cx = x0 + D_ / 2;
+      g.fillStyle = 'rgba(160,175,195,.35)'; g.fillRect(cx - 46, y0 - 16, 92, 14); g.fillRect(cx - 46, y0 + D_ + 2, 92, 14);
+      g.strokeStyle = INK2; g.fillStyle = INK2; g.lineWidth = 1.6;
+      const arr = (yA, yB) => { g.beginPath(); g.moveTo(cx, yA); g.lineTo(cx, yB); g.stroke(); g.beginPath(); g.moveTo(cx, yB); g.lineTo(cx - 5, yB - Math.sign(yB - yA) * 8); g.lineTo(cx + 5, yB - Math.sign(yB - yA) * 8); g.fill(); };
+      if (y0 > 34) { arr(y0 - 38, y0 - 18); arr(y0 + D_ + 38, y0 + D_ + 18); }
+      g.font = '12' + FONT; g.textAlign = 'left'; g.fillText('P = ' + P.toFixed(0) + ' N', cx + 12, Math.max(14, y0 - 22));
+      g.fillStyle = MUTE; g.font = '11' + FONT; g.fillText('Ø 50 mm polycarbonate', 14, h - 12);
+      g.textAlign = 'right'; g.fillText(pol === 'p' ? 'plane polariscope, crossed' : 'circular polariscope, dark field', w - 14, h - 12);
+      const c0 = stress(0, 0), G0 = K * Math.hypot(c0[0] - c0[1], 2 * c0[2]);
+      $('#pe-n0').textContent = (G0 / 550).toFixed(2) + ' at 550 nm';
+      $('#pe-ds').textContent = (8 * P / (Math.PI * 0.05 * 0.006) / 1e6).toFixed(2) + ' MPa (6 mm thick)';
+    };
+  });
+
+  // the carousel: native scroll-snap does the swiping; arrows, dots, keys and mouse drag drive it too
+  const track = $('#track'), slides = [...track.querySelectorAll('.slide')], dots = [...document.querySelectorAll('.dots button')];
+  let cur = 0;
+  const goTo = (i) => { i = Math.max(0, Math.min(slides.length - 1, i)); const s = slides[i]; track.scrollTo({ left: s.offsetLeft - (track.clientWidth - s.clientWidth) / 2, behavior: reduce ? 'auto' : 'smooth' }); };
+  function setCur(i) {
+    cur = i; slides.forEach((s, k) => { s.classList.toggle('on', k === i); s.setAttribute('aria-hidden', k === i ? 'false' : 'true'); s.inert = k !== i; });
+    dots.forEach((b, k) => b.setAttribute('aria-current', k === i ? 'true' : 'false'));
+    $('#dprev').disabled = i === 0; $('#dnext').disabled = i === slides.length - 1;
+  }
+  const nearest = () => { const c = track.scrollLeft + track.clientWidth / 2; let best = 0, bd = 1e9; slides.forEach((s, k) => { const dd = Math.abs(s.offsetLeft + s.clientWidth / 2 - c); if (dd < bd) { bd = dd; best = k; } }); return best; };
+  track.addEventListener('scroll', () => { const i = nearest(); if (i !== cur) setCur(i); }, { passive: true });
+  $('#dprev').addEventListener('click', () => goTo(cur - 1)); $('#dnext').addEventListener('click', () => goTo(cur + 1));
+  dots.forEach((b) => b.addEventListener('click', () => goTo(+b.dataset.i)));
+  track.addEventListener('keydown', (e) => { if (e.target !== track) return; if (e.key === 'ArrowRight') { e.preventDefault(); goTo(cur + 1); } if (e.key === 'ArrowLeft') { e.preventDefault(); goTo(cur - 1); } });
+  track.addEventListener('click', (e) => { // neighbours are inert, so a click on one lands on the track: bring that one in
+    if (e.target !== track) return;
+    const k = slides.findIndex((s) => { const r = s.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right; });
+    if (k >= 0 && k !== cur) goTo(k);
+  });
+  { // drag with a mouse (touch and trackpads scroll natively)
+    let x0 = 0, s0 = 0, drag = false, moved = false;
+    track.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse' || e.button !== 0 || e.target.closest('input,button,select,a,.ctl')) return; x0 = e.clientX; s0 = track.scrollLeft; drag = true; moved = false; });
+    addEventListener('pointermove', (e) => { if (!drag) return; const dx = e.clientX - x0; if (!moved && Math.abs(dx) > 5) { moved = true; track.classList.add('drag'); } if (moved) track.scrollLeft = s0 - dx; });
+    addEventListener('pointerup', (e) => { if (!drag) return; drag = false; if (!moved) return; track.classList.remove('drag'); const dx = e.clientX - x0; const i = nearest(); goTo(Math.abs(dx) > 60 && i === cur ? cur + (dx < 0 ? 1 : -1) : i); track.addEventListener('click', (ev) => ev.stopPropagation(), { capture: true, once: true }); });
+  }
+  setCur(0);
+  // draw each demo when it first comes near the screen, and again on resize
+  const io = new IntersectionObserver((es) => es.forEach((e) => { const dm = demos.find((x) => x.cv === e.target); if (e.isIntersecting && !dm.shown) { dm.shown = true; dm.dirty = false; dm.draw(); } }), { rootMargin: '200px' });
+  demos.forEach((dm) => io.observe(dm.cv));
+  let rz = 0; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { demos.forEach((dm) => { if (dm.shown) dm.draw(); }); if (slides[cur]) goTo(cur); }, 120); });
 
   // ───── playground: the real app, in this page ─────
   const EX = [['', 'Coated doublet (or where you left off)'], ['Cooke triplet, three fields', 'Cooke triplet'], ['Wollaston prism', 'Wollaston prism'], ['Fresnel rhomb: circular from two TIRs', 'Fresnel rhomb'], ['Maltese cross: fast uncoated condenser', 'Maltese cross'],

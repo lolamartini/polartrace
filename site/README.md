@@ -15,6 +15,12 @@ python3 -m http.server -d site/dist 8000
 every push to `main` that touches `site/`, `web/` or `docs/`. `CNAME` tells Pages
 to serve it at polartrace.studio.
 
-The screenshots `img/tolerance.webp` and `img/measured.webp` and the three recordings in
+The screenshots `img/tolerance.webp`, `img/measured.webp`, `img/synth.webp` and `img/grating.webp` and the three recordings in
 `media/` are made by `tools/site_media/capture.mjs` (Playwright, dark theme); see the
 comment at its top to re-run it after the workbench changes.
+
+The hero's polarizer-and-waveplate bench and the five demos in the "Try the physics"
+carousel are drawn by the script at the end of `index.html` from closed forms (Jones
+calculus, Fresnel, thin-film matrices, exact meridional ray tracing, uniaxial plate
+retardance, Frocht's disk stresses), with the engine's conventions; they do not load
+the engine.

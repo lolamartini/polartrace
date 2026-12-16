@@ -2,7 +2,7 @@
 //
 //   python3 site/build.py                        # builds site/dist/app.html
 //   python3 -m http.server -d site/dist 8765 &
-//   node tools/site_media/capture.mjs shots      # site/img/tolerance.webp, measured.webp
+//   node tools/site_media/capture.mjs shots      # site/img/tolerance.webp, measured.webp, synth.webp, grating.webp
 //   node tools/site_media/capture.mjs videos [workbench|solver|measured]   # site/media/*.mp4 and *_poster.jpg
 //
 // Needs Playwright with Chromium, ffmpeg and Python Pillow (for WebP). Dark theme,
@@ -89,8 +89,41 @@ async function shots() {
       webp(join(tmp, 'measured.png'), join(ROOT, 'site/img/measured.webp'));
       await ctx.close();
     }
+    // synth.webp: a 120° elliptical retarder decomposed as QWP-HWP-QWP from H, with the Monte Carlo cloud of its outputs
+    {
+      const { ctx, page } = await open(browser, { scale: 1.5 });
+      await app(page, 'view=synth');
+      await page.locator('#sy-mode').selectOption('decompose');
+      await sleep(800);
+      await page.locator('#sy-probe').fill('H'); await page.locator('#sy-probe').press('Enter');
+      const ta = page.locator('textarea').first(); await ta.fill('QWP HWP QWP'); await ta.dispatchEvent('change');
+      await sleep(2000);
+      await button(page, 'Run').click();
+      await page.waitForFunction(() => /Yield/.test(document.querySelector('#syTol')?.textContent || ''), null, { timeout: 60000 });
+      await sleep(800);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.mouse.move(5, 875);
+      await page.screenshot({ path: join(tmp, 'synth.png') });
+      webp(join(tmp, 'synth.png'), join(ROOT, 'site/img/synth.webp'));
+      await ctx.close();
+    }
+    // grating.webp: RCWA orders of the wire grid against its period, each order switching on at its Rayleigh anomaly
+    {
+      const { ctx, page } = await open(browser, { scale: 1.5 });
+      await app(page, 'example=' + encodeURIComponent('Grating spectrometer (600 lines/mm, RCWA)') + '&tab=grat');
+      await sleep(1000);
+      await page.locator('#gr-scan').selectOption('period');
+      await page.waitForFunction(() => /points in/.test(document.querySelector('#tab-grat')?.textContent || ''), null, { timeout: 60000 });
+      await sleep(4000);
+      await page.evaluate(() => document.querySelector('#toast')?.classList.remove('on'));   // the example's "Loaded" note
+      await page.mouse.move(5, 875);
+      await sleep(500);
+      await page.screenshot({ path: join(tmp, 'grating.png') });
+      webp(join(tmp, 'grating.png'), join(ROOT, 'site/img/grating.webp'));
+      await ctx.close();
+    }
   } finally { rmSync(tmp, { recursive: true, force: true }); await browser.close(); }
-  console.log('wrote site/img/tolerance.webp, site/img/measured.webp');
+  console.log('wrote site/img/tolerance.webp, site/img/measured.webp, site/img/synth.webp, site/img/grating.webp');
 }
 
 const what = process.argv[2];
