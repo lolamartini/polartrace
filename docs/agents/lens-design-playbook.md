@@ -203,7 +203,8 @@ against a budget.
 * In your reply, give the requirement table with values and margins, the
   tolerance p90, every assumption you made, and what you would try next.
 * Mechanical outputs: `run_command` `drawing` (element drawings and
-  dimensions), `cad_export` (STEP/STL; give `save_to`).
+  dimensions), `cad_export` (STEP, STL, 3MF, OBJ; give `save_to`), `export_zmx` (a Zemax
+  .zmx; give `save_to`).
 
 ## Save context
 

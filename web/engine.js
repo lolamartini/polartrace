@@ -4536,13 +4536,14 @@
       warn.push('glass ' + name + ': not in the built-in catalog, modelled from n_d = ' + nd + ' and V_d = ' + vd);
       return { Cauchy: { a: nd - b / (ld * ld), b, c: 0 } };
     }
+    if (nd > 1 && vd === 0) { warn.push('glass ' + name + ': not in the built-in catalog and V_d = 0: a constant index n = ' + nd); return { Constant: { n: nd, k: 0 } }; }
     warn.push('glass ' + name + ': no catalog entry and no n_d/V_d on the GLAS line; using n = 1.5');
     return { Constant: { n: 1.5, k: 0 } };
   }
   function importZmx(req) {
     if (typeof req.text !== 'string') throw new Error("import_zmx needs the file contents in 'text'");
     const warn = [], surfs = [], num = (s) => { const v = Number(String(s).trim()); return s === undefined || String(s).trim() === '' || !Number.isFinite(v) ? NaN : v; };
-    let name = '', unit = 1, enpd = null, wavm = [], wavl = [], pwav = 1, ftyp = 0, nfld = 0, xfln = [], yfln = [];
+    let name = '', unit = 1, enpd = null, wavm = [], wavl = [], pwav = 1, ftyp = 0, nfld = 0, xfln = [], yfln = [], mnum = 1;
     for (const raw of req.text.split(/\r?\n/)) {
       const parts = raw.trim().split(/\s+/).filter((x) => x !== '');
       if (!parts.length) continue;
@@ -4556,7 +4557,8 @@
       else if (key === 'FTYP') { ftyp = Math.trunc(arg(0)); if (rest.length >= 3) nfld = Math.trunc(Math.max(arg(2), 0)); }
       else if (key === 'XFLN') xfln = rest.map(num);
       else if (key === 'YFLN') yfln = rest.map(num);
-      else if (key === 'SURF') surfs.push({ kind: 'STANDARD', curv: 0, disz: 0, coni: 0, parm: [0, 0, 0, 0, 0, 0, 0, 0, 0], diam: null, stop: false, comm: '', glas: null, xdat: [] });
+      else if (key === 'SURF') surfs.push({ kind: 'STANDARD', curv: 0, disz: 0, coni: 0, parm: [0, 0, 0, 0, 0, 0, 0, 0, 0], diam: null, stop: false, comm: '', glas: null, xdat: [], coat: null });
+      else if (key === 'MNUM') { const v = Math.max(arg(0), 1); mnum = Number.isFinite(v) ? Math.trunc(v) : 1; }
       else if (surfs.length) {
         const s = surfs[surfs.length - 1];
         if (key === 'TYPE') s.kind = (rest[0] || '').toUpperCase();
@@ -4569,6 +4571,7 @@
         else if (key === 'STOP') s.stop = true;
         else if (key === 'COMM') s.comm = rest.join(' ');
         else if (key === 'GLAS') s.glas = rest.length ? [rest[0], arg(3), arg(4)] : null;
+        else if (key === 'COAT') s.coat = rest.length ? rest[0] : null;
       }
     }
     if (surfs.length < 2) throw new Error('no surfaces found: is this a Zemax sequential .zmx file (text)?');
@@ -4619,8 +4622,15 @@
       else if (s.glas) { curName = s.glas[0]; gnames.push(curName); medium = zGlass(s.glas[0], s.glas[1], s.glas[2], warn, Array.isArray(req.glasses) ? req.glasses.filter((g) => g && typeof g.name === 'string' && g.material) : []); row.material = medium; }
       else if (!last) { curName = null; gnames.push(null); medium = { Constant: { n: 1, k: 0 } }; row.material = medium; }
       else gnames.push(curName);
+      if (s.coat !== null) {
+        const c = s.coat, given = Array.isArray(req.coatings) ? req.coatings.find((g) => g && typeof g.name === 'string' && g.name.toUpperCase() === c.toUpperCase()) : null;
+        if (given && given.coating && typeof given.coating === 'object' && !Array.isArray(given.coating)) row.coating = given.coating;
+        else if (c.toUpperCase() === 'AR') row.coating = { name: 'AR (λ/4 MgF₂ at 550 nm)', items: [{ Layer: { medium: { Iso: { Catalog: { name: 'MgF2' } } }, thickness: { Qwot: { at_um: 0.55 } }, label: '' } }] };
+        else warn.push('surface ' + (i + 1) + ': coating ' + c + " is not in the request's coatings; left uncoated");
+      }
       rows.push(row);
     });
+    if (mnum > 1) warn.push('the file has ' + mnum + ' configurations; the base configuration was imported (multi-configuration data is not read)');
     let wls = wavm.filter((w) => w[1] > 0 && w[2] !== 0).map((w) => w[1]), primaryW = wavm.find((w) => w[0] === pwav), primary = primaryW ? primaryW[1] : undefined;
     if (!wls.length) { wls = wavl.slice(); primary = wavl[pwav - 1]; }
     if (!wls.length) { wls = [0.5876]; warn.push('no wavelengths found; using 587.6 nm'); }
@@ -4641,6 +4651,116 @@
     if (stop !== null) p.stop = stop;
     buildSystem(p);
     return { prescription: p, glass_names: gnames, source, wl, wavelengths: wls, warnings: warn, units_mm_per: unit };
+  }
+  // ───────── Zemax .zmx export (mirrors zmx.rs run_export) ─────────
+  const zn = (x) => (x === 0 || !Number.isFinite(x) ? '0' : x.toExponential(11).replace('e+', 'e'));
+  function exportZmx(req) {
+    const p = req.prescription; if (!p || !Array.isArray(p.rows)) throw new Error('bad request: missing prescription');
+    buildSystem(p);
+    const wl = typeof req.wl === 'number' ? req.wl : 0.5876;
+    let wls = Array.isArray(req.wavelengths) ? req.wavelengths.filter((w) => typeof w === 'number' && w > 0) : [];
+    if (!wls.length) wls = [wl];
+    let pwav = 0; wls.forEach((w, k) => { if (Math.abs(w - wl) < Math.abs(wls[pwav] - wl)) pwav = k; });
+    const warn = [], ld = 0.5875618, lf = 0.4861327, lc = 0.6562725;
+    const amb = index(p.ambient, ld);
+    if (Math.abs(amb[0] - 1) > 1e-6 || Math.abs(amb[1]) > 1e-9) warn.push('the ambient medium (n = ' + amb[0].toFixed(4) + ') is not air; Zemax takes air around the lens');
+    const src = req.source || {}, point = src.kind === 'point' && Array.isArray(src.points) && src.points.length > 0;
+    const firstSd = p.rows.length && typeof p.rows[0].semi_diameter === 'number' ? p.rows[0].semi_diameter : 5;
+    const radius = typeof src.radius === 'number' && src.radius > 0 ? src.radius : firstSd;
+    let ftyp, fx, fy, objd = null;
+    if (point) {
+      const pts = src.points.filter((q) => Array.isArray(q) && [0, 1, 2].every((k) => typeof q[k] === 'number'));
+      objd = -(pts.length ? pts[0][2] : -100);
+      if (pts.some((q) => Math.abs(q[2] - pts[0][2]) > 1e-9)) warn.push("the source points are not in one plane; the object distance is the first point's");
+      ftyp = 1; fx = pts.map((q) => q[0]); fy = pts.map((q) => q[1]);
+    } else {
+      let f = Array.isArray(src.fields) ? src.fields.filter((q) => Array.isArray(q) && typeof q[0] === 'number' && typeof q[1] === 'number') : [];
+      if (!f.length) f = [[0, 0]];
+      ftyp = 0; fx = f.map((q) => q[0]); fy = f.map((q) => q[1]);
+    }
+    if (fx.length > 12) warn.push(fx.length + ' fields: Zemax files hold 12; the first 12 were written');
+    const nf = Math.min(fx.length, 12), flist = (v) => Array.from({ length: 12 }, (_, i) => zn(i < nf ? v[i] : 0)).join(' ');
+    const name = String(p.name || '').trim() || 'Polartrace design', t = [];
+    t.push('VERS 190000 0 0\nMODE SEQ\n', 'NAME ' + name + '\n', 'UNIT MM X W X CM MR CPMM\n', 'ENPD ' + zn(2 * radius) + '\n', 'FTYP ' + ftyp + ' 0 ' + nf + ' ' + Math.min(wls.length, 24) + ' 0 0 0\n', 'XFLN ' + flist(fx) + '\nYFLN ' + flist(fy) + '\n');
+    wls.slice(0, 24).forEach((w, k) => t.push('WAVM ' + (k + 1) + ' ' + zn(w) + ' 1\n'));
+    t.push('PWAV ' + (pwav + 1) + '\n', 'SURF 0\n  TYPE STANDARD\n  CURV 0\n', objd !== null ? '  DISZ ' + zn(objd) + '\n' : '  DISZ INFINITY\n');
+    let k = 0;
+    const surf = (body) => { k += 1; t.push('SURF ' + k + '\n' + body); };
+    const cb = (dx, dy, tl, order, disz) => { let b = '  TYPE COORDBRK\n  CURV 0\n'; [dx, dy, tl[0], tl[1], tl[2]].forEach((v, i) => { b += '  PARM ' + (i + 1) + ' ' + zn(v) + '\n'; }); if (order) b += '  PARM 6 1\n'; return b + '  DISZ ' + zn(disz) + '\n'; };
+    const KN = { biconic: 'Biconic', mesh: 'Mesh', qcon: 'Qcon', polynomial: 'Polynomial', zernike: 'Zernike', standard: 'Standard' };
+    const names = Array.isArray(req.material_names) ? req.material_names : null, n = p.rows.length;
+    p.rows.forEach((r, i) => {
+      const last = i + 1 === n, rname = r.name || '';
+      if (r.nonsequential) { warn.push('row ' + (i + 1) + ' (' + rname + '): non-sequential rows are not written'); return; }
+      if (r.global) warn.push('row ' + (i + 1) + ' (' + rname + '): its global placement is not written (Zemax places surfaces along the axis)');
+      if (r.crystal || r.grating) warn.push('row ' + (i + 1) + ' (' + rname + '): crystals and gratings are not written; the medium is written as its ordinary index');
+      if (r.aperture && (r.aperture.Rectangular || r.aperture.Elliptical)) warn.push('row ' + (i + 1) + ' (' + rname + '): a rectangular or elliptical aperture is written as a circular semi-diameter');
+      const tl = r.tilt || [0, 0, 0], de = r.decenter || [0, 0], follow = r.follow || 'None';
+      const tilted = tl.some((x) => x !== 0) || de.some((x) => x !== 0), thick = last ? 0 : r.thickness;
+      if (tilted) {
+        surf(cb(de[0], de[1], tl, false, 0));
+        if (follow === 'None') warn.push('row ' + (i + 1) + ' (' + rname + '): tilted on its own; written between a coordinate break and its inverse (order flag 1)');
+      }
+      let b = '';
+      if (p.stop === i) b += '  STOP\n';
+      const curv = typeof r.radius === 'number' && Number.isFinite(r.radius) && r.radius !== 0 ? 1 / r.radius : 0, kn = r.kind || 'standard', asph = r.asphere || [];
+      let kind;
+      if (kn === 'standard') kind = asph.some((a) => a !== 0) ? 'EVENASPH' : 'STANDARD';
+      else if (kn === 'zernike') kind = r.zernike_set === 'standard' ? 'SZERNSAG' : 'FZERNSAG';
+      else if (kn === 'polynomial') kind = 'XPOLYNOM';
+      else { warn.push('row ' + (i + 1) + ' (' + rname + '): a ' + (KN[kn] || kn) + ' surface is written as a standard surface with its base radius'); kind = 'STANDARD'; }
+      b += '  TYPE ' + kind + '\n';
+      if (rname.trim()) b += '  COMM ' + rname.trim() + '\n';
+      b += '  CURV ' + zn(curv) + '\n';
+      if ((r.conic || 0) !== 0) b += '  CONI ' + zn(r.conic) + '\n';
+      if (kind === 'EVENASPH') {
+        if (asph.length > 7) warn.push('row ' + (i + 1) + ' (' + rname + '): aspheric terms beyond r¹⁶ are not written');
+        asph.slice(0, 7).forEach((a, j) => { b += '  PARM ' + (j + 2) + ' ' + zn(a) + '\n'; });
+      }
+      if (kind === 'FZERNSAG' || kind === 'SZERNSAG' || kind === 'XPOLYNOM') {
+        const rn = typeof r.norm_radius === 'number' ? r.norm_radius : typeof r.semi_diameter === 'number' ? r.semi_diameter : 1;
+        let terms;
+        if (kind === 'XPOLYNOM') {
+          terms = [];
+          for (const q of r.poly || []) {
+            const ii = Math.trunc(Math.max(q[0], 0)), j = Math.trunc(Math.max(q[1], 0)), d = ii + j;
+            if (d === 0) { warn.push('row ' + (i + 1) + ' (' + rname + '): a constant polynomial term is not written'); continue; }
+            const tix = (d - 1) * (d + 2) / 2 + j;
+            while (terms.length <= tix) terms.push(0);
+            terms[tix] += q[2] * powi(rn, d);
+          }
+        } else terms = (r.zernike || []).slice();
+        b += '  XDAT 1 ' + terms.length + '\n  XDAT 2 ' + zn(rn) + '\n';
+        terms.forEach((c, j) => { b += '  XDAT ' + (j + 3) + ' ' + zn(c) + '\n'; });
+      }
+      const own = tilted && (follow === 'None' || follow === 'Fold') ? 0 : thick;
+      b += '  DISZ ' + zn(own) + '\n';
+      if (r.mirror) b += '  GLAS MIRROR\n';
+      else {
+        const m = r.material, nd = index(m, ld)[0], nF = index(m, lf)[0], nC = index(m, lc)[0], air = Math.abs(nd - 1) < 1e-6 && Math.abs(index(m, ld)[1]) < 1e-9;
+        if (!air && !last) {
+          const vd = Math.abs(nF - nC) > 1e-12 ? (nd - 1) / (nF - nC) : 0;
+          const given = names && typeof names[i] === 'string' ? names[i] : null, cat = m && m.Catalog ? m.Catalog.name : m && m.Zemax ? m.Zemax.name : null;
+          const raw = given !== null ? given : cat, gname = raw !== null ? raw.split(' (')[0].trim().replace(/ /g, '_').toUpperCase() : '';
+          b += gname ? '  GLAS ' + gname + ' 0 0 ' + zn(nd) + ' ' + zn(vd) + ' 0 0 0 0 0 0\n' : '  GLAS ___BLANK 1 0 ' + zn(nd) + ' ' + zn(vd) + ' 0 0 0 0 0 0\n';
+        }
+      }
+      if (r.coating && flatten(r.coating.items).length > 0) {
+        let cn = String(r.coating.name || '').trim().replace(/ /g, '_'); if (!cn) cn = 'COATING';
+        b += '  COAT ' + cn + '\n';
+        warn.push('row ' + (i + 1) + ' (' + rname + '): coating ' + cn + ' is written by name; Zemax needs a coating of that name in its coating file');
+      }
+      const ex = r.aperture ? apExtent(r.aperture) : null, exm = ex ? Math.max(ex[0], ex[1]) : null;
+      const sd = exm !== null && exm > 0 && Number.isFinite(exm) ? exm : typeof r.semi_diameter === 'number' && r.semi_diameter > 0 ? r.semi_diameter : null;
+      if (sd !== null) b += '  DIAM ' + zn(sd) + ' 1 0 0 1 ""\n';
+      surf(b);
+      if (tilted) {
+        if (follow === 'None') surf(cb(-de[0], -de[1], [-tl[0], -tl[1], -tl[2]], true, thick));
+        else if (follow === 'Fold') { surf(cb(0, 0, tl, false, thick)); warn.push('row ' + (i + 1) + ' (' + rname + '): fold written as coordinate break, mirror, coordinate break; check the layout'); }
+      }
+    });
+    const file = Array.from(name).map((c) => (/^[A-Za-z0-9_-]$/.test(c) ? c : '_')).join('');
+    return { text: t.join(''), file_name: (file || 'polartrace') + '.zmx', surfaces: k, warnings: warn };
   }
   // ───────── tolerancing (mirrors tolerance.rs) ─────────
   // parallel parts (0.28): with `_part: {kind, i, n}` compute chunk i of n of a command's `n` independent
@@ -7393,12 +7513,24 @@
   function cadSag(s, x, y) { const h = intersect(s, [x, y, -1e3], [0, 0, 1]); if (!h) throw new Error('surface ' + s.name + ' has no sag at (' + x.toFixed(3) + ', ' + y.toFixed(3) + ')'); return h.p[2]; }
   const cadGlob = (s, q) => vadd(s.origin, m3v(s.rot, q));
   const cadLoc = (s, g) => m3v(s.rotT, vsub(g, s.origin));
+  const cadRect = (s) => { const q = s.ap && s.ap.Rectangular; return q && q.half_x > 0 && q.half_y > 0 && Number.isFinite(q.half_x) && Number.isFinite(q.half_y) ? [q.half_x, q.half_y] : null; };
+  const cadSquare = (r) => (r.tilt || []).every((t) => t === 0) && (r.decenter || []).every((d) => d === 0) && !r.global;
+  const CAD_NO_ELEMENTS = 'no lens or mirror elements (rows with glass after them, or mirrors, with clear apertures)';
+  // height, in the frame of sf, where the line through (x, y) parallel to sf's axis meets surface s
+  function cadCapZ(sf, s, x, y) {
+    const o = cadGlob(sf, [x, y, -1e3]), d = m3v(sf.rot, [0, 0, 1]);
+    const h = intersect(s, m3v(s.rotT, vsub(o, s.origin)), m3v(s.rotT, d));
+    if (!h) throw new Error('surface ' + s.name + " is not met at (" + x.toFixed(3) + ', ' + y.toFixed(3) + ") of the element's outline");
+    return m3v(sf.rotT, vsub(cadGlob(s, h.p), sf.origin))[2];
+  }
   function cadElements(p, sys, wl, req) {
     const nAmb = index(p.ambient, wl)[0], margin = Math.max(typeof req.edge_margin === 'number' ? req.edge_margin : 0, 0), out = [], n = p.rows.length;
     for (let i = 0; i < Math.max(n - 1, 0); i++) {
       const row = p.rows[i];
       if (row.nonsequential) continue;
       const s = sys.surfaces[i];
+      const axis = !row.mirror && i + 1 < n && !cadSquare(row) && cadSquare(p.rows[i + 1]) ? i + 1 : i;
+      const rh = cadRect(sys.surfaces[axis]), outline = rh ? [rh[0] + margin, rh[1] + margin] : null;
       if (row.mirror) {
         const sd = cadExtent(s); if (sd === null) throw new Error('mirror on row ' + (i + 1) + ' needs a clear aperture');
         const rmax = sd + margin, dir = i > 0 && p.rows[i - 1].thickness < 0 ? -1 : 1;
@@ -7406,7 +7538,7 @@
         let lo = Infinity, hi = -Infinity;
         for (let j = 0; j < 64; j++) { const a = 2 * Math.PI * j / 64, z = cadSag(s, sd * Math.cos(a), sd * Math.sin(a)); lo = Math.min(lo, z); hi = Math.max(hi, z); }
         const zb = dir > 0 ? Math.max(hi, 0) + tsub : Math.min(lo, 0) - tsub;
-        out.push({ mirror: true, front: i, back: null, zb, rmax, sdF: sd, sdB: rmax });
+        out.push({ mirror: true, front: i, back: null, zb, rmax, sdF: sd, sdB: rmax, outline, axis });
         continue;
       }
       const glassy = Math.abs(index(row.material, wl)[0] - nAmb) > 1e-6;
@@ -7415,38 +7547,59 @@
         // a medium that runs up to the image plane (an encapsulant, an immersion layer) takes the front aperture there
         let sdB = cadExtent(sys.surfaces[i + 1]); if (sdB === null && i + 1 === n - 1) sdB = sdF;
         if (sdB === null) throw new Error('row ' + (i + 2) + ' needs a clear aperture (semi-diameter) for its element');
-        out.push({ mirror: false, front: i, back: i + 1, zb: 0, rmax: Math.max(sdF, sdB) + margin, sdF, sdB });
+        const rmax = outline ? Math.max(outline[0], outline[1]) : Math.max(sdF, sdB) + margin;
+        out.push({ mirror: false, front: i, back: i + 1, zb: 0, rmax, sdF, sdB, outline, axis });
       }
     }
-    if (!out.length) throw new Error('no lens or mirror elements (rows with glass after them, or mirrors, with clear apertures)');
+    if (!out.length) throw new Error(CAD_NO_ELEMENTS);
     return out;
   }
-  function cadMesh(sys, e, na, nr) {
-    const sf = sys.surfaces[e.front], ang = (j) => 2 * Math.PI * (j % na) / na, tris = [];
-    const ring = (s, r) => { const o = []; for (let j = 0; j < na; j++) { const c = Math.cos(ang(j)), sn = Math.sin(ang(j)); o.push([r * c, r * sn, cadSag(s, r * c, r * sn)]); } return o; };
-    const side = (s, sd, sign, flatZ) => {
-      const rings = [], c0 = flatZ !== null ? [0, 0, flatZ] : [0, 0, cadSag(s, 0, 0)];
-      for (let k = 1; k <= nr; k++) {
-        const r = sd * k / nr;
-        if (flatZ !== null) { const o = []; for (let j = 0; j < na; j++) o.push([r * Math.cos(ang(j)), r * Math.sin(ang(j)), flatZ]); rings.push(o); } else rings.push(ring(s, r));
-      }
-      if (e.rmax > sd + 1e-9) { const last = rings[rings.length - 1]; rings.push(last.map((q, j) => [e.rmax * Math.cos(ang(j)), e.rmax * Math.sin(ang(j)), q[2]])); }
-      const g = (q) => cadGlob(s, q), c0g = g(c0);
-      const add = (a, b, c) => { if (sign > 0) tris.push([a, b, c]); else tris.push([a, c, b]); };
-      for (let j = 0; j < na; j++) add(c0g, g(rings[0][j]), g(rings[0][(j + 1) % na]));
-      for (let k = 0; k < rings.length - 1; k++) for (let j = 0; j < na; j++) {
-        const i0 = g(rings[k][j]), o0 = g(rings[k + 1][j]), o1 = g(rings[k + 1][(j + 1) % na]), i1 = g(rings[k][(j + 1) % na]);
-        add(i0, o0, o1); add(i0, o1, i1);
-      }
-      return rings[rings.length - 1].map(g);
-    };
-    const fr = side(sf, e.sdF, -1, null);
-    const br = e.back !== null ? side(sys.surfaces[e.back], e.sdB, 1, null) : side(sf, e.rmax, 1, e.zb);
-    for (let j = 0; j < na; j++) { const f0 = fr[j], f1 = fr[(j + 1) % na], b0 = br[j], b1 = br[(j + 1) % na]; tris.push([f0, f1, b1]); tris.push([f0, b1, b0]); }
-    let vol = 0; for (const t of tris) vol += dot(t[0], cross(t[1], t[2]));
-    if (vol < 0) for (const t of tris) { const x = t[1]; t[1] = t[2]; t[2] = x; }
-    return tris;
+  function cadOrient(tris) { let vol = 0; for (const t of tris) vol += dot(t[0], cross(t[1], t[2])); if (vol < 0) for (const t of tris) { const x = t[1]; t[1] = t[2]; t[2] = x; } }
+  function cadRoundCap(tris, sf, zf, sd, rmax, na, nr, sign) {
+    const ang = (j) => 2 * Math.PI * (j % na) / na, rings = [], c0 = [0, 0, zf(0, 0)];
+    for (let k = 1; k <= nr; k++) { const r = sd * k / nr, o = []; for (let j = 0; j < na; j++) { const c = Math.cos(ang(j)), sn = Math.sin(ang(j)); o.push([r * c, r * sn, zf(r * c, r * sn)]); } rings.push(o); }
+    if (rmax > sd + 1e-9) { const last = rings[rings.length - 1]; rings.push(last.map((q, j) => [rmax * Math.cos(ang(j)), rmax * Math.sin(ang(j)), q[2]])); }
+    const g = (q) => cadGlob(sf, q), c0g = g(c0);
+    const add = (a, b, c) => { if (sign > 0) tris.push([a, b, c]); else tris.push([a, c, b]); };
+    for (let j = 0; j < na; j++) add(c0g, g(rings[0][j]), g(rings[0][(j + 1) % na]));
+    for (let k = 0; k < rings.length - 1; k++) for (let j = 0; j < na; j++) {
+      const i0 = g(rings[k][j]), o0 = g(rings[k + 1][j]), o1 = g(rings[k + 1][(j + 1) % na]), i1 = g(rings[k][(j + 1) % na]);
+      add(i0, o0, o1); add(i0, o1, i1);
+    }
+    return rings[rings.length - 1].map(g);
   }
+  // closed mesh of one element (global, outward normals) and whether its faces were kept from crossing
+  function cadMeshEl(sys, e, na, nr) {
+    const sf = sys.surfaces[e.axis], tris = [];
+    const on = (i, x, y) => (i === e.axis ? cadSag(sf, x, y) : cadCapZ(sf, sys.surfaces[i], x, y));
+    const front = (x, y) => on(e.front, x, y), back = (x, y) => (e.back !== null ? on(e.back, x, y) : e.zb);
+    let clamped = false;
+    if (!e.outline) {
+      const fr = cadRoundCap(tris, sf, front, e.sdF, e.rmax, na, nr, -1);
+      const br = cadRoundCap(tris, sf, back, e.back !== null ? e.sdB : e.rmax, e.rmax, na, nr, 1);
+      for (let j = 0; j < na; j++) { const f0 = fr[j], f1 = fr[(j + 1) % na], b0 = br[j], b1 = br[(j + 1) % na]; tris.push([f0, f1, b1]); tris.push([f0, b1, b0]); }
+    } else {
+      const [hx, hy] = e.outline, g = Math.max(Math.floor(na / 4), 2);
+      const gx = hx >= hy ? g : Math.max(Math.round(g * hx / hy), 2), gy = hx >= hy ? Math.max(Math.round(g * hy / hx), 2) : g;
+      const xy = (i, j) => [-hx + 2 * hx * i / gx, -hy + 2 * hy * j / gy];
+      const zf = [], zb = []; let sum = 0;
+      for (let i = 0; i <= gx; i++) { zf.push([]); zb.push([]); for (let j = 0; j <= gy; j++) { const [x, y] = xy(i, j); zf[i].push(front(x, y)); zb[i].push(back(x, y)); sum += zb[i][j] - zf[i][j]; } }
+      const up = sum >= 0;
+      for (let i = 0; i <= gx; i++) for (let j = 0; j <= gy; j++) if ((up && zb[i][j] < zf[i][j]) || (!up && zb[i][j] > zf[i][j])) { zb[i][j] = zf[i][j]; clamped = true; }
+      const pf = (i, j) => { const [x, y] = xy(i, j); return cadGlob(sf, [x, y, zf[i][j]]); }, pb = (i, j) => { const [x, y] = xy(i, j); return cadGlob(sf, [x, y, zb[i][j]]); };
+      for (let i = 0; i < gx; i++) for (let j = 0; j < gy; j++) {
+        tris.push([pb(i, j), pb(i + 1, j), pb(i + 1, j + 1)]); tris.push([pb(i, j), pb(i + 1, j + 1), pb(i, j + 1)]);
+        tris.push([pf(i, j), pf(i + 1, j + 1), pf(i + 1, j)]); tris.push([pf(i, j), pf(i, j + 1), pf(i + 1, j + 1)]);
+      }
+      const per = [];
+      for (let i = 0; i < gx; i++) per.push([i, 0]); for (let j = 0; j < gy; j++) per.push([gx, j]);
+      for (let i = gx; i >= 1; i--) per.push([i, gy]); for (let j = gy; j >= 1; j--) per.push([0, j]);
+      for (let k = 0; k < per.length; k++) { const a = per[k], b = per[(k + 1) % per.length], f0 = pf(a[0], a[1]), f1 = pf(b[0], b[1]), b0 = pb(a[0], a[1]), b1 = pb(b[0], b[1]); tris.push([f0, f1, b1]); tris.push([f0, b1, b0]); }
+    }
+    cadOrient(tris);
+    return { tris, clamped };
+  }
+  const cadMesh = (sys, e, na, nr) => cadMeshEl(sys, e, na, nr).tris;
   const cadVolume = (tris) => { let v = 0; for (const t of tris) v += dot(t[0], cross(t[1], t[2])); return v / 6; };
   function cadMatName(p, i, req) {
     const mn = req.material_names; if (Array.isArray(mn) && typeof mn[i] === 'string') return mn[i];
@@ -7466,19 +7619,159 @@
     } else { ct = Math.abs(e.zb); et = Math.abs(e.zb - z1); z2 = e.zb; }
     const tris = cadMesh(sys, e, na, nr);
     return { kind: e.mirror ? 'mirror' : 'lens', front: e.front, back: e.back, material: cadMatName(p, e.front, req), radius_front: cadR(p, e.front), radius_back: e.back !== null ? cadR(p, e.back) : null,
-      sd_front: e.sdF, sd_back: e.sdB, diameter: 2 * e.rmax, center_thickness: ct, edge_thickness: et, sag_front: z1, sag_back: z2, volume_mm3: cadVolume(tris) };
+      sd_front: e.sdF, sd_back: e.sdB, diameter: 2 * e.rmax, center_thickness: ct, edge_thickness: et, sag_front: z1, sag_back: z2, volume_mm3: cadVolume(tris),
+      outline: e.outline ? [2 * e.outline[0], 2 * e.outline[1]] : 'round' };
   }
-  function cadStl(sys, els, name, na, nr) {
-    const out = ['solid ' + name + '\n'];
-    for (const e of els) for (const t of cadMesh(sys, e, na, nr)) {
-      let nv = cross(vsub(t[1], t[0]), vsub(t[2], t[0])); const l = norm(nv); nv = l > 0 ? [nv[0] / l, nv[1] / l, nv[2] / l] : [0, 0, 0];
-      out.push('facet normal ' + cadFmt(nv[0], 6) + ' ' + cadFmt(nv[1], 6) + ' ' + cadFmt(nv[2], 6) + '\n outer loop\n');
-      for (const q of t) out.push('  vertex ' + cadFmt(q[0], 6) + ' ' + cadFmt(q[1], 6) + ' ' + cadFmt(q[2], 6) + '\n');
-      out.push(' endloop\nendfacet\n');
+  // ── mesh bodies and the mesh file formats ──
+  function cadRevolve(profile, o, rot, na) {
+    const ang = (j) => 2 * Math.PI * (j % na) / na, n = profile.length, tris = [];
+    for (let k = 0; k < n; k++) {
+      const [r1, z1] = profile[k], [r2, z2] = profile[(k + 1) % n];
+      if (r1 < 1e-12 && r2 < 1e-12) continue;
+      for (let j = 0; j < na; j++) {
+        const pp = (r, z, a) => vadd(o, m3v(rot, [r * Math.cos(a), r * Math.sin(a), z])), a0 = ang(j), a1 = ang(j + 1);
+        const q00 = pp(r1, z1, a0), q01 = pp(r1, z1, a1), q10 = pp(r2, z2, a0), q11 = pp(r2, z2, a1);
+        if (r2 > 1e-12) tris.push([q00, q10, q11]);
+        if (r1 > 1e-12) tris.push([q00, q11, q01]);
+      }
     }
-    out.push('endsolid ' + name + '\n');
+    cadOrient(tris); return tris;
+  }
+  function cadCuboid(hx, hy, z0, z1, o, rot) {
+    const c = (i) => vadd(o, m3v(rot, [i & 1 ? hx : -hx, i & 2 ? hy : -hy, i & 4 ? z1 : z0]));
+    const tris = [];
+    for (const q of [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]]) { tris.push([c(q[0]), c(q[1]), c(q[2])]); tris.push([c(q[0]), c(q[2]), c(q[3])]); }
+    cadOrient(tris); return tris;
+  }
+  function cadTubes(lines, radius, m) {
+    const all = [];
+    for (const l of lines) for (let w = 0; w + 1 < l.length; w++) {
+      const a = l[w], b = l[w + 1], d = vsub(b, a), len = norm(d);
+      if (!(len > 1e-9)) continue;
+      const u = [d[0] / len, d[1] / len, d[2] / len], v = Math.abs(u[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+      const c1 = cross(u, v), n1 = norm(c1), e1 = [c1[0] / n1, c1[1] / n1, c1[2] / n1], e2 = cross(u, e1);
+      const ring = (c) => { const o = []; for (let k = 0; k < m; k++) { const t = 2 * Math.PI * k / m; o.push(vadd(c, vsc(vadd(vsc(e1, Math.cos(t)), vsc(e2, Math.sin(t))), radius))); } return o; };
+      const ra = ring(a), rb = ring(b), tris = [];
+      for (let k = 0; k < m; k++) { const k1 = (k + 1) % m; tris.push([ra[k], ra[k1], rb[k1]]); tris.push([ra[k], rb[k1], rb[k]]); tris.push([a, ra[k1], ra[k]]); tris.push([b, rb[k], rb[k1]]); }
+      cadOrient(tris); for (const t of tris) all.push(t);
+    }
+    return all;
+  }
+  const cadVec3 = (v) => (Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === 'number') ? v.slice() : null);
+  function cadFrameOf(o, z, x) {
+    z = z || [0, 0, 1];
+    if (!(norm(z) > 1e-12)) throw new Error("a body's axis_z is zero");
+    const zn = norm(z); z = [z[0] / zn, z[1] / zn, z[2] / zn];
+    const dflt = () => (Math.abs(z[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]);
+    x = x || dflt(); x = vsub(x, vsc(z, dot(x, z)));
+    if (!(norm(x) > 1e-9)) { x = dflt(); x = vsub(x, vsc(z, dot(x, z))); }
+    const xn = norm(x); x = [x[0] / xn, x[1] / xn, x[2] / xn];
+    const y = cross(z, x);
+    return { o: o || [0, 0, 0], rot: [[x[0], y[0], z[0]], [x[1], y[1], z[1]], [x[2], y[2], z[2]]] };
+  }
+  const cadSafe = (s) => { const n = Array.from(s).map((c) => (/^[A-Za-z0-9_-]$/.test(c) ? c : '_')).join(''); return n || 'body'; };
+  const cadXml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+  function cadOutPts(b, local, scale) {
+    const rt = m3T(b.rot);
+    return b.tris.map((t) => t.map((q) => vsc(local ? m3v(rt, vsub(q, b.origin)) : q, scale)));
+  }
+  const cadUnitNormal = (t) => { const nv = cross(vsub(t[1], t[0]), vsub(t[2], t[0])), l = norm(nv); return l > 0 ? [nv[0] / l, nv[1] / l, nv[2] / l] : [0, 0, 0]; };
+  function cadStlAscii(bodies) {
+    const out = [];
+    for (const [name, tris] of bodies) {
+      out.push('solid ' + name + '\n');
+      for (const t of tris) {
+        const nv = cadUnitNormal(t);
+        out.push('facet normal ' + cadFmt(nv[0], 6) + ' ' + cadFmt(nv[1], 6) + ' ' + cadFmt(nv[2], 6) + '\n outer loop\n');
+        for (const q of t) out.push('  vertex ' + cadFmt(q[0], 6) + ' ' + cadFmt(q[1], 6) + ' ' + cadFmt(q[2], 6) + '\n');
+        out.push(' endloop\nendfacet\n');
+      }
+      out.push('endsolid ' + name + '\n');
+    }
     return out.join('');
   }
+  const cadUtf8 = (s) => new TextEncoder().encode(s);
+  function cadStlBinary(title, bodies) {
+    let n = 0; for (const b of bodies) n += b[1].length;
+    const buf = new Uint8Array(84 + 50 * n), dv = new DataView(buf.buffer);
+    const h = cadUtf8('Polartrace binary STL: ' + title).slice(0, 80); buf.fill(32, 0, 80); buf.set(h, 0);
+    dv.setUint32(80, n, true);
+    let off = 84;
+    for (const [, tris] of bodies) for (const t of tris) {
+      for (const q of [cadUnitNormal(t), t[0], t[1], t[2]]) for (const c of q) { dv.setFloat32(off, c, true); off += 4; }
+      off += 2;
+    }
+    return buf;
+  }
+  function cadIndexed(tris) {
+    const map = new Map(), verts = [], faces = [];
+    for (const t of tris) {
+      const ix = t.map((q) => { const v = [cadFmt(q[0], 6), cadFmt(q[1], 6), cadFmt(q[2], 6)], key = v.join(' '); if (!map.has(key)) { verts.push(v); map.set(key, verts.length - 1); } return map.get(key); });
+      if (ix[0] !== ix[1] && ix[1] !== ix[2] && ix[0] !== ix[2]) faces.push(ix);
+    }
+    return { verts, faces };
+  }
+  function cadObj(unit, bodies) {
+    const out = ['# Polartrace OBJ, units ' + unit + '\n']; let base = 0;
+    for (const [name, tris] of bodies) {
+      const { verts, faces } = cadIndexed(tris);
+      out.push('o ' + name + '\n');
+      for (const q of verts) out.push('v ' + q[0] + ' ' + q[1] + ' ' + q[2] + '\n');
+      for (const t of faces) out.push('f ' + (base + t[0] + 1) + ' ' + (base + t[1] + 1) + ' ' + (base + t[2] + 1) + '\n');
+      base += verts.length;
+    }
+    return out.join('');
+  }
+  function cadModel3mf(unit, bodies) {
+    const out = ['<?xml version="1.0" encoding="UTF-8"?>\n<model unit="' + unit + '" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">\n<resources>\n'];
+    bodies.forEach(([name, tris], k) => {
+      const { verts, faces } = cadIndexed(tris);
+      out.push('<object id="' + (k + 1) + '" name="' + cadXml(name) + '" type="model"><mesh><vertices>\n');
+      for (const q of verts) out.push('<vertex x="' + q[0] + '" y="' + q[1] + '" z="' + q[2] + '"/>\n');
+      out.push('</vertices><triangles>\n');
+      for (const t of faces) out.push('<triangle v1="' + t[0] + '" v2="' + t[1] + '" v3="' + t[2] + '"/>\n');
+      out.push('</triangles></mesh></object>\n');
+    });
+    out.push('</resources>\n<build>\n');
+    for (let k = 0; k < bodies.length; k++) out.push('<item objectid="' + (k + 1) + '"/>\n');
+    out.push('</build>\n</model>\n');
+    return out.join('');
+  }
+  let CRC_T = null;
+  function cadCrc32(d) {
+    if (!CRC_T) { CRC_T = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; CRC_T[n] = c >>> 0; } }
+    let c = 0xFFFFFFFF; for (let i = 0; i < d.length; i++) c = CRC_T[(c ^ d[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+  // a zip with the files stored and a fixed date (1980-01-01), so the bytes depend only on the contents
+  function cadZip(files) {
+    const parts = [], central = []; let off = 0;
+    const le = (arr, bytes) => { const b = new Uint8Array(arr.length * bytes), dv = new DataView(b.buffer); arr.forEach((x, i) => (bytes === 2 ? dv.setUint16(i * 2, x, true) : dv.setUint32(i * 4, x >>> 0, true))); return b; };
+    for (const [name, data] of files) {
+      const nm = cadUtf8(name), crc = cadCrc32(data), size = data.length;
+      const local = [le([0x04034b50], 4), le([20, 0x0800, 0, 0, 0x0021], 2), le([crc, size, size], 4), le([nm.length, 0], 2), nm, data];
+      central.push(le([0x02014b50], 4), le([20, 20, 0x0800, 0, 0, 0x0021], 2), le([crc, size, size], 4), le([nm.length, 0, 0, 0, 0], 2), le([0, off], 4), nm);
+      for (const b of local) { parts.push(b); off += b.length; }
+    }
+    let cdLen = 0; for (const b of central) cdLen += b.length;
+    const all = parts.concat(central, [le([0x06054b50], 4), le([0, 0, files.length, files.length], 2), le([cdLen, off], 4), le([0], 2)]);
+    let n = 0; for (const b of all) n += b.length;
+    const out = new Uint8Array(n); let k = 0; for (const b of all) { out.set(b, k); k += b.length; }
+    return out;
+  }
+  function cadBase64(d) {
+    const T = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/', out = [];
+    for (let i = 0; i < d.length; i += 3) {
+      const len = Math.min(3, d.length - i), n = (d[i] << 16) | ((len > 1 ? d[i + 1] : 0) << 8) | (len > 2 ? d[i + 2] : 0);
+      for (let k = 0; k < 4; k++) out.push(k <= len ? T[(n >> (18 - 6 * k)) & 63] : '=');
+    }
+    return out.join('');
+  }
+  function cad3mf(unit, bodies) {
+    const types = '<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>\n';
+    const rels = '<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>\n';
+    return cadZip([['[Content_Types].xml', cadUtf8(types)], ['_rels/.rels', cadUtf8(rels)], ['3D/3dmodel.model', cadUtf8(cadModel3mf(unit, bodies))]]);
+  }
+
   // Clamped cubic B-spline interpolation of an (r, z) profile (mirrors cad.rs bs_interp / asphere_profile)
   function bsBasis(kn, k, u) {
     const n = [1, 0, 0, 0], left = [0, 0, 0, 0], right = [0, 0, 0, 0];
@@ -7530,6 +7823,7 @@
     return [best[1], best[2]];
   }
   function cadStepSolid(st, p, sys, e) {
+    if (e.outline || e.axis !== e.front) throw new Error('row ' + (e.front + 1) + ': STEP export writes round elements; this one has a rectangular outline (export a mesh: stl, stl_binary, obj or 3mf)');
     const sf = sys.surfaces[e.front], zx = m3v(sf.rot, [0, 0, 1]), xx = m3v(sf.rot, [1, 0, 0]);
     const add = (x) => { st.push(x); return st.length; };
     const pt = (q) => add("CARTESIAN_POINT('',(" + cadFmt(q[0], 6) + ',' + cadFmt(q[1], 6) + ',' + cadFmt(q[2], 6) + '))');
@@ -7703,16 +7997,88 @@
   }
   function cadExportCmd(req) {
     const p = cadPresc(req), wl = typeof req.wl === 'number' ? req.wl : 0.55, sys = buildSystem(p);
-    let els = cadElements(p, sys, wl, req);
-    if (Array.isArray(req.elements)) { const want = req.elements.filter((x) => Number.isInteger(x) && x >= 0); els = els.filter((_, i) => want.includes(i)); if (!els.length) throw new Error('none of the requested elements exist'); }
+    const extra = (Array.isArray(req.bodies) && req.bodies.length > 0) || (Array.isArray(req.rays) && req.rays.length > 0);
+    let els;
+    // with rows: [] only the bodies and rays are wanted: the optical elements need not be valid
+    try { els = cadElements(p, sys, wl, req); } catch (e) { if ((e.message === CAD_NO_ELEMENTS || (Array.isArray(req.rows) && !req.rows.length)) && extra) els = []; else throw e; }
+    if (Array.isArray(req.elements)) { const want = req.elements.filter((x) => Number.isInteger(x) && x >= 0); els = els.filter((_, i) => want.includes(i)); if (!els.length && !extra) throw new Error('none of the requested elements exist'); }
+    if (Array.isArray(req.rows)) { const keep = req.rows.filter((x) => Number.isInteger(x) && x >= 0); els = els.filter((e) => keep.includes(e.front)); }
+    if (Array.isArray(req.skip_rows)) { const skip = req.skip_rows.filter((x) => Number.isInteger(x) && x >= 0); els = els.filter((e) => !skip.includes(e.front)); }
     let name = Array.from(p.name || '').map((ch) => (/^[A-Za-z0-9_-]$/.test(ch) ? ch : '_')).join('');
     if (!name) name = 'polartrace';
     const format = typeof req.format === 'string' ? req.format : 'step';
-    const na = Math.min(Math.max(Number.isInteger(req.segments) ? req.segments : 64, 8), 720), nr = Math.min(Math.max(Number.isInteger(req.rings) ? req.rings : 16, 1), 200);
-    let text;
-    if (format === 'stl') text = cadStl(sys, els, name, na, nr); else if (format === 'step') text = cadStep(p, sys, els, name); else throw new Error("unknown CAD format '" + format + "' (step or stl)");
-    return { format, file_name: name + '.' + (format === 'stl' ? 'stl' : 'step'), text, elements: els.map((e) => cadSummary(p, sys, e, req, na, nr)) };
+    const q = { draft: [32, 6], normal: [96, 24], fine: [256, 64] }[req.quality] || [64, 16];
+    let na = Math.min(Math.max(Number.isInteger(req.segments) ? req.segments : q[0], 8), 720), nr = Math.min(Math.max(Number.isInteger(req.rings) ? req.rings : q[1], 1), 200);
+    if (typeof req.chord_tolerance === 'number' && req.chord_tolerance > 0 && Number.isFinite(req.chord_tolerance)) {
+      let rr = 1; for (const e of els) rr = Math.max(rr, e.rmax);
+      const a = Math.acos(Math.min(Math.max(1 - req.chord_tolerance / rr, -1), 1));
+      na = Math.min(Math.max(a > 0 ? Math.ceil(Math.PI / a) : 720, 8), 720); nr = Math.min(Math.max(Math.floor(na / 4), 2), 200);
+    }
+    const warnings = [];
+    let bodyInfo = [];
+    const summaries = els.map((e) => cadSummary(p, sys, e, req, na, nr));
+    let text = null, data = null, ext, mime;
+    if (format === 'step') {
+      if (extra || req.stop_plate === true || req.detector === true) warnings.push('STEP holds the optical elements only; rays, plates and other bodies are written to the mesh formats (stl, stl_binary, obj, 3mf)');
+      if (!els.length) throw new Error(CAD_NO_ELEMENTS);
+      text = cadStep(p, sys, els, name); ext = 'step'; mime = 'application/step';
+    } else {
+      if (!['stl', 'stl_binary', 'obj', '3mf'].includes(format)) throw new Error("unknown CAD format '" + format + "' (step, stl, stl_binary, obj or 3mf)");
+      const bodies = [];
+      els.forEach((e, k) => {
+        const m = cadMeshEl(sys, e, na, nr), rn = (i) => String(p.rows[i].name || '').trim();
+        let nm;
+        if (e.back !== null && (rn(e.front) || rn(e.back))) nm = rn(e.front) + ' / ' + rn(e.back);
+        else if (e.back === null && rn(e.front)) nm = rn(e.front);
+        else nm = (e.mirror ? 'Mirror' : 'Element') + ' ' + (k + 1);
+        if (m.clamped) warnings.push(nm + ': its faces cross inside the outline; the solid was closed where they meet');
+        const sf = sys.surfaces[e.axis];
+        bodies.push({ name: nm, kind: e.mirror ? 'mirror' : 'lens', tris: m.tris, origin: sf.origin, rot: sf.rot });
+      });
+      if (req.stop_plate === true) {
+        const i = Number.isInteger(p.stop) && p.stop < sys.surfaces.length ? p.stop : null;
+        if (i === null) warnings.push('no aperture stop is set; no stop plate written');
+        else {
+          const s = sys.surfaces[i], ri = cadExtent(s); if (ri === null) throw new Error('the stop needs a semi-diameter for its plate');
+          const ro = typeof req.stop_outer === 'number' && req.stop_outer > ri ? req.stop_outer : ri * 1.4 + 2, tt = 0.25;
+          bodies.push({ name: 'Aperture stop', kind: 'stop', tris: cadRevolve([[ri, -tt], [ro, -tt], [ro, tt], [ri, tt]], s.origin, s.rot, na), origin: s.origin, rot: s.rot });
+        }
+      }
+      if (req.detector === true) {
+        const s = sys.surfaces[sys.surfaces.length - 1]; if (!s) throw new Error('no rows');
+        const t = typeof req.detector_thickness === 'number' && req.detector_thickness > 0 ? req.detector_thickness : 0.5, rh = cadRect(s), r = cadExtent(s);
+        const tris = rh ? cadCuboid(rh[0], rh[1], 0, t, s.origin, s.rot) : r !== null ? cadRevolve([[0, 0], [r, 0], [r, t], [0, t]], s.origin, s.rot, na) : null;
+        if (tris) bodies.push({ name: 'Detector', kind: 'detector', tris, origin: s.origin, rot: s.rot }); else warnings.push('the image row has no aperture; no detector plate written');
+      }
+      if (Array.isArray(req.bodies)) req.bodies.forEach((bv, k) => {
+        const prof = (Array.isArray(bv.profile) ? bv.profile : []).filter((qq) => Array.isArray(qq) && typeof qq[0] === 'number' && typeof qq[1] === 'number').map((qq) => [qq[0], qq[1]]);
+        if (prof.length < 3) throw new Error('body ' + (k + 1) + ": 'profile' needs at least three [r, z] points");
+        const fr = cadFrameOf(cadVec3(bv.origin), cadVec3(bv.axis_z), cadVec3(bv.axis_x));
+        bodies.push({ name: typeof bv.name === 'string' ? bv.name : 'Body ' + (k + 1), kind: 'part', tris: cadRevolve(prof, fr.o, fr.rot, na), origin: fr.o, rot: fr.rot });
+      });
+      if (Array.isArray(req.rays)) {
+        const lines = req.rays.map((l) => (Array.isArray(l) ? l.map(cadVec3).filter(Boolean) : []));
+        const rad = (typeof req.ray_diameter === 'number' && req.ray_diameter > 0 ? req.ray_diameter : 0.2) / 2, tris = cadTubes(lines, rad, 8);
+        if (tris.length) bodies.push({ name: 'Rays', kind: 'rays', tris, origin: [0, 0, 0], rot: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] });
+      }
+      if (!bodies.length) throw new Error('nothing to export');
+      bodyInfo = bodies.map((b) => ({ name: b.name, kind: b.kind, triangles: b.tris.length, volume_mm3: cadVolume(b.tris) }));
+      const inch = req.units === 'in', local = req.frame === 'local', scale = inch ? 1 / 25.4 : 1, seen = [];
+      const named = bodies.map((b) => { const base = cadSafe(b.name); let nm = base, k = 2; while (seen.includes(nm)) { nm = base + '_' + k; k++; } seen.push(nm); return [format === '3mf' ? b.name : nm, cadOutPts(b, local, scale)]; });
+      const separate = req.parts === 'separate' && format !== '3mf', fext = format === 'obj' ? 'obj' : 'stl';
+      const one = (f, set) => (f === 'stl' ? cadUtf8(cadStlAscii(set)) : f === 'stl_binary' ? cadStlBinary(name, set) : cadUtf8(cadObj(inch ? 'in' : 'mm', set)));
+      if (separate) { data = cadZip(named.map((b) => [b[0] + '.' + fext, one(format, [b])])); ext = 'zip'; mime = 'application/zip'; }
+      else if (format === 'stl') { text = cadStlAscii(named); ext = 'stl'; mime = 'model/stl'; }
+      else if (format === 'obj') { text = cadObj(inch ? 'in' : 'mm', named); ext = 'obj'; mime = 'model/obj'; }
+      else if (format === 'stl_binary') { data = cadStlBinary(name, named); ext = 'stl'; mime = 'model/stl'; }
+      else { data = cad3mf(inch ? 'inch' : 'millimeter', named); ext = '3mf'; mime = 'model/3mf'; }
+    }
+    const out = { format, file_name: name + '.' + ext, mime, elements: summaries, bodies: bodyInfo, warnings, units: req.units === 'in' && format !== 'step' ? 'in' : 'mm' };
+    if (text !== null) out.text = text;
+    if (data !== null) { out.data = cadBase64(data); out.encoding = 'base64'; }
+    return out;
   }
+
 
   // ───────── Monte Carlo non-sequential tracing (mirrors nsc.rs) ─────────
   const NSC_KINDS = ['collimated', 'point', 'lambertian', 'sphere', 'gaussian', 'luminaire', 'rays'];
@@ -9456,6 +9822,7 @@
     field_curves: fieldCurvesCmd,
     seidel: seidelCmd,
     mtf: mtfCmd,
+    export_zmx: exportZmx,
     import_zmx: (req) => { const o = importZmx(req); try { vPrescription(o.prescription, 'prescription'); } catch (e) { throw new Error('imported prescription is invalid: ' + e.message); } return o; },
     tolerance: toleranceCmd,
     stop_info(req) {

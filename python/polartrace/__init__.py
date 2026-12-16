@@ -16,10 +16,10 @@ as keyword arguments; see the repository README for the commands and fields.
 from .engine import Engine, PolartraceError, find_binary, native_module
 from .build import (AIR, NO_COATING, catalog, cauchy, circular, coating, collimated, constant, layer, linear,
                     load_design, load_request, point_source, prescription, repeat, row, sellmeier)
-from .report import report
+from .report import report, write_file
 
 __version__ = "0.37.0"
 
 __all__ = ["Engine", "PolartraceError", "find_binary", "native_module", "AIR", "NO_COATING", "catalog", "cauchy", "circular", "coating",
            "collimated", "constant", "layer", "linear", "load_design", "load_request", "point_source", "prescription", "repeat", "row",
-           "sellmeier", "report", "__version__"]
+           "sellmeier", "report", "write_file", "__version__"]

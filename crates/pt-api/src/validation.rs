@@ -1098,6 +1098,46 @@ pub fn extend(rep: &mut Report) {
         let bad = uses.values().filter(|(a, b)| *a != 1 || *b != 1).count();
         let solids = text.matches("MANIFOLD_SOLID_BREP(").count();
         rep.add("CAD-3", g, "Cemented pair (N-BK7 biconvex ⌀ 25.4 + flat-backed N-SF11 ⌀ 22 mm, 0.4 mm edge margin) exported as STEP: topology", "Two solids; every edge used once in each direction (closed, orientable shells); faces: cap, annulus and cylinder per side", "edges used wrongly", 0.0, bad as f64, 0.0, &format!("{solids} solids, {faces} faces, {} edges.", uses.len()));
+        // a beamsplitter cube: two prisms meeting on the 45° hypotenuse, each half the cube
+        let sq = |h: f64| json!({"Rectangular": {"half_x": 12.0, "half_y": h}});
+        let cube = json!({"name": "cube", "ambient": cst(1.0), "rows": [
+            {"name": "Entrance", "radius": null, "thickness": 12.0, "material": cst(1.6), "aperture": sq(12.0)},
+            {"name": "Hypotenuse", "radius": null, "thickness": 12.0, "material": cst(1.6), "tilt": [45.0, 0.0, 0.0], "aperture": sq(17.0)},
+            {"name": "Exit", "radius": null, "thickness": 20.0, "material": cst(1.0), "aperture": sq(12.0)},
+            {"radius": null, "thickness": 0.0, "material": cst(1.0), "aperture": {"Rectangular": {"half_x": 8.0, "half_y": 6.0}}}]});
+        let cx = run_cmd(&json!({"cmd": "cad_export", "prescription": cube, "wl": 0.55, "format": "stl_binary"}));
+        let vols: Vec<f64> = cx["bodies"].as_array().map(|a| a.iter().filter_map(|b| b["volume_mm3"].as_f64()).collect()).unwrap_or_default();
+        let half = 24.0f64.powi(3) / 2.0;
+        let dv = if vols.len() == 2 { vols.iter().map(|v| ((v - half) / half).abs()).fold(0.0, f64::max) } else { f64::INFINITY };
+        rep.add("CAD-4", g, "24 mm beamsplitter cube (two n = 1.6 prisms, 45° hypotenuse, square apertures) exported as a binary STL mesh: volume of each prism", "Each prism is half the cube: 24³/2 = 6912 mm³", "relative Δ", 0.0, dv, 1e-9, &format!("{} bodies: {}.", vols.len(), vols.iter().map(|v| format!("{v:.6} mm³")).collect::<Vec<_>>().join(", ")));
+        // Zemax: export then import must trace the same
+        let ar = json!({"name": "AR", "items": [{"Layer": {"medium": {"Iso": cat("MgF2")}, "thickness": {"Qwot": {"at_um": 0.55}}, "label": ""}}]});
+        let zp = json!({"name": "Asph doublet", "ambient": cst(1.0), "stop": 0, "rows": [
+            {"name": "Crown front", "radius": 61.47, "conic": -0.5, "asphere": [1e-6, -2e-9], "thickness": 6.0, "material": cat("N-BK7"), "semi_diameter": 12.7, "coating": ar},
+            {"name": "Cemented", "radius": -44.64, "thickness": 2.5, "material": cat("N-SF11"), "semi_diameter": 12.7},
+            {"name": "Flint back", "radius": -129.9, "thickness": 20.0, "material": cst(1.0), "semi_diameter": 12.7},
+            {"name": "Fold", "radius": null, "thickness": -40.0, "material": cst(1.5), "semi_diameter": 20.0, "mirror": true, "tilt": [45.0, 0.0, 0.0], "follow": "Fold"},
+            {"name": "Plate", "radius": null, "thickness": -3.0, "material": cst(1.52), "semi_diameter": 10.0, "tilt": [0.0, 5.0, 0.0], "follow": "Tilt"},
+            {"name": "Plate back", "radius": null, "thickness": -30.0, "material": cst(1.0), "semi_diameter": 10.0},
+            {"name": "Image", "radius": null, "thickness": 0.0, "material": cst(1.0), "semi_diameter": 5.0}]});
+        let zsrc = json!({"kind": "collimated", "radius": 10.0, "fields": [[0.0, 0.0], [0.0, 2.0], [0.0, 3.0]]});
+        let ex = run_cmd(&json!({"cmd": "export_zmx", "prescription": zp, "wl": 0.5876, "source": zsrc}));
+        let im = run_cmd(&json!({"cmd": "import_zmx", "text": ex["text"], "coatings": [{"name": "AR", "coating": ar}]}));
+        let spot = |p: &Value| run_cmd(&json!({"cmd": "spots", "prescription": p, "wl": 0.5876, "source": zsrc, "n": 7}));
+        let (s0, s1) = (spot(&zp), spot(&im["prescription"]));
+        let mut dz = 0.0f64;
+        let f0 = s0["fields"].as_array().cloned().unwrap_or_default();
+        let f1 = s1["fields"].as_array().cloned().unwrap_or_default();
+        if f0.len() != 3 || f1.len() != 3 {
+            dz = f64::INFINITY;
+        }
+        for (a, b) in f0.iter().zip(f1.iter()) {
+            for k in 0..2 {
+                dz = dz.max((a["centroid"][k].as_f64().unwrap_or(f64::NAN) - b["centroid"][k].as_f64().unwrap_or(0.0)).abs());
+            }
+            dz = dz.max((a["rms"].as_f64().unwrap_or(f64::NAN) - b["rms"].as_f64().unwrap_or(0.0)).abs());
+        }
+        rep.add("CAD-5", g, "Aspheric doublet with an AR coat, a 45° fold mirror and a tilted plate, three fields: written as a Zemax .zmx and read back", "Coordinate breaks reproduce the folds and tilts and the glasses keep n_d and V_d: the same spots (centroids and RMS radii)", "max |Δ| (mm)", 0.0, dz, 1e-9, &format!("{} surfaces written; RMS {:.6} / {:.6} / {:.6} mm.", ex["surfaces"], f0.first().and_then(|f| f["rms"].as_f64()).unwrap_or(f64::NAN), f0.get(1).and_then(|f| f["rms"].as_f64()).unwrap_or(f64::NAN), f0.get(2).and_then(|f| f["rms"].as_f64()).unwrap_or(f64::NAN)));
     }
 
     {

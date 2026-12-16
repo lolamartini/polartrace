@@ -44,6 +44,15 @@ pub fn fmt(x: f64, d: usize) -> String {
     s
 }
 
+/// Lateral outline of an element in its front surface's frame: round (radius
+/// `rmax`, the lens case), or a rectangle (half-widths) when the front surface
+/// has a rectangular aperture: a prism, a cube half, a wedge.
+#[derive(Clone, Copy, PartialEq)]
+enum Outline {
+    Round,
+    Rect(f64, f64),
+}
+
 struct Elem {
     mirror: bool,
     front: usize,
@@ -53,10 +62,27 @@ struct Elem {
     rmax: f64,
     sd_f: f64,
     sd_b: f64,
+    outline: Outline,
+    /// Row whose frame the element is built in: its front surface, or its back
+    /// surface when only that one sits square on the axis (the second half of a
+    /// cube, the exit wedge of a Wollaston prism).
+    axis: usize,
+}
+
+/// Whether a row sits square on the running axis (no tilt, decentre or placement of its own).
+fn square(r: &RowSpec) -> bool {
+    r.tilt.iter().all(|t| *t == 0.0) && r.decenter.iter().all(|d| *d == 0.0) && r.global.is_none()
 }
 
 fn extent(s: &Surface) -> Option<f64> {
     s.aperture.extent().map(|(a, b)| a.max(b)).filter(|r| *r > 0.0 && r.is_finite())
+}
+
+fn rect_half(s: &Surface) -> Option<(f64, f64)> {
+    match s.aperture {
+        Aperture::Rectangular { half_x, half_y } if half_x > 0.0 && half_y > 0.0 && half_x.is_finite() && half_y.is_finite() => Some((half_x, half_y)),
+        _ => None,
+    }
 }
 
 fn sag(s: &Surface, x: f64, y: f64) -> Result<f64, String> {
@@ -65,6 +91,18 @@ fn sag(s: &Surface, x: f64, y: f64) -> Result<f64, String> {
 
 fn glob(s: &Surface, p: V3) -> V3 {
     s.origin + s.rotation * p
+}
+
+/// Height, in the frame of `sf`, at which the line through (x, y) parallel to
+/// `sf`'s axis meets surface `s` (tilted and decentred surfaces included).
+fn cap_z(sf: &Surface, s: &Surface, x: f64, y: f64) -> Result<f64, String> {
+    let o = glob(sf, V3::new(x, y, -1.0e3));
+    let d = sf.rotation * V3::z();
+    let rt = s.rotation.transpose();
+    let h = s
+        .intersect_local(&(rt * (o - s.origin)), &(rt * d))
+        .ok_or_else(|| format!("surface {} is not met at ({x:.3}, {y:.3}) of the element's outline", s.name))?;
+    Ok((sf.rotation.transpose() * (glob(s, h.1) - sf.origin)).z)
 }
 
 fn elements(p: &Prescription, sys: &System, wl: f64, req: &Value) -> Result<Vec<Elem>, String> {
@@ -78,6 +116,8 @@ fn elements(p: &Prescription, sys: &System, wl: f64, req: &Value) -> Result<Vec<
             continue;
         }
         let s = &sys.surfaces[i];
+        let axis = if !row.mirror && i + 1 < n && !square(row) && square(&p.rows[i + 1]) { i + 1 } else { i };
+        let outline = rect_half(&sys.surfaces[axis]).map(|(a, b)| Outline::Rect(a + margin, b + margin)).unwrap_or(Outline::Round);
         if row.mirror {
             let sd = extent(s).ok_or_else(|| format!("mirror on row {} needs a clear aperture", i + 1))?;
             let rmax = sd + margin;
@@ -91,7 +131,7 @@ fn elements(p: &Prescription, sys: &System, wl: f64, req: &Value) -> Result<Vec<
                 hi = hi.max(z);
             }
             let zb = if dir > 0.0 { hi.max(0.0) + tsub } else { lo.min(0.0) - tsub };
-            out.push(Elem { mirror: true, front: i, back: None, zb, rmax, sd_f: sd, sd_b: rmax });
+            out.push(Elem { mirror: true, front: i, back: None, zb, rmax, sd_f: sd, sd_b: rmax, outline, axis });
             continue;
         }
         let glassy = (row.material.index(wl).re - n_amb).abs() > 1e-6;
@@ -101,68 +141,137 @@ fn elements(p: &Prescription, sys: &System, wl: f64, req: &Value) -> Result<Vec<
             let sd_b = extent(&sys.surfaces[i + 1])
                 .or(if i + 1 == n - 1 { Some(sd_f) } else { None })
                 .ok_or_else(|| format!("row {} needs a clear aperture (semi-diameter) for its element", i + 2))?;
-            out.push(Elem { mirror: false, front: i, back: Some(i + 1), zb: 0.0, rmax: sd_f.max(sd_b) + margin, sd_f, sd_b });
+            let rmax = match outline {
+                Outline::Rect(a, b) => a.max(b),
+                Outline::Round => sd_f.max(sd_b) + margin,
+            };
+            out.push(Elem { mirror: false, front: i, back: Some(i + 1), zb: 0.0, rmax, sd_f, sd_b, outline, axis });
         }
     }
     if out.is_empty() {
-        return Err("no lens or mirror elements (rows with glass after them, or mirrors, with clear apertures)".into());
+        return Err(NO_ELEMENTS.into());
     }
     Ok(out)
 }
+const NO_ELEMENTS: &str = "no lens or mirror elements (rows with glass after them, or mirrors, with clear apertures)";
 
-/// Closed triangle mesh of one element (global coordinates, outward normals).
-fn mesh(sys: &System, e: &Elem, na: usize, nr: usize) -> Result<Vec<[V3; 3]>, String> {
-    let sf = &sys.surfaces[e.front];
+/// One round cap: a fan at the centre, `nr` rings out to `sd`, then a flat
+/// annulus out to `rmax`; `zf` gives the height in the front frame. Returns
+/// the rim (global).
+#[allow(clippy::too_many_arguments)]
+fn round_cap(tris: &mut Vec<[V3; 3]>, sf: &Surface, zf: &dyn Fn(f64, f64) -> Result<f64, String>, sd: f64, rmax: f64, na: usize, nr: usize, sign: f64) -> Result<Vec<V3>, String> {
     let ang = |j: usize| 2.0 * std::f64::consts::PI * (j % na) as f64 / na as f64;
-    // front cap rings (local front frame)
-    let ring = |s: &Surface, r: f64| -> Result<Vec<V3>, String> {
-        (0..na).map(|j| { let (c, sn) = (ang(j).cos(), ang(j).sin()); sag(s, r * c, r * sn).map(|z| V3::new(r * c, r * sn, z)) }).collect()
-    };
-    let mut tris: Vec<[V3; 3]> = vec![];
-    // one side: cap rings 0..=nr, then out to rmax; `sign` +1 = normals toward +z of that frame
-    let mut side = |s: &Surface, sd: f64, sign: f64, flat_z: Option<f64>| -> Result<Vec<V3>, String> {
-        let mut rings: Vec<Vec<V3>> = vec![];
-        let c0 = match flat_z { Some(z) => V3::new(0.0, 0.0, z), None => V3::new(0.0, 0.0, sag(s, 0.0, 0.0)?) };
-        for k in 1..=nr {
-            let r = sd * k as f64 / nr as f64;
-            rings.push(match flat_z { Some(z) => (0..na).map(|j| V3::new(r * ang(j).cos(), r * ang(j).sin(), z)).collect(), None => ring(s, r)? });
-        }
-        if e.rmax > sd + 1e-9 {
-            let last = rings.last().unwrap().clone();
-            rings.push(last.iter().enumerate().map(|(j, q)| V3::new(e.rmax * ang(j).cos(), e.rmax * ang(j).sin(), q.z)).collect());
-        }
-        let g = |q: &V3| glob(s, *q);
-        let c0g = g(&c0);
-        let add = |t: &mut Vec<[V3; 3]>, a: V3, b: V3, c: V3| if sign > 0.0 { t.push([a, b, c]) } else { t.push([a, c, b]) };
-        for j in 0..na {
-            add(&mut tris, c0g, g(&rings[0][j]), g(&rings[0][(j + 1) % na]));
-        }
-        for k in 0..rings.len() - 1 {
-            for j in 0..na {
-                let (i0, o0, o1, i1) = (g(&rings[k][j]), g(&rings[k + 1][j]), g(&rings[k + 1][(j + 1) % na]), g(&rings[k][(j + 1) % na]));
-                add(&mut tris, i0, o0, o1);
-                add(&mut tris, i0, o1, i1);
-            }
-        }
-        Ok(rings.last().unwrap().iter().map(g).collect())
-    };
-    let front_rim = side(sf, e.sd_f, -1.0, None)?;
-    let back_rim = match e.back {
-        Some(b) => side(&sys.surfaces[b], e.sd_b, 1.0, None)?,
-        None => side(sf, e.rmax, 1.0, Some(e.zb))?,
-    };
-    for j in 0..na {
-        let (f0, f1, b0, b1) = (front_rim[j], front_rim[(j + 1) % na], back_rim[j], back_rim[(j + 1) % na]);
-        tris.push([f0, f1, b1]);
-        tris.push([f0, b1, b0]);
+    let mut rings: Vec<Vec<V3>> = vec![];
+    let c0 = V3::new(0.0, 0.0, zf(0.0, 0.0)?);
+    for k in 1..=nr {
+        let r = sd * k as f64 / nr as f64;
+        rings.push((0..na).map(|j| { let (c, sn) = (ang(j).cos(), ang(j).sin()); zf(r * c, r * sn).map(|z| V3::new(r * c, r * sn, z)) }).collect::<Result<_, _>>()?);
     }
+    if rmax > sd + 1e-9 {
+        let last = rings.last().unwrap().clone();
+        rings.push(last.iter().enumerate().map(|(j, q)| V3::new(rmax * ang(j).cos(), rmax * ang(j).sin(), q.z)).collect());
+    }
+    let g = |q: &V3| glob(sf, *q);
+    let c0g = g(&c0);
+    let mut add = |a: V3, b: V3, c: V3| if sign > 0.0 { tris.push([a, b, c]) } else { tris.push([a, c, b]) };
+    for j in 0..na {
+        add(c0g, g(&rings[0][j]), g(&rings[0][(j + 1) % na]));
+    }
+    for k in 0..rings.len() - 1 {
+        for j in 0..na {
+            let (i0, o0, o1, i1) = (g(&rings[k][j]), g(&rings[k + 1][j]), g(&rings[k + 1][(j + 1) % na]), g(&rings[k][(j + 1) % na]));
+            add(i0, o0, o1);
+            add(i0, o1, i1);
+        }
+    }
+    Ok(rings.last().unwrap().iter().map(g).collect())
+}
+
+fn orient(tris: &mut [[V3; 3]]) {
     let vol: f64 = tris.iter().map(|t| t[0].dot(&t[1].cross(&t[2]))).sum();
     if vol < 0.0 {
         for t in tris.iter_mut() {
             t.swap(1, 2);
         }
     }
-    Ok(tris)
+}
+
+/// Closed triangle mesh of one element (global coordinates, outward normals),
+/// and whether its two faces had to be kept from crossing.
+fn mesh_el(sys: &System, e: &Elem, na: usize, nr: usize) -> Result<(Vec<[V3; 3]>, bool), String> {
+    let sf = &sys.surfaces[e.axis];
+    let mut tris: Vec<[V3; 3]> = vec![];
+    let on = |i: usize, x: f64, y: f64| if i == e.axis { sag(sf, x, y) } else { cap_z(sf, &sys.surfaces[i], x, y) };
+    let front = |x: f64, y: f64| on(e.front, x, y);
+    let back = |x: f64, y: f64| match e.back {
+        Some(b) => on(b, x, y),
+        None => Ok(e.zb),
+    };
+    let mut clamped = false;
+    match e.outline {
+        Outline::Round => {
+            let fr = round_cap(&mut tris, sf, &front, e.sd_f, e.rmax, na, nr, -1.0)?;
+            let br = round_cap(&mut tris, sf, &back, if e.back.is_some() { e.sd_b } else { e.rmax }, e.rmax, na, nr, 1.0)?;
+            for j in 0..na {
+                let (f0, f1, b0, b1) = (fr[j], fr[(j + 1) % na], br[j], br[(j + 1) % na]);
+                tris.push([f0, f1, b1]);
+                tris.push([f0, b1, b0]);
+            }
+        }
+        Outline::Rect(hx, hy) => {
+            let g = (na / 4).max(2);
+            let (gx, gy) = if hx >= hy { (g, ((g as f64 * hy / hx).round() as usize).max(2)) } else { (((g as f64 * hx / hy).round() as usize).max(2), g) };
+            let xy = |i: usize, j: usize| (-hx + 2.0 * hx * i as f64 / gx as f64, -hy + 2.0 * hy * j as f64 / gy as f64);
+            let mut zf = vec![vec![0.0; gy + 1]; gx + 1];
+            let mut zb = vec![vec![0.0; gy + 1]; gx + 1];
+            let mut sum = 0.0;
+            for i in 0..=gx {
+                for j in 0..=gy {
+                    let (x, y) = xy(i, j);
+                    zf[i][j] = front(x, y)?;
+                    zb[i][j] = back(x, y)?;
+                    sum += zb[i][j] - zf[i][j];
+                }
+            }
+            let up = sum >= 0.0;
+            for i in 0..=gx {
+                for j in 0..=gy {
+                    if (up && zb[i][j] < zf[i][j]) || (!up && zb[i][j] > zf[i][j]) {
+                        zb[i][j] = zf[i][j];
+                        clamped = true;
+                    }
+                }
+            }
+            let pf = |i: usize, j: usize| { let (x, y) = xy(i, j); glob(sf, V3::new(x, y, zf[i][j])) };
+            let pb = |i: usize, j: usize| { let (x, y) = xy(i, j); glob(sf, V3::new(x, y, zb[i][j])) };
+            for i in 0..gx {
+                for j in 0..gy {
+                    tris.push([pb(i, j), pb(i + 1, j), pb(i + 1, j + 1)]);
+                    tris.push([pb(i, j), pb(i + 1, j + 1), pb(i, j + 1)]);
+                    tris.push([pf(i, j), pf(i + 1, j + 1), pf(i + 1, j)]);
+                    tris.push([pf(i, j), pf(i, j + 1), pf(i + 1, j + 1)]);
+                }
+            }
+            let mut per: Vec<(usize, usize)> = vec![];
+            per.extend((0..gx).map(|i| (i, 0)));
+            per.extend((0..gy).map(|j| (gx, j)));
+            per.extend((1..=gx).rev().map(|i| (i, gy)));
+            per.extend((1..=gy).rev().map(|j| (0, j)));
+            let l = per.len();
+            for k in 0..l {
+                let ((i0, j0), (i1, j1)) = (per[k], per[(k + 1) % l]);
+                let (f0, f1, b0, b1) = (pf(i0, j0), pf(i1, j1), pb(i0, j0), pb(i1, j1));
+                tris.push([f0, f1, b1]);
+                tris.push([f0, b1, b0]);
+            }
+        }
+    }
+    orient(&mut tris);
+    Ok((tris, clamped))
+}
+
+fn mesh(sys: &System, e: &Elem, na: usize, nr: usize) -> Result<Vec<[V3; 3]>, String> {
+    mesh_el(sys, e, na, nr).map(|m| m.0)
 }
 
 fn volume(tris: &[[V3; 3]]) -> f64 {
@@ -198,25 +307,318 @@ fn summary(p: &Prescription, sys: &System, e: &Elem, req: &Value, na: usize, nr:
     let rr = |i: usize| p.rows[i].radius.filter(|r| r.is_finite() && *r != 0.0);
     Ok(json!({"kind": if e.mirror { "mirror" } else { "lens" }, "front": e.front, "back": e.back, "material": material_name(p, e.front, req),
         "radius_front": rr(e.front), "radius_back": e.back.and_then(rr), "sd_front": e.sd_f, "sd_back": e.sd_b, "diameter": 2.0 * e.rmax,
-        "center_thickness": ct, "edge_thickness": et, "sag_front": z1, "sag_back": z2, "volume_mm3": volume(&tris)}))
+        "center_thickness": ct, "edge_thickness": et, "sag_front": z1, "sag_back": z2, "volume_mm3": volume(&tris),
+        "outline": match e.outline { Outline::Round => json!("round"), Outline::Rect(a, b) => json!([2.0 * a, 2.0 * b]) }}))
 }
 
-fn stl(sys: &System, els: &[Elem], name: &str, na: usize, nr: usize) -> Result<String, String> {
-    let mut s = format!("solid {name}\n");
-    for e in els {
-        for t in mesh(sys, e, na, nr)? {
-            let nv = (t[1] - t[0]).cross(&(t[2] - t[0]));
-            let l = nv.norm();
-            let nv = if l > 0.0 { nv / l } else { V3::zeros() };
+/// A closed solid for the mesh formats: triangles in global mm, and the frame
+/// (origin, rotation local → global) it is written in with `frame: "local"`.
+struct Body {
+    name: String,
+    kind: &'static str,
+    tris: Vec<[V3; 3]>,
+    origin: V3,
+    rot: M3,
+}
+
+/// A closed polygon (r, z) turned about the z axis of the frame (origin, rot).
+fn revolve(profile: &[(f64, f64)], o: V3, rot: &M3, na: usize) -> Vec<[V3; 3]> {
+    let ang = |j: usize| 2.0 * std::f64::consts::PI * (j % na) as f64 / na as f64;
+    let n = profile.len();
+    let mut tris = vec![];
+    for k in 0..n {
+        let ((r1, z1), (r2, z2)) = (profile[k], profile[(k + 1) % n]);
+        if r1 < 1e-12 && r2 < 1e-12 {
+            continue;
+        }
+        for j in 0..na {
+            let p = |r: f64, z: f64, a: f64| o + rot * V3::new(r * a.cos(), r * a.sin(), z);
+            let (a0, a1) = (ang(j), ang(j + 1));
+            let (q00, q01, q10, q11) = (p(r1, z1, a0), p(r1, z1, a1), p(r2, z2, a0), p(r2, z2, a1));
+            if r2 > 1e-12 {
+                tris.push([q00, q10, q11]);
+            }
+            if r1 > 1e-12 {
+                tris.push([q00, q11, q01]);
+            }
+        }
+    }
+    orient(&mut tris);
+    tris
+}
+
+/// A box |x| ≤ hx, |y| ≤ hy, z0 ≤ z ≤ z1 in the frame (origin, rot).
+fn cuboid(hx: f64, hy: f64, z0: f64, z1: f64, o: V3, rot: &M3) -> Vec<[V3; 3]> {
+    let c = |i: usize| o + rot * V3::new(if i & 1 == 1 { hx } else { -hx }, if i & 2 == 2 { hy } else { -hy }, if i & 4 == 4 { z1 } else { z0 });
+    let f = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+    let mut tris = vec![];
+    for q in f {
+        tris.push([c(q[0]), c(q[1]), c(q[2])]);
+        tris.push([c(q[0]), c(q[2]), c(q[3])]);
+    }
+    let mut out = vec![];
+    for t in tris {
+        out.push(t);
+    }
+    orient(&mut out);
+    out
+}
+
+/// Thin round tubes (`m` sides) along each segment of each polyline: the ray bundle.
+fn tubes(lines: &[Vec<V3>], radius: f64, m: usize) -> Vec<[V3; 3]> {
+    let mut all = vec![];
+    for l in lines {
+        for w in l.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            let d = b - a;
+            let len = d.norm();
+            if !(len > 1e-9) {
+                continue;
+            }
+            let u = d / len;
+            let v = if u.x.abs() < 0.9 { V3::x() } else { V3::y() };
+            let e1 = u.cross(&v).normalize();
+            let e2 = u.cross(&e1);
+            let ring = |c: V3| -> Vec<V3> { (0..m).map(|k| { let t = 2.0 * std::f64::consts::PI * k as f64 / m as f64; c + (e1 * t.cos() + e2 * t.sin()) * radius }).collect() };
+            let (ra, rb) = (ring(a), ring(b));
+            let mut tris = vec![];
+            for k in 0..m {
+                let k1 = (k + 1) % m;
+                tris.push([ra[k], ra[k1], rb[k1]]);
+                tris.push([ra[k], rb[k1], rb[k]]);
+                tris.push([a, ra[k1], ra[k]]);
+                tris.push([b, rb[k], rb[k1]]);
+            }
+            orient(&mut tris);
+            all.extend(tris);
+        }
+    }
+    all
+}
+
+fn vec3(v: &Value) -> Option<V3> {
+    let a = v.as_array()?;
+    if a.len() != 3 {
+        return None;
+    }
+    Some(V3::new(a[0].as_f64()?, a[1].as_f64()?, a[2].as_f64()?))
+}
+
+/// Frame from an origin, a z axis and an x direction (made orthogonal to z).
+fn frame_of(o: Option<V3>, z: Option<V3>, x: Option<V3>) -> Result<(V3, M3), String> {
+    let z = z.unwrap_or(V3::z());
+    if !(z.norm() > 1e-12) {
+        return Err("a body's axis_z is zero".into());
+    }
+    let z = z.normalize();
+    let mut x = x.unwrap_or(if z.x.abs() < 0.9 { V3::x() } else { V3::y() });
+    x -= z * x.dot(&z);
+    if !(x.norm() > 1e-9) {
+        x = if z.x.abs() < 0.9 { V3::x() } else { V3::y() };
+        x -= z * x.dot(&z);
+    }
+    let x = x.normalize();
+    let y = z.cross(&x);
+    Ok((o.unwrap_or(V3::zeros()), M3::from_columns(&[x, y, z])))
+}
+
+fn safe_name(s: &str) -> String {
+    let n: String = s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+    if n.is_empty() { "body".into() } else { n }
+}
+
+fn xml_esc(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
+}
+
+/// Points of a body as written: in its own frame for `local`, then scaled to the unit.
+fn out_pts(b: &Body, local: bool, scale: f64) -> Vec<[V3; 3]> {
+    let rt = b.rot.transpose();
+    b.tris.iter().map(|t| t.map(|q| (if local { rt * (q - b.origin) } else { q }) * scale)).collect()
+}
+
+fn unit_normal(t: &[V3; 3]) -> V3 {
+    let nv = (t[1] - t[0]).cross(&(t[2] - t[0]));
+    let l = nv.norm();
+    if l > 0.0 { nv / l } else { V3::zeros() }
+}
+
+fn stl_ascii(bodies: &[(String, Vec<[V3; 3]>)]) -> String {
+    let mut s = String::new();
+    for (name, tris) in bodies {
+        s += &format!("solid {name}\n");
+        for t in tris {
+            let nv = unit_normal(t);
             s += &format!("facet normal {} {} {}\n outer loop\n", fmt(nv.x, 6), fmt(nv.y, 6), fmt(nv.z, 6));
-            for q in &t {
+            for q in t {
                 s += &format!("  vertex {} {} {}\n", fmt(q.x, 6), fmt(q.y, 6), fmt(q.z, 6));
             }
             s += " endloop\nendfacet\n";
         }
+        s += &format!("endsolid {name}\n");
     }
-    s += &format!("endsolid {name}\n");
-    Ok(s)
+    s
+}
+
+fn stl_binary(title: &str, bodies: &[(String, Vec<[V3; 3]>)]) -> Vec<u8> {
+    let mut h: Vec<u8> = format!("Polartrace binary STL: {title}").into_bytes();
+    h.truncate(80);
+    h.resize(80, b' ');
+    let n: usize = bodies.iter().map(|b| b.1.len()).sum();
+    h.extend_from_slice(&(n as u32).to_le_bytes());
+    for (_, tris) in bodies {
+        for t in tris {
+            let nv = unit_normal(t);
+            for q in std::iter::once(nv).chain(t.iter().copied()) {
+                for c in [q.x, q.y, q.z] {
+                    h.extend_from_slice(&(c as f32).to_le_bytes());
+                }
+            }
+            h.extend_from_slice(&[0, 0]);
+        }
+    }
+    h
+}
+
+/// Vertices shared within a body (by their written text) and the triangles
+/// that are not degenerate after sharing.
+fn indexed(tris: &[[V3; 3]]) -> (Vec<[String; 3]>, Vec<[usize; 3]>) {
+    let mut map: std::collections::HashMap<String, usize> = Default::default();
+    let mut verts: Vec<[String; 3]> = vec![];
+    let mut faces = vec![];
+    for t in tris {
+        let mut ix = [0usize; 3];
+        for (k, q) in t.iter().enumerate() {
+            let v = [fmt(q.x, 6), fmt(q.y, 6), fmt(q.z, 6)];
+            let key = v.join(" ");
+            ix[k] = *map.entry(key).or_insert_with(|| {
+                verts.push(v);
+                verts.len() - 1
+            });
+        }
+        if ix[0] != ix[1] && ix[1] != ix[2] && ix[0] != ix[2] {
+            faces.push(ix);
+        }
+    }
+    (verts, faces)
+}
+
+fn obj(unit: &str, bodies: &[(String, Vec<[V3; 3]>)]) -> String {
+    let mut s = format!("# Polartrace OBJ, units {unit}\n");
+    let mut base = 0;
+    for (name, tris) in bodies {
+        let (v, f) = indexed(tris);
+        s += &format!("o {name}\n");
+        for q in &v {
+            s += &format!("v {} {} {}\n", q[0], q[1], q[2]);
+        }
+        for t in &f {
+            s += &format!("f {} {} {}\n", base + t[0] + 1, base + t[1] + 1, base + t[2] + 1);
+        }
+        base += v.len();
+    }
+    s
+}
+
+fn model_3mf(unit: &str, bodies: &[(String, Vec<[V3; 3]>)]) -> String {
+    let mut s = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<model unit=\"{unit}\" xml:lang=\"en-US\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\">\n<resources>\n");
+    for (k, (name, tris)) in bodies.iter().enumerate() {
+        let (v, f) = indexed(tris);
+        s += &format!("<object id=\"{}\" name=\"{}\" type=\"model\"><mesh><vertices>\n", k + 1, xml_esc(name));
+        for q in &v {
+            s += &format!("<vertex x=\"{}\" y=\"{}\" z=\"{}\"/>\n", q[0], q[1], q[2]);
+        }
+        s += "</vertices><triangles>\n";
+        for t in &f {
+            s += &format!("<triangle v1=\"{}\" v2=\"{}\" v3=\"{}\"/>\n", t[0], t[1], t[2]);
+        }
+        s += "</triangles></mesh></object>\n";
+    }
+    s += "</resources>\n<build>\n";
+    for k in 0..bodies.len() {
+        s += &format!("<item objectid=\"{}\"/>\n", k + 1);
+    }
+    s += "</build>\n</model>\n";
+    s
+}
+
+pub(crate) fn crc32(data: &[u8]) -> u32 {
+    let mut c = 0xFFFF_FFFFu32;
+    for &b in data {
+        c ^= b as u32;
+        for _ in 0..8 {
+            c = if c & 1 == 1 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
+        }
+    }
+    !c
+}
+
+/// A zip archive with the files stored (no compression) and a fixed date
+/// (1980-01-01), so the bytes depend only on the contents.
+pub(crate) fn zip_store(files: &[(String, Vec<u8>)]) -> Vec<u8> {
+    let mut out: Vec<u8> = vec![];
+    let mut central: Vec<u8> = vec![];
+    let le16 = |v: &mut Vec<u8>, x: u16| v.extend_from_slice(&x.to_le_bytes());
+    let le32 = |v: &mut Vec<u8>, x: u32| v.extend_from_slice(&x.to_le_bytes());
+    for (name, data) in files {
+        let (crc, size, off) = (crc32(data), data.len() as u32, out.len() as u32);
+        le32(&mut out, 0x0403_4b50);
+        for x in [20u16, 0x0800, 0, 0, 0x0021] {
+            le16(&mut out, x);
+        }
+        for x in [crc, size, size] {
+            le32(&mut out, x);
+        }
+        le16(&mut out, name.len() as u16);
+        le16(&mut out, 0);
+        out.extend_from_slice(name.as_bytes());
+        out.extend_from_slice(data);
+        le32(&mut central, 0x0201_4b50);
+        for x in [20u16, 20, 0x0800, 0, 0, 0x0021] {
+            le16(&mut central, x);
+        }
+        for x in [crc, size, size] {
+            le32(&mut central, x);
+        }
+        for x in [name.len() as u16, 0, 0, 0, 0] {
+            le16(&mut central, x);
+        }
+        le32(&mut central, 0);
+        le32(&mut central, off);
+        central.extend_from_slice(name.as_bytes());
+    }
+    let (cd_off, cd_len) = (out.len() as u32, central.len() as u32);
+    out.extend_from_slice(&central);
+    le32(&mut out, 0x0605_4b50);
+    for x in [0u16, 0, files.len() as u16, files.len() as u16] {
+        le16(&mut out, x);
+    }
+    le32(&mut out, cd_len);
+    le32(&mut out, cd_off);
+    le16(&mut out, 0);
+    out
+}
+
+pub(crate) fn base64(data: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut s = String::with_capacity(data.len().div_ceil(3) * 4);
+    for c in data.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for k in 0..4 {
+            if k <= c.len() {
+                s.push(T[(n >> (18 - 6 * k) & 63) as usize] as char);
+            } else {
+                s.push('=');
+            }
+        }
+    }
+    s
+}
+
+fn three_mf(unit: &str, bodies: &[(String, Vec<[V3; 3]>)]) -> Vec<u8> {
+    let types = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"model\" ContentType=\"application/vnd.ms-package.3dmanufacturing-3dmodel+xml\"/></Types>\n";
+    let rels = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Target=\"/3D/3dmodel.model\" Id=\"rel0\" Type=\"http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel\"/></Relationships>\n";
+    zip_store(&[("[Content_Types].xml".into(), types.as_bytes().to_vec()), ("_rels/.rels".into(), rels.as_bytes().to_vec()), ("3D/3dmodel.model".into(), model_3mf(unit, bodies).into_bytes())])
 }
 
 struct Step {
@@ -370,6 +772,9 @@ fn asphere_profile(s: &Surface, sd: f64) -> Result<(Vec<(f64, f64)>, Vec<f64>), 
 }
 
 fn step_solid(st: &mut Step, p: &Prescription, sys: &System, e: &Elem) -> Result<usize, String> {
+    if e.outline != Outline::Round || e.axis != e.front {
+        return Err(format!("row {}: STEP export writes round elements; this one has a rectangular outline (export a mesh: stl, stl_binary, obj or 3mf)", e.front + 1));
+    }
     let sf = &sys.surfaces[e.front];
     let (zx, xx) = (sf.rotation * V3::z(), sf.rotation * V3::x());
     // a cap is flat (None), a sphere (Some(R)), or a rotationally symmetric asphere (Rev(row)) swept from its profile
@@ -732,24 +1137,171 @@ pub fn run_cad(req: &Value) -> Result<Value, String> {
     let p: Prescription = serde_json::from_value(req["prescription"].clone()).map_err(|e| format!("bad request: {e}"))?;
     let wl = req["wl"].as_f64().unwrap_or(0.55);
     let sys = p.build();
-    let mut els = elements(&p, &sys, wl, req)?;
+    let extra = req["bodies"].as_array().map(|a| !a.is_empty()).unwrap_or(false) || req["rays"].as_array().map(|a| !a.is_empty()).unwrap_or(false);
+    let mut els = match elements(&p, &sys, wl, req) {
+        Ok(v) => v,
+        // with `rows: []` only the bodies and rays are wanted: the optical elements need not be valid
+        Err(e) if (e == NO_ELEMENTS || req["rows"].as_array().map(|a| a.is_empty()).unwrap_or(false)) && extra => vec![],
+        Err(e) => return Err(e),
+    };
     if let Some(list) = req["elements"].as_array() {
         let want: Vec<usize> = list.iter().filter_map(|v| v.as_u64().map(|x| x as usize)).collect();
         els = els.into_iter().enumerate().filter(|(i, _)| want.contains(i)).map(|x| x.1).collect();
-        if els.is_empty() {
+        if els.is_empty() && !extra {
             return Err("none of the requested elements exist".into());
         }
+    }
+    if let Some(keep) = req["rows"].as_array() {
+        let keep: Vec<usize> = keep.iter().filter_map(|v| v.as_u64().map(|x| x as usize)).collect();
+        els.retain(|e| keep.contains(&e.front));
+    }
+    if let Some(skip) = req["skip_rows"].as_array() {
+        let skip: Vec<usize> = skip.iter().filter_map(|v| v.as_u64().map(|x| x as usize)).collect();
+        els.retain(|e| !skip.contains(&e.front));
     }
     let name: String = p.name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
     let name = if name.is_empty() { "polartrace".to_string() } else { name };
     let format = req["format"].as_str().unwrap_or("step");
-    let na = (req["segments"].as_u64().unwrap_or(64) as usize).clamp(8, 720);
-    let nr = (req["rings"].as_u64().unwrap_or(16) as usize).clamp(1, 200);
-    let text = match format {
-        "stl" => stl(&sys, &els, &name, na, nr)?,
-        "step" => step(&p, &sys, &els, &name)?,
-        f => return Err(format!("unknown CAD format '{f}' (step or stl)")),
+    let (dna, dnr) = match req["quality"].as_str() {
+        Some("draft") => (32, 6),
+        Some("normal") => (96, 24),
+        Some("fine") => (256, 64),
+        _ => (64, 16),
     };
-    let all: Vec<Value> = els.iter().map(|e| summary(&p, &sys, e, req, na, nr)).collect::<Result<_, _>>()?;
-    Ok(json!({"format": format, "file_name": format!("{name}.{}", if format == "stl" { "stl" } else { "step" }), "text": text, "elements": all}))
+    let mut na = (req["segments"].as_u64().map(|x| x as usize).unwrap_or(dna)).clamp(8, 720);
+    let mut nr = (req["rings"].as_u64().map(|x| x as usize).unwrap_or(dnr)).clamp(1, 200);
+    if let Some(tol) = req["chord_tolerance"].as_f64().filter(|t| *t > 0.0 && t.is_finite()) {
+        let rr = els.iter().map(|e| e.rmax).fold(1.0, f64::max);
+        let c = (1.0 - tol / rr).clamp(-1.0, 1.0);
+        let a = c.acos();
+        na = (if a > 0.0 { (std::f64::consts::PI / a).ceil() as usize } else { 720 }).clamp(8, 720);
+        nr = (na / 4).clamp(2, 200);
+    }
+    let mut warnings: Vec<String> = vec![];
+    let mut body_info: Vec<Value> = vec![];
+    let summaries: Vec<Value> = els.iter().map(|e| summary(&p, &sys, e, req, na, nr)).collect::<Result<_, _>>()?;
+    let (text, data, ext, mime) = if format == "step" {
+        if extra || req["stop_plate"].as_bool() == Some(true) || req["detector"].as_bool() == Some(true) {
+            warnings.push("STEP holds the optical elements only; rays, plates and other bodies are written to the mesh formats (stl, stl_binary, obj, 3mf)".into());
+        }
+        if els.is_empty() {
+            return Err(NO_ELEMENTS.into());
+        }
+        (Some(step(&p, &sys, &els, &name)?), None, "step", "application/step")
+    } else {
+        if !["stl", "stl_binary", "obj", "3mf"].contains(&format) {
+            return Err(format!("unknown CAD format '{format}' (step, stl, stl_binary, obj or 3mf)"));
+        }
+        let mut bodies: Vec<Body> = vec![];
+        for (k, e) in els.iter().enumerate() {
+            let (tris, clamped) = mesh_el(&sys, e, na, nr)?;
+            let rn = |i: usize| p.rows[i].name.trim().to_string();
+            let nm = match e.back {
+                Some(b) if !rn(e.front).is_empty() || !rn(b).is_empty() => format!("{} / {}", rn(e.front), rn(b)),
+                None if !rn(e.front).is_empty() => rn(e.front),
+                _ => format!("{} {}", if e.mirror { "Mirror" } else { "Element" }, k + 1),
+            };
+            if clamped {
+                warnings.push(format!("{nm}: its faces cross inside the outline; the solid was closed where they meet"));
+            }
+            let sf = &sys.surfaces[e.axis];
+            bodies.push(Body { name: nm, kind: if e.mirror { "mirror" } else { "lens" }, tris, origin: sf.origin, rot: sf.rotation });
+        }
+        if req["stop_plate"].as_bool() == Some(true) {
+            match p.stop.filter(|i| *i < sys.surfaces.len()) {
+                Some(i) => {
+                    let s = &sys.surfaces[i];
+                    let ri = extent(s).ok_or("the stop needs a semi-diameter for its plate")?;
+                    let ro = req["stop_outer"].as_f64().filter(|r| *r > ri).unwrap_or(ri * 1.4 + 2.0);
+                    let tt = 0.25;
+                    bodies.push(Body { name: "Aperture stop".into(), kind: "stop", tris: revolve(&[(ri, -tt), (ro, -tt), (ro, tt), (ri, tt)], s.origin, &s.rotation, na), origin: s.origin, rot: s.rotation });
+                }
+                None => warnings.push("no aperture stop is set; no stop plate written".into()),
+            }
+        }
+        if req["detector"].as_bool() == Some(true) {
+            let s = sys.surfaces.last().ok_or("no rows")?;
+            let t = req["detector_thickness"].as_f64().filter(|t| *t > 0.0).unwrap_or(0.5);
+            let tris = match (rect_half(s), extent(s)) {
+                (Some((hx, hy)), _) => Some(cuboid(hx, hy, 0.0, t, s.origin, &s.rotation)),
+                (None, Some(r)) => Some(revolve(&[(0.0, 0.0), (r, 0.0), (r, t), (0.0, t)], s.origin, &s.rotation, na)),
+                _ => None,
+            };
+            match tris {
+                Some(tris) => bodies.push(Body { name: "Detector".into(), kind: "detector", tris, origin: s.origin, rot: s.rotation }),
+                None => warnings.push("the image row has no aperture; no detector plate written".into()),
+            }
+        }
+        if let Some(list) = req["bodies"].as_array() {
+            for (k, bv) in list.iter().enumerate() {
+                let prof: Vec<(f64, f64)> = bv["profile"].as_array().map(|a| a.iter().filter_map(|q| Some((q[0].as_f64()?, q[1].as_f64()?))).collect()).unwrap_or_default();
+                if prof.len() < 3 {
+                    return Err(format!("body {}: 'profile' needs at least three [r, z] points", k + 1));
+                }
+                let (o, rot) = frame_of(vec3(&bv["origin"]), vec3(&bv["axis_z"]), vec3(&bv["axis_x"]))?;
+                let nm = bv["name"].as_str().map(|s| s.to_string()).unwrap_or_else(|| format!("Body {}", k + 1));
+                bodies.push(Body { name: nm, kind: "part", tris: revolve(&prof, o, &rot, na), origin: o, rot });
+            }
+        }
+        if let Some(list) = req["rays"].as_array() {
+            let lines: Vec<Vec<V3>> = list.iter().map(|l| l.as_array().map(|a| a.iter().filter_map(vec3).collect()).unwrap_or_default()).collect();
+            let rad = req["ray_diameter"].as_f64().filter(|d| *d > 0.0).unwrap_or(0.2) / 2.0;
+            let tris = tubes(&lines, rad, 8);
+            if !tris.is_empty() {
+                bodies.push(Body { name: "Rays".into(), kind: "rays", tris, origin: V3::zeros(), rot: M3::identity() });
+            }
+        }
+        if bodies.is_empty() {
+            return Err("nothing to export".into());
+        }
+        body_info = bodies.iter().map(|b| json!({"name": b.name, "kind": b.kind, "triangles": b.tris.len(), "volume_mm3": volume(&b.tris)})).collect();
+        let inch = req["units"].as_str() == Some("in");
+        let local = req["frame"].as_str() == Some("local");
+        let scale = if inch { 1.0 / 25.4 } else { 1.0 };
+        let mut seen: Vec<String> = vec![];
+        let named: Vec<(String, Vec<[V3; 3]>)> = bodies
+            .iter()
+            .map(|b| {
+                let base = safe_name(&b.name);
+                let mut nm = base.clone();
+                let mut k = 2;
+                while seen.contains(&nm) {
+                    nm = format!("{base}_{k}");
+                    k += 1;
+                }
+                seen.push(nm.clone());
+                (if format == "3mf" { b.name.clone() } else { nm }, out_pts(b, local, scale))
+            })
+            .collect();
+        let unit_word = if inch { "inch" } else { "millimeter" };
+        let separate = req["parts"].as_str() == Some("separate") && format != "3mf";
+        let one = |f: &str, set: &[(String, Vec<[V3; 3]>)]| -> Vec<u8> {
+            match f {
+                "stl" => stl_ascii(set).into_bytes(),
+                "stl_binary" => stl_binary(&name, set),
+                _ => obj(if inch { "in" } else { "mm" }, set).into_bytes(),
+            }
+        };
+        let fext = if format == "obj" { "obj" } else { "stl" };
+        if separate {
+            let files: Vec<(String, Vec<u8>)> = named.iter().map(|b| (format!("{}.{fext}", b.0), one(format, std::slice::from_ref(b)))).collect();
+            (None, Some(zip_store(&files)), "zip", "application/zip")
+        } else {
+            match format {
+                "stl" => (Some(stl_ascii(&named)), None, "stl", "model/stl"),
+                "obj" => (Some(obj(if inch { "in" } else { "mm" }, &named)), None, "obj", "model/obj"),
+                "stl_binary" => (None, Some(stl_binary(&name, &named)), "stl", "model/stl"),
+                _ => (None, Some(three_mf(unit_word, &named)), "3mf", "model/3mf"),
+            }
+        }
+    };
+    let mut out = json!({"format": format, "file_name": format!("{name}.{ext}"), "mime": mime, "elements": summaries, "bodies": body_info, "warnings": warnings, "units": if req["units"].as_str() == Some("in") && format != "step" { "in" } else { "mm" }});
+    if let Some(t) = text {
+        out["text"] = json!(t);
+    }
+    if let Some(d) = data {
+        out["data"] = json!(base64(&d));
+        out["encoding"] = json!("base64");
+    }
+    Ok(out)
 }

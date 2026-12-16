@@ -166,3 +166,21 @@ def test_field_selection_and_air_focal_length(eng):
         eng.jones_pupil(**base, n=7, field_index=5)
     fo = eng.first_order(**base)
     assert fo["n_image"] == 1.0 and fo["efl_air"] == fo["efl"]
+
+
+def test_cad_and_zemax_files(tmp_path, eng):
+    import zipfile
+    stl = eng.cad_export(prescription=achromat(), wl=0.5876, format="stl_binary", segments=24, rings=4)
+    out = pt.write_file(stl, tmp_path / "lens.stl")
+    data = out.read_bytes()
+    assert len(data) == 84 + 50 * int.from_bytes(data[80:84], "little")
+    mf = eng.cad_export(prescription=achromat(), wl=0.5876, format="3mf", quality="draft")
+    with zipfile.ZipFile(pt.write_file(mf, tmp_path / "lens.3mf")) as z:
+        assert z.testzip() is None and "3D/3dmodel.model" in z.namelist()
+    z = eng.export_zmx(prescription=achromat(), wl=0.5876)
+    text = pt.write_file(z, tmp_path / "lens.zmx").read_text()
+    assert text.startswith("VERS") and "SURF 1" in text
+    back = eng.import_zmx(text=text)
+    assert len(back["prescription"]["rows"]) == len(achromat()["rows"])
+    with pytest.raises(Exception):
+        pt.write_file({"error": "x"}, tmp_path / "bad.stl")

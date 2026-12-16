@@ -14,9 +14,15 @@
 //! the embedded refractiveindex.info database (closest n_d when several suppliers share a name); any other glass becomes a
 //! two-term Cauchy model fitted to the n_d and V_d stored on the `GLAS` line
 //! (`n = A + B/λ²` through n_d at 587.6 nm with n_F − n_C = (n_d − 1)/V_d).
-//! `MIRROR` surfaces become mirrors on an aluminium substrate. Other surface
-//! types are imported as standard surfaces with a warning; check the layout
-//! after importing.
+//! `MIRROR` surfaces become mirrors on an aluminium substrate. `COAT` names
+//! are looked up in the request's `coatings` (`[{name, coating}]`); `AR` is
+//! Zemax's built-in quarter wave of MgF₂ at 550 nm; other names are reported
+//! and left uncoated. A file with several configurations (`MNUM`) gives its
+//! base configuration, with a warning. Other surface types are imported as
+//! standard surfaces with a warning; check the layout after importing.
+//!
+//! `export_zmx` writes a prescription back as a .zmx file in the same subset
+//! (see [`run_export`]).
 use super::*;
 
 const CATALOG: [&str; 12] = ["AIR", "N-BK7", "N-SF11", "N-SK16", "N-F2", "SIO2", "MGF2", "AL2O3", "CALCITE-O", "CALCITE-E", "QUARTZ-O", "QUARTZ-E"];
@@ -32,6 +38,12 @@ struct Surf {
     comm: String,
     glas: Option<(String, f64, f64)>,
     xdat: Vec<f64>,
+    coat: Option<String>,
+}
+
+/// Zemax's built-in `AR`: a quarter wave of MgF₂ at 550 nm.
+fn coat_ar() -> Value {
+    json!({"name": "AR (λ/4 MgF₂ at 550 nm)", "items": [{"Layer": {"medium": {"Iso": {"Catalog": {"name": "MgF2"}}}, "thickness": {"Qwot": {"at_um": 0.55}}, "label": ""}}]})
 }
 
 fn num(s: &str) -> f64 {
@@ -63,6 +75,10 @@ fn glass(name: &str, nd: f64, vd: f64, lib: &[(String, Material)], warn: &mut Ve
         warn.push(format!("glass {name}: not in the built-in catalog, modelled from n_d = {nd} and V_d = {vd}"));
         return Material::Cauchy { a: nd - b / (ld * ld), b, c: 0.0 };
     }
+    if nd > 1.0 && vd == 0.0 {
+        warn.push(format!("glass {name}: not in the built-in catalog and V_d = 0: a constant index n = {nd}"));
+        return Material::constant(nd);
+    }
     warn.push(format!("glass {name}: no catalog entry and no n_d/V_d on the GLAS line; using n = 1.5"));
     Material::constant(1.5)
 }
@@ -89,7 +105,8 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
     let (mut ftyp, mut nfld) = (0i64, 0usize);
     let (mut xfln, mut yfln): (Vec<f64>, Vec<f64>) = (vec![], vec![]);
     let mut surfs: Vec<Surf> = vec![];
-    let new_surf = || Surf { kind: "STANDARD".into(), curv: 0.0, disz: 0.0, coni: 0.0, parm: [0.0; 9], diam: None, stop: false, comm: String::new(), glas: None, xdat: vec![] };
+    let mut mnum = 1usize;
+    let new_surf = || Surf { kind: "STANDARD".into(), curv: 0.0, disz: 0.0, coni: 0.0, parm: [0.0; 9], diam: None, stop: false, comm: String::new(), glas: None, xdat: vec![], coat: None };
     for raw in text.lines() {
         let line = raw.trim();
         let mut it = line.split_whitespace();
@@ -124,6 +141,7 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
             "XFLN" => xfln = rest.iter().map(|s| num(s)).collect(),
             "YFLN" => yfln = rest.iter().map(|s| num(s)).collect(),
             "SURF" => surfs.push(new_surf()),
+            "MNUM" => mnum = arg(0).max(1.0) as usize,
             _ if in_surf => {
                 let s = surfs.last_mut().unwrap();
                 match key {
@@ -150,6 +168,7 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
                     "STOP" => s.stop = true,
                     "COMM" => s.comm = rest.join(" "),
                     "GLAS" => s.glas = rest.first().map(|g| (g.to_string(), arg(3), arg(4))),
+                    "COAT" => s.coat = rest.first().map(|c| c.to_string()),
                     _ => {}
                 }
             }
@@ -270,7 +289,18 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
         if !row["material"].is_object() {
             row["material"] = serde_json::to_value(&medium).unwrap();
         }
+        if let Some(c) = &s.coat {
+            let given = req["coatings"].as_array().and_then(|a| a.iter().find(|g| g["name"].as_str().map(|n| n.eq_ignore_ascii_case(c)).unwrap_or(false)));
+            match given {
+                Some(g) if g["coating"].is_object() => row["coating"] = g["coating"].clone(),
+                _ if c.eq_ignore_ascii_case("AR") => row["coating"] = coat_ar(),
+                _ => warn.push(format!("surface {}: coating {c} is not in the request's coatings; left uncoated", i + 1)),
+            }
+        }
         rows.push(row);
+    }
+    if mnum > 1 {
+        warn.push(format!("the file has {mnum} configurations; the base configuration was imported (multi-configuration data is not read)"));
     }
     // wavelengths (µm)
     let mut wls: Vec<f64> = wavm.iter().filter(|w| w.1 > 0.0 && w.2 != 0.0).map(|w| w.1).collect();
@@ -318,4 +348,237 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
     let pres: Prescription = serde_json::from_value(p.clone()).map_err(|e| format!("imported prescription is invalid: {e}"))?;
     let _ = pres.build();
     Ok(json!({"prescription": p, "glass_names": gnames, "source": source, "wl": wl, "wavelengths": wls, "warnings": warn, "units_mm_per": unit}))
+}
+
+/// Number for a .zmx line: shortest exact form for zero, else 12 significant
+/// digits in exponent form (identical text from both engines).
+fn zn(x: f64) -> String {
+    if x == 0.0 || !x.is_finite() {
+        return "0".into();
+    }
+    format!("{:.11e}", x)
+}
+
+/// `export_zmx`: a prescription as a Zemax sequential .zmx file (lens units mm).
+///
+/// Written: wavelengths (`WAVM`, primary = the request's `wl`), fields and the
+/// entrance pupil from `source` (collimated: angles and `ENPD`; point: object
+/// distance and heights), and per row `STANDARD` (CURV, CONI), `EVENASPH`
+/// (r⁴… terms), Zernike sag (`FZERNSAG`/`SZERNSAG`) and `XPOLYNOM` with their
+/// extra data, `DIAM`, `STOP`, `COMM`, `COAT` (by name only) and `GLAS`: a named glass
+/// (`material_names`, else the catalog name) with its n_d and V_d, a model glass
+/// (`___BLANK`) otherwise, `MIRROR` for mirrors, nothing for air. A row's own
+/// tilt and decentre become coordinate breaks: before the surface when later
+/// surfaces follow it (`Tilt`), around it when they do not (`None`), and on both
+/// sides of a fold mirror (`Fold`). What cannot be written (crystals, gratings,
+/// non-sequential rows, global placement, other surface kinds, rectangular
+/// apertures, a non-air ambient) is listed in `warnings`.
+pub(crate) fn run_export(req: &Value) -> Result<Value, String> {
+    if !req["prescription"].is_object() {
+        return Err("bad request: missing prescription".into());
+    }
+    let p: Prescription = serde_json::from_value(req["prescription"].clone()).map_err(|e| format!("bad request: {e}"))?;
+    let wl = req["wl"].as_f64().unwrap_or(0.5876);
+    let mut wls: Vec<f64> = req["wavelengths"].as_array().map(|a| a.iter().filter_map(|v| v.as_f64()).filter(|w| *w > 0.0).collect()).unwrap_or_default();
+    if wls.is_empty() {
+        wls = vec![wl];
+    }
+    let mut pwav = 0;
+    for (k, w) in wls.iter().enumerate() {
+        if (w - wl).abs() < (wls[pwav] - wl).abs() {
+            pwav = k;
+        }
+    }
+    let mut warn: Vec<String> = vec![];
+    let (ld, lf, lc) = (0.5875618, 0.4861327, 0.6562725);
+    let amb = p.ambient.index(ld);
+    if (amb.re - 1.0).abs() > 1e-6 || amb.im.abs() > 1e-9 {
+        warn.push(format!("the ambient medium (n = {:.4}) is not air; Zemax takes air around the lens", amb.re));
+    }
+    let src = &req["source"];
+    let point = src["kind"].as_str() == Some("point") && src["points"].as_array().map(|a| !a.is_empty()).unwrap_or(false);
+    let first_sd = p.rows.first().and_then(|r| r.semi_diameter).unwrap_or(5.0);
+    let radius = src["radius"].as_f64().filter(|r| *r > 0.0).unwrap_or(first_sd);
+    let (ftyp, fx, fy, objd): (i32, Vec<f64>, Vec<f64>, Option<f64>) = if point {
+        let pts: Vec<[f64; 3]> = src["points"].as_array().unwrap().iter().filter_map(|q| Some([q[0].as_f64()?, q[1].as_f64()?, q[2].as_f64()?])).collect();
+        let d = -pts.first().map(|q| q[2]).unwrap_or(-100.0);
+        if pts.iter().any(|q| (q[2] - pts[0][2]).abs() > 1e-9) {
+            warn.push("the source points are not in one plane; the object distance is the first point's".into());
+        }
+        (1, pts.iter().map(|q| q[0]).collect(), pts.iter().map(|q| q[1]).collect(), Some(d))
+    } else {
+        let f: Vec<[f64; 2]> = src["fields"].as_array().map(|a| a.iter().filter_map(|q| Some([q[0].as_f64()?, q[1].as_f64()?])).collect()).unwrap_or_default();
+        let f = if f.is_empty() { vec![[0.0, 0.0]] } else { f };
+        (0, f.iter().map(|q| q[0]).collect(), f.iter().map(|q| q[1]).collect(), None)
+    };
+    if fx.len() > 12 {
+        warn.push(format!("{} fields: Zemax files hold 12; the first 12 were written", fx.len()));
+    }
+    let nf = fx.len().min(12);
+    let flist = |v: &[f64]| (0..12).map(|i| zn(if i < nf { v[i] } else { 0.0 })).collect::<Vec<_>>().join(" ");
+    let mut t = String::new();
+    let name = if p.name.trim().is_empty() { "Polartrace design".to_string() } else { p.name.trim().to_string() };
+    t += "VERS 190000 0 0\nMODE SEQ\n";
+    t += &format!("NAME {name}\n");
+    t += "UNIT MM X W X CM MR CPMM\n";
+    t += &format!("ENPD {}\n", zn(2.0 * radius));
+    t += &format!("FTYP {ftyp} 0 {nf} {} 0 0 0\n", wls.len().min(24));
+    t += &format!("XFLN {}\nYFLN {}\n", flist(&fx), flist(&fy));
+    for (k, w) in wls.iter().take(24).enumerate() {
+        t += &format!("WAVM {} {} 1\n", k + 1, zn(*w));
+    }
+    t += &format!("PWAV {}\n", pwav + 1);
+    t += "SURF 0\n  TYPE STANDARD\n  CURV 0\n";
+    t += &match objd {
+        Some(d) => format!("  DISZ {}\n", zn(d)),
+        None => "  DISZ INFINITY\n".into(),
+    };
+    let names = req["material_names"].as_array();
+    let mut k = 0usize;
+    let mut surf = |t: &mut String, body: String| {
+        k += 1;
+        *t += &format!("SURF {k}\n{body}");
+    };
+    let cb = |dx: f64, dy: f64, tl: [f64; 3], order: bool, disz: f64| -> String {
+        let mut b = "  TYPE COORDBRK\n  CURV 0\n".to_string();
+        for (i, v) in [dx, dy, tl[0], tl[1], tl[2]].iter().enumerate() {
+            b += &format!("  PARM {} {}\n", i + 1, zn(*v));
+        }
+        if order {
+            b += "  PARM 6 1\n";
+        }
+        b += &format!("  DISZ {}\n", zn(disz));
+        b
+    };
+    let n = p.rows.len();
+    for (i, r) in p.rows.iter().enumerate() {
+        let last = i + 1 == n;
+        if r.nonsequential {
+            warn.push(format!("row {} ({}): non-sequential rows are not written", i + 1, r.name));
+            continue;
+        }
+        if r.global.is_some() {
+            warn.push(format!("row {} ({}): its global placement is not written (Zemax places surfaces along the axis)", i + 1, r.name));
+        }
+        if r.crystal.is_some() || r.grating.is_some() {
+            warn.push(format!("row {} ({}): crystals and gratings are not written; the medium is written as its ordinary index", i + 1, r.name));
+        }
+        if matches!(r.aperture, Some(pt_core::surface::Aperture::Rectangular { .. }) | Some(pt_core::surface::Aperture::Elliptical { .. })) {
+            warn.push(format!("row {} ({}): a rectangular or elliptical aperture is written as a circular semi-diameter", i + 1, r.name));
+        }
+        let tilted = r.tilt.iter().any(|x| *x != 0.0) || r.decenter.iter().any(|x| *x != 0.0);
+        let thick = if last { 0.0 } else { r.thickness };
+        if tilted {
+            match r.follow {
+                Follow::Tilt => surf(&mut t, cb(r.decenter[0], r.decenter[1], r.tilt, false, 0.0)),
+                Follow::None => {
+                    surf(&mut t, cb(r.decenter[0], r.decenter[1], r.tilt, false, 0.0));
+                    warn.push(format!("row {} ({}): tilted on its own; written between a coordinate break and its inverse (order flag 1)", i + 1, r.name));
+                }
+                Follow::Fold => surf(&mut t, cb(r.decenter[0], r.decenter[1], r.tilt, false, 0.0)),
+            }
+        }
+        let mut b = String::new();
+        if p.stop == Some(i) {
+            b += "  STOP\n";
+        }
+        let curv = r.radius.filter(|x| x.is_finite() && *x != 0.0).map(|x| 1.0 / x).unwrap_or(0.0);
+        let kind = match r.kind {
+            SurfaceKind::Standard if r.asphere.iter().any(|a| *a != 0.0) => "EVENASPH",
+            SurfaceKind::Standard => "STANDARD",
+            SurfaceKind::Zernike => if r.zernike_set.as_deref() == Some("standard") { "SZERNSAG" } else { "FZERNSAG" },
+            SurfaceKind::Polynomial => "XPOLYNOM",
+            _ => {
+                warn.push(format!("row {} ({}): a {:?} surface is written as a standard surface with its base radius", i + 1, r.name, r.kind));
+                "STANDARD"
+            }
+        };
+        b += &format!("  TYPE {kind}\n");
+        if !r.name.trim().is_empty() {
+            b += &format!("  COMM {}\n", r.name.trim());
+        }
+        b += &format!("  CURV {}\n", zn(curv));
+        if r.conic != 0.0 {
+            b += &format!("  CONI {}\n", zn(r.conic));
+        }
+        if kind == "EVENASPH" {
+            if r.asphere.len() > 7 {
+                warn.push(format!("row {} ({}): aspheric terms beyond r¹⁶ are not written", i + 1, r.name));
+            }
+            for (j, a) in r.asphere.iter().take(7).enumerate() {
+                b += &format!("  PARM {} {}\n", j + 2, zn(*a));
+            }
+        }
+        if kind == "FZERNSAG" || kind == "SZERNSAG" || kind == "XPOLYNOM" {
+            let rn = r.norm_radius.or(r.semi_diameter).unwrap_or(1.0);
+            let terms: Vec<f64> = if kind == "XPOLYNOM" {
+                let mut v: Vec<f64> = vec![];
+                for q in &r.poly {
+                    let (ii, j) = (q[0].max(0.0) as usize, q[1].max(0.0) as usize);
+                    let d = ii + j;
+                    if d == 0 {
+                        warn.push(format!("row {} ({}): a constant polynomial term is not written", i + 1, r.name));
+                        continue;
+                    }
+                    let tix = (d - 1) * (d + 2) / 2 + j;
+                    if v.len() <= tix {
+                        v.resize(tix + 1, 0.0);
+                    }
+                    v[tix] += q[2] * rn.powi(d as i32);
+                }
+                v
+            } else {
+                r.zernike.clone()
+            };
+            b += &format!("  XDAT 1 {}\n  XDAT 2 {}\n", terms.len(), zn(rn));
+            for (j, c) in terms.iter().enumerate() {
+                b += &format!("  XDAT {} {}\n", j + 3, zn(*c));
+            }
+        }
+        // the surface after a coordinate break pair or a fold carries no thickness itself
+        let own_thick = if tilted && matches!(r.follow, Follow::None | Follow::Fold) { 0.0 } else { thick };
+        b += &format!("  DISZ {}\n", zn(own_thick));
+        if r.mirror {
+            b += "  GLAS MIRROR\n";
+        } else {
+            let m = &r.material;
+            let (nd, nf_, nc) = (m.index(ld).re, m.index(lf).re, m.index(lc).re);
+            let air = (nd - 1.0).abs() < 1e-6 && m.index(ld).im.abs() < 1e-9;
+            if !air && !last {
+                let vd = if (nf_ - nc).abs() > 1e-12 { (nd - 1.0) / (nf_ - nc) } else { 0.0 };
+                let given = names.and_then(|a| a.get(i)).and_then(|v| v.as_str()).map(|s| s.to_string());
+                let cat = match m {
+                    pt_core::material::Material::Catalog { name } | pt_core::material::Material::Zemax { name, .. } => Some(name.clone()),
+                    _ => None,
+                };
+                let gname = given.or(cat).map(|g| g.split(" (").next().unwrap_or("").trim().replace(' ', "_").to_uppercase()).filter(|g| !g.is_empty());
+                match gname {
+                    Some(g) => b += &format!("  GLAS {g} 0 0 {} {} 0 0 0 0 0 0\n", zn(nd), zn(vd)),
+                    None => b += &format!("  GLAS ___BLANK 1 0 {} {} 0 0 0 0 0 0\n", zn(nd), zn(vd)),
+                }
+            }
+        }
+        if r.coating.layer_count() > 0 {
+            let cn = r.coating.name.trim().replace(' ', "_");
+            let cn = if cn.is_empty() { "COATING".to_string() } else { cn };
+            b += &format!("  COAT {cn}\n");
+            warn.push(format!("row {} ({}): coating {cn} is written by name; Zemax needs a coating of that name in its coating file", i + 1, r.name));
+        }
+        if let Some(sd) = r.aperture.as_ref().and_then(|a| a.extent()).map(|(a, b2)| a.max(b2)).filter(|x| *x > 0.0 && x.is_finite()).or(r.semi_diameter.filter(|x| *x > 0.0)) {
+            b += &format!("  DIAM {} 1 0 0 1 \"\"\n", zn(sd));
+        }
+        surf(&mut t, b);
+        if tilted {
+            match r.follow {
+                Follow::None => surf(&mut t, cb(-r.decenter[0], -r.decenter[1], [-r.tilt[0], -r.tilt[1], -r.tilt[2]], true, thick)),
+                Follow::Fold => {
+                    surf(&mut t, cb(0.0, 0.0, r.tilt, false, thick));
+                    warn.push(format!("row {} ({}): fold written as coordinate break, mirror, coordinate break; check the layout", i + 1, r.name));
+                }
+                Follow::Tilt => {}
+            }
+        }
+    }
+    let file: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+    Ok(json!({"text": t, "file_name": format!("{}.zmx", if file.is_empty() { "polartrace" } else { &file }), "surfaces": k, "warnings": warn}))
 }

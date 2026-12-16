@@ -620,6 +620,49 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
     reqs.push({ cmd: 'cad_export', prescription: cass, wl: 0.55, format: 'stl', segments: 24, rings: 4 });
     reqs.push({ cmd: 'cad_export', prescription: ffs, wl: 0.55, format: 'stl', segments: 16, rings: 3 });
     reqs.push({ cmd: 'cad_export', prescription: ffs, wl: 0.55, format: 'step' });
+    // mesh formats, named bodies, prisms with a rectangular outline, plates, rays, revolved parts, units and frames
+    const cube = { name: 'cube', ambient: C(1), rows: [row(null, 12, C(1.6), null, { name: 'Entrance', aperture: { Rectangular: { half_x: 12, half_y: 12 } } }),
+      row(null, 12, C(1.6), null, { name: 'Hypotenuse', tilt: [45, 0, 0], aperture: { Rectangular: { half_x: 12, half_y: 17 } } }),
+      row(null, 20, C(1), null, { name: 'Exit', aperture: { Rectangular: { half_x: 12, half_y: 12 } } }), row(null, 0, C(1), null, { aperture: { Rectangular: { half_x: 8, half_y: 6 } } })] };
+    const achS = Object.assign({}, ach, { stop: 0 });
+    const rays = [[[0, 1, -10], [0, 1, 5], [0, 0.4, 8.5], [0, 0, 103.5]], [[0, -1, -10], [0, -1, 5]]];
+    const ring = { name: 'Spacer', profile: [[12.8, 8.6], [15, 8.6], [15, 12], [12.8, 12]], origin: [0, 0, 0], axis_z: [0, 0, 1] };
+    reqs.push({ cmd: 'cad_export', prescription: achS, wl: 0.5876, format: 'stl', segments: 16, rings: 3, stop_plate: true, detector: true, rays, bodies: [ring] });
+    reqs.push({ cmd: 'cad_export', prescription: achS, wl: 0.5876, format: 'obj', segments: 12, rings: 2, units: 'in', frame: 'local' });
+    reqs.push({ cmd: 'cad_export', prescription: achS, wl: 0.5876, format: 'stl_binary', segments: 12, rings: 2, edge_margin: 0.5 });
+    reqs.push({ cmd: 'cad_export', prescription: achS, wl: 0.5876, format: '3mf', quality: 'draft', detector: true, bodies: [ring] });
+    reqs.push({ cmd: 'cad_export', prescription: achS, wl: 0.5876, format: 'stl', parts: 'separate', segments: 10, rings: 2, skip_rows: [1] });
+    reqs.push({ cmd: 'cad_export', prescription: achS, wl: 0.5876, format: 'obj', chord_tolerance: 0.05, elements: [0] });
+    reqs.push({ cmd: 'cad_export', prescription: cube, wl: 0.55, format: 'stl', segments: 16, detector: true });
+    reqs.push({ cmd: 'cad_export', prescription: cube, wl: 0.55, format: '3mf', segments: 12, frame: 'local' });
+    reqs.push({ cmd: 'cad_export', prescription: cube, wl: 0.55, format: 'step' });
+    reqs.push({ cmd: 'cad_export', prescription: { name: 'air', ambient: C(1), rows: [row(null, 10, C(1), 5), row(null, 0, C(1), null)] }, wl: 0.55, format: 'stl', rays: [[[0, 0, 0], [0, 0, 10]]] });
+    reqs.push({ cmd: 'cad_export', prescription: achS, wl: 0.5876, format: 'gltf' });
+    {
+      const ar = { name: 'AR', items: [{ Layer: { medium: { Iso: { Catalog: { name: 'MgF2' } } }, thickness: { Qwot: { at_um: 0.55 } }, label: '' } }] };
+      const C = (n) => ({ Constant: { n } }), K = (n) => ({ Catalog: { name: n } });
+      const zp = { name: 'Asph doublet', ambient: C(1), stop: 0, rows: [
+        { name: 'Crown front', radius: 61.47, conic: -0.5, asphere: [1e-6, -2e-9], thickness: 6, material: K('N-BK7'), semi_diameter: 12.7, coating: ar },
+        { name: 'Cemented', radius: -44.64, thickness: 2.5, material: K('N-SF11'), semi_diameter: 12.7 },
+        { name: 'Flint back', radius: -129.9, thickness: 20, material: C(1), semi_diameter: 12.7 },
+        { name: 'Fold', radius: null, thickness: -40, material: C(1.5), semi_diameter: 20, mirror: true, tilt: [45, 0, 0], follow: 'Fold' },
+        { name: 'Plate', radius: null, thickness: -3, material: C(1.52), semi_diameter: 10, tilt: [0, 5, 0], follow: 'Tilt' },
+        { name: 'Plate back', radius: null, thickness: -30, material: C(1), semi_diameter: 10, tilt: [0, 2, 0], decenter: [0.5, 0] },
+        { name: 'Image', radius: null, thickness: 0, material: C(1), semi_diameter: 5 }] };
+      const zsrc = { kind: 'collimated', radius: 10, fields: [[0, 0], [0, 2], [0, 3]] };
+      reqs.push({ cmd: 'export_zmx', prescription: zp, wl: 0.5876, wavelengths: [0.4861, 0.5876, 0.6563], source: zsrc });
+      reqs.push({ cmd: 'export_zmx', prescription: zp, wl: 0.55, source: { kind: 'point', points: [[0, 0, -200], [0, 5, -200], [0, 8, -190]] }, material_names: ['N-BK7 (Schott)', 'my glass', null] });
+      reqs.push({ cmd: 'export_zmx', prescription: achS, wl: 0.5876, source: { kind: 'collimated', fields: Array.from({ length: 14 }, (_, i) => [0, i * 0.2]) } });
+      const zf = { name: 'free', ambient: C(1.33), stop: 0, rows: [
+        { name: 'z', kind: 'zernike', zernike: [0, 0.01, -0.002, 0.003], norm_radius: 8, radius: 50, thickness: 3, material: C(1.6), semi_diameter: 8, aperture: { Rectangular: { half_x: 6, half_y: 4 } } },
+        { name: 'p', kind: 'polynomial', poly: [[2, 0, 1e-3], [0, 2, 2e-3], [1, 2, -1e-5], [0, 0, 0.1]], radius: -80, thickness: 10, material: C(1), semi_diameter: 8 },
+        { name: 'b', kind: 'biconic', radius: 100, thickness: 5, material: C(1), semi_diameter: 8 },
+        { name: 'img', radius: null, thickness: 0, material: C(1), semi_diameter: 8 }] };
+      reqs.push({ cmd: 'export_zmx', prescription: zf, wl: 0.5876 });
+      reqs.push({ cmd: 'export_zmx', wl: 0.5876 });
+      reqs.push({ cmd: 'import_zmx', text: 'VERS 1\nMNUM 3 1\nUNIT MM\nWAVM 1 0.55 1\nSURF 0\n DISZ INFINITY\nSURF 1\n STOP\n CURV 0.02\n DISZ 4\n GLAS XG 0 0 1.62 0\n COAT AR\n DIAM 8\nSURF 2\n CURV -0.01\n DISZ 30\n COAT MYCOAT\n DIAM 8\nSURF 3\n COAT V2\n', coatings: [{ name: 'v2', coating: ar }] });
+    }
+    reqs.push({ cmd: 'drawing', prescription: cube, wl: 0.55, element: 1 });
   }
   // surface modes and Monte Carlo non-sequential tracing (0.25)
   {

@@ -443,7 +443,8 @@ class Workspace:
             save_to: Optional[str] = None) -> Any:
         """Any engine command. With ``name``, the design's fields are filled in (fields you give win).
         ``detail``: ``"brief"`` (compacted) or ``"full"``. ``save_to``: write the full answer to that
-        JSON file and return the brief one."""
+        JSON file and return the brief one; for an export (``cad_export``, ``export_zmx``) a name ending
+        in anything but ``.json`` (``lens.step``, ``parts.3mf``, ``lens.zmx``) gets the file itself."""
         if not isinstance(cmd, str) or not cmd:
             raise WorkspaceError("cmd is the engine command's name, e.g. 'spots' (see help)")
         req = self.request(name) if name else {}
@@ -456,7 +457,12 @@ class Workspace:
         if save_to:
             f = self.path(save_to)
             f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text(json.dumps(out), encoding="utf-8")
+            # an export (cad_export, export_zmx) saved under a file name other than .json: write the file itself
+            if f.suffix.lower() != ".json" and isinstance(out, dict) and "error" not in out and (isinstance(out.get("text"), str) or isinstance(out.get("data"), str)):
+                from ..report import write_file
+                write_file(out, str(f))
+            else:
+                f.write_text(json.dumps(out), encoding="utf-8")
         if detail != "full":
             result = compact(out)
         if save_to:

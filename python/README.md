@@ -70,7 +70,9 @@ with pt.Engine() as eng:
   `examples/stray_light_and_report.py`.
 * `eng.gaussian_beam(...)`, `eng.fiber_coupling(...)`,
   `eng.global_optimize(...)`, `eng.drawing(...)` (SVG in `["svg"]`) and
-  `eng.cad_export(format="step" | "stl", ...)` (file text in `["text"]`); see
+  `eng.cad_export(format="step" | "stl" | "stl_binary" | "3mf" | "obj", ...)` and
+  `eng.export_zmx(...)`; save either with `polartrace.write_file(result, path)`
+  (text in `["text"]`, binary formats base64 in `["data"]`); see
   `examples/fibre_and_cad.py`.
 * Every engine command is a method: `eng.<cmd>(**fields)` sends
   `{"cmd": "<cmd>", **fields}`. A field whose name is a Python keyword (`from`)

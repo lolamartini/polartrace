@@ -17,7 +17,7 @@ tolerance and result, and the figures. `cargo test --release` runs the same
 suite (`crates/pt-api/tests/validation.rs`). CI runs it on every push and keeps
 the HTML report as a downloadable artifact of the run.
 
-Today the suite has **453 cases in 63 groups, all passing**. A case passes when
+Today the suite has **455 cases in 63 groups, all passing**. A case passes when
 `|computed − expected| ≤ tolerance` and the computed value is finite. Every case
 states its tolerance, and the note explains what sets it (the method, the
 sampling, or the digits of the published value).
@@ -66,7 +66,7 @@ weakest:
 | Crystals and stress | BIR, CRF, ACT, STR, FB | 31 | closed form, published |
 | Diffraction and beams | GRT, DOE, GB, FC, POP, PUL | 28 | published, closed form, second algorithm |
 | Stray light and illumination | NSC, SPL, SCT, MODE, LUM, ILL, COL, GF, EYE | 33 | laws (power balance), closed form, published |
-| Design tools | OPT, TOL, COST, ASM, STOP, SLM, ZMX, CAD, REQ | 28 | closed form, consistency |
+| Design tools | OPT, TOL, COST, ASM, STOP, SLM, ZMX, CAD, REQ | 30 | closed form, consistency |
 | Optimiser operands, variables and algorithms | OPD, ALG | 37 | closed form, independent recomputation, known optima |
 | Numerical robustness | ROB, CLS, PAR | 25 | laws, published, consistency |
 

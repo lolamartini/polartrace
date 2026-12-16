@@ -1481,6 +1481,7 @@ fn handle_req(req: &Value) -> Result<Value, String> {
         "seidel" => analyses::run_seidel(&req),
         "mtf" => analyses::run_mtf(&req),
         "import_zmx" => zmx::run(&req),
+        "export_zmx" => zmx::run_export(&req),
         "tolerance" => tolerance::run(&req),
         "first_order" => {
             let p: Prescription = serde_json::from_value(req["prescription"].clone()).map_err(de)?;

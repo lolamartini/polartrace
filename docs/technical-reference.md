@@ -1108,7 +1108,7 @@ Surface sags are evaluated analytically for standard, conic and even-asphere sur
 
 **Rendering.** WebGL, with per-vertex normals that are smoothed only across faces with the same tag. *Glass* draws transparent back faces, then front faces, without writing depth, with Fresnel rim brightening and frosted ground faces. *Opaque* is solid Lambert-plus-specular shading, and *Wireframe* draws meridians. Overlays: feature edges (circles at profile corners and silhouettes), clear-aperture circles, a ground grid with its pitch, and an axis triad. The section view revolves 270° and caps both cut planes with an ear-clipped triangulation of the profile. Assembly mode places each part with the global frame of its front surface (X, Y from the layout's profile directions, Z = X × Y, axis sign from the thickness direction), draws the traced rays, and explodes parts along their own axes.
 
-**Drawing and exports.** The drawing is a dimensioned full section (CT, ET, Ø, bore, chamfer callout, clear-aperture ticks) with a data table, and a measure tool that snaps to profile vertices. Exports: STL and OBJ (128 segments, closed and consistently outward-wound; checked watertight, with volume equal to the Pappus value), an STL of all elements in global coordinates, the profile as DXF (LINE entities on PROFILE and CENTER layers, X = z, Y = r), and the drawing as SVG. File → Export CAD (STEP) still writes the optical surfaces only.
+**Drawing and exports.** The drawing is a dimensioned full section (CT, ET, Ø, bore, chamfer callout, clear-aperture ticks) with a data table, and a measure tool that snaps to profile vertices. Exports: the element or all elements through the CAD exporter (§14.10), the profile as DXF (LINE entities on PROFILE and CENTER layers, X = z, Y = r), and the drawing as SVG.
 
 ### 14.9 Housing: barrel, spacers, sleeves and retainer
 
@@ -1132,7 +1132,9 @@ Parts are listed with their diameters, length and mass (choice of six materials)
 
 The drawing panel shows an assembly half-section with the overall length and Ø. Exports: a housing STL, the assembly SVG, and STEP of the lenses with the housing.
 
-### 14.10 STEP solids (File → Export CAD: STEP solids)
+### 14.10 CAD export (File → Export CAD)
+
+**STEP solids.**
 
 Each element and housing part is written as a MANIFOLD\_SOLID\_BREP in an AP214 file: millimetres, global coordinates, and colours as styled items. One face is made per run of the half-profile: an edge belongs to the feature named at its end point.
 
@@ -1142,7 +1144,18 @@ Each element and housing part is written as a MANIFOLD\_SOLID\_BREP in an AP214 
 
 Faces meet at shared circular edges, one vertex each. Each loop's orientation is chosen so the face lies to the left of the edge, seen along the outward normal. same\_sense compares the surface's natural normal with the outward normal of the profile. Faces of revolution carry their profile curve as a seam edge, used once in each direction, with a vertex at the pole where they reach the axis.
 
-The output was checked with Open CASCADE: every solid is valid, and each volume equals the Pappus volume of the profile (for example, a triplet lens at 684.20 mm³, and an aspheric singlet and two Cassegrain mirrors to the printed digits). The engine command `cad_export` (STEP surfaces and STL) is unchanged for Python and the CLI.
+The output was checked with Open CASCADE: every solid is valid, and each volume equals the Pappus volume of the profile (for example, a triplet lens at 684.20 mm³, and an aspheric singlet and two Cassegrain mirrors to the printed digits). The engine's own STEP (`cad_export` with `format: "step"`) writes the coaxial elements from their optical surfaces; prisms, cubes and tilted parts are exported as meshes.
+
+**Mesh formats.** STL (binary or text), 3MF and OBJ come from one exporter in the engine, so the app, Python and the CLI write the same files. Every part is a separate closed body: one `solid` block per body in STL, a named object in 3MF and OBJ. Each body is checked for its signed volume and wound outward.
+
+- **Round elements** are revolved from the edge profile of the Elements tab (chamfers, bores, flats) when the app exports them, or built by the engine from the two surfaces: a polar grid on each face out to the clear aperture, a flat annulus to the edge, and a cylindrical wall.
+- **Rectangular elements** (prisms, cubes, non-sequential rows) use a grid over the aperture rectangle on each face. The second face is found along the axis of the element's square face, so a 45° hypotenuse closes against its neighbour: the two halves of a 24 mm cube are 6912 mm³ each, half of 24³.
+- **Extras:** the housing parts (revolved), the traced rays as 8-sided tubes (0.2 mm), a stop plate (an annulus from the stop semi-diameter outward) and a detector plate at the image surface.
+- **Options:** mesh quality (segments and rings, or a chord tolerance), millimetres or inches, global coordinates or each part in its own frame, and one file or a zip with a file per part. 3MF stores the unit in the file; the other formats are unitless.
+
+**Zemax export** (File → Export Zemax) writes a sequential .zmx: the wavelengths and primary, the fields and entrance pupil from the ray source, and per surface the type (STANDARD, EVENASPH, FZERNSAG or SZERNSAG, XPOLYNOM), curvature, conic, terms, semi-diameter, stop, glass (catalogue name with n_d and V_d, or a model glass) and coating name. A tilt that later surfaces follow is a coordinate break before the surface; a tilt on its own is a break, the surface and the inverse break; a fold mirror is break, mirror, break. Exporting an aspheric doublet with a fold mirror and a tilted plate and importing it again gives the same spot centroids and RMS radii at three fields. What a .zmx cannot hold (crystals, gratings, non-sequential rows, global placement, rectangular apertures) is listed in the warnings. The importer reads `COAT` by name against the request's `coatings` and `MNUM`, keeping the base configuration.
+
+**Release package** (File → Release package) collects into one zip: the design and its Python request, a prescription CSV, the .zmx, STEP solids (with the housing when it is on), a 3MF of every part, an ISO 10110 drawing per element, the design report (optionally with tolerancing) and a README listing the files and any notes.
 
 ### 14.11 Working conditions
 
@@ -1254,7 +1267,7 @@ The same seed therefore gives the same Monte Carlo result whatever the thread co
 
 ### 16.1 The physics validation suite
 
-`pt validate` runs 453 cases in 63 groups, all passing in this build ([how the physics is checked](validation.md) explains the kinds of evidence and the known gaps). Each case compares the engine with an independent answer:
+`pt validate` runs 455 cases in 63 groups, all passing in this build ([how the physics is checked](validation.md) explains the kinds of evidence and the known gaps). Each case compares the engine with an independent answer:
 
 - a closed form (Fresnel, Airy, Seidel sums, the Strehl ratio of pure defocus);
 - a published value (Born & Wolf, Welford, Macleod, Chipman, Moharam);

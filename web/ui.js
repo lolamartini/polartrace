@@ -5373,7 +5373,7 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
       h('h3', null, 'What validates the Rust engine itself'),
       h('p', null, 'The separate physics validation report: about 180 comparisons against Born and Wolf, Macleod, Mansuripur (1990), Welford, Goodman, Lu and Chipman, an independent Berreman 4×4 code and closed-form results, covering thin films, crystals, polarization aberrations, depolarization, ray splitting and the lens-design analyses.'),
       h('h3', null, 'Not in this app yet'),
-      h('ul', null, h('li', null, 'STEP or IGES CAD files (STL meshes only); Zemax files are read for sequential surfaces only (no coatings, merit functions or configurations).'), h('li', null, 'Glass substitution, global optimization, multi-configuration systems.'), h('li', null, 'Rough-surface scatter and full stray-light analysis (specular ghosts and polarization ray splitting are included).'), h('li', null, 'A WebAssembly build of the Rust engine and native apps.')));
+      h('ul', null, h('li', null, 'Importing STEP or IGES geometry (an STL mesh can be read as a lens surface; STEP, 3MF and OBJ are export only).'), h('li', null, 'Zemax files: sequential surfaces only. Merit functions and multi-configuration data are not read, and coatings are matched by name.'), h('li', null, 'Stray light from the mechanics: the housing is drawn and exported but not traced (ghosts, ray splitting and surface scatter are).')));
     if (!$('#verList').children.length) runVerify();
   }
   refreshers.verify = renderVerify;
@@ -5916,14 +5916,169 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
     const p = prescription();
     return Object.assign({ cmd, prescription: p, wl: state.wl / 1000, material_names: state.rows.map((r) => (r.mirror ? null : r.material)), edge_margin: ana.cad.margin || 0 }, ana.cad.mirrorT > 0 ? { mirror_thickness: ana.cad.mirrorT } : {}, extra || {});
   }
-  function exportCad(fmt) {
-    let r; try { r = call(cadReq('cad_export', { format: fmt, segments: 96, rings: 24 })); } catch (e) { toast(e.message); return; }
+  // ── CAD export: one engine exporter for every mesh format (STL, 3MF, OBJ); STEP from the element models ──
+  const cadUi = { fmt: 'stl_binary', parts: 'bodies', quality: 'normal', units: '', frame: 'global', housing: false, rays: false, stop: false, detector: false };
+  try { Object.assign(cadUi, JSON.parse(localStorage.getItem('polartrace.cad') || '{}')); } catch (e) { /* storage unavailable */ }
+  const CAD_FORMATS = [['stl_binary', 'STL (binary)'], ['stl', 'STL (text)'], ['3mf', '3MF'], ['obj', 'OBJ'], ['step', 'STEP (exact)']];
+  const b64bytes = (t) => { const bin = atob(t), out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; };
+  /** whether an element is a round lens on one axis, which the Elements tab's edge model (chamfers, bores) describes */
+  function elCoaxial(e) {
+    const rf = state.rows[e.front], f = frameOf(e.front); if (!f || rf.ap === 'rect') return false;
+    if (e.mirror) return true;
+    const b = frameOf(e.back); if (!b || state.rows[e.back].ap === 'rect') return false;
+    const dz = f.Z[0] * b.Z[0] + f.Z[1] * b.Z[1] + f.Z[2] * b.Z[2], d = [b.O[0] - f.O[0], b.O[1] - f.O[1], b.O[2] - f.O[2]], u = d[0] * f.Z[0] + d[1] * f.Z[1] + d[2] * f.Z[2];
+    return Math.abs(dz - 1) < 1e-9 && Math.hypot(d[0] - u * f.Z[0], d[1] - u * f.Z[1], d[2] - u * f.Z[2]) < 1e-6;
+  }
+  /** the engine request for a mesh export of the chosen elements (default all) plus the options asked for */
+  function cadMeshReq(o, which) {
+    const L = elList(), sel = which || L, bodies = [], rowsKept = [];
+    for (const e of sel) {
+      const P = elCoaxial(e) ? elProfile(e) : null;
+      if (P && !(P.err && P.err.length)) {
+        const fr = frameOf(e.front); const sg = P.sgn || 1;
+        bodies.push({ name: e.name, profile: P.pts.map((q) => [q[0], q[1]]), origin: fr.O, axis_z: [fr.Z[0] * sg, fr.Z[1] * sg, fr.Z[2] * sg], axis_x: fr.X });
+      } else rowsKept.push(e.front); // prisms, tilted parts: built by the engine from the surfaces
+    }
+    if (o.housing) { const HS = housing(); if (HS.err) toast('Housing: ' + HS.err); else for (const p of HS.parts) bodies.push({ name: p.name, profile: p.pts.map((q) => [q[0], q[1]]), origin: HS.frame.O, axis_z: HS.frame.Z, axis_x: HS.frame.X }); }
+    let rays;
+    if (o.rays) { try { rays = (call(traceReq('trace', { track: { polarization: false } })).rays || []).filter((r) => r.status === 'ok' && Array.isArray(r.points)).map((r) => r.points); } catch (e) { toast('Rays: ' + e.message); } }
+    const q = { draft: [32, 6], normal: [96, 24], fine: [256, 64] }[o.quality] || [96, 24];
+    return cadReq('cad_export', { format: o.fmt, rows: rowsKept, bodies, rays, stop_plate: !!o.stop, detector: !!o.detector, segments: q[0], rings: q[1],
+      units: o.units === 'in' ? 'in' : 'mm', frame: o.frame === 'local' ? 'local' : 'global', parts: o.parts === 'separate' ? 'separate' : 'bodies', ray_diameter: 0.2 });
+  }
+  function exportCad(arg, which, stem) {
+    const o = Object.assign({}, cadUi, typeof arg === 'string' ? { fmt: arg === 'stl' ? 'stl_binary' : arg } : arg || {});
+    if (!o.units) o.units = UNITS.len === 'in' ? 'in' : 'mm';
+    if (o.fmt === 'step') { elExportStep(!!o.housing); return; }
+    let r; try { r = call(cadMeshReq(o, which)); } catch (e) { toast(e.message); return; }
     if (r.error) { toast(r.error); return; }
-    download(fileStem() + (fmt === 'stl' ? '.stl' : '.step'), fmt === 'stl' ? 'model/stl' : 'application/step', r.text);
-    toast(r.elements.length + ' element' + (r.elements.length === 1 ? '' : 's') + ' exported as ' + fmt.toUpperCase() + ' (global coordinates, mm)');
+    const ext = r.file_name.split('.').pop(), name = (stem || fileStem()) + '.' + ext;
+    download(name, r.mime, r.data ? b64bytes(r.data) : r.text);
+    const nb = r.bodies.length;
+    toast(nb + ' part' + (nb === 1 ? '' : 's') + ' written to ' + name + ' (' + (r.units === 'in' ? 'inches' : 'mm') + ', ' + (o.frame === 'local' ? 'each part in its own frame' : 'global coordinates') + ')' + (r.warnings.length ? '. ' + r.warnings.join('; ') : ''));
+  }
+  /** the drawing view's own element model (edge margin, mirror substrate), as drawn */
+  function drawingCad(fmt) {
+    let r; try { r = call(cadReq('cad_export', { format: fmt, segments: 96, rings: 24, units: (cadUi.units || UNITS.len) === 'in' ? 'in' : 'mm' })); } catch (e) { toast(e.message); return; }
+    if (r.error) { toast(r.error); return; }
+    const name = fileStem() + '.' + r.file_name.split('.').pop();
+    download(name, r.mime, r.data ? b64bytes(r.data) : r.text);
+    toast(r.elements.length + ' element' + (r.elements.length === 1 ? '' : 's') + ' written to ' + name + (r.warnings.length ? '. ' + r.warnings.join('; ') : ''));
+  }
+  function cadDialog() {
+    if (!cadUi.units) cadUi.units = UNITS.len === 'in' ? 'in' : 'mm';
+    const keep = () => { try { localStorage.setItem('polartrace.cad', JSON.stringify(cadUi)); } catch (e) { /* storage unavailable */ } };
+    const re = () => { keep(); cadDialog(); };
+    const mesh = cadUi.fmt !== 'step';
+    const ck = (label, key, id, dis) => h('label', { class: 'ck' }, (() => { const c = h('input', { type: 'checkbox', id }); c.checked = !!cadUi[key]; c.disabled = !!dis; c.addEventListener('change', () => { cadUi[key] = c.checked; keep(); }); return c; })(), ' ' + label);
+    const L = elList(), np = L.length, prisms = L.filter((e) => !elCoaxial(e)).length;
+    showDialog('Export CAD', [
+      h('div', { class: 'form' },
+        select('Format', cadUi.fmt, CAD_FORMATS, (v) => { cadUi.fmt = v; re(); }, 'cad-fmt'),
+        mesh ? select('Parts', cadUi.fmt === '3mf' ? 'bodies' : cadUi.parts, cadUi.fmt === '3mf' ? [['bodies', 'One file']] : [['bodies', 'One file'], ['separate', 'A file per part (zip)']], (v) => { cadUi.parts = v; keep(); }, 'cad-parts') : null,
+        mesh ? select('Mesh quality', cadUi.quality, [['draft', 'Draft (fast, small)'], ['normal', 'Normal'], ['fine', 'Fine (smooth, large)']], (v) => { cadUi.quality = v; keep(); }, 'cad-q') : null,
+        mesh ? select('Units', cadUi.units, [['mm', 'Millimetres'], ['in', 'Inches']], (v) => { cadUi.units = v; keep(); }, 'cad-units') : null,
+        mesh ? select('Coordinates', cadUi.frame, [['global', 'Global (assembled)'], ['local', 'Per part (local)']], (v) => { cadUi.frame = v; keep(); }, 'cad-frame') : null),
+      h('div', { class: 'acts', style: 'flex-wrap:wrap;gap:6px 18px' },
+        ck('Housing (barrel, spacers, retainers)', 'housing', 'cad-hs'),
+        ck('Ray bundle (0.2 mm tubes)', 'rays', 'cad-rays', !mesh), ck('Aperture-stop plate', 'stop', 'cad-stop', !mesh), ck('Detector plate', 'detector', 'cad-det', !mesh)),
+      h('p', { class: 'hint' }, np + ' optical part' + (np === 1 ? '' : 's') + '. ' + (mesh ? 'Round lenses and mirrors carry the edges set in the Elements tab (chamfers, bores, flats); prisms, cubes and tilted parts are built from their surfaces, with a square outline where the aperture is rectangular. Every part is a closed solid named after its surfaces, so CAD programs and slicers see separate bodies. Binary STL is the smallest; 3MF also carries the part names and units; Per part (local) puts each part\u2019s first vertex at the origin.' : 'STEP writes exact spheres and planes and B-spline aspheres for round, coaxial parts' + (prisms ? '; ' + prisms + ' part' + (prisms === 1 ? '' : 's') + ' (prisms or tilted) need a mesh format.' : '.'))),
+      h('div', { class: 'acts' }, h('button', { class: 'btn pri', type: 'button', id: 'cad-go', onclick: () => { keep(); const d = document.getElementById('cad-dlg'); if (d) d.remove(); exportCad(cadUi); } }, 'Export'))], 'cad-dlg');
+  }
+  // ── Zemax export and the release package ──
+  function zmxReq() {
+    const r = traceReq('export_zmx'); r.material_names = state.rows.map((x) => (x.mirror ? null : x.material)); return r;
+  }
+  function exportZemax() {
+    let r; try { r = call(zmxReq()); } catch (e) { toast('Could not export: ' + e.message); return; }
+    if (r.error) { toast(r.error); return; }
+    const name = fileStem() + '.zmx';
+    download(name, 'text/plain', r.text);
+    toast(r.surfaces + ' surfaces written to ' + name + (r.warnings.length ? '. ' + r.warnings.length + ' note' + (r.warnings.length === 1 ? '' : 's') + ': ' + r.warnings.join('; ') : ''), r.warnings.length ? 12000 : undefined);
+  }
+  const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  /** a zip archive with stored (uncompressed) entries: [[name, string | Uint8Array], …] */
+  function zipFiles(files) {
+    const enc = new TextEncoder(), chunks = [], central = []; let off = 0;
+    const d = new Date(), dt = ((d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1)) & 0xffff, dd = (((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate()) & 0xffff;
+    for (const [name, data] of files) {
+      const nb = enc.encode(name), b = typeof data === 'string' ? enc.encode(data) : data;
+      let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 0xff] ^ (c >>> 8); c = (c ^ 0xffffffff) >>> 0;
+      const hd = (sig, extra) => { const v = new DataView(new ArrayBuffer(extra ? 46 : 30)); let i = 0; const u32 = (x) => { v.setUint32(i, x, true); i += 4; }, u16 = (x) => { v.setUint16(i, x, true); i += 2; };
+        u32(sig); if (extra) u16(20); u16(20); u16(0x0800); u16(0); u16(dt); u16(dd); u32(c); u32(b.length); u32(b.length); u16(nb.length); u16(0);
+        if (extra) { u16(0); u16(0); u16(0); u32(0); u32(off); } return new Uint8Array(v.buffer); };
+      const lh = hd(0x04034b50, false); central.push(hd(0x02014b50, true), nb);
+      chunks.push(lh, nb, b); off += lh.length + nb.length + b.length;
+    }
+    const cs = central.reduce((a, x) => a + x.length, 0), e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, cs, true); e.setUint32(16, off, true);
+    return new Blob([...chunks, ...central, new Uint8Array(e.buffer)], { type: 'application/zip' });
+  }
+  function prescriptionCsv() {
+    const p = prescription(), q = (x) => '"' + String(x === null || x === undefined ? '' : x).replace(/"/g, '""') + '"';
+    const out = ['#,Name,Radius (mm),Thickness (mm),Material,Semi-diameter (mm),Conic,Mirror,Stop,Coating'];
+    p.rows.forEach((r, i) => out.push([i + 1, q(r.name), r.radius === null || r.radius === undefined ? 'Infinity' : r.radius, r.thickness, q(r.mirror ? 'MIRROR' : state.rows[i] ? state.rows[i].material : ''), r.semi_diameter === null || r.semi_diameter === undefined ? '' : r.semi_diameter, r.conic || 0, r.mirror ? 'yes' : '', p.stop === i ? 'yes' : '', q(r.coating && r.coating.name)].join(',')));
+    return '﻿' + out.join('\n');
+  }
+  const relUi = { design: true, zmx: true, step: true, mesh: true, drawings: true, report: true, tol: false, csv: true };
+  try { Object.assign(relUi, JSON.parse(localStorage.getItem('polartrace.release') || '{}')); } catch (e) { /* storage unavailable */ }
+  async function buildRelease(msg) {
+    const st = fileStem(), files = [], notes = [], keep = (k, f) => { try { f(); } catch (e) { notes.push(k + ': ' + e.message); } };
+    const say = (t) => { if (msg) msg.textContent = t; };
+    if (relUi.design) keep('design', () => { let request = null; try { request = traceReq('trace'); delete request.cmd; } catch (e) { request = null; }
+      files.push([st + '.ptdesign.json', JSON.stringify({ format: 'polartrace-design', version: APP_VERSION, saved: new Date().toISOString(), design: state, request }, null, 1)]);
+      if (request) files.push([st + '.request.json', JSON.stringify(Object.assign({ format: 'polartrace-request', version: APP_VERSION, design: state.name || '' }, request), null, 1)]); });
+    if (relUi.csv) keep('prescription', () => files.push([st + '_prescription.csv', prescriptionCsv()]));
+    if (relUi.zmx) keep('Zemax', () => { const r = call(zmxReq()); if (r.error) throw new Error(r.error); files.push(['cad/' + st + '.zmx', r.text]); if (r.warnings.length) notes.push('Zemax file: ' + r.warnings.join('; ')); });
+    if (relUi.step) keep('STEP', () => { const hs = hsCfg().on, b = stepBodies(hs); if (!b.length) throw new Error('no elements'); files.push(['cad/' + st + (hs ? '_assembly' : '_elements') + '.step', stepFile(b, state.name || 'Optical design')]); });
+    if (relUi.mesh) keep('3MF', () => { const r = call(cadMeshReq(Object.assign({}, cadUi, { fmt: '3mf', parts: 'bodies', housing: hsCfg().on, units: 'mm', frame: 'global' }))); if (r.error) throw new Error(r.error); files.push(['cad/' + st + '.3mf', b64bytes(r.data)]); if (r.warnings.length) notes.push('3MF: ' + r.warnings.join('; ')); });
+    if (relUi.drawings) {
+      say('Drawing the elements…');
+      const c = ana.cad, tol = { thickness_mm: c.tct, diameter_mm: c.tdia, radius_frac: c.trad / 100, centring_arcmin: c.cen, form_power: c.pow, form_irregularity: c.irr, stress_nm_per_cm: c.stress, imperfections: c.imp };
+      for (let k = 0; k < 200; k++) {
+        let r; try { r = await callAsync(cadReq('drawing', { element: k, tolerances: tol })); } catch (e) { notes.push('drawing ' + (k + 1) + ': ' + e.message); break; }
+        if (r.error) { if (k === 0) notes.push('drawings: ' + r.error); break; }
+        files.push(['drawings/' + st + '_element' + String(k + 1).padStart(2, '0') + '.svg', r.svg]);
+      }
+      if (hsCfg().on) keep('assembly drawing', () => { const HS = housing(); if (HS.err) throw new Error(HS.err); files.push(['drawings/' + st + '_assembly_section.svg', hsDrawingSvg(HS, true, 900, 520).replace('style="width:100%;height:100%;display:block"', 'width="900" height="520"')]); });
+    }
+    if (relUi.report) {
+      say('Building the report…');
+      const R = state.report = state.report || { title: '', author: '', notes: '', sections: REPORT_SECTIONS.map((x) => x[0]) };
+      const was = R.sections; R.sections = REPORT_SECTIONS.map((x) => x[0]).filter((k) => k !== 'tolerance' || relUi.tol);
+      let req; try { req = reportReq(); } finally { R.sections = was; }
+      const r = await callAsync(req);
+      if (r.error) notes.push('report: ' + r.error); else { files.push([st + '_report.html', r.html]); const errs = Object.keys(r.errors || {}); if (errs.length) notes.push('report sections not available: ' + errs.join(', ')); }
+    }
+    const list = files.map(([n, d]) => '  ' + n + '  (' + fmtInt(typeof d === 'string' ? new TextEncoder().encode(d).length : d.length) + ' bytes)');
+    files.unshift(['README.txt', [(state.name || 'Optical design') + ': release package', 'Made with Polartrace ' + APP_VERSION + ' on ' + new Date().toISOString().slice(0, 10) + '.', '',
+      'Files:', ...list, '', 'Units: mm and degrees; wavelengths in µm. CAD parts are in global coordinates, assembled in place.',
+      'The .ptdesign.json opens in the Polartrace app; the .request.json loads in Python with polartrace.load_request().', 'The .zmx is a sequential Zemax lens file; coatings are written by name only.', ...(notes.length ? ['', 'Notes:', ...notes.map((n) => '  ' + n)] : [])].join('\r\n')]);
+    return { blob: zipFiles(files), count: files.length, notes };
+  }
+  function releaseDialog() {
+    const keepUi = () => { try { localStorage.setItem('polartrace.release', JSON.stringify(relUi)); } catch (e) { /* storage unavailable */ } };
+    const msg = h('p', { class: 'hint', id: 'rel-msg' }, 'Collects what a shop or a mechanical designer needs into one zip file.');
+    const ck = (label, key) => h('label', { class: 'ck' }, (() => { const c = h('input', { type: 'checkbox', id: 'rel-' + key }); c.checked = !!relUi[key]; c.addEventListener('change', () => { relUi[key] = c.checked; keepUi(); }); return c; })(), ' ' + label);
+    let busy = false;
+    const go = async () => {
+      if (busy) return; busy = true; msg.textContent = 'Collecting…';
+      try {
+        const r = await buildRelease(msg), name = fileStem() + '_release.zip';
+        download(name, 'application/zip', r.blob);
+        msg.textContent = r.count + ' files written to ' + name + (r.notes.length ? '. Notes (also in README.txt): ' + r.notes.join('; ') : '.');
+      } catch (e) { msg.textContent = 'Could not build the package: ' + e.message; } finally { busy = false; }
+    };
+    showDialog('Release package', [
+      h('div', { style: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:2px 12px' },
+        ck('Design file and Python request (.json)', 'design'), ck('Prescription table (.csv)', 'csv'), ck('Zemax lens file (.zmx)', 'zmx'),
+        ck('STEP solids' + (hsCfg().on ? ' with the housing' : ''), 'step'), ck('3MF mesh (named parts)', 'mesh'), ck('Element drawings, ISO 10110 (.svg)', 'drawings'),
+        ck('Design report (.html)', 'report'), ck('Tolerance analysis in the report (slower)', 'tol')),
+      h('div', { class: 'acts', style: 'margin-top:10px' }, h('button', { class: 'btn pri', type: 'button', id: 'rel-go', onclick: go }, 'Download .zip')),
+      msg, h('p', { class: 'hint' }, 'Drawings use the tolerances set in the Analysis tab’s drawing view; the housing is included when it is switched on in the Elements tab.')], 'rel-dlg');
   }
   function fileAction(v) {
-    if (v === 'new') newDesign(); else if (v === 'open') openDesign(); else if (v === 'save') saveDesign(); else if (v === 'zmx') importZemax(); else if (v === 'export') exportRequest(); else if (v === 'step') elExportStep(); else if (v === 'stl') exportCad(v); else if (v === 'draw') { ana.view = 'draw'; showTab('ana'); computeAna(false); } else if (v === 'report') reportDialog(); else if (v === 'versions') showVersions(); else if (v === 'share') shareLink(); else if (v === 'openshared') openShared(); else if (v === 'recent') showRecent(); else if (v === 'units') showUnits(); else if (v === 'a11y') showA11y(); else if (v === 'help') showHelp(); else if (v === 'keys') showKeys(); else if (v === 'tutorials' || v === 'reference') { try { window.open(v === 'tutorials' ? DOC_TUTORIALS : DOC_REFERENCE, '_blank', 'noopener'); } catch (e) { toast('Open ' + (v === 'tutorials' ? DOC_TUTORIALS : DOC_REFERENCE)); } }
+    if (v === 'new') newDesign(); else if (v === 'open') openDesign(); else if (v === 'save') saveDesign(); else if (v === 'zmx') importZemax(); else if (v === 'export') exportRequest(); else if (v === 'step') elExportStep(); else if (v === 'stl') exportCad(v); else if (v === 'cad') cadDialog(); else if (v === 'zmxout') exportZemax(); else if (v === 'release') releaseDialog(); else if (v === 'draw') { ana.view = 'draw'; showTab('ana'); computeAna(false); } else if (v === 'report') reportDialog(); else if (v === 'versions') showVersions(); else if (v === 'share') shareLink(); else if (v === 'openshared') openShared(); else if (v === 'recent') showRecent(); else if (v === 'units') showUnits(); else if (v === 'a11y') showA11y(); else if (v === 'help') showHelp(); else if (v === 'keys') showKeys(); else if (v === 'tutorials' || v === 'reference') { try { window.open(v === 'tutorials' ? DOC_TUTORIALS : DOC_REFERENCE, '_blank', 'noopener'); } catch (e) { toast('Open ' + (v === 'tutorials' ? DOC_TUTORIALS : DOC_REFERENCE)); } }
   }
 
   // ═════════ EXPORT: PNG of a panel's picture, CSV of its tables ═════════
@@ -6414,8 +6569,10 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
         field('0/ stress birefringence (nm/cm)', c.stress, up('stress'), { id: 'cad-stress' }), field('5/ imperfections', c.imp, (x) => { c.imp = String(x === null ? '' : x); computeAna(false); }, { text: true, id: 'cad-imp' }),
         h('label', { class: 'f' }, 'Download', h('div', { class: 'acts' },
           h('button', { class: 'btn', type: 'button', onclick: () => { if (ana.data && ana.data.svg) download(fileStem() + '-element' + (ana.cad.el + 1) + '.svg', 'image/svg+xml', ana.data.svg); } }, 'SVG'),
-          h('button', { class: 'btn', type: 'button', onclick: () => exportCad('step') }, 'STEP'),
-          h('button', { class: 'btn', type: 'button', onclick: () => exportCad('stl') }, 'STL'))));
+          h('button', { class: 'btn', type: 'button', onclick: () => drawingCad('step') }, 'STEP'),
+          h('button', { class: 'btn', type: 'button', onclick: () => drawingCad('stl_binary') }, 'STL'),
+          h('button', { class: 'btn', type: 'button', onclick: () => drawingCad('3mf') }, '3MF'),
+          h('button', { class: 'btn', type: 'button', onclick: cadDialog }, 'More…'))));
     }
     if (v === 'tf') form.push(field('Frequency (cycles/mm, blank = cutoff/4)', ana.nu > 0 ? ana.nu : null, (x) => { ana.nu = x > 0 ? x : 0; computeAna(false); }, { id: 'ana-nu', placeholder: 'cutoff/4' }), field('Focus range ± (mm)', ana.tfRange, (x) => { if (x > 0) ana.tfRange = x; computeAna(false); }, { id: 'ana-tfr' }));
     form.push(recalc);
@@ -6831,7 +6988,7 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
       else if (e.key === 'Escape') { e.preventDefault(); const a = shell.anchor; closeLayer(); if (a) a.focus(); }
     });
   }
-  const FILE_ITEMS = [['new', 'New design', 'new'], ['open', 'Open…', 'open', 'O'], ['save', 'Save', 'save', 'S'], '-', ['zmx', 'Import Zemax (.zmx)…', 'zmx'], ['export', 'Export for Python/CLI (.json)', 'exp'], ['step', 'Export CAD: STEP solids', 'cad'], ['stl', 'Export CAD: STL mesh', 'cad'], '-',
+  const FILE_ITEMS = [['new', 'New design', 'new'], ['open', 'Open…', 'open', 'O'], ['save', 'Save', 'save', 'S'], '-', ['zmx', 'Import Zemax (.zmx)…', 'zmx'], ['export', 'Export for Python/CLI (.json)', 'exp'], ['cad', 'Export CAD (STEP, STL, 3MF, OBJ)…', 'cad'], ['zmxout', 'Export Zemax (.zmx)', 'zmx'], ['release', 'Release package (.zip)…', 'exp'], '-',
     ['draw', 'Element drawings', 'draw'], ['report', 'Design report…', 'report'], ['versions', 'Version history…', 'hist'], ['share', 'Share this design…', 'share'], ['openshared', 'Open a shared design…', 'open'], ['recent', 'Recent designs…', 'hist'], '-', ['tutorials', 'Workflow tutorials', 'help'], ['reference', 'Technical reference', 'help'], ['help', 'Help and getting started', 'help'], ['keys', 'Keyboard shortcuts…', 'gear'], ['units', 'Units and number format…', 'gear'], ['a11y', 'Accessibility…', 'gear']];
   function openFileMenu() {
     const btn = $('#fileBtn');
@@ -8494,35 +8651,13 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
   }
 
   // ── exports ──
-  function elMeshFull(P, e, segs) { return revolve(P, e, segs || 128, 0, 2 * Math.PI); }
-  function elTransform(f) { const M = M4.model(f); return (x, y, z) => [M[0] * x + M[4] * y + M[8] * z + M[12], M[1] * x + M[5] * y + M[9] * z + M[13], M[2] * x + M[6] * y + M[10] * z + M[14]]; }
   function elExportStl(all) {
-    const L = elList(), sel = all ? L.map((e, i) => [e, i]) : [[L[el.sel], el.sel]];
-    const out = ['solid polartrace'], f6 = (v) => (Math.abs(v) < 5e-7 ? 0 : v).toFixed(6);
-    for (const [e] of sel) {
-      if (!e) continue;
-      const P = elProfile(e); if (P.err && P.err.length) { toast(e.name + ': ' + P.err[0]); continue; }
-      const g = elMeshFull(P, e, 128), T = all ? elTransform(Object.assign({}, frameOf(e.front) || { O: [0, 0, 0], X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] }, { s: P.sgn })) : (x, y, z) => [x, y, z];
-      const t = g.tri;
-      let sv = 0; for (let i = 0; i < t.length; i += 30) { const ax = t[i], ay = t[i + 1], az = t[i + 2], bx = t[i + 10], by = t[i + 11], bz = t[i + 12], cx = t[i + 20], cy = t[i + 21], cz = t[i + 22]; sv += ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx); }
-      const flip = (sv < 0) !== (P.sgn < 0 && all);
-      for (let i = 0; i < t.length; i += 30) {
-        const a = T(t[i], t[i + 1], t[i + 2]), b2 = T(t[i + (flip ? 20 : 10)], t[i + (flip ? 21 : 11)], t[i + (flip ? 22 : 12)]), c = T(t[i + (flip ? 10 : 20)], t[i + (flip ? 11 : 21)], t[i + (flip ? 12 : 22)]);
-        const u = [b2[0] - a[0], b2[1] - a[1], b2[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], L2 = Math.hypot(...n);
-        if (L2 < 1e-14) continue;
-        out.push('facet normal ' + n.map((x) => f6(x / L2)).join(' '), ' outer loop', ' vertex ' + a.map(f6).join(' '), ' vertex ' + b2.map(f6).join(' '), ' vertex ' + c.map(f6).join(' '), ' endloop', 'endfacet');
-      }
-    }
-    out.push('endsolid polartrace');
-    download(fileStem() + (all ? '_elements' : '_' + (sel[0][0].name || 'element').replace(/\W+/g, '_')) + '.stl', 'model/stl', out.join('\n'));
+    const L = elList(), e = L[el.sel]; if (!all && !e) return;
+    exportCad({ fmt: 'stl_binary', parts: 'bodies', frame: all ? 'global' : 'local', housing: false, rays: false, stop: false, detector: false }, all ? L : [e], fileStem() + (all ? '_elements' : '_' + (e.name || 'element').replace(/\W+/g, '_')));
   }
   function elExportObj() {
-    const e = elList()[el.sel]; if (!e) return; const P = elProfile(e); if (P.err && P.err.length) { toast(P.err[0]); return; }
-    const g = elMeshFull(P, e, 128), t = g.tri, v = [], vn = [], f = [], f6 = (x) => (Math.abs(x) < 5e-7 ? 0 : x).toFixed(6);
-    let sv = 0; for (let i = 0; i < t.length; i += 30) { sv += t[i] * (t[i + 11] * t[i + 22] - t[i + 12] * t[i + 21]) - t[i + 1] * (t[i + 10] * t[i + 22] - t[i + 12] * t[i + 20]) + t[i + 2] * (t[i + 10] * t[i + 21] - t[i + 11] * t[i + 20]); }
-    const ord = sv < 0 ? [0, 2, 1] : [0, 1, 2];
-    for (let i = 0, k = 1; i < t.length; i += 30, k += 3) { for (const j of ord) { const o = i + j * 10; v.push('v ' + f6(t[o]) + ' ' + f6(t[o + 1]) + ' ' + f6(t[o + 2])); vn.push('vn ' + f6(t[o + 3]) + ' ' + f6(t[o + 4]) + ' ' + f6(t[o + 5])); } f.push('f ' + k + '//' + k + ' ' + (k + 1) + '//' + (k + 1) + ' ' + (k + 2) + '//' + (k + 2)); }
-    download(fileStem() + '_' + e.name.replace(/\W+/g, '_') + '.obj', 'model/obj', '# Polartrace ' + APP_VERSION + ' element ' + e.name + ', mm\no ' + e.name.replace(/\s+/g, '_') + '\n' + v.join('\n') + '\n' + vn.join('\n') + '\n' + f.join('\n') + '\n');
+    const e = elList()[el.sel]; if (!e) return;
+    exportCad({ fmt: 'obj', parts: 'bodies', frame: 'local', housing: false, rays: false, stop: false, detector: false }, [e], fileStem() + '_' + (e.name || 'element').replace(/\W+/g, '_'));
   }
   function elExportDxf() {
     const e = elList()[el.sel]; if (!e) return; const P = elProfile(e); if (P.err && P.err.length) { toast(P.err[0]); return; }
@@ -8700,21 +8835,9 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
   }
   function hsExportStl() {
     const HS = housing(); if (HS.err) { toast(HS.err); return; }
-    const out = ['solid polartrace_housing'], f6 = (v) => (Math.abs(v) < 5e-7 ? 0 : v).toFixed(6), T = elTransform(HS.frame);
-    for (const p of HS.parts) {
-      const g = revolve(Object.assign({}, p, { F: null }), { mirror: false }, 128, 0, 2 * Math.PI), t = g.tri;
-      let sv = 0; for (let i = 0; i < t.length; i += 30) sv += t[i] * (t[i + 11] * t[i + 22] - t[i + 12] * t[i + 21]) - t[i + 1] * (t[i + 10] * t[i + 22] - t[i + 12] * t[i + 20]) + t[i + 2] * (t[i + 10] * t[i + 21] - t[i + 11] * t[i + 20]);
-      const flip = sv < 0;
-      for (let i = 0; i < t.length; i += 30) {
-        const a = T(t[i], t[i + 1], t[i + 2]), b2 = T(...(flip ? [t[i + 20], t[i + 21], t[i + 22]] : [t[i + 10], t[i + 11], t[i + 12]])), cc = T(...(flip ? [t[i + 10], t[i + 11], t[i + 12]] : [t[i + 20], t[i + 21], t[i + 22]]));
-        const u = [b2[0] - a[0], b2[1] - a[1], b2[2] - a[2]], v = [cc[0] - a[0], cc[1] - a[1], cc[2] - a[2]], nn = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], L2 = Math.hypot(...nn);
-        if (L2 < 1e-14) continue;
-        out.push('facet normal ' + nn.map((x) => f6(x / L2)).join(' '), ' outer loop', ' vertex ' + a.map(f6).join(' '), ' vertex ' + b2.map(f6).join(' '), ' vertex ' + cc.map(f6).join(' '), ' endloop', 'endfacet');
-      }
-    }
-    out.push('endsolid polartrace_housing');
-    download(fileStem() + '_housing.stl', 'model/stl', out.join('\n'));
+    exportCad({ fmt: 'stl_binary', parts: 'bodies', frame: 'global', housing: true, rays: false, stop: false, detector: false }, [], fileStem() + '_housing');
   }
+
 
   // ═════════ ISO 10110 CALLOUTS AND A ROUGH COST ESTIMATE ═════════
   const ISO_GRADES = {
@@ -9097,7 +9220,7 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
       h('div', { class: 'acts', style: 'grid-column:1/-1' },
         h('button', { class: 'btn', type: 'button', id: 'el-stl', onclick: () => elExportStl(false) }, 'STL'), h('button', { class: 'btn', type: 'button', id: 'el-obj', onclick: elExportObj }, 'OBJ'),
         h('button', { class: 'btn', type: 'button', id: 'el-dxf', onclick: elExportDxf }, 'DXF profile'), h('button', { class: 'btn', type: 'button', id: 'el-svg', onclick: elExportSvg }, 'SVG drawing'),
-        h('button', { class: 'btn', type: 'button', id: 'el-stl-all', onclick: () => elExportStl(true) }, 'All elements, STL (in place)'), h('button', { class: 'btn', type: 'button', id: 'el-step', onclick: () => elExportStep(false) }, 'All elements, STEP')),
+        h('button', { class: 'btn', type: 'button', id: 'el-stl-all', onclick: () => elExportStl(true) }, 'All elements, STL (in place)'), h('button', { class: 'btn', type: 'button', id: 'el-step', onclick: () => elExportStep(false) }, 'All elements, STEP'), h('button', { class: 'btn', type: 'button', id: 'el-cad', onclick: cadDialog }, 'More formats…')),
       h('p', { class: 'hint', style: 'grid-column:1/-1;margin:4px 0 0' }, 'Features are kept with the design (saved, undone and shared), and every export includes them. STEP writes true solids: planes, cylinders, cones and spheres exactly, aspheres as surfaces of revolution. Freeforms are revolved from their meridional cut.')];
     const fb = $('#elForm'), st = fb.scrollTop; fb.replaceChildren(h('div', { class: 'form' }, ...items.filter(Boolean))); fb.scrollTop = st;
   }
@@ -9152,6 +9275,9 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
     add('file.zmx', 'Import Zemax (.zmx)', 'File', [], () => fileAction('zmx'));
     add('file.export', 'Export for Python/CLI', 'File', [], () => fileAction('export'));
     add('file.step', 'Export CAD: STEP', 'File', [], () => fileAction('step'));
+    add('file.cad', 'Export CAD (STEP, STL, 3MF, OBJ)…', 'File', [], () => fileAction('cad'));
+    add('file.zmx', 'Export Zemax (.zmx)', 'File', [], () => fileAction('zmxout'));
+    add('file.release', 'Release package (.zip)…', 'File', [], () => fileAction('release'));
     add('file.tutorials', 'Workflow tutorials', 'File', [], () => fileAction('tutorials'));
     add('nexttab', 'Next tab', 'Navigate', [']'], () => tabCycle(1));
     add('prevtab', 'Previous tab', 'Navigate', ['['], () => tabCycle(-1));

@@ -32,3 +32,21 @@ def report(engine: Engine, request: Dict[str, Any], path: Optional[str] = None, 
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(html)
     return html
+
+
+def write_file(result: Dict[str, Any], path: str) -> str:
+    """Write the file an export command returned (``cad_export``, ``export_zmx``):
+    its ``text``, or its ``data`` decoded from base64 (binary STL, 3MF, zip).
+    Returns the path written."""
+    import base64
+    if "error" in result:
+        raise ValueError(result["error"])
+    if isinstance(result.get("data"), str):
+        with open(path, "wb") as f:
+            f.write(base64.b64decode(result["data"]))
+    elif isinstance(result.get("text"), str):
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(result["text"])
+    else:
+        raise ValueError("the result holds no file (no 'text' or 'data')")
+    return path
