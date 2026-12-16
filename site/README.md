@@ -24,3 +24,8 @@ the script at the end of `index.html` from closed forms (Jones calculus, Fresnel
 thin-film matrices, exact meridional ray tracing, the Hankel transform of an annular
 pupil, uniaxial plate retardance, Lyot stages, Frocht's disk stresses), with the
 engine's conventions; they do not load the engine.
+
+On a desktop the title and the carousel fill the first screen together; the corner
+button puts the whole carousel in full screen, where the bar, arrows, swipes and the
+arrow keys still switch demos. The rail on the left (wide screens) marks the section in
+view and jumps to any other; scrolling snaps gently to section starts.

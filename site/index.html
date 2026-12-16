@@ -33,7 +33,7 @@
 * { box-sizing: border-box; }
 :root { color-scheme: dark; }
 [hidden] { display: none !important; }
-html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+html { scroll-behavior: smooth; scroll-padding-top: 60px; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
 a { color: var(--blue); text-decoration-thickness: 1px; text-underline-offset: 3px; }
 img { max-width: 100%; display: block; }
@@ -140,52 +140,93 @@ h3 { font-size: 21px; line-height: 1.25; font-weight: 600; margin: 0 0 8px; }
 .facts b { display: block; font: 500 26px/1.15 var(--mono); color: var(--dink); letter-spacing: -.01em; }
 .facts span { font-size: 14.5px; color: var(--dmute); line-height: 1.45; display: block; margin-top: 6px; }
 
-/* demos: a carousel of small live experiments */
-.hero .wrap.htop { grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); align-items: end; gap: 48px; padding-top: 64px; padding-bottom: 40px; }
-.hero .htop h1 { margin: 0; }
-.hero .htop .lede { margin-bottom: 22px; font-size: 18px; }
-.car { padding-bottom: 64px; }
+/* demos: a carousel of small live experiments, filling the first screen */
+.hero .wrap.htop { grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); align-items: end; gap: 56px; padding-top: 36px; padding-bottom: 24px; }
+.hero .htop h1 { margin: 0 0 4px; font-size: clamp(32px, 3.1vw, 48px); line-height: 1.04; }
+.hero .htop .lede { margin-bottom: 16px; font-size: 16px; line-height: 1.5; }
+.hero .htop .cta .note { font-size: 14px; }
+.car { padding-bottom: 28px; }
 .hero .car .wrap { display: flex; padding-top: 0; padding-bottom: 0; gap: 14px; }
-.hero .car .dbar { align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; color: var(--dmute); font-size: 15px; }
-.dbar .kicker { color: #bfd247; margin: 0; }
+.car > .wrap { width: 100%; }
+.cbar { align-items: center; margin-bottom: 12px; min-height: 44px; }
+.cbar .kicker { color: #bfd247; margin: 0 8px 0 0; white-space: nowrap; }
+.cbar .sp { flex: 1; }
 .slide .fs { position: absolute; top: 12px; right: 12px; z-index: 2; width: 36px; height: 36px; border-radius: 9px; border: 1px solid var(--dline); background: rgba(9,13,19,.72); color: var(--dink); display: grid; place-items: center; cursor: pointer; transition: border-color .15s, background .15s; }
 .slide .fs:hover { border-color: #4b5b70; background: #151d29; }
 .slide .fs svg { width: 16px; height: 16px; }
-.slide .fs .out, .slide.full .fs .in { display: none; } .slide.full .fs .out { display: block; }
-.slide.full { position: fixed; inset: 0; z-index: 120; width: 100vw; height: 100vh; height: 100dvh; max-width: none; border-radius: 0; border: 0; opacity: 1; transform: none; background: #0a0f16; grid-template-columns: minmax(0, 1fr) min(420px, 34vw); }
-.slide.full .viz { min-height: 0; aspect-ratio: auto; }
-.slide.full .side { overflow-y: auto; }
+.slide .fs .out, .car.full .slide .fs .in { display: none; } .car.full .slide .fs .out { display: block; }
 body.fs-lock { overflow: hidden; }
-.track { position: relative; display: flex; gap: 22px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-behavior: smooth; overscroll-behavior-x: contain; padding: 6px max(28px, calc((100vw - var(--wrap)) / 2 + 28px)) 18px; scrollbar-width: none; cursor: grab; }
+.track { position: relative; display: flex; gap: 22px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-behavior: smooth; overscroll-behavior-x: contain; padding: 4px max(28px, calc((100vw - var(--wrap)) / 2 + 28px)) 10px; scrollbar-width: none; cursor: grab; }
 .track::-webkit-scrollbar { display: none; }
 .track.drag { scroll-snap-type: none; scroll-behavior: auto; cursor: grabbing; user-select: none; }
 .track:focus-visible { outline: none; }
 .track:focus-visible .slide.on { box-shadow: 0 0 0 2px var(--blue2), 0 30px 80px rgba(0,0,0,.45); }
-.slide { flex: 0 0 min(calc(var(--wrap) - 56px), calc(100vw - 56px)); scroll-snap-align: center; scroll-snap-stop: always; display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); background: rgba(17, 23, 32, .82); border: 1px solid var(--dline); border-radius: 18px; overflow: hidden; box-shadow: 0 30px 80px rgba(0,0,0,.45); transition: opacity .35s, transform .35s; opacity: .38; transform: scale(.97); }
+.slide { flex: 0 0 min(calc(var(--wrap) - 56px), calc(100vw - 56px)); scroll-snap-align: center; scroll-snap-stop: always; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); background: rgba(17, 23, 32, .82); border: 1px solid var(--dline); border-radius: 16px; overflow: hidden; box-shadow: 0 30px 80px rgba(0,0,0,.45); opacity: .38; transform: scale(.97); transition: opacity .3s, transform .3s; }
 .slide.on { opacity: 1; transform: none; }
 .slide .viz { position: relative; min-height: 420px; background: #0a0f16; border-right: 1px solid var(--dline); cursor: default; }
 .slide canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.slide .side { padding: 26px 26px 22px; display: flex; flex-direction: column; gap: 14px; cursor: default; }
-.slide .num { font: 500 13px var(--mono); color: var(--dmute); letter-spacing: .04em; }
+.slide .side { padding: 22px 24px 18px; display: flex; flex-direction: column; gap: 11px; cursor: default; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #2a3442 transparent; }
+.slide .num { font: 500 12.5px var(--mono); color: var(--dmute); letter-spacing: .04em; }
 .slide .num b { color: #bfd247; font-weight: 500; }
-.slide h3 { font-size: 24px; margin: -6px 0 0; font-stretch: 90%; }
-.slide p { margin: 0; color: #b8c3d2; font-size: 15.5px; line-height: 1.55; }
-.slide .ctl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 14px; align-items: center; font-size: 14px; color: var(--dmute); }
+.slide h3 { font-size: 22px; margin: -4px 0 0; font-stretch: 90%; }
+.slide p { margin: 0; color: #b8c3d2; font-size: 14.5px; line-height: 1.5; }
+.slide .ctl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 14px; align-items: center; font-size: 14px; color: var(--dmute); }
 .slide .ctl .seg { justify-self: start; flex-wrap: wrap; }
-.slide .ro { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; padding-top: 12px; border-top: 1px solid var(--dline); font-size: 13.5px; color: var(--dmute); }
-.slide .ro b { display: block; font: 500 17px var(--mono); color: var(--dink); }
-.slide .live { margin-top: auto; padding-top: 4px; color: var(--blue2); }
-.carnav { display: flex; align-items: center; gap: 14px; margin-top: 8px; }
-.hero .car .carnav { align-items: center; flex-wrap: wrap; }
-.carnav .arr { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--dline); background: #0f151e; color: var(--dink); display: grid; place-items: center; cursor: pointer; transition: border-color .15s, background .15s; }
-.carnav .arr:hover:not(:disabled) { border-color: #4b5b70; background: #151d29; }
-.carnav .arr:disabled { opacity: .35; cursor: default; }
-.carnav .arr svg { width: 18px; height: 18px; }
-.dots { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.dots button { border: 0; background: transparent; color: var(--dmute); font: 500 13.5px var(--sans); padding: 6px 10px; border-radius: 999px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+.slide .ro { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; padding-top: 10px; border-top: 1px solid var(--dline); font-size: 13px; color: var(--dmute); }
+.slide .ro b { display: block; font: 500 16px var(--mono); color: var(--dink); }
+.slide .live { margin-top: auto; padding-top: 2px; color: var(--blue2); }
+.arr { width: 40px; height: 40px; flex: none; border-radius: 50%; border: 1px solid var(--dline); background: #0f151e; color: var(--dink); display: grid; place-items: center; cursor: pointer; transition: border-color .15s, background .15s; }
+.arr:hover:not(:disabled) { border-color: #4b5b70; background: #151d29; }
+.arr:disabled { opacity: .35; cursor: default; }
+.arr svg { width: 17px; height: 17px; }
+.dots { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.dots button { border: 0; background: transparent; color: var(--dmute); font: 500 13.5px var(--sans); padding: 6px 10px; border-radius: 999px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.dots button:hover { color: var(--dink); }
 .dots button::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #3a4656; transition: background .2s, width .2s; }
 .dots button[aria-current="true"] { color: var(--dink); background: #151d29; }
 .dots button[aria-current="true"]::before { background: var(--iri); width: 22px; border-radius: 4px; }
+@media (max-width: 1320px) { .dots button:not([aria-current="true"]) span { display: none; } .dots button:not([aria-current="true"]) { padding: 6px 7px; } }
+
+/* on a desktop, the title and the first demo fit the first screen together */
+@media (min-width: 981px) {
+  .hero { min-height: calc(100vh - 60px); min-height: calc(100svh - 60px); display: flex; flex-direction: column; justify-content: center; }
+  .car { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; max-height: 860px; }
+  .track { flex: 1 1 auto; min-height: 470px; }
+  .slide { grid-template-rows: minmax(0, 1fr); }
+  .slide .viz { min-height: 0; }
+}
+@media (min-width: 981px) and (max-height: 780px) { .slide .side > p { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; } .hero .wrap.htop { padding-top: 22px; padding-bottom: 14px; align-items: center; } .hero .htop .lede { display: none; } .hero .htop h1 { font-size: clamp(30px, 2.7vw, 40px); } .track { min-height: 440px; } .cbar { margin-bottom: 8px; } }
+
+/* full screen: the whole carousel, so the bar and the swipe still switch demos */
+.car.full { position: fixed; inset: 0; z-index: 120; display: flex; flex-direction: column; max-height: none; padding: 0; background: #0a0f16; }
+.car.full .cbar { max-width: none; margin: 0; padding: 8px 16px; border-bottom: 1px solid var(--dline); background: #0d131b; }
+.car.full .track { flex: 1 1 auto; min-height: 0; padding: 0; gap: 0; }
+.car.full .slide { flex: 0 0 100%; height: 100%; border: 0; border-radius: 0; box-shadow: none; opacity: 1; transform: none; grid-template-columns: minmax(0, 1fr) min(420px, 34vw); grid-template-rows: minmax(0, 1fr); background: #0e141d; }
+.car.full .slide .viz { min-height: 0; aspect-ratio: auto; }
+.car.full .dots button span { display: inline; } .car.full .dots button { padding: 6px 10px; }
+@media (max-width: 1100px) { .car.full .dots button:not([aria-current="true"]) span { display: none; } .car.full .dots button:not([aria-current="true"]) { padding: 6px 7px; } }
+
+/* the rail: where you are on the page, and a jump to any section */
+.rail { position: fixed; left: 14px; top: 50%; transform: translateY(-50%); z-index: 30; }
+.rail ol { list-style: none; margin: 0; padding: 8px 6px; display: grid; gap: 2px; border-radius: 12px; transition: background .2s, box-shadow .2s; }
+.rail a { display: flex; align-items: center; gap: 10px; height: 24px; padding: 0 8px 0 6px; border-radius: 7px; text-decoration: none; color: var(--dmute); font: 500 13px var(--sans); }
+.rail a::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: #3a4656; box-shadow: 0 0 0 3px rgba(9,13,19,.6); transition: width .2s, background .2s; }
+.rail a span { opacity: 0; transform: translateX(-4px); transition: opacity .15s, transform .15s; white-space: nowrap; pointer-events: none; }
+.rail a[aria-current="true"]::before { width: 18px; border-radius: 3px; background: var(--iri); }
+.rail a[aria-current="true"] { color: var(--dink); }
+.rail a:hover::before { background: #8a97a9; } .rail a[aria-current="true"]:hover::before { background: var(--iri); }
+.rail:hover ol, .rail:focus-within ol { background: rgba(13,19,27,.92); box-shadow: 0 0 0 1px var(--dline), 0 18px 40px rgba(0,0,0,.45); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.rail:hover a span, .rail:focus-within a span { opacity: 1; transform: none; pointer-events: auto; }
+.rail a:hover, .rail a:focus-visible { color: var(--dink); background: #151d29; }
+body.pg-open .rail, body.fs-lock .rail { display: none; }
+@media (max-width: 1239px) { .rail { display: none; } }
+
+/* scrolling lands on a section's start */
+@media (min-width: 981px) and (min-height: 600px) and (prefers-reduced-motion: no-preference) {
+  html { scroll-snap-type: y proximity; }
+  main > section, footer { scroll-snap-align: start; }
+  .flow > .step { scroll-snap-align: center; }
+}
 
 /* gallery */
 .gal { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; }
@@ -298,11 +339,16 @@ body.pg-open { overflow: hidden; }
   .step:nth-child(even) .txt { order: 0; }
   .slide { grid-template-columns: minmax(0, 1fr); }
   .hero .wrap.htop { grid-template-columns: minmax(0, 1fr); gap: 24px; }
-  .slide.full { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
-  .slide.full .side { max-height: 42vh; max-height: 42dvh; }
-  .slide.full .side > p { display: none; }
+  .car.full .slide { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+  .car.full .slide .viz { border-bottom: 1px solid var(--dline); }
+  .car.full .slide .side { max-height: 42vh; max-height: 42dvh; }
+  .car.full .slide .side > p { display: none; }
+  .cbar { flex-wrap: wrap; row-gap: 6px; }
+  .cbar .dots { order: 5; width: 100%; }
+  .car { padding-bottom: 48px; }
   .slide .viz { min-height: 0; aspect-ratio: 4 / 3; border-right: 0; border-bottom: 1px solid var(--dline); }
-  .dots button span { display: none; }
+  .dots button span, .car.full .dots button span { display: none; }
+  .dots button, .car.full .dots button:not([aria-current="true"]) { padding: 6px 7px; }
   .gal { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .t2, .t3 { grid-column: span 1; }
   .launch { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -319,8 +365,10 @@ body.pg-open { overflow: hidden; }
   .seg { flex-wrap: wrap; }
   .slide .side { padding: 20px 18px 18px; }
   .slide .viz { aspect-ratio: 1 / 1; }
-  .hero .wrap.htop { padding-top: 36px; padding-bottom: 28px; gap: 18px; }
-  .dbar span { font-size: 14px; }
+  .hero .wrap.htop { padding-top: 28px; padding-bottom: 22px; gap: 12px; }
+  .hero .htop .lede { font-size: 15.5px; margin-bottom: 14px; }
+  .hero .htop .cta .ghost, .hero .htop .cta .note { display: none; }
+  .car { padding-bottom: 40px; }
   .slide .ctl { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .track { gap: 14px; padding-left: 18px; padding-right: 18px; }
   .slide { flex-basis: calc(100vw - 36px); }
@@ -343,7 +391,7 @@ body.pg-open { overflow: hidden; }
       Polartrace
     </a>
     <nav aria-label="Sections">
-      <a href="#workflow">Workflow</a><a href="#polarization">Polarization</a><a href="#parts">Parts</a><a href="#specs">Specs</a><a href="#tobench">Bench</a><a href="#demos">Demos</a><a href="#gallery">Gallery</a><a href="#accuracy">Accuracy</a><a href="#tutorials">Tutorials</a>
+      <a href="#workflow">Workflow</a><a href="#polarization">Polarization</a><a href="#parts">Parts</a><a href="#specs">Specs</a><a href="#tobench">Bench</a><a href="#top">Demos</a><a href="#gallery">Gallery</a><a href="#accuracy">Accuracy</a><a href="#tutorials">Tutorials</a>
     </nav>
     <span class="sp"></span>
     <button class="btn go" type="button" data-open="" aria-label="Open the playground"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 2.6v10.8L13 8z"/></svg><span>Open the playground</span></button>
@@ -351,22 +399,22 @@ body.pg-open { overflow: hidden; }
 </header>
 
 <main id="top">
+<nav class="rail" aria-label="Page sections"><ol><li><a href="#top" data-sec="top"><span>Demos</span></a></li><li><a href="#workbench" data-sec="workbench"><span>Workbench</span></a></li><li><a href="#workflow" data-sec="workflow"><span>Workflow</span></a></li><li><a href="#polarization" data-sec="polarization"><span>Polarization</span></a></li><li><a href="#parts" data-sec="parts"><span>Parts</span></a></li><li><a href="#specs" data-sec="specs"><span>Specs</span></a></li><li><a href="#tobench" data-sec="tobench"><span>Bench</span></a></li><li><a href="#gallery" data-sec="gallery"><span>Gallery</span></a></li><li><a href="#playground" data-sec="playground"><span>Playground</span></a></li><li><a href="#accuracy" data-sec="accuracy"><span>Accuracy</span></a></li><li><a href="#tutorials" data-sec="tutorials"><span>Tutorials</span></a></li></ol></nav>
 <section class="hero" aria-labelledby="h1">
   <div class="wrap htop">
     <div>
       <h1 id="h1">Lens design that keeps track of polarization.</h1>
     </div>
     <div>
-      <p class="lede">Polartrace traces real rays through lenses, coatings, crystals and gratings and carries the full polarization of every one. On top sit the lens designer's tools: spots, MTF, optimisation and tolerancing. It runs entirely in your browser; nothing is installed or uploaded.</p>
+      <p class="lede">Polartrace traces real rays through lenses, coatings, crystals and gratings and carries the full polarization of every one, with the lens designer's tools on top: spots, MTF, optimisation and tolerancing.</p>
       <div class="cta">
         <button class="btn go" type="button" data-open=""><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the playground</button>
-        <a class="btn ghost" href="#workflow">See what it does</a>
+        <a class="btn ghost" href="#workflow">See what it does</a><span class="note">Free, in your browser. Nothing to install or upload.</span>
       </div>
-      <p class="sub">Free, in the browser, no sign-up. <a href="#tutorials">Read the tutorials</a></p>
-    </div>
+          </div>
   </div>
   <div class="car" id="demos" role="region" aria-roledescription="carousel" aria-label="Interactive demos">
-    <div class="wrap dbar"><p class="kicker">Try the physics</p><span>Eight small experiments, worked out in this page with the engine’s conventions as you drag. Swipe for the next, or open one full screen with the button in its corner.</span></div>
+    <div class="wrap cbar"><p class="kicker">Try the physics</p><div class="dots" role="group" aria-label="Choose a demo"><button type="button" data-i="0" aria-label="Demo 1: Waveplate" aria-current="true"><span>Waveplate</span></button><button type="button" data-i="1" aria-label="Demo 2: Fresnel"><span>Fresnel</span></button><button type="button" data-i="2" aria-label="Demo 3: Coating"><span>Coating</span></button><button type="button" data-i="3" aria-label="Demo 4: Singlet"><span>Singlet</span></button><button type="button" data-i="4" aria-label="Demo 5: Diffraction"><span>Diffraction</span></button><button type="button" data-i="5" aria-label="Demo 6: Conoscope"><span>Conoscope</span></button><button type="button" data-i="6" aria-label="Demo 7: Lyot filter"><span>Lyot filter</span></button><button type="button" data-i="7" aria-label="Demo 8: Photoelasticity"><span>Photoelasticity</span></button></div><span class="sp"></span><button class="arr" type="button" id="dprev" aria-label="Previous demo"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg></button><button class="arr" type="button" id="dnext" aria-label="Next demo"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></button></div>
     <div class="track" id="track" tabindex="0" aria-label="Demos: use the left and right arrow keys to move between them">
       <article class="slide" id="demo-wp" role="group" aria-roledescription="slide" aria-label="1 of 8: A polarizer and a waveplate">
         <div class="viz"><canvas id="bench" role="img" aria-label="A polarizer and a waveplate, drawn live from the settings beside it"></canvas><button class="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg class="in" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg><svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/></svg></button></div>
@@ -503,15 +551,10 @@ body.pg-open { overflow: hidden; }
         </div>
       </article>
     </div>
-    <div class="wrap carnav">
-      <button class="arr" type="button" id="dprev" aria-label="Previous demo"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg></button>
-      <button class="arr" type="button" id="dnext" aria-label="Next demo"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></button>
-      <div class="dots" role="group" aria-label="Choose a demo"><button type="button" data-i="0" aria-label="Demo 1: Waveplate" aria-current="true"><span>Waveplate</span></button><button type="button" data-i="1" aria-label="Demo 2: Fresnel"><span>Fresnel</span></button><button type="button" data-i="2" aria-label="Demo 3: Coating"><span>Coating</span></button><button type="button" data-i="3" aria-label="Demo 4: Singlet"><span>Singlet</span></button><button type="button" data-i="4" aria-label="Demo 5: Diffraction"><span>Diffraction</span></button><button type="button" data-i="5" aria-label="Demo 6: Conoscope"><span>Conoscope</span></button><button type="button" data-i="6" aria-label="Demo 7: Lyot filter"><span>Lyot filter</span></button><button type="button" data-i="7" aria-label="Demo 8: Photoelasticity"><span>Photoelasticity</span></button></div>
-    </div>
   </div>
 </section>
 
-<section class="showcase" aria-label="The workbench">
+<section class="showcase" id="workbench" aria-label="The workbench">
   <div class="wrap">
     <figure>
       <div class="shot"><img src="img/layout.webp" width="2160" height="1320" alt="The Polartrace workbench: a Cooke triplet traced at three field angles, with the surface editor beside the layout"></div>
@@ -1521,8 +1564,10 @@ body.pg-open { overflow: hidden; }
     $('#dprev').disabled = i === 0; $('#dnext').disabled = i === slides.length - 1;
   }
   const nearest = () => { const c = track.scrollLeft + track.clientWidth / 2; let best = 0, bd = 1e9; slides.forEach((s, k) => { const dd = Math.abs(s.offsetLeft + s.clientWidth / 2 - c); if (dd < bd) { bd = dd; best = k; } }); return best; };
-  let full = null; // the slide shown full screen, if any
-  track.addEventListener('scroll', () => { if (full) return; const i = nearest(); if (i !== cur) setCur(i); }, { passive: true });
+  let full = false, hold = 0; // hold: ignore the scroll events a change of layout makes
+  const now = () => performance.now();
+  track.addEventListener('scroll', () => { if (now() < hold) return; const i = nearest(); if (i !== cur) setCur(i); }, { passive: true });
+  const jump = (k) => { const sb = track.style.scrollBehavior; track.style.scrollBehavior = 'auto'; const s = slides[k]; track.scrollLeft = s.offsetLeft - (track.clientWidth - s.clientWidth) / 2; track.style.scrollBehavior = sb; setCur(k); };
   $('#dprev').addEventListener('click', () => goTo(cur - 1)); $('#dnext').addEventListener('click', () => goTo(cur + 1));
   dots.forEach((b) => b.addEventListener('click', () => goTo(+b.dataset.i)));
   track.addEventListener('keydown', (e) => { if (e.target !== track) return; if (e.key === 'ArrowRight') { e.preventDefault(); goTo(cur + 1); } if (e.key === 'ArrowLeft') { e.preventDefault(); goTo(cur - 1); } });
@@ -1538,36 +1583,44 @@ body.pg-open { overflow: hidden; }
     addEventListener('pointerup', (e) => { if (!drag) return; drag = false; if (!moved) return; track.classList.remove('drag'); const dx = e.clientX - x0; const i = nearest(); goTo(Math.abs(dx) > 60 && i === cur ? cur + (dx < 0 ? 1 : -1) : i); track.addEventListener('click', (ev) => ev.stopPropagation(), { capture: true, once: true }); });
   }
   setCur(0);
-  // full screen: the browser's own where it has one for elements, else the slide fills the window
-  const fsBtns = [...document.querySelectorAll('.slide .fs')];
+  // full screen: the whole carousel, so its bar, arrows, keys and swipes still move between demos.
+  // The browser's own full screen where it has one for elements, else the carousel fills the window.
+  const car = $('#demos'), fsBtns = [...document.querySelectorAll('.slide .fs')];
   const refresh = () => dispatchEvent(new Event('resize'));
+  const mark = (on) => fsBtns.forEach((b) => { b.setAttribute('aria-pressed', String(on)); b.setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen'); });
+  function relayout() { hold = now() + 500; const k = cur; jump(k); requestAnimationFrame(() => { jump(k); refresh(); }); }
   function leave() {
     if (!full) return;
-    const k = slides.indexOf(full);
-    full.classList.remove('full'); document.body.classList.remove('fs-lock'); full = null;
-    const sb = track.style.scrollBehavior; track.style.scrollBehavior = 'auto'; // back to the same slide at once
-    track.scrollLeft = slides[k].offsetLeft - (track.clientWidth - slides[k].clientWidth) / 2; track.style.scrollBehavior = sb; setCur(k);
-    fsBtns.forEach((b) => { b.setAttribute('aria-pressed', 'false'); b.setAttribute('aria-label', 'Full screen'); });
-    refresh();
+    full = false; car.classList.remove('full'); document.body.classList.remove('fs-lock'); mark(false);
+    relayout(); fsBtns[cur].focus({ preventScroll: true });
   }
-  function enter(sl) {
-    full = sl; sl.classList.add('full'); document.body.classList.add('fs-lock');
-    const b = sl.querySelector('.fs'); b.setAttribute('aria-pressed', 'true'); b.setAttribute('aria-label', 'Leave full screen');
-    if (sl.requestFullscreen && document.fullscreenEnabled) sl.requestFullscreen().catch(() => {});
-    refresh(); b.focus();
+  function enter() {
+    full = true; car.classList.add('full'); document.body.classList.add('fs-lock'); mark(true);
+    if (car.requestFullscreen && document.fullscreenEnabled) car.requestFullscreen().catch(() => {});
+    relayout(); fsBtns[cur].focus({ preventScroll: true });
   }
   fsBtns.forEach((b) => b.addEventListener('click', (e) => {
     e.stopPropagation();
-    const sl = b.closest('.slide');
-    if (full === sl) { if (document.fullscreenElement) document.exitFullscreen().catch(leave); else leave(); }
-    else { leave(); enter(sl); }
+    if (!full) enter();
+    else if (document.fullscreenElement) document.exitFullscreen().catch(leave);
+    else leave();
   }));
-  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) leave(); else refresh(); });
-  addEventListener('keydown', (e) => { if (e.key === 'Escape' && full && !document.fullscreenElement) leave(); });
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) leave(); else relayout(); });
+  addEventListener('keydown', (e) => {
+    if (!full) return;
+    if (e.key === 'Escape' && !document.fullscreenElement) { leave(); return; }
+    if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !e.target.closest('input,select,textarea') && e.target !== track) { e.preventDefault(); goTo(cur + (e.key === 'ArrowRight' ? 1 : -1)); }
+  });
   // draw each demo when it first comes near the screen, and again on resize
   const io = new IntersectionObserver((es) => es.forEach((e) => { const dm = demos.find((x) => x.cv === e.target); if (e.isIntersecting && !dm.shown) { dm.shown = true; dm.dirty = false; dm.draw(); } }), { rootMargin: '200px' });
   demos.forEach((dm) => io.observe(dm.cv));
-  let rz = 0; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { demos.forEach((dm) => { if (dm.shown) dm.draw(); }); if (slides[cur] && !full) goTo(cur); }, 120); });
+  let rz = 0; addEventListener('resize', () => { hold = now() + 400; clearTimeout(rz); rz = setTimeout(() => { demos.forEach((dm) => { if (dm.shown) dm.draw(); }); if (slides[cur]) jump(cur); }, 120); });
+  // the rail: light up the section in view, and keep it in step while jumping
+  { const links = [...document.querySelectorAll('.rail a')], secs = links.map((a) => document.getElementById(a.dataset.sec)).filter(Boolean);
+    const mark = (id) => links.forEach((a) => a.setAttribute('aria-current', String(a.dataset.sec === id)));
+    const pick = () => { const y = innerHeight * 0.4; let id = secs[0].id; secs.forEach((s) => { if (s.getBoundingClientRect().top <= y) id = s.id; }); mark(id); };
+    let raf = 0; addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; pick(); }); }, { passive: true });
+    pick(); }
 
   // ───── playground: the real app, in this page ─────
   const EX = [['', 'Coated doublet (or where you left off)'], ['Cooke triplet, three fields', 'Cooke triplet'], ['Wollaston prism', 'Wollaston prism'], ['Fresnel rhomb: circular from two TIRs', 'Fresnel rhomb'], ['Maltese cross: fast uncoated condenser', 'Maltese cross'],
