@@ -1926,6 +1926,22 @@ pub fn extend(rep: &mut Report) {
         }
     }
 
+    let g = "Interferometric null test";
+    {
+        // f/4 paraboloid, 100 mm across, tested at its centre of curvature through a CGH halfway to the focus
+        let (rr, a): (f64, f64) = (-400.0, 50.0);
+        let pres = |k: f64| json!({"name": "mirror", "ambient": {"Constant": {"n": 1.0, "k": 0.0}}, "rows": [{"name": "Primary", "radius": rr, "conic": k, "asphere": [], "thickness": 0.0, "material": {"Constant": {"n": 1.0, "k": 0.0}}, "semi_diameter": a, "mirror": true}]});
+        let r = run_cmd(&json!({"cmd": "null_test", "prescription": pres(-1.0), "row": 0, "wl": 0.6328}));
+        let dep = r["departure"]["pv_um_surface"].as_f64().unwrap();
+        let want = a.powi(4) / (32.0 * rr.abs().powi(3)) * 1000.0;
+        rep.add("NUL-1", g, "f/4 paraboloid (R = 400 mm, Ø 100 mm): peak-to-valley normal departure from the sphere through its vertex and edge", "Third order: the parabola leaves the vertex sphere as −r⁴/(8R³); against the vertex–edge sphere the extreme is a⁴/(32R³) at r = a/√2 (the standard third-order result; see Malacara, Optical Shop Testing, on testing aspheres)", "µm", want, dep, 0.01 * want, "Fifth-order terms account for the rest.");
+        let res = r["residual"]["rms_waves"].as_f64().unwrap();
+        rep.add("NUL-2", g, "Same: the designed CGH (8-term radial phase) traced in double pass, focus → CGH → mirror → CGH → focus, +1 order both ways", "A perfect null returns a spherical wave to the focus", "waves RMS", 0.0, res, 1e-3, &format!("{:.1} lines/mm at most; departure {:.2} waves PV without the null.", r["cgh"]["max_line_density_per_mm"].as_f64().unwrap(), r["departure"]["pv_waves"].as_f64().unwrap()));
+        let s = run_cmd(&json!({"cmd": "null_test", "prescription": pres(0.0), "row": 0, "wl": 0.6328}));
+        let worst = s["departure"]["pv_waves"].as_f64().unwrap().abs().max(s["cgh"]["max_line_density_per_mm"].as_f64().unwrap().abs());
+        rep.add("NUL-3", g, "A sphere (R = 400 mm) in the same setup", "Tested at its centre it needs no null: zero departure and a blank CGH", "waves, lines/mm", 0.0, worst, 1e-6, "");
+    }
+
     let g = "Stray light from the housing";
     {
         // a point source at the mouth of a black tube (radius R, length L) facing a detector disc of radius R

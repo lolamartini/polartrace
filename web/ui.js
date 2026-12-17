@@ -269,6 +269,11 @@
       row('Singlet front', 60, 5, 'N-BK7', 8, { tx: 1.5 }),
       row('Singlet back', -300, 94.449, 'Air', 8, { tx: 1.5 }),
       row('Image', null, 0, 'Air', 25)] },
+    'Null test: f/4 paraboloid with a CGH': { wl: 632.8, field: [0, 0], beam: 50, pattern: 'fan_y', nrays: 11, ambient: 'Air',
+      show: { tab: 'ana', ana: 'null', tip: 'Analysis → Interferometric null test: a 100 mm f/4 paraboloid tested at its centre of curvature departs 3.0 µm from the best-fit sphere (9.6 waves double pass at 633 nm). A computer-generated hologram halfway to the interferometer focus, 1.5 lines/mm at most, turns the spherical test wave into the paraboloid’s normals; tracing the whole double-pass test through it leaves 2 × 10⁻⁵ waves RMS.' },
+      rows: [
+      row('Paraboloid', -400, -200, 'Air', 50, { conic: -1, mirror: true }),
+      row('Focus', null, 0, 'Air', 5)] },
     'Stress birefringence: edge-clamped window': { wl: 633, field: [0, 0], beam: 24, pattern: 'cross', nrays: 9, ambient: 'Air', pol: { kind: 'lin', angle: 0 },
       show: { tab: 'pol', pol: 'scalar', metric: 'retardance_deg', n: 31, tip: 'Polarization → pupil map of retardance: a 20 mm N-BK7 window whose mount squeezes its edge (radial stress birefringence, 20 nm/cm at the 25 mm edge, growing as r²) retards the edge of the beam by about 21° (37 nm), with the fast axis tangential. Switch to the Jones pupil to see the cross-polarized cloverleaf a polariscope shows.' }, rows: [
       row('Window front (stressed)', null, 20, 'N-BK7', 25, { st: 'radial', stB: 20, stR: 25, stP: 2 }),
@@ -6206,8 +6211,9 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
     sn: { scene: 'star', period: null, irr: 0.04, pixel: 3.45, ff: 0.9, qe: 0.7, fw: 10000, rn: 2.5, dark: 5, exp: 10, bits: 12, pol: false, er: 300, noise: true, seed: 1 },
     pc: { obj: 'bars', period: null, duty: 0.5, bg: 0, depth: 0.2, il: 'disk', sigma: 0.5, sin: 0.3, sout: 0.7, sc: 0.5, rad: 0.2, ns: 21, n: 33 },
     gb: { w: null, wy: null, wz: null, sz: -1, m2: 1, after: null, mfd: 10.4, fkind: 'sm', slow: 0, ox: 0, oy: 0, dz: null, tilt: 0, n: 64 }, gbAuto: 0 };
-  const ANA_VIEWS = [['fan', 'Ray fans (transverse aberration)'], ['opd', 'OPD fans'], ['field', 'Field curvature and distortion'], ['foot', 'Footprints and vignetting'], ['seidel', 'Seidel aberrations'], ['nodal', 'Full-field aberrations (nodal)'], ['mtf', 'MTF (polychromatic)'], ['tf', 'Through-focus MTF'], ['ee', 'Encircled energy'], ['gauss', 'Gaussian beam (q-parameter)'], ['fiber', 'Fibre coupling (SM / PM)'], ['pop', 'Physical optics propagation'], ['eyebox', 'Eye box: the design seen by an eye'], ['pulse', 'Ultrafast pulse: dispersion and pulse front'], ['pcoh', 'Partially coherent imaging (bars, edges)'], ['sensor', 'Camera sensor: sampling, noise, polarization camera'], ['stop', 'STOP: surface deformations, rigid-body motion, temperature'], ['stock', 'Stock-lens matching'], ['draw', 'Element drawings and CAD export']];
+  const ANA_VIEWS = [['fan', 'Ray fans (transverse aberration)'], ['opd', 'OPD fans'], ['field', 'Field curvature and distortion'], ['foot', 'Footprints and vignetting'], ['seidel', 'Seidel aberrations'], ['nodal', 'Full-field aberrations (nodal)'], ['null', 'Interferometric null test (CGH)'], ['mtf', 'MTF (polychromatic)'], ['tf', 'Through-focus MTF'], ['ee', 'Encircled energy'], ['gauss', 'Gaussian beam (q-parameter)'], ['fiber', 'Fibre coupling (SM / PM)'], ['pop', 'Physical optics propagation'], ['eyebox', 'Eye box: the design seen by an eye'], ['pulse', 'Ultrafast pulse: dispersion and pulse front'], ['pcoh', 'Partially coherent imaging (bars, edges)'], ['sensor', 'Camera sensor: sampling, noise, polarization camera'], ['stop', 'STOP: surface deformations, rigid-body motion, temperature'], ['stock', 'Stock-lens matching'], ['draw', 'Element drawings and CAD export']];
   const ANA_HINT = {
+    null: 'Plan the interferometer test of a concave mirror or lens surface at its centre of curvature. The departure from the best-fit sphere shows how many fringes the bare test would give; a computer-generated hologram (CGH) between the interferometer focus and the surface turns the spherical wave into the surface’s normals. The whole double-pass test is then traced through the designed CGH: its residual is the null’s design error.',
     nodal: 'Astigmatism and coma across the whole field, from real-ray Zernike fits (Fringe Z5/Z6 and Z7/Z8) on a field grid. In a centred system both vanish on axis; tilting or decentring an element moves these zeros (the nodes) off axis, and astigmatism usually splits into two nodes. Lines show the astigmatism axis, arrows the coma direction, both scaled to the largest; red marks are the fitted nodes. Put the image surface at best focus first: a far-defocused reference adds false coma.',
     foot: 'Where the beam lands on each surface, against its semi-diameter, and how much of the entrance pupil reaches the image at each field. Pick a surface; a 21 × 21 grid per field and wavelength is traced through every surface in one run.',
     stock: 'Replace one lens element of the design by a stock lens. Candidates come from a generic catalogue of plano-convex, biconvex and plano-concave N-BK7 singlets and cemented N-BK7/N-SF11 achromats (D 6–50.8 mm, f 10–1000 mm; radii follow the usual vendor formulas, so check the vendor’s own data before ordering). Lenses whose focal length is within the tolerance of the element’s, and whose diameter covers the element but is at most the given ratio larger, are tried in both orientations. For each, the air spaces before and after it are re-optimised for polychromatic RMS spot with the system focal length held. Candidates that keep the system focal length within the EFL tolerance are ranked first by RMS spot, the others after them (greyed): the air spaces cannot restore the focal length of a single-element system, and a longer focal length would otherwise win on spot size alone. The design itself, with the same air spaces free, is the reference. “Use” puts the lens and its air spaces into the design.',
@@ -6397,6 +6403,12 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
     if (v === 'fan' || v === 'opd') { const r = traceReq('fans', {}); r.n = ana.nfan; return r; }
     if (v === 'field') return traceReq('field_curves', {});
     if (v === 'seidel') return traceReq('seidel', {});
+    if (v === 'null') {
+      const cand = nullRows();
+      if (!cand.length) throw new Error('No curved surface to test: add a mirror or lens surface with a radius.');
+      if (!cand.includes(ana.nullRow)) ana.nullRow = cand[0];
+      return { cmd: 'null_test', prescription: prescription(), row: ana.nullRow, wl: (ana.nullWl || 632.8) / 1000, cgh_position: ana.nullPos || 0.5, n: 31 };
+    }
     if (v === 'nodal') {
       if (state.src.kind !== 'collimated') throw new Error('Full-field aberrations need a collimated beam with field angles (Lens tab → Rays).');
       const F = fieldExtent();
@@ -6509,6 +6521,8 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
     keys.forEach((k, j) => { g.fillStyle = css(cols[j]); g.fillRect(ml + j * 56, 4, 10, 10); g.fillStyle = css('--ink2'); g.fillText(k.replace('S1', 'S_I').replace('S2', 'S_II').replace('S3', 'S_III').replace('S4', 'S_IV').replace('S5', 'S_V').replace('CL', 'C_I').replace('CT', 'C_II'), ml + j * 56 + 13, 13); });
     g.fillStyle = css('--mute'); g.textAlign = 'center'; g.fillText('surface (bars scaled to the largest, ' + num(mx, 3) + ' mm)', (ml + w) / 2, hh - 8); g.textAlign = 'left';
   }
+  // rows a null test can plan for: curved standard surfaces
+  function nullRows() { const o = []; state.rows.forEach((r, i) => { if ((r.kind || 'standard') === 'standard' && Number.isFinite(r.radius) && r.radius !== 0 && r.sd > 0) o.push(i); }); return o; }
   // full-field display: astigmatism as lines along the axis, coma as arrows, nodes as red crosses
   function nodalPlot(id, d) {
     const cv = $('#' + id); if (!cv) return;
@@ -6541,13 +6555,19 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
     if (active !== 'ana') return;
     if (ana.view === 'foot') { footDraw(); return; }
     const v = ana.view, d = ana.data;
-    { const c2 = $('#anaC2'); if (c2) c2.parentElement.style.display = v === 'nodal' || v === 'seidel' || v === 'tf' || v === 'ee' || v === 'gauss' || v === 'fiber' || v === 'draw' || v === 'pop' || v === 'stock' ? 'none' : ''; }
+    { const c2 = $('#anaC2'); if (c2) c2.parentElement.style.display = v === 'null' || v === 'nodal' || v === 'seidel' || v === 'tf' || v === 'ee' || v === 'gauss' || v === 'fiber' || v === 'draw' || v === 'pop' || v === 'stock' ? 'none' : ''; }
     { const c1 = $('#anaC1'), sv = $('#anaSvg'); if (c1) c1.parentElement.parentElement.style.display = v === 'draw' ? 'none' : 'grid'; if (sv) sv.style.display = v === 'draw' ? 'block' : 'none'; }
     $('#anaView').replaceChildren(select('', v, ANA_VIEWS, (x) => { ana.view = x; computeAna(false); }, 'ana-view'));
     $('#anaHint').textContent = ANA_HINT[v];
     const fl = fieldList(), fieldSel = fl.length > 1 && (v === 'fan' || v === 'opd' || v === 'mtf' || v === 'tf' || v === 'ee' || v === 'pulse' || v === 'pcoh' || v === 'sensor') ? select('Field', String(ana.field), fl.map((f, i) => [String(i), fieldLabel(i)]), (x) => { ana.field = +x; if (v === 'fan' || v === 'opd') drawAna(); else computeAna(false); }, 'ana-field') : null;
     const recalc = h('label', { class: 'f' }, 'Recalculate', h('button', { class: 'btn', type: 'button', onclick: () => computeAna(true) }, 'Compute'));
     const form = [fieldSel];
+    if (v === 'null') {
+      const cand = nullRows();
+      if (cand.length) form.push(select('Surface', String(cand.includes(ana.nullRow) ? ana.nullRow : cand[0]), cand.map((i) => [String(i), 'Row ' + (i + 1) + ' ' + (state.rows[i].name || '') + (state.rows[i].mirror ? ' (mirror)' : '')]), (x) => { ana.nullRow = +x; computeAna(false); }, 'null-row'));
+      form.push(field('Test wavelength (nm)', ana.nullWl || 632.8, (x) => { if (x > 100 && x < 20000) ana.nullWl = x; computeAna(false); }, { id: 'null-wl' }),
+        field('CGH position (0 = at the focus, 1 = at the vertex)', ana.nullPos || 0.5, (x) => { if (x > 0 && x < 1) ana.nullPos = x; computeAna(false); }, { id: 'null-pos' }));
+    }
     if (v === 'nodal') form.push(select('Field grid', String(ana.nodG || 7), [['5', '5 × 5'], ['7', '7 × 7'], ['9', '9 × 9'], ['11', '11 × 11']], (x) => { ana.nodG = +x; computeAna(false); }, 'ana-nodg'));
     if (v === 'fan' || v === 'opd') form.push(select('Rays per fan', String(ana.nfan), [['11', '11'], ['21', '21'], ['41', '41'], ['81', '81']], (x) => { ana.nfan = +x; computeAna(false); }, 'ana-nfan'));
     if (v === 'mtf' || v === 'tf' || v === 'ee') form.push(select('Pupil samples', String(ana.n), [['17', '17 × 17'], ['33', '33 × 33'], ['49', '49 × 49'], ['65', '65 × 65']], (x) => { ana.n = +x; computeAna(false); }, 'ana-n'));
@@ -6707,6 +6727,19 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
         tile('Field curvature', num(1000 * (((last(c0.tangential) || 0) + (last(c0.sagittal) || 0)) / 2 - ((c0.tangential[0] || 0) + (c0.sagittal[0] || 0)) / 2), 2), 'µm mean focus, edge − centre'));
       $('#anaTable').replaceChildren(h('div', { class: 'rtable' }, h('table', null, h('caption', null, 'Primary wavelength'), h('thead', null, h('tr', null, ['Field (°)', 'T (mm)', 'S (mm)', 'Distortion (%)', 'Chief height (mm)'].map((x) => h('th', null, x)))),
         h('tbody', null, d.fields.map((f, i) => h('tr', null, h('td', null, num(f, 3)), h('td', null, num(c0.tangential[i], 5)), h('td', null, num(c0.sagittal[i], 5)), h('td', null, num(c0.distortion_percent[i], 5)), h('td', null, num(c0.chief_height[i], 5))))))));
+      return;
+    }
+    if (v === 'null') {
+      $('#anaLegend').replaceChildren();
+      const pr = d.departure.profile;
+      anaChart('anaC1', { x: pr.map((q) => q[0]), xlabel: 'Height on the surface (mm) · double-pass departure from the best-fit sphere (waves at ' + num(d.wl * 1000, 1) + ' nm)', series: [{ name: 'Without a null', color: css('--accent'), y: pr.map((q) => q[1]) }] });
+      const c = d.cgh;
+      $('#anaTiles').replaceChildren(tile('Departure', num(d.departure.pv_waves, 3), 'waves PV, double pass, no null'), tile('Steepest fringes', num(d.departure.max_slope_waves_per_mm, 3), 'fringes/mm without a null'),
+        tile('CGH lines', num(c.max_line_density_per_mm, 3), 'per mm at most · Ø ' + num(2 * c.semi_diameter, 3) + ' mm'), tile('Null residual', num(d.residual.rms_waves, 2), 'waves RMS, traced double pass'));
+      $('#anaTable').replaceChildren(h('div', { class: 'rtable' }, h('table', null, h('caption', null, 'Test layout and CGH (radial phase, ρ = h / ' + num(c.norm_radius, 4) + ' mm)'), h('tbody', null,
+        [['Best-fit sphere radius', num(d.best_fit_sphere.radius, 6) + ' mm'], ['Surface departure (PV)', num(d.departure.pv_um_surface, 4) + ' µm'], ['Focus → CGH', num(c.distance_to_focus, 5) + ' mm'], ['CGH → vertex', num(c.distance_to_vertex, 5) + ' mm'],
+          ['CGH smallest period', c.min_period_um ? num(c.min_period_um, 4) + ' µm' : '—'], ['Phase fit error', num(c.fit_error_waves, 3) + ' waves'], ['Residual PV (traced)', num(d.residual.pv_waves, 3) + ' waves']]
+          .concat(c.coeffs.map((v2, i) => ['c' + (i + 1) + ' · ρ^' + (2 * i + 2), num(v2, 8) + ' rad'])).map(([a, b]) => h('tr', null, h('td', { style: 'text-align:left' }, a), h('td', null, b)))))));
       return;
     }
     if (v === 'nodal') {

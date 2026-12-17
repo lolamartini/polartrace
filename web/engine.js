@@ -4137,6 +4137,78 @@
     for (let c = k - 1; c >= 0; c--) { let s = m[c][k]; for (let j = c + 1; j < k; j++) s -= m[c][j] * x[j]; x[c] = s / m[c][c]; }
     return x;
   }
+  // null_test: interferometric test of a concave asphere with a CGH null (see crates/pt-api/src/nulltest.rs)
+  function nullTest(req) {
+    const rows = req.prescription && req.prescription.rows;
+    if (!Array.isArray(rows)) throw new Error('bad request: missing prescription rows');
+    if (typeof req.row !== 'number' || req.row < 0 || !Number.isInteger(req.row)) throw new Error('null_test needs `row`: the surface to test');
+    const ri = req.row, row = rows[ri];
+    if (!row) throw new Error('row ' + (ri + 1) + ' is not in the prescription');
+    if ((row.kind || 'standard') !== 'standard') throw new Error('null_test plans tests of rotationally symmetric surfaces (conic and even asphere)');
+    const r0 = row.radius;
+    if (!(typeof r0 === 'number' && Number.isFinite(r0) && r0 !== 0)) throw new Error('null_test needs a curved surface (a radius)');
+    const lamUm = typeof req.wl === 'number' ? req.wl : 0.6328, lam = lamUm * 1e-3;
+    const terms = Math.min(16, Math.max(1, Number.isInteger(req.terms) && req.terms >= 0 ? req.terms : 8));
+    const sdIn = typeof req.semi_diameter === 'number' ? req.semi_diameter : typeof row.semi_diameter === 'number' ? row.semi_diameter : null;
+    if (!(sdIn > 0)) throw new Error("null_test needs the surface's semi_diameter");
+    const rmax = sdIn, flip = r0 > 0, C1 = { Constant: { n: 1, k: 0 } };
+    const tr = { name: typeof row.name === 'string' ? row.name : 'Surface under test', radius: flip ? -r0 : r0, conic: typeof row.conic === 'number' ? row.conic : 0,
+      asphere: Array.isArray(row.asphere) ? row.asphere.map((v) => (typeof v === 'number' ? v : 0) * (flip ? -1 : 1)) : [], thickness: 0, material: C1, semi_diameter: rmax, mirror: true };
+    const surf = buildSystem({ name: 's', ambient: C1, rows: [tr] }).surfaces[0], sag = (r) => cadSag(surf, r, 0);
+    const sagSlope = (r) => { const h = intersect(surf, [r, 0, -1e3], [0, 0, 1]); if (!h) throw new Error('the surface has no sag at r = ' + r.toFixed(3) + ' mm'); return [h.p[2], Math.abs(h.n[2]) > 1e-300 ? -h.n[0] / h.n[2] : 0]; };
+    const ze = sag(rmax);
+    if (!(ze < 0)) throw new Error('null_test needs a concave surface: a convex one is tested through the back or with a Hindle sphere');
+    const rBfs = (rmax * rmax + ze * ze) / (2 * ze), zF = typeof req.focus_z === 'number' ? req.focus_z : rBfs;
+    const frac = typeof req.cgh_position === 'number' ? req.cgh_position : 0.5;
+    if (!(frac > 0 && frac < 1)) throw new Error("cgh_position is the plate's place between the focus (0) and the vertex (1), strictly inside");
+    const zC = zF * (1 - frac), N = 801, hs = [], gs = [], opd = [], rs = [];
+    for (let k = 0; k < N; k++) {
+      const r = rmax * k / (N - 1), [z, zp] = sagSlope(r), nn = Math.sqrt(1 + zp * zp), nr = zp / nn, nz = -1 / nn;
+      const t = (zC - z) / nz, h = r + t * nr, ax = h, az = zC - zF, ar = ax / Math.sqrt(ax * ax + az * az);
+      hs.push(h); gs.push(2 * Math.PI * (-nr - ar) / lam); opd.push(2 * (Math.sqrt(r * r + (z - zF) * (z - zF)) - Math.abs(zF)) / lam); rs.push(r);
+    }
+    for (let k = 1; k < N; k++) if (hs[k] <= hs[k - 1]) throw new Error('the surface normals cross before the plate (at r = ' + rs[k].toFixed(3) + ' mm): move the plate closer to the surface (cgh_position nearer 1)');
+    const hmax = hs[N - 1], phi = new Array(N).fill(0);
+    for (let k = 1; k < N; k++) phi[k] = phi[k - 1] + 0.5 * (gs[k] + gs[k - 1]) * (hs[k] - hs[k - 1]);
+    // well-conditioned basis u·P_{i−1}(2u − 1), u = (h/h_max)², then expanded in u^i (as nulltest.rs)
+    const leg = [[1]];
+    if (terms > 1) leg.push([-1, 2]);
+    for (let k = 1; k < terms - 1; k++) {
+      const q = new Array(k + 2).fill(0);
+      leg[k].forEach((v, j) => { q[j + 1] += (2 * k + 1) * 2 * v; q[j] -= (2 * k + 1) * v; });
+      leg[k - 1].forEach((v, j) => { q[j] -= k * v; });
+      leg.push(q.map((v) => v / (k + 1)));
+    }
+    leg.length = terms;
+    const A = hs.map((h) => { const u = (h / hmax) * (h / hmax); return leg.map((c) => { let acc = 0; for (let j = c.length - 1; j >= 0; j--) acc = acc * u + c[j]; return u * acc; }); });
+    const dd = natLsq(A, phi, terms); if (!dd) throw new Error('the phase fit failed');
+    const coeffs = new Array(terms).fill(0);
+    leg.forEach((c, i) => c.forEach((v, j) => { coeffs[j] += dd[i] * v; }));
+    let fitErr = 0; A.forEach((rw, q) => { let f = 0; for (let i = 0; i < terms; i++) f += rw[i] * dd[i]; fitErr = Math.max(fitErr, Math.abs(f - phi[q])); }); fitErr /= 2 * Math.PI;
+    let dens = 0; for (const g of gs) dens = Math.max(dens, Math.abs(g) / (2 * Math.PI));
+    let slope = 0; for (let k = 1; k < N; k++) slope = Math.max(slope, Math.abs((opd[k] - opd[k - 1]) / (rs[k] - rs[k - 1])));
+    let omin = Infinity, omax = -Infinity; for (const v of opd) { omin = Math.min(omin, v); omax = Math.max(omax, v); }
+    const grating = { model: 'ideal', order: 1, period_um: 1, phase: { kind: 'radial', coeffs, norm_radius: hmax, design_um: lamUm } };
+    tr.thickness = zC;
+    const test = { name: 'Null test (CGH)', ambient: C1, stop: 1, rows: [
+      { name: 'CGH (going)', radius: null, thickness: -zC, material: C1, semi_diameter: hmax * 1.02, grating },
+      tr,
+      { name: 'CGH (returning)', radius: null, thickness: zF - zC, material: C1, semi_diameter: hmax * 1.02, grating },
+      { name: 'Interferometer focus', radius: null, thickness: 0, material: C1, semi_diameter: hmax }] };
+    const source = { kind: 'point', position: [0, 0, zF - zC], radius: hmax };
+    const n = Math.min(101, Math.max(7, Number.isInteger(req.n) && req.n >= 0 ? req.n : 31)) | 1;
+    let jp;
+    try { jp = jonesPupil({ prescription: test, wl: lamUm, source }, n, 0, lamUm, null); } catch (e) { throw new Error('the check trace failed: ' + e.message); }
+    const v = jp.points.filter((q) => q.jones && Number.isFinite(q.opd)).map((q) => q.opd);
+    if (v.length < 8) throw new Error('the check trace lost the beam: the plate does not return the light to the focus');
+    let m = 0; for (const x of v) m += x; m /= v.length;
+    let s2 = 0, lo = Infinity, hi = -Infinity; for (const x of v) { s2 += (x - m) * (x - m); lo = Math.min(lo, x); hi = Math.max(hi, x); }
+    const prof = []; for (let k = 0; k < N; k += 20) prof.push([rs[k], opd[k]]);
+    return { wl: lamUm, row: ri, mirrored: flip, best_fit_sphere: { radius: flip ? -rBfs : rBfs, focus_z: zF },
+      departure: { pv_waves: omax - omin, max_slope_waves_per_mm: slope, pv_um_surface: (omax - omin) * lamUm / 2, profile: prof },
+      cgh: { z: zC, distance_to_vertex: -zC, distance_to_focus: zC - zF, semi_diameter: hmax, coeffs, norm_radius: hmax, order: 1, max_line_density_per_mm: dens, min_period_um: dens > 0 ? 1000 / dens : null, fit_error_waves: fitErr },
+      residual: { rms_waves: Math.sqrt(s2 / v.length), pv_waves: hi - lo, pupil_samples: n }, test_prescription: test, source };
+  }
   function natAngle(x, y) { const m = Math.hypot(x, y), sn = (v) => (Math.abs(v) <= Math.max(1e-8 * m, 1e-9) ? 0 : v); return Math.atan2(sn(y), sn(x)) * 180 / Math.PI; }
   function nodalAberrations(req) {
     const n = Math.min(41, Math.max(5, Number.isInteger(req.n) && req.n >= 0 ? req.n : 15));
@@ -10937,6 +11009,7 @@
     },
     field_map(req) { return fieldMap(req); },
     nodal_aberrations(req) { return nodalAberrations(req); },
+    null_test(req) { return nullTest(req); },
     grating_efficiency(req) { return gratingEfficiency(req); },
     inspect(req) {
       const wl = (typeof req.wl === 'number' ? req.wl : 0.55), isys = buildSystem(req.prescription), p = trace(prepare(isys, wl), req.ray.r, req.ray.k), first = p.hits[0], st = inputState(req), this_sys = () => isys;

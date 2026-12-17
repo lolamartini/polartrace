@@ -788,6 +788,37 @@ The isoplanatic mode convolves the scene with the Mueller PSF by FFT: S\_out,k =
 
 Contrast is (max − min)/(max + min) near the centre. Both modes compare it with an aberration-free, non-polarizing reference.
 
+### 9.8 Interferometric null tests (`null_test`)
+
+A concave mirror is usually tested at its centre of curvature. The focus F of a Fizeau or Twyman–Green interferometer sends out a spherical wave, and light returns to F only where it meets the surface along a normal. A sphere returns all of it. An asphere returns a wavefront that departs from a sphere, and once the fringes get too dense to count, the test needs a null corrector.
+
+**Departure.** F is placed at the centre of the sphere through the vertex and the edge, and the surface point at height r is P(r). The double-pass wavefront is then
+
+```latex
+W(r)=\frac{2}{\lambda}\Big(|P(r)-F|-R_{\text{bfs}}\Big)
+```
+
+The command reports W's peak-to-valley and its steepest slope in fringes per mm. For an f/4 paraboloid 100 mm across, the departure is 3.04 µm against the third-order a⁴/(32R³) = 3.05 µm (NUL-1). That is 9.6 waves double pass at 633 nm, at up to 1.5 fringes/mm.
+
+**CGH design.** A computer-generated hologram (a phase plate) sits on the axis at z\_C between F and the surface.
+
+- The normal from P(r) meets the plate at height h(r).
+- The ray from F reaches that point with transverse direction cosine a\_r, and must leave along the normal, b\_r.
+- From the grating equation in the +1 order (§ 8.3), the plate's phase gradient is
+
+```latex
+\frac{d\varphi}{dh}=\frac{2\pi}{\lambda}\,(b_r-a_r),\qquad \varphi(h)=\sum_{i=1}^{N}c_i\left(\frac{h}{h_{\max}}\right)^{2i}
+```
+
+φ is integrated along h and fitted with N even terms (default 8), the same `radial` profile the tracer uses.
+
+- **Normals that cross.** If the normals cross before reaching the plate (a caustic), h(r) is no longer monotonic and the command asks for the plate to move closer to the surface.
+- **Line density.** The largest |dφ/dh|/2π is the plate's line density. Its inverse, the smallest period, sets how hard the CGH is to write.
+
+**Check.** The whole test is built as a prescription: F → CGH → mirror → CGH → F, with the +1 order on both passes. It is then traced like any other design. The wavefront returning to F is the null's design residual: 2 × 10⁻⁵ waves RMS for the paraboloid (NUL-2). A sphere gives no departure and a blank plate (NUL-3).
+
+Not covered: CGH substrate and writing errors, alignment fiducials, and the other diffraction orders that the real plate also sends out. Choose the plate's tilt or carrier frequency so that those orders do not reach F.
+
 ## 10. Beams and physical optics
 
 ### 10.1 Gaussian beams
