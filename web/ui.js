@@ -91,7 +91,7 @@
     'Liquid-crystal C-plate, 90 µm': [B(1.52, 1.52, 1.70, 0, 'nm', 90000)],
     'Reflective polarizer (240 layers)': [460, 500, 545, 595, 650].map((w) => R(24, [B(1.80, 1.57, 1.57, 0, 'qwot', w), L('Polymer n=1.57', 'qwot', w)])),
   };
-  const ROW_DEFAULTS = { kind: 'standard', conic: 0, asph: [], rx: null, kx: 0, poly: [], zern: [], zset: 'fringe', qc: [], normR: null, mesh: null, meshName: '', meshScale: 1, meshCenter: true, ap: 'circular', inner: 0, hx: 0, hy: 0, place: 'axis', g: [0, 0, 0, 0, 0, 0], coating: '', flip: false, mirror: false, stop: false, tx: 0, ty: 0, tz: 0, dx: 0, dy: 0, follow: 'None', cry: '', cryNo: 'Calcite (o)', cryNe: 'Calcite (e)', cryN3: 'n=1.63', cryTheta: 90, cryPhi: 45, cryEuler: [0, 0, 0], cryMode: 'o', cryFrame: 'local', cryRot: 0, cryRotWl: 589.3, reflMode: '', ns: false, nsFront: 'amb', nsBack: 'self', dep: '', depA: 0.5, depB: 0.3, depM: '1 0 0 0\n0 1 0 0\n0 0 1 0\n0 0 0 1', depCombine: 'after', depFrame: 'global', depCorr: '', depL: 5, depMu: 0, gr: '', grPeriod: 1, grDepth: 0.3, grFill: 0.5, grAngle: 0, grOrder: 1, grRidge: 'N-BK7', grGroove: '', grN: 10, grTp: 1, grTb: 0, grPh: '', grPhC: '', grPhR: 10, grPhF: 100, grPhW: 550, grPhEff: 'ideal', grProfile: 'lamellar', grBire: false, grNo: 'Liquid crystal (o) 1.52', grNe: 'Liquid crystal (e) 1.73', grAxTh: 90, grAxPh: 0, sc: '', scTis: 0.001, scSide: '', scSigma: 2, scSlope: -2, scRoll: 0.01, scDepol: 0, scRings: 4, scAz: 12, smode: '', st: '', stB: 10, stAng: 0, stR: 10, stP: 2, stDT: 5, stE: 82, stK: 2.77 };
+  const ROW_DEFAULTS = { kind: 'standard', conic: 0, asph: [], rx: null, kx: 0, poly: [], zern: [], zset: 'fringe', qc: [], normR: null, mesh: null, meshName: '', meshScale: 1, meshCenter: true, ap: 'circular', inner: 0, hx: 0, hy: 0, place: 'axis', g: [0, 0, 0, 0, 0, 0], coating: '', flip: false, mirror: false, stop: false, tx: 0, ty: 0, tz: 0, dx: 0, dy: 0, follow: 'None', cry: '', cryNo: 'Calcite (o)', cryNe: 'Calcite (e)', cryN3: 'n=1.63', cryTheta: 90, cryPhi: 45, cryEuler: [0, 0, 0], cryMode: 'o', cryFrame: 'local', cryRot: 0, cryRotWl: 589.3, reflMode: '', ns: false, nsFront: 'amb', nsBack: 'self', dep: '', depA: 0.5, depB: 0.3, depM: '1 0 0 0\n0 1 0 0\n0 0 1 0\n0 0 0 1', depCombine: 'after', depFrame: 'global', depCorr: '', depL: 5, depMu: 0, gr: '', grPeriod: 1, grDepth: 0.3, grFill: 0.5, grAngle: 0, grOrder: 1, grRidge: 'N-BK7', grGroove: '', grN: 10, grTp: 1, grTb: 0, grPh: '', grPhC: '', grPhR: 10, grPhF: 100, grPhW: 550, grPhEff: 'ideal', grProfile: 'lamellar', grBire: false, grNo: 'Liquid crystal (o) 1.52', grNe: 'Liquid crystal (e) 1.73', grAxTh: 90, grAxPh: 0, sc: '', scTis: 0.001, scSide: '', scSigma: 2, scSlope: -2, scRoll: 0.01, scDepol: 0, scRings: 4, scAz: 12, smode: '', st: '', stB: 10, stAng: 0, stR: 10, stP: 2, stDT: 5, stE: 82, stK: 2.77, grin: null };
   const row = (name, radius, thickness, material, sd, x) => Object.assign(clone(ROW_DEFAULTS), { name, radius, thickness, material, sd }, x || {});
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const EXAMPLES = {
@@ -257,6 +257,11 @@
       row('QWP, pass 3', null, 1, 'Polymer n=1.57', 14, { coating: 'Quarter-wave film at 45°' }),
       row('Reflective polarizer, pass', null, 18, 'Air', 14, { coating: 'Reflective polarizer (240 layers)' }),
       row('Eye plane', null, 0, 'Air', 12)] },
+    'GRIN rod lens: quarter pitch focuses on its back face': { wl: 632.8, field: [0, 0], beam: 0.4, pattern: 'fan_y', nrays: 11, ambient: 'Air',
+      show: { tab: 'ana', ana: 'fan', tip: 'Analysis → Ray fans: a 4.63 mm gradient-index rod with flat faces: its index falls from the axis as r² (nr2 = −0.093 /mm², g = 0.339 /mm), so the rays curve inside it and a collimated beam comes to a focus on the back face, a quarter of the 18.5 mm pitch. The fans show the small aberration left by the r⁴ term; change the profile in the Surface panel under Gradient index.' },
+      rows: [
+      row('GRIN rod (front)', null, 4.6336, 'N-SK16', 0.9, { grin: { nr2: -0.09296, nr4: 0.0006 } }),
+      row('Back face (focus)', null, 0, 'Air', 0.9)] },
     'Stress birefringence: edge-clamped window': { wl: 633, field: [0, 0], beam: 24, pattern: 'cross', nrays: 9, ambient: 'Air', pol: { kind: 'lin', angle: 0 },
       show: { tab: 'pol', pol: 'scalar', metric: 'retardance_deg', n: 31, tip: 'Polarization → pupil map of retardance: a 20 mm N-BK7 window whose mount squeezes its edge (radial stress birefringence, 20 nm/cm at the 25 mm edge, growing as r²) retards the edge of the beam by about 21° (37 nm), with the fast axis tangential. Switch to the Jones pupil to see the cross-polarized cloverleaf a polariscope shows.' }, rows: [
       row('Window front (stressed)', null, 20, 'N-BK7', 25, { st: 'radial', stB: 20, stR: 25, stP: 2 }),
@@ -504,6 +509,7 @@
       if (r.sc) o.scatter = { model: r.sc, tis: +r.scTis || 0, side: r.scSide || null, sigma_deg: +r.scSigma || 2, slope: Number.isFinite(+r.scSlope) ? +r.scSlope : -2, rolloff: +r.scRoll || 0.01, depolarization: +r.scDepol || 0, rings: r.scRings || 4, azimuths: r.scAz || 12 };
       if (r.st === 'thermal' && !r.mirror) o.thermal_gradient = { delta_k: +r.stDT || 0, radius: +r.stR || 10, youngs_gpa: +r.stE || 82, stress_optic: +r.stK || 2.77 };
       else if (r.st && !r.mirror) o.stress = r.st === 'radial' ? { kind: 'radial', nm_per_cm: +r.stB || 0, radius: +r.stR || 10, power: Number.isFinite(+r.stP) ? +r.stP : 2 } : { kind: 'uniform', nm_per_cm: +r.stB || 0, angle_deg: +r.stAng || 0 };
+      if (r.grin && !r.mirror) o.grin = r.grin;
       if (r.gr) {
         o.grating = { model: r.gr, period_um: +r.grPeriod || 1, depth_um: +r.grDepth || 0, fill: +r.grFill, angle_deg: +r.grAngle || 0, order: Math.trunc(+r.grOrder || 0), ridge: matWire(r.grRidge), groove: r.grGroove ? matWire(r.grGroove) : null, harmonics: Math.trunc(+r.grN || 10), t_pass: +r.grTp, t_block: +r.grTb };
         if (r.gr === 'rcwa') Object.assign(o.grating, gratingAniso(r.grProfile, r.grBire, r.grNo, r.grNe, r.grAxTh, r.grAxPh));
@@ -1063,7 +1069,7 @@
       crystalBefore(i) ? h('div', { class: 'form' }, select('Mode after a reflection here (inside the crystal)', r.reflMode || '', [['', 'Same as the incident mode'], ['o', 'Ordinary (o)'], ['e', 'Extraordinary (e)'], ['slow', 'Slow'], ['fast', 'Fast']], (v) => { r.reflMode = v; changed(true); }, nid('s-rmode'))) : null,
       h('div', { class: 'acts' }, ck('Mirror', 'mirror'), ck('Reverse coating layer order', 'flip')),
       h('div', { class: 'form' }, select('Surface mode', r.smode || '', [['', 'Automatic (refract, or reflect if a mirror)'], ['refract', 'Refract only'], ['reflect', 'Reflect only'], ['split', 'Reflect and refract (non-sequential)'], ['absorb', 'Absorb (baffle, beam dump)'], ['pass', 'Pass through (dummy surface)']], (v) => { r.smode = v; changed(true); }, nid('s-smode'))),
-      ...depFields(r), ...gratingFields(r, mats), ...stressFields(r), ...scatterFields(r),
+      ...depFields(r), ...gratingFields(r, mats), ...stressFields(r), ...grinFields(r), ...scatterFields(r),
       h('div', { class: 'acts' },
         h('button', { class: 'btn sm', type: 'button', onclick: () => { state.rows.splice(i, 0, row('', null, 1, r.material, r.sd)); lens.open = i; changed(true); } }, 'Insert before'),
         h('button', { class: 'btn sm', type: 'button', onclick: () => { state.rows.splice(i + 1, 0, row('', null, 1, r.material, r.sd)); lens.open = i + 1; changed(true); } }, 'Insert after'),
@@ -1120,6 +1126,19 @@
       r.st === 'uniform' ? field('Slow axis (deg from local x)', r.stAng, n0('stAng'), { id: nid('s-sta') }) : null,
       r.st === 'radial' ? field('R (mm)', r.stR, n0('stR', 0), { id: nid('s-str') }) : null,
       r.st === 'radial' ? field('Power p', r.stP, (v) => { if (!(v >= 0)) { toast('Power must be ≥ 0'); renderSide(); return; } r.stP = v; changed(true); }, { id: nid('s-stp') }) : null));
+    return out;
+  }
+  function grinFields(r) {
+    const g = r.grin;
+    const out = [h('div', { class: 'subh' }, 'Gradient index'),
+      h('p', { class: 'hint', style: 'margin:2px 0 6px' }, 'The glass after this surface becomes a gradient-index medium: n = n₀ + nr2·r² + nr4·r⁴ + nz1·z + nz2·z², with n₀ the glass’s own index (so it keeps its dispersion), r and z in this surface’s frame. Rays bend continuously inside it. A rod with nr2 = −n₀g²/2 has a pitch of 2π/g.'),
+      h('div', { class: 'form' }, select('Medium', g ? 'grin' : '', [['', 'Homogeneous'], ['grin', 'Gradient index']], (v) => { r.grin = v ? (r.grin || { nr2: -0.05, nr4: 0, nz1: 0, nz2: 0 }) : null; changed(true); }, nid('s-grin')))];
+    if (!g || r.mirror) return out;
+    const up = (k) => (v) => { if (v === null || !Number.isFinite(v)) { toast('Enter a number'); renderSide(); return; } r.grin = Object.assign({}, r.grin, { [k]: v }); changed(true); };
+    out.push(h('div', { class: 'form' },
+      field('nr2 (1/mm²)', g.nr2 || 0, up('nr2'), { id: nid('s-gr2') }), field('nr4 (1/mm⁴)', g.nr4 || 0, up('nr4'), { id: nid('s-gr4') }),
+      field('nz1 (1/mm)', g.nz1 || 0, up('nz1'), { id: nid('s-gz1') }), field('nz2 (1/mm²)', g.nz2 || 0, up('nz2'), { id: nid('s-gz2') }),
+      field('Step (mm)', g.step_mm || 0.05, (v) => { if (!(v > 0)) { toast('Step must be > 0'); renderSide(); return; } r.grin = Object.assign({}, r.grin, { step_mm: v }); changed(true); }, { id: nid('s-gst') })));
     return out;
   }
   function gratingFields(r, mats) {
@@ -5645,6 +5664,7 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
       else if (a && a.Rectangular) { R.ap = 'rect'; R.hx = a.Rectangular.half_x; R.hy = a.Rectangular.half_y; }
       else if (a && a.Elliptical) { R.ap = 'ellipse'; R.hx = a.Elliptical.half_x; R.hy = a.Elliptical.half_y; }
       else if (a && a.Circular) { R.ap = 'circular'; R.sd = a.Circular.radius; }
+      if (r.grin) R.grin = r.grin;
       const extra = ['grating', 'crystal', 'stress', 'thermal_gradient', 'scatter', 'depolarizer', 'deformation', 'mesh', 'global'].filter((f) => r[f]);
       if (extra.length) warn.push('Row ' + (i + 1) + ': ' + extra.join(', ') + ' not imported; set it in the Surface panel.');
     });

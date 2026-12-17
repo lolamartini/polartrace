@@ -235,6 +235,9 @@ pub(crate) fn run_seidel(req: &Value) -> Result<Value, String> {
         if !matches!(r.kind, SurfaceKind::Standard) {
             return Err(format!("Seidel sums support standard (conic / even asphere) surfaces only; row {} is not", i + 1));
         }
+        if r.grin.is_some() {
+            return Err(format!("Seidel sums need homogeneous media: row {} has a gradient index; use real-ray fans and spots", i + 1));
+        }
     }
     if rows.len() < 2 {
         return Err("Seidel sums need at least one surface before the image".into());

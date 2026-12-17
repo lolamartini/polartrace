@@ -90,6 +90,9 @@ pub struct RayHit {
     pub path: f64,
     pub opl: f64,
     pub opl_cum: f64,
+    /// Points along a curved path (gradient-index media) before this intercept.
+    #[serde(skip)]
+    pub via: Vec<V3>,
 }
 
 /// A traced ray: starting ray, the list of interactions, and the final state.
@@ -111,7 +114,7 @@ impl RayPath {
     }
     /// Polyline of the ray path (start point + every intercept).
     pub fn points(&self) -> Vec<V3> {
-        std::iter::once(self.start.r).chain(self.hits.iter().map(|h| h.r)).collect()
+        std::iter::once(self.start.r).chain(self.hits.iter().flat_map(|h| h.via.iter().copied().chain(std::iter::once(h.r)))).collect()
     }
     /// Unpolarized-input power transmission through the whole path.
     pub fn transmission_unpolarized(&self) -> f64 {

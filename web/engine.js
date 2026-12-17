@@ -1022,7 +1022,7 @@
         cx: curv(row.radius_x), kx: row.conic_x || 0, terms: row.poly || [],
         ffc: kind === 'zernike' ? (row.zernike || []) : (row.qcon || []), ffStd: row.zernike_set === 'standard',
         ffNorm: row.norm_radius > 0 ? row.norm_radius : (typeof row.semi_diameter === 'number' ? row.semi_diameter : 1),
-        mode: row.surface_mode || 'auto', mirror: (!!row.mirror && row.surface_mode !== 'refract') || row.surface_mode === 'reflect', material: row.material, coating: row.coating || { name: '', items: [] }, crystal: row.crystal || null, reflect_mode: row.reflect_mode || null, nonseq: !!row.nonsequential, depolarizer: row.depolarizer || null, grating: row.grating || null, stress: row.stress || null, scatter: row.scatter || null,
+        mode: row.surface_mode || 'auto', mirror: (!!row.mirror && row.surface_mode !== 'refract') || row.surface_mode === 'reflect', material: row.material, coating: row.coating || { name: '', items: [] }, crystal: row.crystal || null, reflect_mode: row.reflect_mode || null, nonseq: !!row.nonsequential, depolarizer: row.depolarizer || null, grating: row.grating || null, stress: row.stress || null, scatter: row.scatter || null, grin: row.grin || null,
         key: JSON.stringify([kind, cu, row.conic || 0, asph, row.radius_x || null, row.conic_x || 0, row.poly || [], row.mesh || [], ap, row.coating || null, row.zernike || [], row.zernike_set || null, row.qcon || [], row.norm_radius || null, row.deformation || null]),
       };
       // surface deformation (STOP analysis): see surface.rs Deform
@@ -1465,19 +1465,102 @@
     }
     return P;
   }
+  // ───────── gradient-index media (mirrors grin.rs) ─────────
+  const GRIN_STEP_MM = 0.05, GRIN_MAX_STEPS = 400000, GRIN_BISECT = 60, GRIN_VIA_EVERY = 8, GRIN_VIA_MAX = 2000;
+  function grinIndex(g, n0, p) {
+    const r2 = p[0] * p[0] + p[1] * p[1], z = p[2];
+    return n0 + r2 * ((g.nr2 || 0) + r2 * ((g.nr4 || 0) + r2 * (g.nr6 || 0))) + z * ((g.nz1 || 0) + z * ((g.nz2 || 0) + z * (g.nz3 || 0)));
+  }
+  function grinD(g, n0, p) {
+    const r2 = p[0] * p[0] + p[1] * p[1], z = p[2], n = grinIndex(g, n0, p);
+    const gr = 2 * (g.nr2 || 0) + r2 * (4 * (g.nr4 || 0) + r2 * 6 * (g.nr6 || 0)), gz = (g.nz1 || 0) + z * (2 * (g.nz2 || 0) + z * 3 * (g.nz3 || 0));
+    return [n * gr * p[0], n * gr * p[1], n * gz];
+  }
+  function grinStep(g, n0, r, t, dt) {
+    const a = vsc(grinD(g, n0, r), dt);
+    const b = vsc(grinD(g, n0, vadd(vadd(r, vsc(t, dt / 2)), vsc(a, dt / 8))), dt);
+    const c = vsc(grinD(g, n0, vadd(vadd(r, vsc(t, dt)), vsc(b, dt / 2))), dt);
+    const r1 = [0, 1, 2].map((i) => r[i] + (t[i] + (a[i] + b[i] * 2) / 6) * dt);
+    const t1 = [0, 1, 2].map((i) => t[i] + (a[i] + b[i] * 4 + c[i]) / 6);
+    return [r1, t1];
+  }
+  function rotationBetween(a, b) {
+    const v = cross(a, b), c = dot(a, b);
+    if (1 + c < 1e-15) return [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    const K = [[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]], K2 = m3mul(K, K);
+    return [0, 1, 2].map((i) => [0, 1, 2].map((j) => (i === j ? 1 : 0) + K[i][j] + K2[i][j] / (1 + c)));
+  }
+  function grinChordHit(rot, org, target, a, b) {
+    const d = vsub(b, a), len = norm(d);
+    if (!(len > 0)) return null;
+    const u = vsc(d, 1 / len);
+    const o = m3v(target.rotT, vsub(vadd(org, m3v(rot, a)), target.origin)), du = m3v(target.rotT, m3v(rot, u));
+    const h = intersect(target, o, du);
+    return h && h.t >= 0 && h.t <= len ? { t: h.t, p: h.p, n: h.n, u } : null;
+  }
+  function grinPropagate(g, rot, org, n0, r, k, target) {
+    const rt = m3T(rot);
+    let p = m3v(rt, vsub(r, org)), kd = m3v(rt, k), t = vsc(kd, grinIndex(g, n0, p));
+    const dt = (g.step_mm > 0 ? g.step_mm : GRIN_STEP_MM) / n0;
+    let arc = 0, opl = 0, tr = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    const via = [];
+    for (let it = 0; it < GRIN_MAX_STEPS; it++) {
+      const [p1, t1] = grinStep(g, n0, p, t, dt);
+      if (grinChordHit(rot, org, target, p, p1)) {
+        let lo = 0, hi = 1;
+        for (let b = 0; b < GRIN_BISECT; b++) {
+          const mid = 0.5 * (lo + hi), pm = grinStep(g, n0, p, t, dt * mid)[0];
+          if (grinChordHit(rot, org, target, p, pm)) hi = mid; else lo = mid;
+        }
+        const [ph, th] = grinStep(g, n0, p, t, dt * hi);
+        const h = grinChordHit(rot, org, target, p, ph);
+        if (!h) return null;
+        const pe = vadd(p, vsc(h.u, h.t)), ne = grinIndex(g, n0, pe);
+        opl += h.t * (grinIndex(g, n0, p) + 4 * grinIndex(g, n0, vadd(p, vsc(h.u, h.t / 2))) + ne) / 6;
+        arc += h.t;
+        const ke = vsc(th, 1 / norm(th));
+        tr = m3mul(rotationBetween(kd, ke), tr);
+        return { arc, opl, p: h.p, n: h.n, kEnd: m3v(rot, ke), nEnd: ne, transport: m3mul(m3mul(rot, tr), rt), via };
+      }
+      const len = norm(vsub(p1, p));
+      opl += len * (grinIndex(g, n0, p) + 4 * grinIndex(g, n0, vsc(vadd(p, p1), 0.5)) + grinIndex(g, n0, p1)) / 6;
+      arc += len;
+      const k1 = vsc(t1, 1 / norm(t1));
+      tr = m3mul(rotationBetween(kd, k1), tr);
+      p = p1; t = t1; kd = k1;
+      if ((it + 1) % GRIN_VIA_EVERY === 0 && via.length < GRIN_VIA_MAX) via.push(vadd(org, m3v(rot, p)));
+    }
+    return null;
+  }
+  // start point, then each intercept preceded by the points of a curved (GRIN) path
+  function pathPoints(r0, hits) { const out = [r0]; for (const h of hits) { if (h.via) for (const q of h.via) out.push(q); out.push(h.r); } return out; }
   // internal transmittance of a straight path of t mm in a medium of index n = [n, κ]: exp(−4πκt/λ)
   function bulkTransmittance(n, t, wl) { return n[1] > 0 && t > 0 ? Math.exp(-4 * Math.PI * n[1] * t * 1000 / wl) : 1; }
   function trace(prep, r0, k0, geo) {
     const kk = unit(k0);
     let r = r0, k = kk, prtCum = cm3I(), qCum = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], oplCum = 0, fluxCum = 1, first = null, nCur = prep.nAmbient;
-    let cryCur = null, dir = kk, eCur = null, stressCur = null;
+    let cryCur = null, dir = kk, eCur = null, stressCur = null, grinCur = null;
     const hits = []; let status = { status: 'ok' };
     for (let i = 0; i < prep.sys.surfaces.length; i++) {
       const s = prep.sys.surfaces[i];
       if (s.nonseq || s.mode === 'pass') continue;
+      // through a gradient-index medium: a curved path to this surface
+      let grinOpl = null, grinHit = null, grinVia = null;
+      if (grinCur !== null) {
+        const sj = prep.sys.surfaces[grinCur];
+        const g = sj.grin ? grinPropagate(sj.grin, sj.rot, sj.origin, prep.nAfter[grinCur][0], r, k, s) : null;
+        if (!g) { status = { status: 'missed', at: i }; break; }
+        if (!geo) prtCum = cm3mul(g.transport.map((row) => row.map((x) => [x, 0])), prtCum);
+        qCum = m3mul(g.transport, qCum);
+        k = g.kEnd; dir = g.kEnd; nCur = [g.nEnd, nCur[1]];
+        grinOpl = g.opl; grinHit = { t: g.arc, p: g.p, n: g.n }; grinVia = g.via;
+      }
       const nIn = nCur; let nOut = prep.nAfter[i];
-      const hit = intersect(s, m3v(s.rotT, vsub(r, s.origin)), m3v(s.rotT, dir));
+      const hit = grinHit || intersect(s, m3v(s.rotT, vsub(r, s.origin)), m3v(s.rotT, dir));
       if (!hit) { status = { status: 'missed', at: i }; break; }
+      const segOpl = grinOpl !== null ? grinOpl : nIn[0] * hit.t;
+      // entering a gradient-index medium: the index where the ray enters
+      if (s.grin && !(prep.crystals && prep.crystals[i])) nOut = [grinIndex(s.grin, nOut[0], hit.p), nOut[1]];
       if (!apContains(s.ap, hit.p[0], hit.p[1])) { status = { status: 'vignetted', at: i }; break; }
       if (s.mode === 'absorb') { status = { status: 'absorbed', at: i }; break; }
       const pos = vadd(s.origin, m3v(s.rot, hit.p)), ng = m3v(s.rot, hit.n);
@@ -1486,12 +1569,12 @@
       const cosI = Math.min(Math.max(dot(k, eta), -1), 1);
       // stress birefringence along the segment just travelled (isotropic media only)
       let Ps = null;
-      if (stressCur !== null && !geo && !cryCur) { const sj = prep.sys.surfaces[stressCur]; if (sj.stress) Ps = stressSegment(sj.stress, sj, r, pos, k, prep.wl); }
+      if (stressCur !== null && grinCur === null && !geo && !cryCur) { const sj = prep.sys.surfaces[stressCur]; if (sj.stress) Ps = stressSegment(sj.stress, sj, r, pos, k, prep.wl); }
       if (Ps) prtCum = cm3mul(Ps, prtCum);
       const afterHit = (refracted, crystalAfter) => {
         const h = hits[hits.length - 1];
         if (Ps && h) { const js = jonesFromPrt(Ps, h.bi, h.bi); h.prt = cm3mul(h.prt, Ps); h.jones = m2mul(h.jones, js); }
-        if (refracted) stressCur = !crystalAfter && s.stress ? i : null;
+        if (refracted) { stressCur = !crystalAfter && s.stress ? i : null; grinCur = !crystalAfter && s.grin ? i : null; }
       };
       const cz = prep.crystals ? prep.crystals[i] : null;
       if (cz && cz.err) { status = { status: 'unsupported', at: i }; break; }
@@ -1518,7 +1601,7 @@
         const aoeC = Math.atan2(Math.hypot(...cross(rf.kOut, eta)), Math.abs(dot(rf.kOut, eta)));
         hits.push({ surface: i, name: s.name, interaction: rf.interaction, r: pos, normal: eta, k_in: k, k_out: rf.kOut, n_in: nIn, n_out: nA,
           aoi: Math.atan2(Math.hypot(...cross(k, eta)), dot(k, eta)), aoe: aoeC, bi, bo, jones, prt: P, prt_cum: prtCum, q: Q, q_cum: qCum,
-          jones_cum: jonesCum, flux: rf.flux * bulk, flux_cum: fluxCum, path: hit.t, opl, opl_cum: oplCum });
+          jones_cum: jonesCum, flux: rf.flux * bulk, flux_cum: fluxCum, path: hit.t, opl, opl_cum: oplCum, via: grinVia });
         if (geo) Object.assign(hits[hits.length - 1], { jones: null, prt: null, prt_cum: null, jones_cum: null });
         afterHit(!reflecting, !!cryAfter);
         r = pos; k = rf.kOut; dir = rf.dirOut; nCur = nA; cryCur = cryAfter; eCur = rf.eOut;
@@ -1537,10 +1620,10 @@
         const bulk = bulkTransmittance(nIn, hit.t, prep.wl); qCum = m3mul(Q, qCum); fluxCum *= gr.flux * bulk;
         if (!first) first = bi;
         if (!geo) jonesCum = jonesFromPrt(prtCum, first, bo);
-        const opl = nIn[0] * hit.t + gr.opl; oplCum += opl;
+        const opl = segOpl + gr.opl; oplCum += opl;
         hits.push({ surface: i, name: s.name, interaction: reflecting ? 'reflect' : 'refract', r: pos, normal: eta, k_in: k, k_out: kOut, n_in: nIn, n_out: nOut,
           aoi: Math.atan2(Math.hypot(...cross(k, eta)), dot(k, eta)), aoe: Math.acos(Math.min(Math.max(Math.abs(dot(kOut, eta)), -1), 1)), bi, bo, jones: gr.jones, prt: P, prt_cum: geo ? null : prtCum, q: Q, q_cum: qCum,
-          jones_cum: jonesCum, flux: gr.flux * bulk, flux_cum: fluxCum, path: hit.t, opl, opl_cum: oplCum });
+          jones_cum: jonesCum, flux: gr.flux * bulk, flux_cum: fluxCum, path: hit.t, opl, opl_cum: oplCum, via: grinVia });
         afterHit(!reflecting, false);
         r = pos; k = kOut; dir = kOut; nCur = nOut;
         continue;
@@ -1570,10 +1653,10 @@
       fluxCum *= flux;
       if (!first) first = bi;
       if (!geo) jonesCum = jonesFromPrt(prtCum, first, bo);
-      const opl = nIn[0] * hit.t; oplCum += opl;
+      const opl = segOpl; oplCum += opl;
       hits.push({ surface: i, name: s.name, interaction: inter, r: pos, normal: eta, k_in: k, k_out: kOut, n_in: nIn, n_out: nOut,
         aoi: Math.atan2(Math.hypot(...cross(k, eta)), dot(k, eta)), aoe: Math.acos(Math.min(Math.max(cosO, -1), 1)), bi, bo, jones, prt: P, prt_cum: prtCum, q: Q, q_cum: qCum,
-        jones_cum: jonesCum, flux, flux_cum: fluxCum, path: hit.t, opl, opl_cum: oplCum });
+        jones_cum: jonesCum, flux, flux_cum: fluxCum, path: hit.t, opl, opl_cum: oplCum, via: grinVia });
       if (geo) { const hh = hits[hits.length - 1]; hh.prt_cum = null; }
       afterHit(inter === 'refract', false);
       r = pos; k = kOut; dir = kOut; nCur = nOut;
@@ -4368,6 +4451,7 @@
     for (const [i, r] of rows) {
       if ((r.tilt || []).some((x) => x) || (r.decenter || []).some((x) => x) || r.global) throw new Error('Seidel sums need a coaxial system: row ' + (i + 1) + ' is tilted, decentred or placed globally');
       if ((r.kind || 'standard').toLowerCase() !== 'standard') throw new Error('Seidel sums support standard (conic / even asphere) surfaces only; row ' + (i + 1) + ' is not');
+      if (r.grin) throw new Error('Seidel sums need homogeneous media: row ' + (i + 1) + ' has a gradient index; use real-ray fans and spots');
     }
     if (rows.length < 2) throw new Error('Seidel sums need at least one surface before the image');
     const ns = rows.length - 1;
@@ -4834,6 +4918,7 @@
       origin = vadd(origin, m3v(frame, [0, 0, r.thickness]));
       if (g) warn.push('row ' + (i + 1) + ' (' + rname + '): its global placement is written as coordinate breaks from the running axis');
       if (r.crystal) warn.push('row ' + (i + 1) + ' (' + rname + '): crystals are not written; the medium is written as its ordinary index');
+      if (r.grin) warn.push('row ' + (i + 1) + ' (' + rname + '): gradient-index media are not written; the medium is written as its base index');
       const tilted = tl.some((x) => x !== 0) || de.some((x) => x !== 0), thick = last ? 0 : r.thickness;
       if (gdz !== 0) surf('  TYPE STANDARD\n  COMM placement of ' + rname.trim() + '\n  CURV 0\n  DISZ ' + zn(gdz) + '\n');
       if (tilted) {
@@ -7398,7 +7483,7 @@
       const key = labels.join(',') + '|' + path.hits.length;
       if (seen.has(key)) continue;
       seen.add(key);
-      const o = Object.assign({}, path.status, { modes: labels, decisions: used, points: [ray.r].concat(path.hits.map((x) => x.r)) });
+      const o = Object.assign({}, path.status, { modes: labels, decisions: used, points: pathPoints(ray.r, path.hits) });
       const h = path.hits[path.hits.length - 1];
       if (pathOk(path) && h) {
         const f = Math.sqrt(Math.max(h.flux_cum, 0)), jj = pLocal(h.prt_cum, k0, h.k_out).map((r) => r.map((z) => sc(z, f)));
@@ -10587,7 +10672,7 @@
       return { rays: sourceRays(req, sys, inputState(req), false).map((b) => {
         const p = trace(at(b.wl), b.r, b.k, geo), wi = wls.indexOf(b.wl);
         return Object.assign({}, p.status, b.aimed === null ? {} : { aimed: b.aimed }, { start: b.r, k: b.k, wl: b.wl, wl_index: wi < 0 ? null : wi, jones: b.state ? [b.state[0], b.state[1]] : null, field_index: b.field, pupil: b.pp,
-          points: [b.r].concat(p.hits.map((h) => h.r)), transmission: geo ? null : b.state && p.hits.length ? propagateState(b.k, p.hits[p.hits.length - 1], b.state).t : pathT(p) });
+          points: pathPoints(b.r, p.hits), transmission: geo ? null : b.state && p.hits.length ? propagateState(b.k, p.hits[p.hits.length - 1], b.state).t : pathT(p) });
       }) };
     },
     ray_table(req) {

@@ -618,6 +618,18 @@ P = \hat k\hat k^{T} + e^{i\delta/2}\,\hat a\hat a^{T} + e^{-i\delta/2}\,\hat b\
 
 Here â is the slow axis projected transverse to the ray.
 
+### 7.5 Gradient-index media
+
+A row's `grin` makes the medium after it a gradient-index glass, in the row's local frame (r² = x² + y², z from its vertex):
+
+```latex
+n(x,y,z) = n_0 + n_{r2} r^2 + n_{r4} r^4 + n_{r6} r^6 + n_{z1} z + n_{z2} z^2 + n_{z3} z^3
+```
+
+n₀ is the base material's index at the wavelength, so the base glass sets the dispersion (Zemax's Gradient 1 and 5 forms without their wavelength terms). Rays follow the ray equation d²R/dt² = n∇n, with T = n dR/ds and dt = ds/n, integrated with the fourth-order Runge–Kutta scheme of Sharma, Kumar and Ghatak (Appl. Opt. 21, 984, 1982) at a fixed step (`step_mm`, default 0.05 mm of path). The step that crosses the next surface is bisected until its chord meets the surface. Each chord adds its length to the path and ∫n ds (Simpson's rule) to the optical path. Refraction into and out of the medium uses the local index at the intercept. The polarization is parallel-transported: each step contributes the smallest rotation from the old ray direction to the new one, applied to the PRT matrix and to Q, so a GRIN medium adds no retardance or diattenuation of its own. Bulk absorption uses the base material's κ.
+
+First-order properties come from real rays, so they include the gradient. Seidel sums do not and refuse a GRIN row; Zemax export writes the base index with a warning.
+
 ## 8. Gratings and diffractive surfaces
 
 A grating surface sends a ray into one chosen diffraction order. The direction follows the grating equation; the amplitude and polarization come from a rigorous coupled-wave solution (or an ideal or scalar model) of the local grating at the hit point.
@@ -1333,7 +1345,7 @@ None of these checks shows that a model fits a particular physical situation. Se
 | Area | Assumption or limitation | Consequence / what to do |
 | --- | --- | --- |
 | Ray model | Geometrical optics between surfaces; diffraction only in the wave-optics analyses (PSF, MTF, POP, RCWA) | Features near λ in size need POP or RCWA |
-| Media | Homogeneous media; no gradient index | GRIN lenses cannot be modelled |
+| Media | Gradient index as a polynomial in r² and z with the base glass's dispersion; no wavelength-dependent gradient terms | Fit a wavelength-dependent profile at each wavelength as separate prescriptions |
 | Absorption | Bulk absorption follows the material's κ; the built-in Sellmeier glasses carry κ = 0 | Load a Zemax catalogue or n,k data to get a glass's internal transmittance |
 | Temperature | Glass dn/dT (Schott model) and expansion are temperature dependent; the ambient air index is not | Air-spaced designs over large temperature ranges are slightly optimistic |
 | Coatings | Plane-parallel, laterally uniform stacks; thick substrates incoherent through the environment model | Coating non-uniformity across a lens is not modelled |

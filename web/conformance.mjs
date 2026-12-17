@@ -207,6 +207,18 @@ for (const [coating, nin, nout] of [[ar, C(1), cat('N-BK7')], [hr, C(1), C(1.52)
   const free = { name: 'free', ambient: C(1), rows: [row(null, 0.0066, C(1), 50), row(null, 0, C(1), null)] };
   reqs.push({ cmd: 'pop', prescription: free, wl: 0.5, beam: { kind: 'gaussian', waist: 0.001, waist_z: 0, start_z: 0 }, n: 64 });
 }
+// gradient-index media and bulk absorption
+{
+  const C2 = (n, k) => ({ Constant: { n, k } });
+  const g = 0.3, n0 = 1.6, L = Math.PI / (2 * g);
+  const rod = { name: 'grin rod', ambient: C(1), rows: [row(null, L, C(n0), 1, { grin: { nr2: -n0 * g * g / 2, nr4: 0.002 } }), row(null, 3, C(1), 1), row(null, 0, C(1), null)] };
+  reqs.push({ cmd: 'first_order', prescription: rod, wl: 0.55 });
+  reqs.push({ cmd: 'trace', prescription: rod, wl: 0.55, source: { kind: 'collimated', radius: 0.8, n: 5, fields: [[0, 2]] } });
+  reqs.push({ cmd: 'ray_table', prescription: rod, wl: 0.55, source: { kind: 'point', position: [0.2, 0.1, -3], na: 0.15, n: 3, fields: [[0, 0]] } });
+  const curved = { name: 'grin curved', ambient: C(1), rows: [row(8, 4, C2(1.55, 1e-6), 3, { grin: { nr2: -0.01, nz1: 0.004, nz2: -1e-4, step_mm: 0.2 } }), row(-12, 10, C(1), 3), row(null, 0, C(1), null)] };
+  reqs.push({ cmd: 'spots', prescription: curved, wl: 0.6, source: { kind: 'collimated', radius: 2, n: 5, fields: [[0, 0], [0, 3]] } });
+  reqs.push({ cmd: 'ray_table', prescription: curved, wl: 0.6, source: { kind: 'collimated', radius: 2, n: 3, fields: [[1, 2]] } });
+}
 // inverse illumination design (0.26)
 reqs.push({ cmd: 'illum_design', kind: 'lens', material: cat('N-BK7'), max_angle_deg: 35, inner_radius_mm: 4, vertex_mm: 8, target: { distance_mm: 300, radius_mm: 80, profile: 'gaussian', sigma_mm: 30 }, steps: 400, terms: 6, verify_rays: 3000, seed: 3 });
 reqs.push({ cmd: 'illum_design', kind: 'reflector', source: { intensity: 'isotropic' }, max_angle_deg: 95, vertex_mm: 12, target: { distance_mm: 800, radius_mm: 150, profile: 'ring', inner_mm: 60 }, steps: 300, terms: 7 });

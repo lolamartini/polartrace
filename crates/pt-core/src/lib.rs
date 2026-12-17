@@ -30,6 +30,7 @@ pub mod clock;
 pub mod crystal;
 pub mod depol;
 pub mod freeform;
+pub mod grin;
 pub mod material;
 pub mod par;
 pub mod math;

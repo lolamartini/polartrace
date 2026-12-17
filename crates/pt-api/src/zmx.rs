@@ -888,6 +888,9 @@ pub(crate) fn run_export(req: &Value) -> Result<Value, String> {
         if r.crystal.is_some() {
             warn.push(format!("row {} ({}): crystals are not written; the medium is written as its ordinary index", i + 1, r.name));
         }
+        if r.grin.is_some() {
+            warn.push(format!("row {} ({}): gradient-index media are not written; the medium is written as its base index", i + 1, r.name));
+        }
         let tilted = tl.iter().any(|x| *x != 0.0) || dec.iter().any(|x| *x != 0.0);
         let thick = if last { 0.0 } else { r.thickness };
         if gdz != 0.0 {

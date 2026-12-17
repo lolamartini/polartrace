@@ -1353,6 +1353,26 @@ pub fn extend(rep: &mut Report) {
             let want = (-4.0 * pi * kap * 10.0e3 / (wl * ct)).exp();
             rep.add("ABS-1", g, "10 mm slab, n = 1.5 + 2·10⁻⁶ i, 500 nm, ray at 30°: transmission with κ over transmission with κ = 0", "Beer–Lambert internal transmittance exp(−4πκL/λ) over the refracted path L = d/cos θ′ = 10.607 mm: 0.58676", "ratio", want, ratio, 1e-4, "The small residual is the change of the Fresnel coefficients with κ.");
         }
+        // gradient-index media
+        {
+            let g = "Gradient-index media";
+            let (n0, gg) = (1.6, 0.3);
+            let l = pi / (2.0 * gg);
+            let rod = json!({"name": "rod", "ambient": cst(1.0), "rows": [{"name": "front", "radius": null, "thickness": l, "material": cst(n0), "semi_diameter": 1.0, "grin": {"nr2": -n0 * gg * gg / 2.0}},
+                {"name": "back", "radius": null, "thickness": 0.0, "material": cst(1.0), "semi_diameter": 1.0}]});
+            let fo = run_cmd(&json!({"cmd": "first_order", "prescription": rod, "wl": 0.55}));
+            let efl = fo["efl"].as_f64().unwrap();
+            let want = 1.0 / (n0 * gg);
+            rep.add("GRIN-1", g, "Quarter-pitch GRIN rod, n(r) = 1.6·(1 − g²r²/2), g = 0.3 /mm, length π/(2g) = 5.236 mm, flat faces: EFL from real rays", "Paraxial GRIN matrix: EFL = 1/(n₀g) = 2.0833 mm, focus on the back face", "relative Δ EFL", 0.0, (efl - want).abs() / want, 1e-7, &format!("BFL {:.2e} mm.", fo["bfl"].as_f64().unwrap()));
+            let ax = json!({"name": "axial", "ambient": cst(1.0), "rows": [{"name": "front", "radius": null, "thickness": 10.0, "material": cst(1.5), "semi_diameter": 5.0, "grin": {"nz1": 0.01, "nz2": -2e-4}},
+                {"name": "back", "radius": null, "thickness": 1.0, "material": cst(1.0), "semi_diameter": 5.0}]});
+            let rt = run_cmd(&json!({"cmd": "ray_table", "prescription": ax, "wl": 0.55, "source": {"kind": "collimated", "radius": 1.0, "n": 1, "fields": [[0, 0]], "pattern": "grid"}}));
+            let cols = rt["columns"].as_array().unwrap();
+            let ci = cols.iter().position(|c| c == "opl_mm").unwrap();
+            let opl = rt["rows"][1][ci].as_f64().unwrap() - rt["rows"][0][ci].as_f64().unwrap();
+            let want = 1.5 * 10.0 + 0.01 * 100.0 / 2.0 - 2e-4 * 1000.0 / 3.0;
+            rep.add("GRIN-2", g, "10 mm of an axial gradient n(z) = 1.5 + 0.01z − 2·10⁻⁴z², ray along the axis: optical path between the faces", "∫n dz = 15.4333 mm", "|Δ| (mm)", want, opl, 1e-9, "");
+        }
         let bk = json!({"Catalog": {"name": "N-BK7"}});
         let n = |wl: f64| run_cmd(&json!({"cmd": "material", "material": bk, "from": wl, "to": wl, "steps": 1}))["n"][0].as_f64().unwrap();
         let (nd, nf, nc) = (n(0.5876), n(0.4861), n(0.6563));

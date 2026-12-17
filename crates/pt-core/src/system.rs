@@ -243,20 +243,48 @@ impl PreparedSystem<'_> {
         let mut e_cur: Option<CV3> = None;
         // Row whose stress birefringence acts in the current medium.
         let mut stress_cur: Option<usize> = None;
+        // Row whose gradient-index medium the ray is in.
+        let mut grin_cur: Option<usize> = None;
 
         for (i, surf) in self.system.surfaces.iter().enumerate() {
             if surf.nonseq || surf.behaviour == crate::surface::Behaviour::Pass {
                 continue;
+            }
+            // through a gradient-index medium: a curved path to this surface
+            let mut grin_opl: Option<f64> = None;
+            let mut grin_hit: Option<(f64, V3, V3)> = None;
+            let mut grin_via: Vec<V3> = vec![];
+            if let Some(j) = grin_cur {
+                let sj = &self.system.surfaces[j];
+                let Some(g) = sj.grin.as_ref().and_then(|gr| crate::grin::propagate(gr, &sj.rotation, &sj.origin, self.n_after[j].re, &r, &k, surf)) else {
+                    status = RayStatus::Missed { surface: i };
+                    break;
+                };
+                if !geo {
+                    prt_cum = g.transport.map(|x| c(x, 0.0)) * prt_cum;
+                }
+                q_cum = g.transport * q_cum;
+                k = g.k_end;
+                dir = g.k_end;
+                n_cur = c(g.n_end, n_cur.im);
+                grin_opl = Some(g.opl);
+                grin_hit = Some((g.arc, g.p_l, g.n_l));
+                grin_via = g.via;
             }
             let n_in = n_cur;
             let mut n_out = self.n_after[i];
             let rt = surf.rotation.transpose();
             let o_l = rt * (r - surf.origin);
             let d_l = rt * dir;
-            let Some((t, p_l, n_l)) = surf.intersect_local(&o_l, &d_l) else {
+            let Some((t, p_l, n_l)) = grin_hit.or_else(|| surf.intersect_local(&o_l, &d_l)) else {
                 status = RayStatus::Missed { surface: i };
                 break;
             };
+            let seg_opl = grin_opl.unwrap_or(n_in.re * t);
+            // entering a gradient-index medium: the index where the ray enters
+            if let (Some(g), None) = (&surf.grin, &self.crystals[i]) {
+                n_out = c(g.index(n_out.re, &p_l), n_out.im);
+            }
             if !surf.aperture.contains(p_l.x, p_l.y) {
                 status = RayStatus::Vignetted { surface: i };
                 break;
@@ -273,7 +301,7 @@ impl PreparedSystem<'_> {
             let cos_i = k.dot(&eta).clamp(-1.0, 1.0);
             // stress birefringence along the segment just travelled (isotropic media only)
             let ps: Option<CM3> = match (stress_cur, geo, &cry_cur) {
-                (Some(j), false, None) => {
+                (Some(j), false, None) if grin_cur.is_none() => {
                     let sj = &self.system.surfaces[j];
                     sj.stress.as_ref().map(|st| crate::stress::segment_prt(st, &sj.rotation, &sj.origin, &r, &hit, &k, self.wavelength_um))
                 }
@@ -283,7 +311,7 @@ impl PreparedSystem<'_> {
                 prt_cum = ps * prt_cum;
             }
             // fold the stress retarder into the hit just recorded, and note the medium's stress
-            let after_hit = |hits: &mut Vec<RayHit>, stress_cur: &mut Option<usize>, refracted: bool, crystal_after: bool| {
+            let after_hit = |hits: &mut Vec<RayHit>, stress_cur: &mut Option<usize>, grin_cur: &mut Option<usize>, refracted: bool, crystal_after: bool| {
                 if let (Some(ps), Some(h)) = (&ps, hits.last_mut()) {
                     let js = prt::jones_from_prt(ps, &h.basis_in, &h.basis_in);
                     h.prt *= ps;
@@ -292,6 +320,7 @@ impl PreparedSystem<'_> {
                 }
                 if refracted {
                     *stress_cur = if crystal_after { None } else { surf.stress.as_ref().map(|_| i) };
+                    *grin_cur = if crystal_after { None } else { surf.grin.as_ref().map(|_| i) };
                 }
             };
 
@@ -389,8 +418,9 @@ impl PreparedSystem<'_> {
                     path: t,
                     opl,
                     opl_cum,
+                via: grin_via.clone(),
                 });
-                after_hit(&mut hits, &mut stress_cur, !reflecting, cry_after.is_some());
+                after_hit(&mut hits, &mut stress_cur, &mut grin_cur, !reflecting, cry_after.is_some());
                 r = hit;
                 k = rf.k_out;
                 dir = rf.dir_out;
@@ -429,7 +459,7 @@ impl PreparedSystem<'_> {
                 flux_cum *= gr.flux * bulk;
                 let fb = *first_basis.get_or_insert(b_in);
                 let jones_cum = if geo { CM2::zeros() } else { prt::jones_from_prt(&prt_cum, &fb, &b_out) };
-                let opl = n_in.re * t + gr.opl;
+                let opl = seg_opl + gr.opl;
                 opl_cum += opl;
                 let cos_o = k_out.dot(&eta).abs();
                 hits.push(RayHit {
@@ -458,8 +488,9 @@ impl PreparedSystem<'_> {
                     path: t,
                     opl,
                     opl_cum,
+                via: grin_via.clone(),
                 });
-                after_hit(&mut hits, &mut stress_cur, !reflecting, false);
+                after_hit(&mut hits, &mut stress_cur, &mut grin_cur, !reflecting, false);
                 r = hit;
                 k = k_out;
                 dir = k_out;
@@ -509,7 +540,7 @@ impl PreparedSystem<'_> {
             flux_cum *= flux;
             let fb = *first_basis.get_or_insert(b_in);
             let jones_cum = if geo { CM2::zeros() } else { prt::jones_from_prt(&prt_cum, &fb, &b_out) };
-            let opl = n_in.re * t;
+            let opl = seg_opl;
             opl_cum += opl;
 
             hits.push(RayHit {
@@ -538,8 +569,9 @@ impl PreparedSystem<'_> {
                 path: t,
                 opl,
                 opl_cum,
+                via: grin_via.clone(),
             });
-            after_hit(&mut hits, &mut stress_cur, interaction == Interaction::Refract, false);
+            after_hit(&mut hits, &mut stress_cur, &mut grin_cur, interaction == Interaction::Refract, false);
             r = hit;
             k = k_out;
             dir = k_out;
@@ -814,6 +846,9 @@ pub struct RowSpec {
     /// Surface scatter, used by the ghost and splitting analyses.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scatter: Option<crate::scatter::Scatter>,
+    /// Gradient index of the medium after this row (see [`crate::grin`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grin: Option<crate::grin::Grin>,
     /// `refract`, `reflect`, `split`, `absorb` or `pass` (default: automatic; see
     /// [`crate::surface::Behaviour`]). `reflect` makes the row a mirror.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -862,7 +897,7 @@ impl RowSpec {
         RowSpec {
             name: String::new(), radius, conic: 0.0, asphere: vec![], thickness, material, semi_diameter,
             coating: Coating::none(), mirror: false, decenter: [0.0; 2], tilt: [0.0; 3], follow: Follow::None,
-            kind: SurfaceKind::Standard, radius_x: None, conic_x: 0.0, poly: vec![], mesh: vec![], zernike: vec![], zernike_set: None, qcon: vec![], norm_radius: None, aperture: None, global: None, crystal: None, reflect_mode: None, depolarizer: None, deformation: None, grating: None, stress: None, thermal_gradient: None, scatter: None, surface_mode: None, nonsequential: false, front_material: None, front_medium_of: None, back_medium_of: None,
+            kind: SurfaceKind::Standard, radius_x: None, conic_x: 0.0, poly: vec![], mesh: vec![], zernike: vec![], zernike_set: None, qcon: vec![], norm_radius: None, aperture: None, global: None, crystal: None, reflect_mode: None, depolarizer: None, deformation: None, grating: None, stress: None, thermal_gradient: None, scatter: None, grin: None, surface_mode: None, nonsequential: false, front_material: None, front_medium_of: None, back_medium_of: None,
         }
     }
 
@@ -1072,6 +1107,7 @@ impl Prescription {
             s.grating = row.grating.clone();
             s.stress = row.stress.clone();
             s.scatter = row.scatter.clone();
+            s.grin = row.grin.clone();
             s.nonseq = row.nonsequential;
             s.behaviour = row.surface_mode.unwrap_or_default();
             s = s.with_aperture(row.clear_aperture());

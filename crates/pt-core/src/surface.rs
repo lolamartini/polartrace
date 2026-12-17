@@ -163,6 +163,9 @@ pub struct Surface {
     pub stress: Option<crate::stress::Stress>,
     /// Scatter model for ghost analysis.
     pub scatter: Option<crate::scatter::Scatter>,
+    /// Gradient index of the medium after this surface (see [`crate::grin`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grin: Option<crate::grin::Grin>,
     /// Refract / reflect / split / absorb / pass (see [`Behaviour`]).
     #[serde(default)]
     pub behaviour: Behaviour,
@@ -198,6 +201,7 @@ impl Surface {
             grating: None,
             stress: None,
             scatter: None,
+            grin: None,
             nonseq: false,
             behaviour: Behaviour::Auto,
             deform: None,
