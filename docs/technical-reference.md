@@ -226,7 +226,7 @@ A ray exactly tangent to a surface (cos θᵢ = 0) carries no power: F = 0, the 
 
 The optical path length accumulates n·L over each segment, with n the real index of the medium the ray is in. A grating or phase surface adds its phase as an optical path (section 8). OPD is measured against a reference sphere (section 9.2).
 
-Bulk absorption is not applied along sequential paths. κ enters the Fresnel and thin-film coefficients only. Glass internal transmittance therefore does not reduce sequential transmission. Non-sequential runs report losses at absorbing surfaces, coatings and evanescent orders.
+Bulk absorption is applied along every straight path inside a medium: a segment of length L in a medium of index n + iκ multiplies the ray's flux by the internal transmittance exp(−4πκL/λ) (Beer–Lambert, α = 4πκ/λ). It enters `flux_factor`, so transmission, PSFs, polarization maps and the illumination tools all include it. κ comes from the material: tabulated n,k data, Zemax glass catalogues (their `IT` lines) or a constant index; the built-in Sellmeier glasses have κ = 0. Non-sequential runs report losses at absorbing surfaces, coatings and evanescent orders.
 
 ### 4.4 Launching rays and aiming at the stop
 
@@ -1334,7 +1334,7 @@ None of these checks shows that a model fits a particular physical situation. Se
 | --- | --- | --- |
 | Ray model | Geometrical optics between surfaces; diffraction only in the wave-optics analyses (PSF, MTF, POP, RCWA) | Features near λ in size need POP or RCWA |
 | Media | Homogeneous media; no gradient index | GRIN lenses cannot be modelled |
-| Absorption | Bulk absorption (κ of glass) is not applied along sequential rays; it is applied in coatings and to absorbing surfaces | Internal transmittance must be budgeted separately for long glass paths |
+| Absorption | Bulk absorption follows the material's κ; the built-in Sellmeier glasses carry κ = 0 | Load a Zemax catalogue or n,k data to get a glass's internal transmittance |
 | Temperature | Glass dn/dT (Schott model) and expansion are temperature dependent; the ambient air index is not | Air-spaced designs over large temperature ranges are slightly optimistic |
 | Coatings | Plane-parallel, laterally uniform stacks; thick substrates incoherent through the environment model | Coating non-uniformity across a lens is not modelled |
 | Gratings | Lamellar (binary) profiles in RCWA; diffractive surfaces use the locally periodic approximation | Blazed or slanted profiles are approximated; very fast diffractive zones lose accuracy |
@@ -1349,7 +1349,7 @@ None of these checks shows that a model fits a particular physical situation. Se
 | Cost model | Reciprocal cost law with generic commercial tolerances | Replace c₀, t₀ and limits with your vendor's numbers |
 | Stock lenses | Generic formula-built catalogue, not any vendor's data | Import vendor Zemax files as a user catalogue before ordering |
 | Optimiser | Local DLS with finite-difference Jacobian; global search is multi-start and glass substitution, not exhaustive | Run several seeds; inspect the starts list |
-| Engines | WebAssembly build not included in this drop; the JavaScript port is used and verified against Rust | Numbers agree to \~10⁻⁸ relative |
+| Engines | The browser runs the JavaScript port or the WebAssembly build of the Rust engine; both are checked against the native engine | Numbers agree to \~10⁻⁸ relative |
 | Polarization synthesis | Ideal elements: pure retarders and rotators (no diattenuation, no depolarization, no reflections between plates); zero-order or order-m plates scale as 1/λ unless a crystal Δn(λ) is given; rotators achromatic; compensate uses the chief ray only | Check the chosen stack in the full system (Poincaré sphere, Jones pupil) with real plate models; the pupil residual shows what one uniform compensator cannot remove |
 
 ## 18. References

@@ -1340,6 +1340,19 @@ pub fn extend(rep: &mut Report) {
             we = we.max((t - ((pi * x).sin() / (pi * x)).powi(2)).abs());
         }
         rep.add("DOE-3", g, "Kinoform blazed for the first order at 550 nm: power in the first order at 450, 500, 650 and 800 nm", "Scalar theory: η = sinc²(λ₀/λ − 1) (Swanson 1989)", "max |Δη|", 0.0, we, 1e-12, "");
+        // bulk absorption (Beer–Lambert) along a tilted path in a slab
+        {
+            let slab = |k: f64| json!({"name": "slab", "ambient": cst(1.0), "rows": [{"name": "front", "radius": null, "thickness": 10.0, "material": {"Constant": {"n": 1.5, "k": k}}, "semi_diameter": 20.0},
+                {"name": "back", "radius": null, "thickness": 5.0, "material": cst(1.0), "semi_diameter": 20.0}]});
+            let (kap, wl) = (2e-6, 0.5);
+            let th: f64 = 30.0;
+            let src = json!({"kind": "collimated", "radius": 0.1, "n": 1, "fields": [[0, th]], "pattern": "grid"});
+            let t = |k: f64| run_cmd(&json!({"cmd": "trace", "prescription": slab(k), "wl": wl, "source": src}))["rays"][0]["transmission"].as_f64().unwrap();
+            let ratio = t(kap) / t(0.0);
+            let ct = (1.0 - (th.to_radians().sin() / 1.5).powi(2)).sqrt();
+            let want = (-4.0 * pi * kap * 10.0e3 / (wl * ct)).exp();
+            rep.add("ABS-1", g, "10 mm slab, n = 1.5 + 2·10⁻⁶ i, 500 nm, ray at 30°: transmission with κ over transmission with κ = 0", "Beer–Lambert internal transmittance exp(−4πκL/λ) over the refracted path L = d/cos θ′ = 10.607 mm: 0.58676", "ratio", want, ratio, 1e-4, "The small residual is the change of the Fresnel coefficients with κ.");
+        }
         let bk = json!({"Catalog": {"name": "N-BK7"}});
         let n = |wl: f64| run_cmd(&json!({"cmd": "material", "material": bk, "from": wl, "to": wl, "steps": 1}))["n"][0].as_f64().unwrap();
         let (nd, nf, nc) = (n(0.5876), n(0.4861), n(0.6563));

@@ -1465,6 +1465,8 @@
     }
     return P;
   }
+  // internal transmittance of a straight path of t mm in a medium of index n = [n, κ]: exp(−4πκt/λ)
+  function bulkTransmittance(n, t, wl) { return n[1] > 0 && t > 0 ? Math.exp(-4 * Math.PI * n[1] * t * 1000 / wl) : 1; }
   function trace(prep, r0, k0, geo) {
     const kk = unit(k0);
     let r = r0, k = kk, prtCum = cm3I(), qCum = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], oplCum = 0, fluxCum = 1, first = null, nCur = prep.nAmbient;
@@ -1506,7 +1508,7 @@
         const pr = (a, b) => { let t = ZERO; for (let ii = 0; ii < 3; ii++) for (let jj = 0; jj < 3; jj++) t = add(t, sc(P[ii][jj], a[ii] * b[jj])); return t; };
         const jones = [[pr(bo.s, bi.s), pr(bo.s, bi.p)], [pr(bo.p, bi.s), pr(bo.p, bi.p)]];
         const Q = m3mul(m3mul(bmat(bo), reflecting ? [[1, 0, 0], [0, -1, 0], [0, 0, 1]] : [[1, 0, 0], [0, 1, 0], [0, 0, 1]]), m3T(bmat(bi)));
-        prtCum = cm3mul(P, prtCum); qCum = m3mul(Q, qCum); fluxCum *= rf.flux;
+        prtCum = cm3mul(P, prtCum); qCum = m3mul(Q, qCum); const bulk = bulkTransmittance(nIn, hit.t, prep.wl); fluxCum *= rf.flux * bulk;
         if (!first) first = bi;
         const jonesCum = jonesFromPrt(prtCum, first, bo);
         const opl = nIn[0] * dot(k, dir) * hit.t; oplCum += opl;
@@ -1516,7 +1518,7 @@
         const aoeC = Math.atan2(Math.hypot(...cross(rf.kOut, eta)), Math.abs(dot(rf.kOut, eta)));
         hits.push({ surface: i, name: s.name, interaction: rf.interaction, r: pos, normal: eta, k_in: k, k_out: rf.kOut, n_in: nIn, n_out: nA,
           aoi: Math.atan2(Math.hypot(...cross(k, eta)), dot(k, eta)), aoe: aoeC, bi, bo, jones, prt: P, prt_cum: prtCum, q: Q, q_cum: qCum,
-          jones_cum: jonesCum, flux: rf.flux, flux_cum: fluxCum, path: hit.t, opl, opl_cum: oplCum });
+          jones_cum: jonesCum, flux: rf.flux * bulk, flux_cum: fluxCum, path: hit.t, opl, opl_cum: oplCum });
         if (geo) Object.assign(hits[hits.length - 1], { jones: null, prt: null, prt_cum: null, jones_cum: null });
         afterHit(!reflecting, !!cryAfter);
         r = pos; k = rf.kOut; dir = rf.dirOut; nCur = nA; cryCur = cryAfter; eCur = rf.eOut;
@@ -1532,13 +1534,13 @@
         const Q = m3mul(m3mul(bmat(bo), reflecting ? [[1, 0, 0], [0, -1, 0], [0, 0, 1]] : [[1, 0, 0], [0, 1, 0], [0, 0, 1]]), m3T(bmat(bi)));
         let P = null, jonesCum = null;
         if (!geo) { P = prtMatrix(bi, bo, gr.jones); prtCum = cm3mul(P, prtCum); }
-        qCum = m3mul(Q, qCum); fluxCum *= gr.flux;
+        const bulk = bulkTransmittance(nIn, hit.t, prep.wl); qCum = m3mul(Q, qCum); fluxCum *= gr.flux * bulk;
         if (!first) first = bi;
         if (!geo) jonesCum = jonesFromPrt(prtCum, first, bo);
         const opl = nIn[0] * hit.t + gr.opl; oplCum += opl;
         hits.push({ surface: i, name: s.name, interaction: reflecting ? 'reflect' : 'refract', r: pos, normal: eta, k_in: k, k_out: kOut, n_in: nIn, n_out: nOut,
           aoi: Math.atan2(Math.hypot(...cross(k, eta)), dot(k, eta)), aoe: Math.acos(Math.min(Math.max(Math.abs(dot(kOut, eta)), -1), 1)), bi, bo, jones: gr.jones, prt: P, prt_cum: geo ? null : prtCum, q: Q, q_cum: qCum,
-          jones_cum: jonesCum, flux: gr.flux, flux_cum: fluxCum, path: hit.t, opl, opl_cum: oplCum });
+          jones_cum: jonesCum, flux: gr.flux * bulk, flux_cum: fluxCum, path: hit.t, opl, opl_cum: oplCum });
         afterHit(!reflecting, false);
         r = pos; k = kOut; dir = kOut; nCur = nOut;
         continue;
@@ -1561,7 +1563,7 @@
       }
       if (reflecting) nOut = nIn;
       const cosO = Math.abs(dot(kOut, eta));
-      const flux = reflecting ? 1 : nIn[0] * cosI > 0 ? (nOut[0] * cosO) / (nIn[0] * cosI) : 0;
+      const flux = (reflecting ? 1 : nIn[0] * cosI > 0 ? (nOut[0] * cosO) / (nIn[0] * cosI) : 0) * bulkTransmittance(nIn, hit.t, prep.wl);
       // the geometric transform Q is only reported with the polarization record; a geometric trace skips it
       const Q = geo ? null : m3mul(m3mul(bmat(bo), reflecting ? [[1, 0, 0], [0, -1, 0], [0, 0, 1]] : [[1, 0, 0], [0, 1, 0], [0, 0, 1]]), m3T(bmat(bi)));
       if (!geo) { P = prtMatrix(bi, bo, jones); prtCum = cm3mul(P, prtCum); qCum = m3mul(Q, qCum); }

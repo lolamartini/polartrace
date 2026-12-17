@@ -343,7 +343,8 @@ impl PreparedSystem<'_> {
                 let q = prt::q_matrix(&b_in, &b_out, reflecting);
                 prt_cum = p * prt_cum;
                 q_cum = q * q_cum;
-                flux_cum *= rf.flux;
+                let bulk = bulk_transmittance(n_in, t, self.wavelength_um);
+                flux_cum *= rf.flux * bulk;
                 let fb = *first_basis.get_or_insert(b_in);
                 let jones_cum = prt::jones_from_prt(&prt_cum, &fb, &b_out);
                 let opl = n_in.re * k.dot(&dir) * t;
@@ -383,7 +384,7 @@ impl PreparedSystem<'_> {
                     jones_cum: if geo { CM2::zeros() } else { jones_cum },
                     mueller: if geo { Mueller::zeros() } else { jones_to_mueller(&jones) },
                     mueller_cum: if geo { Mueller::zeros() } else { jones_to_mueller(&jones_cum) },
-                    flux_factor: rf.flux,
+                    flux_factor: rf.flux * bulk,
                     flux_factor_cum: flux_cum,
                     path: t,
                     opl,
@@ -424,7 +425,8 @@ impl PreparedSystem<'_> {
                     prt_cum = p * prt_cum;
                 }
                 q_cum = q * q_cum;
-                flux_cum *= gr.flux;
+                let bulk = bulk_transmittance(n_in, t, self.wavelength_um);
+                flux_cum *= gr.flux * bulk;
                 let fb = *first_basis.get_or_insert(b_in);
                 let jones_cum = if geo { CM2::zeros() } else { prt::jones_from_prt(&prt_cum, &fb, &b_out) };
                 let opl = n_in.re * t + gr.opl;
@@ -451,7 +453,7 @@ impl PreparedSystem<'_> {
                     jones_cum,
                     mueller: if geo { Mueller::zeros() } else { jones_to_mueller(&gr.jones) },
                     mueller_cum: if geo { Mueller::zeros() } else { jones_to_mueller(&jones_cum) },
-                    flux_factor: gr.flux,
+                    flux_factor: gr.flux * bulk,
                     flux_factor_cum: flux_cum,
                     path: t,
                     opl,
@@ -503,6 +505,7 @@ impl PreparedSystem<'_> {
                 prt_cum = p * prt_cum;
             }
             q_cum = q * q_cum;
+            let flux = flux * bulk_transmittance(n_in, t, self.wavelength_um);
             flux_cum *= flux;
             let fb = *first_basis.get_or_insert(b_in);
             let jones_cum = if geo { CM2::zeros() } else { prt::jones_from_prt(&prt_cum, &fb, &b_out) };
@@ -544,6 +547,12 @@ impl PreparedSystem<'_> {
         }
         RayPath { start: *ray, hits, status, end: Ray { r, k, wavelength_um: ray.wavelength_um } }
     }
+}
+
+/// Internal transmittance of a straight path of `t` mm through a medium of
+/// complex index `n` at `wl_um`: exp(−4πκt/λ) (Beer–Lambert with α = 4πκ/λ).
+pub fn bulk_transmittance(n: C, t: f64, wl_um: f64) -> f64 {
+    if n.im > 0.0 && t > 0.0 { (-4.0 * std::f64::consts::PI * n.im * t * 1000.0 / wl_um).exp() } else { 1.0 }
 }
 
 /// Evaluate a coating for a ray at a surface intercept. The coating frame is the
