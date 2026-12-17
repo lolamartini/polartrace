@@ -852,6 +852,8 @@ P(\text{child } j) = \frac{p_j}{\sum_k p_k},\qquad w' = w\,\sum_k p_k
 
 The expected power on every detector is therefore exact, and only real losses (absorbing coatings and surfaces) lower a ray's weight. Below the threshold, Russian roulette keeps a ray with probability ½ and doubles its weight, which leaves the estimator unbiased. The noise on a detector bin with n\_b hits is about 1/√n\_b.
 
+At a scattering surface the walk does not build every scatter cell. It draws one cell j with probability w\_j/W (W = Σw\_j, the cell weights of § 11.3) and gives that child the weight of the whole scatter lobe, TIS·W. The scattered children share the specular Jones matrix and differ only in their exit basis, which is orthonormal. They therefore carry the same power per unit weight, so the lobe's total, and with it the choice between specular and scattered light, is exact. The estimator stays unbiased, and a Harvey surface with 18 cells costs about as much as a clear one: a 360 000-ray run went from 1.9 s to 0.8 s.
+
 ### 11.2 Sources and detectors
 
 | Source | Sampling |

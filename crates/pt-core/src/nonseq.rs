@@ -684,7 +684,12 @@ impl PreparedScene<'_> {
     /// waves, crystal modes, diffraction orders, scattered directions), filtered
     /// by the surface's mode. `az` turns the scatter grid about the normal (rad).
     #[allow(clippy::too_many_arguments)]
-    fn interact(&self, node: &SNode, i: usize, p_l: &V3, n_l: &V3, hit: V3, opl: f64, points: &[V3], max_scatter: usize, az: f64) -> Vec<SNode> {
+    /// `pick`: Monte Carlo walks pass a uniform number here, and a scattering surface then
+    /// returns one scatter direction, drawn with probability w_j/W and carrying the weight W
+    /// of all of them (unbiased: the walk's choice among the children is by power). `None`
+    /// returns every direction (deterministic splitting).
+    #[allow(clippy::too_many_arguments)]
+    fn interact(&self, node: &SNode, i: usize, p_l: &V3, n_l: &V3, hit: V3, opl: f64, points: &[V3], max_scatter: usize, az: f64, pick: Option<f64>) -> Vec<SNode> {
         use crate::crystal::{children, Side, Stack};
         use crate::ray::Interaction;
         let s = &self.scene.surfaces[i].surface;
@@ -732,8 +737,27 @@ impl PreparedScene<'_> {
                     Some(sc) => {
                         kids.push(mk(k_spec, flux * (1.0 - sc.tis), false, node.depol));
                         let dp = 1.0 - (1.0 - node.depol) * (1.0 - sc.depolarization);
-                        for (k_s, w) in crate::scatter::directions(sc, &k_spec, &eta, &xref) {
-                            kids.push(mk(k_s, flux * sc.tis * w, true, dp));
+                        let dirs = crate::scatter::directions(sc, &k_spec, &eta, &xref);
+                        match pick {
+                            None => {
+                                for (k_s, w) in dirs {
+                                    kids.push(mk(k_s, flux * sc.tis * w, true, dp));
+                                }
+                            }
+                            Some(u) => {
+                                let wsum: f64 = dirs.iter().map(|d| d.1).sum();
+                                if !dirs.is_empty() && wsum > 0.0 {
+                                    let (mut acc, mut j) = (0.0, dirs.len() - 1);
+                                    for (q, d) in dirs.iter().enumerate() {
+                                        acc += d.1;
+                                        if u * wsum < acc {
+                                            j = q;
+                                            break;
+                                        }
+                                    }
+                                    kids.push(mk(dirs[j].0, flux * sc.tis * wsum, true, dp));
+                                }
+                            }
                         }
                     }
                     None => kids.push(mk(k_spec, flux, false, node.depol)),
@@ -816,7 +840,7 @@ impl PreparedScene<'_> {
                 res.truncated = true;
                 break;
             }
-            for child in self.interact(&node, i, &p_l, &n_l, hit, opl, &points, opt.max_scatter, 0.0) {
+            for child in self.interact(&node, i, &p_l, &n_l, hit, opl, &points, opt.max_scatter, 0.0, None) {
                 let pc = power(&child.prt, child.flux);
                 if pc >= opt.threshold {
                     stack.push(child);
@@ -918,7 +942,8 @@ impl PreparedScene<'_> {
                 return McEnd { end: McKind::Lost, surface: Some(i), r: hit, k: node.k, local: p_l, power: pw, loss, steps: node.steps, points, depolarized: node.depol, crossings, absorbed_along };
             }
             let az = if s.scatter.is_some() { 2.0 * std::f64::consts::PI * rnd() } else { 0.0 };
-            let kids = self.interact(&node, i, &p_l, &n_l, hit, opl, &points, opt.max_scatter, az);
+            let pick = if s.scatter.is_some() { Some(rnd()) } else { None };
+            let kids = self.interact(&node, i, &p_l, &n_l, hit, opl, &points, opt.max_scatter, az, pick);
             let pws: Vec<f64> = kids.iter().map(|k| power(&k.prt, k.flux) * scale).collect();
             let total: f64 = pws.iter().sum();
             if kids.is_empty() || !(total > 0.0) {

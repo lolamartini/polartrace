@@ -1980,7 +1980,7 @@
     return best;
   }
   // every child of a node at scene surface i (mirrors PreparedScene::interact)
-  function sceneInteract(scene, sp, node, best, hit, opl, points, maxScatter, az) {
+  function sceneInteract(scene, sp, node, best, hit, opl, points, maxScatter, az, pick = null) {
     const i = best.i, s = scene.surfaces[i].s, kids = [];
     const ng = m3v(s.rot, best.h.n), forward = dot(node.dir, ng) >= 0;
     const nOut = sp.n[i][forward ? 1 : 0], cryOut = sp.cry[i][forward ? 1 : 0], eta = forward ? ng : vsc(ng, -1), mirror = !!s.mirror, nIn = node.n;
@@ -2003,7 +2003,13 @@
         if (sc0 && scatterApplies(sc0, reflected, mirror)) {
           kids.push(mk(kSpec, flux * (1 - sc0.tis), false, node.depol));
           const dp = 1 - (1 - node.depol) * (1 - (sc0.depolarization || 0));
-          for (const [ks, w] of scatterDirs(sc0, kSpec, eta, xref)) kids.push(mk(ks, flux * sc0.tis * w, true, dp));
+          const dirs = scatterDirs(sc0, kSpec, eta, xref);
+          // Monte Carlo: one direction drawn with probability w/W, carrying W (see nonseq.rs interact)
+          if (pick === null) for (const [ks, w] of dirs) kids.push(mk(ks, flux * sc0.tis * w, true, dp));
+          else {
+            let wsum = 0; for (const d of dirs) wsum += d[1];
+            if (dirs.length && wsum > 0) { let acc = 0, j = dirs.length - 1; for (let q = 0; q < dirs.length; q++) { acc += dirs[q][1]; if (pick * wsum < acc) { j = q; break; } } kids.push(mk(dirs[j][0], flux * sc0.tis * wsum, true, dp)); }
+          }
         } else kids.push(mk(kSpec, flux, false, node.depol));
       };
       if (s.mode !== 'refract' || disc < 0) side(kr, film.r, node.flux, tir ? 'tir' : 'reflect', nIn);
@@ -2093,8 +2099,8 @@
         continue;
       }
       if (node.steps.length >= opt.maxHits) return end('lost', i, hit, node.k, best.h.p, pw, node.steps, points);
-      const az = s.scatter ? 2 * Math.PI * rnd() : 0;
-      const kids = sceneInteract(scene, sp, node, best, hit, opl, points, opt.maxScatter, az);
+      const az = s.scatter ? 2 * Math.PI * rnd() : 0, pickU = s.scatter ? rnd() : null;
+      const kids = sceneInteract(scene, sp, node, best, hit, opl, points, opt.maxScatter, az, pickU);
       const pws = kids.map((c) => power(c.prt, c.flux) * scale);
       let total = 0; for (const x of pws) total += x;
       if (!kids.length || !(total > 0)) return end('absorbed', i, hit, node.k, best.h.p, pw, node.steps, points);
