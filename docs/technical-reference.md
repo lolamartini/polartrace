@@ -570,6 +570,16 @@ Tangential E and H are carried through the stack with the same characteristic ma
 
 The field is normalised to the incident wave. Each layer reports its peak |E|² and absorbed fraction (the drop in Re(E·H\*) across it over the incident flux). With intrinsic damage thresholds F, the coating fails first where F/|E|²\_peak is smallest; the threshold scales as √(τ/τ\_ref) with pulse length.
 
+### 6.5 Coating thickness across a surface
+
+Deposited films are thinner where a curved surface slopes away from the source. A row's `coating_taper` scales every layer of its coating at each intercept by
+
+```latex
+f(\theta) = |\cos\theta|^{p}\,\bigl(1 + a_2\sin^2\theta + a_4\sin^4\theta\bigr)
+```
+
+where θ is the angle between the local surface normal and the row's z axis (the deposition direction). p = 1 is the usual first approximation for a source far away on the axis; the polynomial fits a measured profile. The stack is then solved at the local angle of incidence as usual, so the reflectance, retardance and diattenuation at a steep lens edge change with both the angle and the thinner film.
+
 ## 7. Birefringent, optically active and stressed media
 
 Crystals are traced exactly: a ray in a crystal carries a wave vector (phase), a separate ray (Poynting) direction and one eigenmode field. Weak stress birefringence is treated as a retarder accumulated along an otherwise isotropic path.

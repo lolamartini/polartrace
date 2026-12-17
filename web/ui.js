@@ -91,7 +91,7 @@
     'Liquid-crystal C-plate, 90 µm': [B(1.52, 1.52, 1.70, 0, 'nm', 90000)],
     'Reflective polarizer (240 layers)': [460, 500, 545, 595, 650].map((w) => R(24, [B(1.80, 1.57, 1.57, 0, 'qwot', w), L('Polymer n=1.57', 'qwot', w)])),
   };
-  const ROW_DEFAULTS = { kind: 'standard', conic: 0, asph: [], rx: null, kx: 0, poly: [], zern: [], zset: 'fringe', qc: [], normR: null, mesh: null, meshName: '', meshScale: 1, meshCenter: true, ap: 'circular', inner: 0, hx: 0, hy: 0, place: 'axis', g: [0, 0, 0, 0, 0, 0], coating: '', flip: false, mirror: false, stop: false, tx: 0, ty: 0, tz: 0, dx: 0, dy: 0, follow: 'None', cry: '', cryNo: 'Calcite (o)', cryNe: 'Calcite (e)', cryN3: 'n=1.63', cryTheta: 90, cryPhi: 45, cryEuler: [0, 0, 0], cryMode: 'o', cryFrame: 'local', cryRot: 0, cryRotWl: 589.3, reflMode: '', ns: false, nsFront: 'amb', nsBack: 'self', dep: '', depA: 0.5, depB: 0.3, depM: '1 0 0 0\n0 1 0 0\n0 0 1 0\n0 0 0 1', depCombine: 'after', depFrame: 'global', depCorr: '', depL: 5, depMu: 0, gr: '', grPeriod: 1, grDepth: 0.3, grFill: 0.5, grAngle: 0, grOrder: 1, grRidge: 'N-BK7', grGroove: '', grN: 10, grTp: 1, grTb: 0, grPh: '', grPhC: '', grPhR: 10, grPhF: 100, grPhW: 550, grPhEff: 'ideal', grProfile: 'lamellar', grBire: false, grNo: 'Liquid crystal (o) 1.52', grNe: 'Liquid crystal (e) 1.73', grAxTh: 90, grAxPh: 0, sc: '', scTis: 0.001, scSide: '', scSigma: 2, scSlope: -2, scRoll: 0.01, scDepol: 0, scRings: 4, scAz: 12, smode: '', st: '', stB: 10, stAng: 0, stR: 10, stP: 2, stDT: 5, stE: 82, stK: 2.77, grin: null };
+  const ROW_DEFAULTS = { kind: 'standard', conic: 0, asph: [], rx: null, kx: 0, poly: [], zern: [], zset: 'fringe', qc: [], normR: null, mesh: null, meshName: '', meshScale: 1, meshCenter: true, ap: 'circular', inner: 0, hx: 0, hy: 0, place: 'axis', g: [0, 0, 0, 0, 0, 0], coating: '', flip: false, mirror: false, stop: false, tx: 0, ty: 0, tz: 0, dx: 0, dy: 0, follow: 'None', cry: '', cryNo: 'Calcite (o)', cryNe: 'Calcite (e)', cryN3: 'n=1.63', cryTheta: 90, cryPhi: 45, cryEuler: [0, 0, 0], cryMode: 'o', cryFrame: 'local', cryRot: 0, cryRotWl: 589.3, reflMode: '', ns: false, nsFront: 'amb', nsBack: 'self', dep: '', depA: 0.5, depB: 0.3, depM: '1 0 0 0\n0 1 0 0\n0 0 1 0\n0 0 0 1', depCombine: 'after', depFrame: 'global', depCorr: '', depL: 5, depMu: 0, gr: '', grPeriod: 1, grDepth: 0.3, grFill: 0.5, grAngle: 0, grOrder: 1, grRidge: 'N-BK7', grGroove: '', grN: 10, grTp: 1, grTb: 0, grPh: '', grPhC: '', grPhR: 10, grPhF: 100, grPhW: 550, grPhEff: 'ideal', grProfile: 'lamellar', grBire: false, grNo: 'Liquid crystal (o) 1.52', grNe: 'Liquid crystal (e) 1.73', grAxTh: 90, grAxPh: 0, sc: '', scTis: 0.001, scSide: '', scSigma: 2, scSlope: -2, scRoll: 0.01, scDepol: 0, scRings: 4, scAz: 12, smode: '', st: '', stB: 10, stAng: 0, stR: 10, stP: 2, stDT: 5, stE: 82, stK: 2.77, grin: null, taper: 0, taperA2: 0 };
   const row = (name, radius, thickness, material, sd, x) => Object.assign(clone(ROW_DEFAULTS), { name, radius, thickness, material, sd }, x || {});
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const EXAMPLES = {
@@ -510,6 +510,7 @@
       if (r.st === 'thermal' && !r.mirror) o.thermal_gradient = { delta_k: +r.stDT || 0, radius: +r.stR || 10, youngs_gpa: +r.stE || 82, stress_optic: +r.stK || 2.77 };
       else if (r.st && !r.mirror) o.stress = r.st === 'radial' ? { kind: 'radial', nm_per_cm: +r.stB || 0, radius: +r.stR || 10, power: Number.isFinite(+r.stP) ? +r.stP : 2 } : { kind: 'uniform', nm_per_cm: +r.stB || 0, angle_deg: +r.stAng || 0 };
       if (r.grin && !r.mirror) o.grin = r.grin;
+      if (r.coating && (r.taper || r.taperA2)) o.coating_taper = { power: +r.taper || 0, a2: +r.taperA2 || 0 };
       if (r.gr) {
         o.grating = { model: r.gr, period_um: +r.grPeriod || 1, depth_um: +r.grDepth || 0, fill: +r.grFill, angle_deg: +r.grAngle || 0, order: Math.trunc(+r.grOrder || 0), ridge: matWire(r.grRidge), groove: r.grGroove ? matWire(r.grGroove) : null, harmonics: Math.trunc(+r.grN || 10), t_pass: +r.grTp, t_block: +r.grTb };
         if (r.gr === 'rcwa') Object.assign(o.grating, gratingAniso(r.grProfile, r.grBire, r.grNo, r.grNe, r.grAxTh, r.grAxPh));
@@ -1069,7 +1070,7 @@
       crystalBefore(i) ? h('div', { class: 'form' }, select('Mode after a reflection here (inside the crystal)', r.reflMode || '', [['', 'Same as the incident mode'], ['o', 'Ordinary (o)'], ['e', 'Extraordinary (e)'], ['slow', 'Slow'], ['fast', 'Fast']], (v) => { r.reflMode = v; changed(true); }, nid('s-rmode'))) : null,
       h('div', { class: 'acts' }, ck('Mirror', 'mirror'), ck('Reverse coating layer order', 'flip')),
       h('div', { class: 'form' }, select('Surface mode', r.smode || '', [['', 'Automatic (refract, or reflect if a mirror)'], ['refract', 'Refract only'], ['reflect', 'Reflect only'], ['split', 'Reflect and refract (non-sequential)'], ['absorb', 'Absorb (baffle, beam dump)'], ['pass', 'Pass through (dummy surface)']], (v) => { r.smode = v; changed(true); }, nid('s-smode'))),
-      ...depFields(r), ...gratingFields(r, mats), ...stressFields(r), ...grinFields(r), ...scatterFields(r),
+      ...depFields(r), ...gratingFields(r, mats), ...stressFields(r), ...taperFields(r), ...grinFields(r), ...scatterFields(r),
       h('div', { class: 'acts' },
         h('button', { class: 'btn sm', type: 'button', onclick: () => { state.rows.splice(i, 0, row('', null, 1, r.material, r.sd)); lens.open = i; changed(true); } }, 'Insert before'),
         h('button', { class: 'btn sm', type: 'button', onclick: () => { state.rows.splice(i + 1, 0, row('', null, 1, r.material, r.sd)); lens.open = i + 1; changed(true); } }, 'Insert after'),
@@ -1127,6 +1128,13 @@
       r.st === 'radial' ? field('R (mm)', r.stR, n0('stR', 0), { id: nid('s-str') }) : null,
       r.st === 'radial' ? field('Power p', r.stP, (v) => { if (!(v >= 0)) { toast('Power must be ≥ 0'); renderSide(); return; } r.stP = v; changed(true); }, { id: nid('s-stp') }) : null));
     return out;
+  }
+  function taperFields(r) {
+    if (!r.coating) return [];
+    const up = (k) => (v) => { if (v === null || !Number.isFinite(v)) { toast('Enter a number'); renderSide(); return; } r[k] = v; changed(true); };
+    return [h('div', { class: 'subh' }, 'Coating uniformity'),
+      h('p', { class: 'hint', style: 'margin:2px 0 6px' }, 'Films come out thinner where a curved surface slopes away from the source. Every layer is scaled by |cos θ|^p · (1 + a₂ sin²θ), θ being the local slope; p = 1 is typical of a fixed source, 0 is a uniform coating.'),
+      h('div', { class: 'form' }, field('Exponent p', r.taper || 0, up('taper'), { id: nid('s-tap') }), field('a₂', r.taperA2 || 0, up('taperA2'), { id: nid('s-tap2') }))];
   }
   function grinFields(r) {
     const g = r.grin;
@@ -5665,6 +5673,7 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
       else if (a && a.Elliptical) { R.ap = 'ellipse'; R.hx = a.Elliptical.half_x; R.hy = a.Elliptical.half_y; }
       else if (a && a.Circular) { R.ap = 'circular'; R.sd = a.Circular.radius; }
       if (r.grin) R.grin = r.grin;
+      if (r.coating_taper) { R.taper = r.coating_taper.power || 0; R.taperA2 = r.coating_taper.a2 || 0; }
       const extra = ['grating', 'crystal', 'stress', 'thermal_gradient', 'scatter', 'depolarizer', 'deformation', 'mesh', 'global'].filter((f) => r[f]);
       if (extra.length) warn.push('Row ' + (i + 1) + ': ' + extra.join(', ') + ' not imported; set it in the Surface panel.');
     });
