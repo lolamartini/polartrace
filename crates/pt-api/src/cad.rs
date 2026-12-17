@@ -512,6 +512,51 @@ fn material_name(p: &Prescription, i: usize, req: &Value) -> String {
     }
 }
 
+/// Volume of a round element on one axis with faces of revolution, integrated from its profile (Pappus: 2π∫ r·t(r) dr,
+/// Simpson's rule between the kinks at the clear apertures); None for other elements, whose mesh volume is used.
+fn exact_volume(p: &Prescription, sys: &System, e: &Elem) -> Result<Option<f64>, String> {
+    let rev = |i: usize| matches!(p.rows[i].kind, SurfaceKind::Standard | SurfaceKind::Qcon) && p.rows[i].deformation.is_none();
+    if !e.poly.is_empty() || e.outline != Outline::Round || e.axis != e.front || !rev(e.front) {
+        return Ok(None);
+    }
+    let sf = &sys.surfaces[e.front];
+    let back = match e.back {
+        Some(b) => {
+            let sb = &sys.surfaces[b];
+            let rel = sf.rotation.transpose() * sb.rotation;
+            let off = sf.rotation.transpose() * (sb.origin - sf.origin);
+            if !rev(b) || (rel - M3::identity()).abs().max() > 1e-9 || off.x.abs() > 1e-9 || off.y.abs() > 1e-9 {
+                return Ok(None);
+            }
+            Some((sb, off.z))
+        }
+        None => None,
+    };
+    let t = |r: f64| -> Result<f64, String> {
+        let zf = sag(sf, r.min(e.sd_f), 0.0)?;
+        let zb = match back {
+            Some((sb, tb)) => sag(sb, r.min(e.sd_b), 0.0)? + tb,
+            None => e.zb,
+        };
+        Ok(r * (zb - zf))
+    };
+    let (a, b) = (e.sd_f.min(e.sd_b).min(e.rmax), e.sd_f.max(e.sd_b).min(e.rmax));
+    let mut sum = 0.0;
+    for (lo, hi) in [(0.0, a), (a, b), (b, e.rmax)] {
+        if hi <= lo {
+            continue;
+        }
+        let n = 256;
+        let h = (hi - lo) / n as f64;
+        let mut s = t(lo)? + t(hi)?;
+        for k in 1..n {
+            s += t(lo + h * k as f64)? * if k % 2 == 1 { 4.0 } else { 2.0 };
+        }
+        sum += s * h / 3.0;
+    }
+    Ok(Some(2.0 * std::f64::consts::PI * sum.abs()))
+}
+
 /// Element summaries (numbers) shared by both commands.
 fn summary(p: &Prescription, sys: &System, e: &Elem, req: &Value, na: usize, nr: usize) -> Result<Value, String> {
     if !e.poly.is_empty() {
@@ -543,11 +588,15 @@ fn summary(p: &Prescription, sys: &System, e: &Elem, req: &Value, na: usize, nr:
         }
         None => (e.zb.abs(), (e.zb - z1).abs(), e.zb),
     };
-    let tris = mesh(sys, e, na, nr)?;
+    // the faces' own shape where it can be integrated, else a fine mesh (the export resolution would read low)
+    let vol = match exact_volume(p, sys, e)? {
+        Some(v) => v,
+        None => volume(&mesh(sys, e, 1024, 64)?),
+    };
     let rr = |i: usize| p.rows[i].radius.filter(|r| r.is_finite() && *r != 0.0);
     Ok(json!({"kind": if e.mirror { "mirror" } else { "lens" }, "front": e.front, "back": e.back, "material": material_name(p, e.front, req),
         "radius_front": rr(e.front), "radius_back": e.back.and_then(rr), "sd_front": e.sd_f, "sd_back": e.sd_b, "diameter": 2.0 * e.rmax,
-        "center_thickness": ct, "edge_thickness": et, "sag_front": z1, "sag_back": z2, "volume_mm3": volume(&tris),
+        "center_thickness": ct, "edge_thickness": et, "sag_front": z1, "sag_back": z2, "volume_mm3": vol,
         "outline": match e.outline { Outline::Round => json!("round"), Outline::Rect(a, b) => json!([2.0 * a, 2.0 * b]) }}))
 }
 
@@ -863,6 +912,43 @@ fn three_mf(unit: &str, bodies: &[(String, Vec<[V3; 3]>)]) -> Vec<u8> {
 
 struct Step {
     lines: Vec<String>,
+    /// Faces written as interpolating B-splines: (row of the element's front face, largest height error in mm, grid).
+    fit: Vec<(usize, f64, usize)>,
+}
+
+fn fit_json(f: &[(usize, f64, usize)]) -> Value {
+    Value::Array(f.iter().map(|(r, e, g)| json!({"row": r, "max_error_nm": e * 1e6, "grid": g})).collect())
+}
+
+/// Surfaces written as B-splines are refined until they follow the true face to this height (mm).
+const FIT_TOL: f64 = 1e-5;
+
+/// Largest height error (mm, along the local axis) of the bicubic B-spline through `grid` (local points), sampled
+/// at the centres of its cells against the true face `f`.
+fn grid_fit_error(grid: &[Vec<V3>], f: &dyn Fn(f64, f64) -> Result<f64, String>) -> Result<f64, String> {
+    let net = interp_grid(grid)?;
+    let (nu, nv) = (net.len(), net[0].len());
+    let (ku, kv) = (uniform_knots(nu), uniform_knots(nv));
+    let mut worst: f64 = 0.0;
+    for i in 0..nu - 1 {
+        for j in 0..nv - 1 {
+            let (u, v) = ((i as f64 + 0.5) / (nu - 1) as f64, (j as f64 + 0.5) / (nv - 1) as f64);
+            let (su, sv) = (bs_span(&ku, nu, u), bs_span(&kv, nv, v));
+            let (bu, bv) = (bs_basis(&ku, su, u), bs_basis(&kv, sv, v));
+            let (mut x, mut y, mut z) = (0.0, 0.0, 0.0);
+            for a in 0..4 {
+                for b in 0..4 {
+                    let w = bu[a] * bv[b];
+                    let q = net[su - 3 + a][sv - 3 + b];
+                    x += q.x * w;
+                    y += q.y * w;
+                    z += q.z * w;
+                }
+            }
+            worst = worst.max((z - f(x, y)?).abs());
+        }
+    }
+    Ok(worst)
 }
 impl Step {
     fn add(&mut self, s: String) -> usize {
@@ -1028,8 +1114,9 @@ fn knot_lists(kn: &[f64]) -> (String, String) {
 /// Knots of a clamped cubic B-spline through `n` points at uniform parameters (averaged knots: uniform inside).
 fn uniform_knots(n: usize) -> Vec<f64> {
     let mut k = vec![0.0; 4];
+    // averaged knots (de Boor) for the parameters i/(n−1): (j+1)/(n−1)
     for j in 1..n - 3 {
-        k.push(j as f64 / (n - 3) as f64);
+        k.push((j + 1) as f64 / (n - 1) as f64);
     }
     k.extend([1.0; 4]);
     k
@@ -1175,8 +1262,24 @@ fn step_general(st: &mut Step, sys: &System, e: &Elem) -> Result<usize, String> 
     let solid_name = format!("element {}", e.front + 1);
     match e.outline {
         Outline::Rect(hx, hy) => {
-            let m = 32usize;
-            let (gx, gy) = if hx >= hy { (m, ((m as f64 * hy / hx).round() as usize).max(4)) } else { (((m as f64 * hx / hy).round() as usize).max(4), m) };
+            let dims = |m: usize| if hx >= hy { (m, ((m as f64 * hy / hx).round() as usize).max(4)) } else { (((m as f64 * hx / hy).round() as usize).max(4), m) };
+            // the coarsest grid whose B-splines follow both faces to FIT_TOL
+            let mut m = 32usize;
+            let fit_err = loop {
+                let (gx, gy) = dims(m);
+                let mut fit_err = 0.0f64;
+                for f in [&front as &dyn Fn(f64, f64) -> Result<f64, String>, &back] {
+                    let grid: Vec<Vec<V3>> = (0..=gx)
+                        .map(|i| (0..=gy).map(|j| { let (x, y) = (-hx + 2.0 * hx * i as f64 / gx as f64, -hy + 2.0 * hy * j as f64 / gy as f64); f(x, y).map(|z| V3::new(x, y, z)) }).collect::<Result<Vec<_>, _>>())
+                        .collect::<Result<_, _>>()?;
+                    fit_err = fit_err.max(grid_fit_error(&grid, f)?);
+                }
+                if fit_err <= FIT_TOL || m >= 128 {
+                    break fit_err;
+                }
+                m *= 2;
+            };
+            let (gx, gy) = dims(m);
             let xy = |i: usize, j: usize| (-hx + 2.0 * hx * i as f64 / gx as f64, -hy + 2.0 * hy * j as f64 / gy as f64);
             let mut zf = vec![vec![0.0; gy + 1]; gx + 1];
             let mut zb = vec![vec![0.0; gy + 1]; gx + 1];
@@ -1222,6 +1325,9 @@ fn step_general(st: &mut Step, sys: &System, e: &Elem) -> Result<usize, String> 
                     interp_grid(&grid).map(Some)
                 })
                 .collect::<Result<_, _>>()?;
+            if nets.iter().any(|n| n.is_some()) {
+                st.fit.push((e.front, fit_err, m));
+            }
             // corners counterclockwise seen from +z, as grid indices
             let ci = [(0, 0), (gx, 0), (gx, gy), (0, gy)];
             let cpt = |k: usize, c: usize| { let (i, j) = ci[c]; let (x, y) = xy(i, j); g(V3::new(x, y, zs[k][i][j])) };
@@ -1316,7 +1422,7 @@ fn step_general(st: &mut Step, sys: &System, e: &Elem) -> Result<usize, String> 
             Ok(st.add(format!("MANIFOLD_SOLID_BREP('{solid_name}',#{sh})")))
         }
         Outline::Round => {
-            let (na, nr) = (128usize, 24usize);
+            let na = 128usize;
             // cos and sin of 2πa/128 by rotation from fixed constants: the same arithmetic in every engine
             let (c1, s1) = (0.9987954562051724, 0.049067674327418015);
             let mut cs = vec![(1.0f64, 0.0f64); na];
@@ -1327,7 +1433,7 @@ fn step_general(st: &mut Step, sys: &System, e: &Elem) -> Result<usize, String> 
             let cosa = |a: usize| cs[a % na].0;
             let sina = |a: usize| cs[a % na].1;
             // local nets: [angle][radius], radius 0 … sd
-            let cap_net = |zf: &dyn Fn(f64, f64) -> Result<f64, String>, sd: f64| -> Result<Vec<Vec<V3>>, String> {
+            let cap_grid = |zf: &dyn Fn(f64, f64) -> Result<f64, String>, sd: f64, nr: usize| -> Result<Vec<Vec<V3>>, String> {
                 let z0 = zf(0.0, 0.0)?;
                 let grid: Vec<Vec<V3>> = (0..=na)
                     .map(|a| {
@@ -1335,11 +1441,19 @@ fn step_general(st: &mut Step, sys: &System, e: &Elem) -> Result<usize, String> 
                         (0..=nr).map(|k| { let r = sd * k as f64 / nr as f64; if k == 0 { Ok(V3::new(0.0, 0.0, z0)) } else { zf(r * c, r * s2).map(|z| V3::new(r * c, r * s2, z)) } }).collect::<Result<Vec<_>, _>>()
                     })
                     .collect::<Result<_, _>>()?;
-                interp_grid(&grid)
+                Ok(grid)
             };
             let sdb = if e.back.is_some() { e.sd_b } else { e.rmax };
-            let nf = cap_net(&front, e.sd_f)?;
-            let nb = cap_net(&back, sdb)?;
+            // the coarsest radial grid whose B-splines follow both caps to FIT_TOL
+            let mut nr = 24usize;
+            let (nf, nb, fit_err) = loop {
+                let (gf, gb) = (cap_grid(&front, e.sd_f, nr)?, cap_grid(&back, sdb, nr)?);
+                let fit_err = grid_fit_error(&gf, &front)?.max(grid_fit_error(&gb, &back)?);
+                if fit_err <= FIT_TOL || nr >= 96 {
+                    break (interp_grid(&gf)?, interp_grid(&gb)?, fit_err);
+                }
+                nr *= 2;
+            };
             let up = nb[0][0].z >= nf[0][0].z;
             let tol = 1e-7 * e.rmax.max(1.0);
             // the faces as written: each cap out to its clear aperture, then level at its rim out to the edge
@@ -1354,6 +1468,24 @@ fn step_general(st: &mut Step, sys: &System, e: &Elem) -> Result<usize, String> 
                 }
             }
             let gnet = |net: &Vec<Vec<V3>>| -> Vec<Vec<V3>> { net.iter().map(|r| r.iter().map(|q| g(*q)).collect()).collect() };
+            // a flat cap (a plane face, tilted or not): its local unit normal
+            let flat_cap = |net: &Vec<Vec<V3>>| -> Option<V3> {
+                let c = net[0][0];
+                let n = pcross(&(net[0][nr] - c), &(net[na / 4][nr] - c));
+                let l = pdot(&n, &n).sqrt();
+                if l == 0.0 {
+                    return None;
+                }
+                let n = V3::new(n.x / l, n.y / l, n.z / l);
+                for r in net {
+                    for q in r {
+                        if pdot(&n, &(q - c)).abs() > tol {
+                            return None;
+                        }
+                    }
+                }
+                Some(n)
+            };
             let mut faces = vec![];
             // one side: cap (+ ruled annulus to rmax); returns the outer rim edge, its vertex and the rim curve's control points (local)
             let mut side = |st: &mut Step, net: &Vec<Vec<V3>>, sd: f64, out_up: bool| -> (usize, usize) {
@@ -1362,9 +1494,18 @@ fn step_general(st: &mut Step, sys: &System, e: &Elem) -> Result<usize, String> 
                 let v = vertex(st, g(rim[0]));
                 let cv = bs_curve(st, &rim.iter().map(|q| g(*q)).collect::<Vec<_>>(), 3);
                 let ed = st.add(format!("EDGE_CURVE('',#{v},#{v},#{cv},.T.)"));
-                let gn = gnet(net);
-                let surf = bs_surface(st, &gn, 3);
-                let same = net_normal(&gn).dot(&outward) > 0.0;
+                let (surf, same) = match flat_cap(net) {
+                    Some(n) => {
+                        let ng = sf.rotation * n;
+                        let ng = if pdot(&ng, &outward) < 0.0 { V3::new(-ng.x, -ng.y, -ng.z) } else { ng };
+                        (plane(st, g(net[0][0]), ng), true)
+                    }
+                    None => {
+                        let gn = gnet(net);
+                        let surf = bs_surface(st, &gn, 3);
+                        (surf, net_normal(&gn).dot(&outward) > 0.0)
+                    }
+                };
                 faces.push(face(st, &[vec![(ed, out_up)]], surf, same));
                 if e.rmax > sd + 1e-9 {
                     let s = e.rmax / sd;
@@ -1381,6 +1522,9 @@ fn step_general(st: &mut Step, sys: &System, e: &Elem) -> Result<usize, String> 
                     (ed, v)
                 }
             };
+            if flat_cap(&nf).is_none() || flat_cap(&nb).is_none() {
+                st.fit.push((e.front, fit_err, nr));
+            }
             let fr = side(st, &nf, e.sd_f, !up);
             let br = side(st, &nb, sdb, up);
             let (bot, top) = if up { (fr, br) } else { (br, fr) };
@@ -1507,10 +1651,9 @@ fn step_solid(st: &mut Step, p: &Prescription, sys: &System, e: &Elem) -> Result
     let tf = |b: bool| if b { ".T." } else { ".F." };
     let mut faces = vec![];
     // a cap (sphere or plane) at vertex z0 bounded by edge `ed`, outward along +axis if `out_up`
-    let cap = |st: &mut Step, rad: Cap, z0: f64, sd: f64, ed: usize, out_up: bool| -> Result<usize, String> {
-        let oe = st.add(format!("ORIENTED_EDGE('',*,*,#{ed},{})", tf(out_up)));
-        let lp = st.add(format!("EDGE_LOOP('',(#{oe}))"));
-        let fb = st.add(format!("FACE_OUTER_BOUND('',#{lp},.T.)"));
+    // a surface of revolution is bounded by its rim circle and the profile curve as a seam, apex to rim, both ways
+    let cap = |st: &mut Step, rad: Cap, z0: f64, sd: f64, ed: usize, vr: usize, out_up: bool| -> Result<usize, String> {
+        let mut seam = None;
         let (surf, same) = match rad {
             Cap::Rev(i) => {
                 let (cp, kn) = asphere_profile(&sys.surfaces[i], sd)?;
@@ -1528,6 +1671,8 @@ fn step_solid(st: &mut Step, p: &Prescription, sys: &System, e: &Elem) -> Result
                 let ks: Vec<String> = kv.iter().map(|k| fmt(*k, 12)).collect();
                 let ms: Vec<String> = km.iter().map(|m| m.to_string()).collect();
                 let cv = st.add(format!("B_SPLINE_CURVE_WITH_KNOTS('',3,({}),.UNSPECIFIED.,.F.,.F.,({}),({}),.UNSPECIFIED.)", ids.join(","), ms.join(","), ks.join(",")));
+                let va = vertex(st, gp(z0 + cp[0].1, cp[0].0));
+                seam = Some(st.add(format!("EDGE_CURVE('',#{va},#{vr},#{cv},.T.)")));
                 let (o, d) = (st.pt(sf.origin + zx * z0), st.dir(zx));
                 let a1 = st.add(format!("AXIS1_PLACEMENT('',#{o},#{d})"));
                 // swept about +axis from the vertex outward, the surface normal (∂/∂angle × ∂/∂curve) points along −axis
@@ -1543,6 +1688,15 @@ fn step_solid(st: &mut Step, p: &Prescription, sys: &System, e: &Elem) -> Result
                 (st.add(format!("SPHERICAL_SURFACE('',#{a},{})", fmt(rr.abs(), 6))), (rr < 0.0) == out_up)
             }
         };
+        let oe = st.add(format!("ORIENTED_EDGE('',*,*,#{ed},{})", tf(out_up)));
+        let lp = match seam {
+            Some(sm) => {
+                let (s1, s2) = (st.add(format!("ORIENTED_EDGE('',*,*,#{sm},.T.)")), st.add(format!("ORIENTED_EDGE('',*,*,#{sm},.F.)")));
+                st.add(format!("EDGE_LOOP('',(#{s1},#{oe},#{s2}))"))
+            }
+            None => st.add(format!("EDGE_LOOP('',(#{oe}))")),
+        };
+        let fb = st.add(format!("FACE_OUTER_BOUND('',#{lp},.T.)"));
         Ok(st.add(format!("ADVANCED_FACE('',(#{fb}),#{surf},{})", tf(same))))
     };
     let annulus = |st: &mut Step, z: f64, outer: usize, inner: usize, out_up: bool| -> usize {
@@ -1561,27 +1715,27 @@ fn step_solid(st: &mut Step, p: &Prescription, sys: &System, e: &Elem) -> Result
     let front_out = !up;
     let front_rim = if e.rmax > e.sd_f + 1e-9 {
         let (eo, vo) = circle(st, z1, e.rmax);
-        faces.push(cap(st, r1, 0.0, e.sd_f, ef, front_out)?);
+        faces.push(cap(st, r1, 0.0, e.sd_f, ef, vf, front_out)?);
         faces.push(annulus(st, z1, eo, ef, front_out));
         (eo, vo, z1)
     } else {
-        faces.push(cap(st, r1, 0.0, e.sd_f, ef, front_out)?);
+        faces.push(cap(st, r1, 0.0, e.sd_f, ef, vf, front_out)?);
         (ef, vf, z1)
     };
     let back_rim = if e.back.is_some() {
         let (eb, vb) = circle(st, z2, e.sd_b);
         if e.rmax > e.sd_b + 1e-9 {
             let (eo, vo) = circle(st, z2, e.rmax);
-            faces.push(cap(st, r2, tb, e.sd_b, eb, up)?);
+            faces.push(cap(st, r2, tb, e.sd_b, eb, vb, up)?);
             faces.push(annulus(st, z2, eo, eb, up));
             (eo, vo, z2)
         } else {
-            faces.push(cap(st, r2, tb, e.sd_b, eb, up)?);
+            faces.push(cap(st, r2, tb, e.sd_b, eb, vb, up)?);
             (eb, vb, z2)
         }
     } else {
         let (eb, vb) = circle(st, e.zb, e.rmax);
-        faces.push(cap(st, Cap::Elem(None), e.zb, e.rmax, eb, up)?);
+        faces.push(cap(st, Cap::Elem(None), e.zb, e.rmax, eb, vb, up)?);
         (eb, vb, e.zb)
     };
     // cylinder: bottom circle .T., seam up .T., top circle .F., seam down .F.
@@ -1605,9 +1759,9 @@ fn step_solid(st: &mut Step, p: &Prescription, sys: &System, e: &Elem) -> Result
     Ok(Some(st.add(format!("MANIFOLD_SOLID_BREP('element {}',#{sh})", e.front + 1))))
 }
 
-fn step(p: &Prescription, sys: &System, els: &[Elem], name: &str) -> Result<String, String> {
+fn step(p: &Prescription, sys: &System, els: &[Elem], name: &str) -> Result<(String, Vec<(usize, f64, usize)>), String> {
     let nm = name.replace('\'', "");
-    let mut st = Step { lines: vec![] };
+    let mut st = Step { lines: vec![], fit: vec![] };
     st.add("APPLICATION_CONTEXT('core data for automotive mechanical design processes')".into());
     st.add("APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,#1)".into());
     st.add("PRODUCT_CONTEXT('',#1,'mechanical')".into());
@@ -1635,7 +1789,7 @@ fn step(p: &Prescription, sys: &System, els: &[Elem], name: &str) -> Result<Stri
         s += &format!("#{}={};\n", i + 1, l);
     }
     s += "ENDSEC;\nEND-ISO-10303-21;\n";
-    Ok(s)
+    Ok((s, st.fit))
 }
 
 fn esc(s: &str) -> String {
@@ -1850,6 +2004,8 @@ pub fn run_cad(req: &Value) -> Result<Value, String> {
     }
     let mut warnings: Vec<String> = vec![];
     let mut body_info: Vec<Value> = vec![];
+    let mut spline_fit: Option<Value> = None;
+    let mut spline_fit_out: Option<Value> = None;
     let summaries: Vec<Value> = els.iter().map(|e| summary(&p, &sys, e, req, na, nr)).collect::<Result<_, _>>()?;
     let (text, data, ext, mime) = if format == "step" {
         if extra || req["stop_plate"].as_bool() == Some(true) || req["detector"].as_bool() == Some(true) {
@@ -1860,11 +2016,13 @@ pub fn run_cad(req: &Value) -> Result<Value, String> {
         }
         if req["step_fragment"].as_bool() == Some(true) {
             // the solids' entities alone, numbered from 1, for a client that writes them into its own STEP file
-            let mut st = Step { lines: vec![] };
+            let mut st = Step { lines: vec![], fit: vec![] };
             let ids: Vec<usize> = els.iter().map(|e| step_element(&mut st, &p, &sys, e)).collect::<Result<_, _>>()?;
-            return Ok(json!({"format": "step", "entities": st.lines, "solids": ids, "elements": summaries, "warnings": warnings}));
+            return Ok(json!({"format": "step", "entities": st.lines, "solids": ids, "elements": summaries, "warnings": warnings, "spline_fit": fit_json(&st.fit)}));
         }
-        (Some(step(&p, &sys, &els, &name)?), None, "step", "application/step")
+        let (text, fit) = step(&p, &sys, &els, &name)?;
+        spline_fit = Some(fit_json(&fit));
+        (Some(text), None, "step", "application/step")
     } else {
         if !["stl", "stl_binary", "obj", "3mf"].contains(&format) {
             return Err(format!("unknown CAD format '{format}' (step, stl, stl_binary, obj or 3mf)"));
@@ -1978,9 +2136,18 @@ pub fn run_cad(req: &Value) -> Result<Value, String> {
             }
         }
     };
+    if let Some(f) = spline_fit {
+        warnings.extend(f.as_array().into_iter().flatten().filter(|q| q["max_error_nm"].as_f64().unwrap_or(0.0) > FIT_TOL * 1e6).map(|q| {
+            format!("row {}: a face written as a B-spline departs up to {} nm from its true shape (finest grid {}); export a mesh at a fine resolution if that matters", q["row"].as_u64().unwrap_or(0) + 1, fmt(q["max_error_nm"].as_f64().unwrap_or(0.0), 1), q["grid"])
+        }));
+        spline_fit_out = Some(f);
+    }
     let mut out = json!({"format": format, "file_name": format!("{name}.{ext}"), "mime": mime, "elements": summaries, "bodies": body_info, "warnings": warnings, "units": if req["units"].as_str() == Some("in") && format != "step" { "in" } else { "mm" }});
     if let Some(t) = text {
         out["text"] = json!(t);
+    }
+    if let Some(f) = spline_fit_out {
+        out["spline_fit"] = f;
     }
     if let Some(d) = data {
         out["data"] = json!(base64(&d));

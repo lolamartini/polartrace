@@ -7948,6 +7948,30 @@
     return 'glass';
   }
   const cadR = (p, i) => { const r = p.rows[i].radius; return typeof r === 'number' && Number.isFinite(r) && r !== 0 ? r : null; };
+  // volume of a round element on one axis with faces of revolution (Pappus, Simpson's rule between the aperture kinks); null otherwise
+  function cadExactVolume(p, sys, e) {
+    const rev = (i) => { const k = p.rows[i].kind || 'standard'; return (k === 'standard' || k === 'qcon') && p.rows[i].deformation == null; };
+    if (e.poly.length || e.outline || e.axis !== e.front || !rev(e.front)) return null;
+    const sf = sys.surfaces[e.front];
+    let back = null;
+    if (e.back !== null) {
+      const sb = sys.surfaces[e.back], rel = m3mul(sf.rotT, sb.rot), off = m3v(sf.rotT, vsub(sb.origin, sf.origin));
+      let dev = 0; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) dev = Math.max(dev, Math.abs(rel[i][j] - (i === j ? 1 : 0)));
+      if (!rev(e.back) || dev > 1e-9 || Math.abs(off[0]) > 1e-9 || Math.abs(off[1]) > 1e-9) return null;
+      back = [sb, off[2]];
+    }
+    const t = (r) => { const zf = cadSag(sf, Math.min(r, e.sdF), 0), zb = back ? cadSag(back[0], Math.min(r, e.sdB), 0) + back[1] : e.zb; return r * (zb - zf); };
+    const a = Math.min(e.sdF, e.sdB, e.rmax), b = Math.min(Math.max(e.sdF, e.sdB), e.rmax);
+    let sum = 0;
+    for (const [lo, hi] of [[0, a], [a, b], [b, e.rmax]]) {
+      if (hi <= lo) continue;
+      const n = 256, h = (hi - lo) / n;
+      let s = t(lo) + t(hi);
+      for (let k = 1; k < n; k++) s += t(lo + h * k) * (k % 2 === 1 ? 4 : 2);
+      sum += s * h / 3;
+    }
+    return 2 * Math.PI * Math.abs(sum);
+  }
   function cadSummary(p, sys, e, req, na, nr) {
     if (e.poly.length) {
       const tris = cadMeshEl(sys, e, na, nr).tris;
@@ -7963,9 +7987,10 @@
       const bv = cadLoc(sf, cadGlob(sb, [0, 0, cadSag(sb, 0, 0)])), brr = cadLoc(sf, cadGlob(sb, [0, e.sdB, zb]));
       ct = bv[2] - cadSag(sf, 0, 0); et = brr[2] - z1; z2 = zb;
     } else { ct = Math.abs(e.zb); et = Math.abs(e.zb - z1); z2 = e.zb; }
-    const tris = cadMesh(sys, e, na, nr);
+    // the faces' own shape where it can be integrated, else a fine mesh (the export resolution would read low)
+    const vEx = cadExactVolume(p, sys, e), vol = vEx !== null ? vEx : cadVolume(cadMesh(sys, e, 1024, 64));
     return { kind: e.mirror ? 'mirror' : 'lens', front: e.front, back: e.back, material: cadMatName(p, e.front, req), radius_front: cadR(p, e.front), radius_back: e.back !== null ? cadR(p, e.back) : null,
-      sd_front: e.sdF, sd_back: e.sdB, diameter: 2 * e.rmax, center_thickness: ct, edge_thickness: et, sag_front: z1, sag_back: z2, volume_mm3: cadVolume(tris),
+      sd_front: e.sdF, sd_back: e.sdB, diameter: 2 * e.rmax, center_thickness: ct, edge_thickness: et, sag_front: z1, sag_back: z2, volume_mm3: vol,
       outline: e.outline ? [2 * e.outline[0], 2 * e.outline[1]] : 'round' };
   }
   // ── mesh bodies and the mesh file formats ──
@@ -8174,7 +8199,7 @@
     for (const k of kn) { if (kv.length && Math.abs(k - kv[kv.length - 1]) < 1e-15) km[km.length - 1]++; else { kv.push(k); km.push(1); } }
     return [km.join(','), kv.map((k) => cadFmt(k, 12)).join(',')];
   }
-  function cadUniformKnots(n) { const k = [0, 0, 0, 0]; for (let j = 1; j < n - 3; j++) k.push(j / (n - 3)); k.push(1, 1, 1, 1); return k; }
+  function cadUniformKnots(n) { const k = [0, 0, 0, 0]; for (let j = 1; j < n - 3; j++) k.push((j + 1) / (n - 1)); k.push(1, 1, 1, 1); return k; } // averaged knots for the parameters i/(n−1)
   function cadInterpRows(rows) {
     const n = rows.length ? rows[0].length : 0;
     if (n < 4) throw new Error('too few points for a B-spline');
@@ -8205,7 +8230,8 @@
     const pt = (q) => add("CARTESIAN_POINT('',(" + cadFmt(q[0], 6) + ',' + cadFmt(q[1], 6) + ',' + cadFmt(q[2], 6) + '))');
     const dr = (q) => add("DIRECTION('',(" + cadFmt(q[0], 9) + ',' + cadFmt(q[1], 9) + ',' + cadFmt(q[2], 9) + '))');
     const ax = (o, z, x) => { const a = pt(o), b = dr(z), c = dr(x); return add("AXIS2_PLACEMENT_3D('',#" + a + ',#' + b + ',#' + c + ')'); };
-    const W = { add, pt, dr, ax };
+    if (!st.fit) st.fit = [];
+    const W = { add, pt, dr, ax, fit: st.fit };
     W.curve = (cp, deg) => { const kn = deg === 1 ? [0, 0, 1, 1] : cadUniformKnots(cp.length), ids = cp.map((q) => '#' + pt(q)), [ms, ks] = cadKnotLists(kn); return add("B_SPLINE_CURVE_WITH_KNOTS(''," + deg + ',(' + ids.join(',') + '),.UNSPECIFIED.,.F.,.F.,(' + ms + '),(' + ks + '),.UNSPECIFIED.)'); };
     W.surface = (net, dv) => {
       const rows = net.map((r) => '(' + r.map((q) => '#' + pt(q)).join(',') + ')');
@@ -8221,6 +8247,20 @@
     W.plane = (o, n0) => { const l = norm(n0), n = [n0[0] / l, n0[1] / l, n0[2] / l], t = Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0], x0 = vsub(t, vsc(n, dot(t, n))), lx = norm(x0), a = ax(o, n, [x0[0] / lx, x0[1] / lx, x0[2] / lx]); return add("PLANE('',#" + a + ')'); };
     return W;
   }
+  const CAD_FIT_TOL = 1e-5;
+  // largest height error (mm, local axis) of the bicubic B-spline through grid (local points) at its cell centres, against f
+  function cadGridFitError(grid, f) {
+    const net = cadInterpGrid(grid), nu = net.length, nv = net[0].length, ku = cadUniformKnots(nu), kv = cadUniformKnots(nv);
+    let worst = 0;
+    for (let i = 0; i < nu - 1; i++) for (let j = 0; j < nv - 1; j++) {
+      const u = (i + 0.5) / (nu - 1), v = (j + 0.5) / (nv - 1), su = bsSpan(ku, nu, u), sv = bsSpan(kv, nv, v), bu = bsBasis(ku, su, u), bv = bsBasis(kv, sv, v);
+      let x = 0, y = 0, z = 0;
+      for (let a = 0; a < 4; a++) for (let b = 0; b < 4; b++) { const w = bu[a] * bv[b], q = net[su - 3 + a][sv - 3 + b]; x += q[0] * w; y += q[1] * w; z += q[2] * w; }
+      worst = Math.max(worst, Math.abs(z - f(x, y)));
+    }
+    return worst;
+  }
+  const cadFitJson = (f) => f.map(([r, e, g]) => ({ row: r, max_error_nm: e * 1e6, grid: g }));
   function cadNetNormal(net) {
     const i = Math.floor(net.length / 2), j = Math.floor(net[0].length / 2), i0 = Math.max(i - 1, 0), i1 = Math.min(i + 1, net.length - 1), j0 = Math.max(j - 1, 0), j1 = Math.min(j + 1, net[0].length - 1);
     return cross(vsub(net[i1][j], net[i0][j]), vsub(net[i][j1], net[i][j0]));
@@ -8234,8 +8274,19 @@
     const solidName = 'element ' + (e.front + 1), faces = [];
     const finish = () => { const sh = W.add("CLOSED_SHELL('',(" + faces.map((f) => '#' + f).join(',') + '))'); return W.add("MANIFOLD_SOLID_BREP('" + solidName + "',#" + sh + ')'); };
     if (e.outline) {
-      const [hx, hy] = e.outline, m = 32;
-      const gx = hx >= hy ? m : Math.max(Math.round(m * hx / hy), 4), gy = hx >= hy ? Math.max(Math.round(m * hy / hx), 4) : m;
+      const [hx, hy] = e.outline, dims = (m) => (hx >= hy ? [m, Math.max(Math.round(m * hy / hx), 4)] : [Math.max(Math.round(m * hx / hy), 4), m]);
+      // the coarsest grid whose B-splines follow both faces to CAD_FIT_TOL
+      let m = 32, fitErr;
+      for (;;) {
+        const [gx, gy] = dims(m); fitErr = 0;
+        for (const f of [front, back]) {
+          const grid = []; for (let i = 0; i <= gx; i++) { const r = []; for (let j = 0; j <= gy; j++) { const x = -hx + 2 * hx * i / gx, y = -hy + 2 * hy * j / gy; r.push([x, y, f(x, y)]); } grid.push(r); }
+          fitErr = Math.max(fitErr, cadGridFitError(grid, f));
+        }
+        if (fitErr <= CAD_FIT_TOL || m >= 128) break;
+        m *= 2;
+      }
+      const [gx, gy] = dims(m);
       const xy = (i, j) => [-hx + 2 * hx * i / gx, -hy + 2 * hy * j / gy];
       const zf = [], zb = []; let sum = 0;
       for (let i = 0; i <= gx; i++) { zf.push([]); zb.push([]); for (let j = 0; j <= gy; j++) { const [x, y] = xy(i, j); zf[i].push(front(x, y)); zb[i].push(back(x, y)); sum += zb[i][j] - zf[i][j]; } }
@@ -8248,6 +8299,7 @@
       };
       const pls = [planar(zf), planar(zb)], zs = [zf, zb];
       const nets = [0, 1].map((k) => { if (pls[k]) return null; const grid = []; for (let i = 0; i <= gx; i++) { const r = []; for (let j = 0; j <= gy; j++) { const [x, y] = xy(i, j); r.push(g([x, y, zs[k][i][j]])); } grid.push(r); } return cadInterpGrid(grid); });
+      if (nets.some((x) => x)) W.fit.push([e.front, fitErr, m]);
       const ci = [[0, 0], [gx, 0], [gx, gy], [0, gy]];
       const cpt = (k, c) => { const [i, j] = ci[c], [x, y] = xy(i, j); return g([x, y, zs[k][i][j]]); };
       const vf = [], vb = [], merged = [];
@@ -8284,26 +8336,43 @@
       }
       return finish();
     }
-    const na = 128, nr = 24, c1 = 0.9987954562051724, s1 = 0.049067674327418015, cs = [[1, 0]];
+    const na = 128, c1 = 0.9987954562051724, s1 = 0.049067674327418015, cs = [[1, 0]];
     for (let a = 1; a < na; a++) { const [c, sn] = cs[a - 1]; cs.push([c * c1 - sn * s1, sn * c1 + c * s1]); }
     const cosa = (a) => cs[a % na][0], sina = (a) => cs[a % na][1];
-    const capNet = (zfn, sd) => {
+    const capGrid = (zfn, sd, nr) => {
       const z0 = zfn(0, 0), grid = [];
       for (let a = 0; a <= na; a++) { const c = cosa(a), s2 = sina(a), r0 = []; for (let k = 0; k <= nr; k++) { const r = sd * k / nr; r0.push(k === 0 ? [0, 0, z0] : [r * c, r * s2, zfn(r * c, r * s2)]); } grid.push(r0); }
-      return cadInterpGrid(grid);
+      return grid;
     };
-    const sdb = e.back !== null ? e.sdB : e.rmax, nf = capNet(front, e.sdF), nb = capNet(back, sdb);
+    const sdb = e.back !== null ? e.sdB : e.rmax;
+    // the coarsest radial grid whose B-splines follow both caps to CAD_FIT_TOL
+    let nr = 24, nf, nb, fitErr;
+    for (;;) {
+      const gf = capGrid(front, e.sdF, nr), gb = capGrid(back, sdb, nr);
+      fitErr = Math.max(cadGridFitError(gf, front), cadGridFitError(gb, back));
+      if (fitErr <= CAD_FIT_TOL || nr >= 96) { nf = cadInterpGrid(gf); nb = cadInterpGrid(gb); break; }
+      nr *= 2;
+    }
     const up = nb[0][0][2] >= nf[0][0][2], tol = 1e-7 * Math.max(e.rmax, 1);
     for (let a = 0; a < na; a++) for (let k = 0; k <= 16; k++) {
       const r = e.rmax * k / 16, rf = Math.min(r, e.sdF), rb = Math.min(r, sdb), d = back(rb * cosa(a), rb * sina(a)) - front(rf * cosa(a), rf * sina(a));
       if ((up && d < -tol) || (!up && d > tol)) throw new Error('row ' + (e.front + 1) + CAD_CROSS);
     }
     const gnet = (net) => net.map((r) => r.map(g));
+    // a flat cap (a plane face, tilted or not): its local unit normal
+    const flatCap = (net) => {
+      const c = net[0][0], n0 = cross(vsub(net[0][nr], c), vsub(net[Math.floor(na / 4)][nr], c)), l = Math.sqrt(dot(n0, n0));
+      if (l === 0) return null;
+      const n = [n0[0] / l, n0[1] / l, n0[2] / l];
+      for (const r of net) for (const q of r) if (Math.abs(dot(n, vsub(q, c))) > tol) return null;
+      return n;
+    };
     const sideOf = (net, sd, outUp) => {
       const outward = outUp ? gz : neg(gz), rim = net.map((r) => r[nr]);
       const v = W.vertex(g(rim[0])), cv = W.curve(rim.map(g), 3), ed = W.add("EDGE_CURVE('',#" + v + ',#' + v + ',#' + cv + ',.T.)');
-      const gn = gnet(net), surf = W.surface(gn, 3);
-      faces.push(W.face([[[ed, outUp]]], surf, dot(cadNetNormal(gn), outward) > 0));
+      const fc = flatCap(net);
+      if (fc) { let ng = m3v(sf.rot, fc); if (dot(ng, outward) < 0) ng = [-ng[0], -ng[1], -ng[2]]; faces.push(W.face([[[ed, outUp]]], W.plane(g(net[0][0]), ng), true)); }
+      else { const gn = gnet(net), surf = W.surface(gn, 3); faces.push(W.face([[[ed, outUp]]], surf, dot(cadNetNormal(gn), outward) > 0)); }
       if (e.rmax > sd + 1e-9) {
         const s = e.rmax / sd, outer = rim.map((q) => [q[0] * s, q[1] * s, q[2]]);
         const vo = W.vertex(g(outer[0])), co = W.curve(outer.map(g), 3), eo = W.add("EDGE_CURVE('',#" + vo + ',#' + vo + ',#' + co + ',.T.)');
@@ -8314,6 +8383,7 @@
       }
       return [ed, v];
     };
+    if (!flatCap(nf) || !flatCap(nb)) W.fit.push([e.front, fitErr, nr]);
     const fr = sideOf(nf, e.sdF, !up), br = sideOf(nb, sdb, up);
     const [bot, top] = up ? [fr, br] : [br, fr];
     const zr = (net) => net[0][nr][2], [zbot, ztop] = up ? [zr(nf), zr(nb)] : [zr(nb), zr(nf)];
@@ -8355,20 +8425,27 @@
     const tf = (b) => (b ? '.T.' : '.F.');
     const circle = (z, r) => { const a = ax(vadd(sf.origin, vsc(zx, z)), zx, xx), c = add("CIRCLE('',#" + a + ',' + cadFmt(r, 6) + ')'), pv = pt(gp(z, r)), v = add("VERTEX_POINT('',#" + pv + ')'), ec = add("EDGE_CURVE('',#" + v + ',#' + v + ',#' + c + ',.T.)'); return [ec, v]; };
     const faces = [];
-    const cap = (rad, z0, sd, ed, outUp) => {
-      const oe = add("ORIENTED_EDGE('',*,*,#" + ed + ',' + tf(outUp) + ')'), lp = add("EDGE_LOOP('',(#" + oe + '))'), fb = add("FACE_OUTER_BOUND('',#" + lp + ',.T.)');
-      let surf, same;
+    // a surface of revolution is bounded by its rim circle and the profile curve as a seam, apex to rim, both ways
+    const cap = (rad, z0, sd, ed, vr, outUp) => {
+      let surf, same, seam = null;
       if (rad !== null && typeof rad === 'object') {
         const [cp, kn] = cadAsphereProfile(sys.surfaces[rad.rev], sd);
         const ids = cp.map(([r, z]) => '#' + pt(gp(z0 + z, r)));
         const kv = [], km = [];
         for (const k of kn) { if (kv.length && Math.abs(k - kv[kv.length - 1]) < 1e-15) km[km.length - 1]++; else { kv.push(k); km.push(1); } }
         const cv = add("B_SPLINE_CURVE_WITH_KNOTS('',3,(" + ids.join(',') + '),.UNSPECIFIED.,.F.,.F.,(' + km.join(',') + '),(' + kv.map((k) => cadFmt(k, 12)).join(',') + '),.UNSPECIFIED.)');
+        const va = add("VERTEX_POINT('',#" + pt(gp(z0 + cp[0][1], cp[0][0])) + ')');
+        seam = add("EDGE_CURVE('',#" + va + ',#' + vr + ',#' + cv + ',.T.)');
         const o = pt(vadd(sf.origin, vsc(zx, z0))), d = dr(zx), a1 = add("AXIS1_PLACEMENT('',#" + o + ',#' + d + ')');
         // swept about +axis from the vertex outward, the surface normal (∂/∂angle × ∂/∂curve) points along −axis
         surf = add("SURFACE_OF_REVOLUTION('',#" + cv + ',#' + a1 + ')'); same = !outUp;
       } else if (rad === null) { const a = ax(vadd(sf.origin, vsc(zx, z0)), outUp ? zx : vsc(zx, -1), xx); surf = add("PLANE('',#" + a + ')'); same = true; }
       else { const a = ax(vadd(sf.origin, vsc(zx, z0 + rad)), zx, xx); surf = add("SPHERICAL_SURFACE('',#" + a + ',' + cadFmt(Math.abs(rad), 6) + ')'); same = (rad < 0) === outUp; }
+      const oe = add("ORIENTED_EDGE('',*,*,#" + ed + ',' + tf(outUp) + ')');
+      let lp;
+      if (seam !== null) { const s1 = add("ORIENTED_EDGE('',*,*,#" + seam + ',.T.)'), s2 = add("ORIENTED_EDGE('',*,*,#" + seam + ',.F.)'); lp = add("EDGE_LOOP('',(#" + s1 + ',#' + oe + ',#' + s2 + '))'); }
+      else lp = add("EDGE_LOOP('',(#" + oe + '))');
+      const fb = add("FACE_OUTER_BOUND('',#" + lp + ',.T.)');
       return add("ADVANCED_FACE('',(#" + fb + '),#' + surf + ',' + tf(same) + ')');
     };
     const annulus = (z, outer, inner, outUp) => {
@@ -8379,13 +8456,13 @@
     };
     const [ef, vf] = circle(z1, e.sdF), frontOut = !up;
     let frontRim, backRim;
-    if (e.rmax > e.sdF + 1e-9) { const [eo, vo] = circle(z1, e.rmax); faces.push(cap(r1, 0, e.sdF, ef, frontOut)); faces.push(annulus(z1, eo, ef, frontOut)); frontRim = [eo, vo, z1]; }
-    else { faces.push(cap(r1, 0, e.sdF, ef, frontOut)); frontRim = [ef, vf, z1]; }
+    if (e.rmax > e.sdF + 1e-9) { const [eo, vo] = circle(z1, e.rmax); faces.push(cap(r1, 0, e.sdF, ef, vf, frontOut)); faces.push(annulus(z1, eo, ef, frontOut)); frontRim = [eo, vo, z1]; }
+    else { faces.push(cap(r1, 0, e.sdF, ef, vf, frontOut)); frontRim = [ef, vf, z1]; }
     if (e.back !== null) {
       const [eb, vb] = circle(z2, e.sdB);
-      if (e.rmax > e.sdB + 1e-9) { const [eo, vo] = circle(z2, e.rmax); faces.push(cap(r2, tb, e.sdB, eb, up)); faces.push(annulus(z2, eo, eb, up)); backRim = [eo, vo, z2]; }
-      else { faces.push(cap(r2, tb, e.sdB, eb, up)); backRim = [eb, vb, z2]; }
-    } else { const [eb, vb] = circle(e.zb, e.rmax); faces.push(cap(null, e.zb, e.rmax, eb, up)); backRim = [eb, vb, e.zb]; }
+      if (e.rmax > e.sdB + 1e-9) { const [eo, vo] = circle(z2, e.rmax); faces.push(cap(r2, tb, e.sdB, eb, vb, up)); faces.push(annulus(z2, eo, eb, up)); backRim = [eo, vo, z2]; }
+      else { faces.push(cap(r2, tb, e.sdB, eb, vb, up)); backRim = [eb, vb, z2]; }
+    } else { const [eb, vb] = circle(e.zb, e.rmax); faces.push(cap(null, e.zb, e.rmax, eb, vb, up)); backRim = [eb, vb, e.zb]; }
     const [bot, top] = up ? [frontRim, backRim] : [backRim, frontRim];
     const pb = pt(gp(bot[2], e.rmax)), dz = dr(zx), vec = add("VECTOR('',#" + dz + ',' + cadFmt(top[2] - bot[2], 6) + ')'), ln = add("LINE('',#" + pb + ',#' + vec + ')');
     const seam = add("EDGE_CURVE('',#" + bot[1] + ',#' + top[1] + ',#' + ln + ',.T.)');
@@ -8412,7 +8489,7 @@
     let s = "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Polartrace optical elements'),'2;1');\n";
     s += "FILE_NAME('" + nm + ".step','',('Polartrace'),(''),'Polartrace','Polartrace','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\nENDSEC;\nDATA;\n";
     s += st.map((l, i) => '#' + (i + 1) + '=' + l + ';\n').join('');
-    return s + 'ENDSEC;\nEND-ISO-10303-21;\n';
+    return [s + 'ENDSEC;\nEND-ISO-10303-21;\n', st.fit || []];
   }
   const cadEsc = (s) => String(s).split('&').join('&amp;').split('<').join('&lt;').split('>').join('&gt;');
   function cadSvg(p, sys, e, d, req) {
@@ -8518,12 +8595,13 @@
     const warnings = [];
     let bodyInfo = [];
     const summaries = els.map((e) => cadSummary(p, sys, e, req, na, nr));
-    let text = null, data = null, ext, mime;
+    let text = null, data = null, ext, mime, splineFit = null;
     if (format === 'step') {
       if (extra || req.stop_plate === true || req.detector === true) warnings.push('STEP holds the optical elements only; rays, plates and other bodies are written to the mesh formats (stl, stl_binary, obj, 3mf)');
       if (!els.length) throw new Error(CAD_NO_ELEMENTS);
-      if (req.step_fragment === true) { const st = [], ids = els.map((e) => cadStepElement(st, p, sys, e)); return { format: 'step', entities: st, solids: ids, elements: summaries, warnings }; }
-      text = cadStep(p, sys, els, name); ext = 'step'; mime = 'application/step';
+      if (req.step_fragment === true) { const st = [], ids = els.map((e) => cadStepElement(st, p, sys, e)); return { format: 'step', entities: st.slice(), solids: ids, elements: summaries, warnings, spline_fit: cadFitJson(st.fit || []) }; }
+      const sf = cadStep(p, sys, els, name); text = sf[0]; ext = 'step'; mime = 'application/step'; splineFit = cadFitJson(sf[1]);
+      for (const q of splineFit) if (q.max_error_nm > CAD_FIT_TOL * 1e6) warnings.push('row ' + (q.row + 1) + ': a face written as a B-spline departs up to ' + cadFmt(q.max_error_nm, 1) + ' nm from its true shape (finest grid ' + q.grid + '); export a mesh at a fine resolution if that matters');
     } else {
       if (!['stl', 'stl_binary', 'obj', '3mf'].includes(format)) throw new Error("unknown CAD format '" + format + "' (step, stl, stl_binary, obj or 3mf)");
       const bodies = [];
@@ -8577,6 +8655,7 @@
       else { data = cad3mf(inch ? 'inch' : 'millimeter', named); ext = '3mf'; mime = 'model/3mf'; }
     }
     const out = { format, file_name: name + '.' + ext, mime, elements: summaries, bodies: bodyInfo, warnings, units: req.units === 'in' && format !== 'step' ? 'in' : 'mm' };
+    if (splineFit) out.spline_fit = splineFit;
     if (text !== null) out.text = text;
     if (data !== null) { out.data = cadBase64(data); out.encoding = 'base64'; }
     return out;
