@@ -300,6 +300,16 @@ A Jones matrix maps to a Mueller matrix by M = A(J ⊗ J\*)A⁻¹, with A the st
 
 Unpolarized results average the two orthogonal input states (equivalently the trace of J†J). For a polarized input Eᵢₙ, the output field is J Eᵢₙ. The cross-polarized leak is the fraction of output power orthogonal to the input state carried without polarization aberrations.
 
+**Stokes vectors and handedness.** For a Jones vector (E\_s, E\_p), or (E\_x, E\_y) in a source frame:
+
+```latex
+S=\begin{pmatrix}|E_s|^2+|E_p|^2\\ |E_s|^2-|E_p|^2\\ 2\,\mathrm{Re}(E_sE_p^{*})\\ 2\,\mathrm{Im}(E_sE_p^{*})\end{pmatrix},\qquad \mathrm{DOP}=\frac{\sqrt{S_1^2+S_2^2+S_3^2}}{S_0},\qquad \psi=\tfrac12\operatorname{atan2}(S_2,S_1),\qquad \chi=\tfrac12\arcsin\frac{S_3}{\sqrt{S_1^2+S_2^2+S_3^2}}
+```
+
+- **Handedness.** With the exp\[i(k·r − ωt)\] time dependence, (1, −i)/√2 gives S₃ = +1 and is called right circular: seen by an observer facing the oncoming light, the field turns clockwise (the Born & Wolf convention). Some texts, and some instruments, use the opposite sign, so state the convention when comparing.
+- **Azimuth and ellipticity.** ψ is measured from the first basis vector (ŝ, or x). tan χ is the ratio of the ellipse's axes, with the sign of S₃.
+- **Poincaré sphere.** (S₁, S₂, S₃)/S₀ are the sphere's coordinates: longitude 2ψ and latitude 2χ. A retarder rotates the sphere by its retardance, about the axis through the point of its fast-axis state (§ 5.8).
+
 ### 5.6 Depolarizing surfaces
 
 - **Depolarizer at a surface:** a measured or modelled Mueller matrix is converted to its coherency matrix H (Cloude). H's spectral decomposition H = Σ λₖ vₖvₖ† (λₖ ≥ 0, tr H = 2m₀₀) gives up to four Jones matrices (coherent modes), each traced as its own branch with weight λₖ.
@@ -526,6 +536,17 @@ q = N\cos\theta = \sqrt{N^2-\alpha^2},\qquad \eta_s = q,\qquad \eta_p = \frac{N^
 
 ρ and τ are ratios of tangential fields. They become the field amplitudes used in the PRT matrices by r\_s = ρ\_s, t\_s = τ\_s, r\_p = −ρ\_p and t\_p = τ\_p cos θ₀ / cos θ\_sub. The square root takes the branch with Im q ≥ 0 (decaying or forward-propagating waves). |q| is floored at 10⁻¹², so η\_p stays finite at grazing incidence and at a critical angle (R → 1, T → 0, continuous).
 
+**The bare interface.** With no layers, B = 1 and C = η\_sub, and the expressions reduce to the Fresnel equations. With q₁ = n₁cos θ₁ and q₂ = N₂cos θ₂:
+
+```latex
+r_s=\frac{q_1-q_2}{q_1+q_2},\qquad t_s=\frac{2q_1}{q_1+q_2},\qquad r_p=\frac{N_2^2q_1-n_1^2q_2}{N_2^2q_1+n_1^2q_2},\qquad t_p=\frac{2n_1N_2\,q_1}{N_2^2q_1+n_1^2q_2}
+```
+
+- **Sign of r\_p.** r\_p follows the field convention of § 5.1: p̂ = k̂ × ŝ on both sides of the interface. At normal incidence that makes r\_p = −r\_s, the usual convention (Born & Wolf, Chipman).
+- **Brewster angle.** For real indices r\_p vanishes at tan θ\_B = n₂/n₁: 56.6° from air into n = 1.517.
+- **Total internal reflection.** Past sin θ\_c = n₂/n₁, q₂ is imaginary. Then |r\_s| = |r\_p| = 1, and the phase difference between them reaches its largest value at an intermediate angle. A Fresnel rhomb uses 45° of it, twice.
+- **Metals.** For a metal, N₂ = n + iκ makes both coefficients complex at every angle. At the principal angle the phase difference passes through 90°, and close to it |r\_p| goes through a minimum (the pseudo-Brewster angle).
+
 Layer thicknesses are given as physical nm, or as optical thicknesses (QWOT or waves at a design wavelength, resolved with the layer's index there). An uncoated interface is the zero-layer case, so the bare Fresnel equations are exactly the same code.
 
 ### 6.2 Anisotropic stacks (4×4 field method)
@@ -745,6 +766,8 @@ Here N is the number of transmitted samples, so a perfect, lossless pupil gives 
 - **Polychromatic MTF:** each wavelength is traced against the primary wavelength's reference sphere, so lateral and axial colour appear as tilt and defocus. Each wavelength's OTM is resampled to a common frequency axis and combined as Σw\_λT\_λOTM\_λ / Σw\_λT\_λ, with T\_λ the pupil throughput. Tangential means frequencies along y. The reference curve repeats the calculation with zero wavefront. The cutoff is 2NA/λ.
 - **Encircled energy:** each PSF is integrated over discs about the reference point, out to at least 5 Airy radii. The geometric curve counts power-weighted ray landings.
 - **Gil–Bernabeu depolarization index:** √(Σmᵢⱼ² − m₀₀²)/(√3·m₀₀).
+- **Sampling.** The image-plane step is Δx = λ/(n\_img·m·Δα), and the PSF covers m·Δx. An n-sample pupil zero-padded to m ≥ 2n samples the PSF at least at the Nyquist rate of its intensity, whose spectrum, the OTF, reaches twice the pupil's extent. Below that, the PSF aliases.
+- **Reference values.** A uniform circular pupil gives the Airy pattern, I(v) = \[2J₁(v)/v\]², v = 2π·NA·r/λ. Its first zero is at 0.61λ/NA, and 83.8 % of the power falls inside it. For small wavefront errors, the Strehl ratio follows Maréchal's approximation S ≈ exp\[−(2πσ)²\], with σ the RMS wavefront in waves. S = 0.8 at σ ≈ λ/14, the usual "diffraction-limited" threshold. The engine computes S exactly from the pupil and does not use the approximation.
 
 ### 9.6 Zernike and Pauli–Zernike fits
 
@@ -1416,10 +1439,13 @@ None of these checks shows that a model fits a particular physical situation. Se
 | Media | Gradient index as a polynomial in r² and z with the base glass's dispersion; no wavelength-dependent gradient terms | Fit a wavelength-dependent profile at each wavelength as separate prescriptions |
 | Absorption | Bulk absorption follows the material's κ; the built-in Sellmeier glasses carry κ = 0 | Load a Zemax catalogue or n,k data to get a glass's internal transmittance |
 | Temperature | Glass dn/dT (Schott model) and expansion are temperature dependent; the ambient air index is not | Air-spaced designs over large temperature ranges are slightly optimistic |
-| Coatings | Plane-parallel, laterally uniform stacks; thick substrates incoherent through the environment model | Coating non-uniformity across a lens is not modelled |
+| Coatings | Locally plane-parallel stacks; thickness may taper across a lens by the stated deposition model; thick substrates incoherent through the environment model | Measure the real taper on a witness part and enter it as the profile |
 | Gratings | Blazed, sinusoidal and slanted profiles are staircases of lamellar slices (isotropic media only); diffractive surfaces use the locally periodic approximation | Raise `slices` until the efficiencies settle; very fast diffractive zones lose accuracy |
 | Scatter | BSDF models keep the specular Jones matrix; depolarization is a single fraction per surface, not a full Mueller BSDF | Use a depolarizing surface where a measured Mueller BSDF matters |
-| Seidel sums | Coaxial systems only (no tilts or decentres) | Use real-ray fans and spots for tilted systems |
+| Seidel sums | Coaxial systems only (no tilts or decentres) | Use `nodal_aberrations` (fitted from real-ray wavefronts) for tilted and decentred systems |
+| Nodal fit | Third-order field dependence (astigmatism ∝ H², coma ∝ H) fitted over the sampled field; higher-order field terms land in the fit residual | Sample fields inside the region of interest |
+| Null test design | Rotationally symmetric concave mirrors; one on-axis CGH in double pass with an ideal first-order phase | Add CGH substrate errors, alignment zones and fabrication error separately |
+| Housing stray light | Housing parts are revolved meshes with Lambertian scatter of one reflectance; no threads, vane edges or measured BRDFs | Enter vanes as extra non-sequential parts |
 | POP | Coaxial systems; scalar field with normal-incidence coating transmittance; far-zone stationary-phase error \~1/(k\|s\|) | Watch `far_zone_error_est`; raise `near` for fast beams |
 | Gaussian beams | ABCD from rays next to the central ray (paraxial about it) | Strongly aberrated beams need POP |
 | Image simulation | Isoplanatic over the patch (one MPSF), or a bilinear field blend of a grid of MPSFs | Use a finer field grid when the PSF changes quickly |
