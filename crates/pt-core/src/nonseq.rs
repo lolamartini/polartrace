@@ -683,7 +683,6 @@ impl PreparedScene<'_> {
     /// Every child of a node meeting surface `i` (reflected and transmitted
     /// waves, crystal modes, diffraction orders, scattered directions), filtered
     /// by the surface's mode. `az` turns the scatter grid about the normal (rad).
-    #[allow(clippy::too_many_arguments)]
     /// `pick`: Monte Carlo walks pass a uniform number here, and a scattering surface then
     /// returns one scatter direction, drawn with probability w_j/W and carrying the weight W
     /// of all of them (unbiased: the walk's choice among the children is by power). `None`
