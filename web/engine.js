@@ -9362,15 +9362,33 @@
   }
   const NSC_CATS = ['direct', 'ghost', 'scattered'];
   const NSC_CHUNK = 4096, NSC_MAX_PATHS = 50000;
+  // housing bodies → non-sequential absorbing meshes (see nsc.rs with_housing)
+  function nscWithHousing(req) {
+    const p0 = req.prescription;
+    if (!p0 || !Array.isArray(p0.rows)) throw new Error('bad request: missing prescription');
+    const nRows = p0.rows.length;
+    if (!Array.isArray(req.housing)) return [p0, nRows];
+    const p = Object.assign({}, p0, { rows: p0.rows.slice() });
+    req.housing.forEach((bv, k) => {
+      const prof = (Array.isArray(bv.profile) ? bv.profile : []).filter((q) => Array.isArray(q) && typeof q[0] === 'number' && typeof q[1] === 'number').map((q) => [q[0], q[1]]);
+      if (prof.length < 3) throw new Error('body ' + (k + 1) + ": 'profile' needs at least three [r, z] points");
+      const fr = cadFrameOf(cadVec3(bv.origin), cadVec3(bv.axis_z), cadVec3(bv.axis_x)), tris = cadRevolve(prof, fr.o, fr.rot, 64);
+      const nm = typeof bv.name === 'string' ? bv.name : 'Body ' + (k + 1), refl = typeof bv.reflectance === 'number' ? bv.reflectance : 0.05;
+      if (!(refl >= 0 && refl <= 1)) throw new Error('housing body ' + (k + 1) + ': reflectance must be within 0–1');
+      const sc = bv.scatter && typeof bv.scatter === 'object' && !Array.isArray(bv.scatter) ? bv.scatter : refl > 0 ? { model: 'lambertian', tis: refl } : null;
+      p.rows.push({ name: 'Housing: ' + nm, kind: 'mesh', mesh: tris.map((t) => [t[0][0], t[0][1], t[0][2], t[1][0], t[1][1], t[1][2], t[2][0], t[2][1], t[2][2]]), radius: null, conic: 0, asphere: [], thickness: 0,
+        material: { Constant: { n: 1, k: 0 } }, semi_diameter: null, mirror: false, global: { origin: [0, 0, 0] }, nonsequential: true, surface_mode: 'absorb', scatter: sc });
+    });
+    return [p, nRows];
+  }
   function nscTrace(req) {
-    const p = req.prescription;
-    if (!p || !Array.isArray(p.rows)) throw new Error('bad request: missing prescription');
+    const [p, nRows] = nscWithHousing(req);
     const wl0 = typeof req.wl === 'number' ? req.wl : 0.55, srcs = nscSources(req, wl0);
     let totalRays = 0; for (const s of srcs) totalRays += s.rays;
     if (totalRays > 2000000) throw new Error('at most 2 000 000 rays per run');
     const scene = buildScene(p, wl0), g = (k, d) => (typeof req[k] === 'number' ? req[k] : d);
     const opt = { threshold: Math.max(g('threshold', 1e-3), 1e-12), maxHits: Math.trunc(g('max_hits', 60)), maxScatter: Math.trunc(g('max_scatter', 2)) };
-    const surfOf = (row) => scene.surfaces.findIndex((q) => q.rows.includes(row)), lastRow = Math.max(p.rows.length - 1, 0);
+    const surfOf = (row) => scene.surfaces.findIndex((q) => q.rows.includes(row)), lastRow = Math.max(nRows - 1, 0);
     const dlist = Array.isArray(req.detectors) && req.detectors.length ? req.detectors : [{ row: lastRow }];
     const dets = dlist.map((d) => {
       const row = Number.isInteger(d.row) && d.row >= 0 ? d.row : lastRow, surf = surfOf(row);

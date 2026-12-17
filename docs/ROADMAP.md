@@ -6,9 +6,9 @@ this page lists only what does not yet.
 ## CAD
 * **STEP and IGES import** through a B-rep kernel, with exact NURBS ray
   intersection. Today an STL mesh can be read as a lens surface.
-* **Stray light from the mechanics.** The housing (barrel, spacers, retainers)
-  is drawn and exported but not traced; tracing it with scatter models would
-  cover light that bounces off the barrel walls.
+* **Housing features in stray light.** The barrel, spacers and retainers are
+  traced as black walls; threads, knife-edge baffles and measured paint BRDFs
+  are not modelled yet.
 * **Chamfers on curved and tilted parts.** Edge chamfers are cut on round
   coaxial lenses (in the app) and on flat-faced prisms; tilted, decentred and
   freeform parts are written without them, with a warning.
@@ -26,5 +26,6 @@ this page lists only what does not yet.
 * Read merit functions.
 
 ## Performance
-* A lean tracing mode that skips the per-surface polarization record, and SIMD
-  or GPU tracing, for very large ray counts.
+* SIMD or GPU tracing for very large ray counts. The Monte Carlo tracer
+  already samples one scatter direction per hit; a run is limited to 2 million
+  rays.

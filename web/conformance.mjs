@@ -447,6 +447,12 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
   reqs.push({ cmd: 'field_map', prescription: cooke, wl: 0.5876, source: aimC({}), grid: { nx: 3, ny: 3, x_max: 14, y_max: 20 }, n: 7, polarization: lin45 });
   reqs.push({ cmd: 'field_map', prescription: fold, wl: 0.633, source: { kind: 'collimated', fields: [[0, 0], [2, -3]], radius: 4 }, n: 5, polarization: { jones: [[0.7071, 0], [0, 0.7071]] } });
   reqs.push({ cmd: 'field_map', prescription: doublet, wl: 0.5876, source: { kind: 'point', position: [0, 0, -300], radius: 8 }, grid: { nx: 1, ny: 3, y_max: 15 }, n: 5, undo_flip: false });
+  // housing traced as black walls
+  {
+    const tube = { name: 'tube', ambient: C(1), rows: [row(null, 10, C(1), 10), row(null, 0, C(1), 10)] };
+    reqs.push({ cmd: 'nsc_trace', prescription: tube, wl: 0.55, paths: 2, seed: 3, sources: [{ kind: 'point', position: [0, 0, -1e-6], cone_deg: 80, rays: 1500 }], detectors: [{ row: 1, nx: 4 }],
+      housing: [{ name: 'Tube', profile: [[10, -0.5], [11, -0.5], [11, 10], [10, 10]] }, { name: 'Ring', profile: [[6, 4], [10, 4], [10, 5], [6, 5]], reflectance: 0, axis_z: [0, 0.01, 1] }] });
+  }
   // nodal aberration fits
   reqs.push({ cmd: 'nodal_aberrations', prescription: cooke, wl: 0.5876, source: aimC({ fields: [[0, 20]] }), grid: { nx: 3, ny: 3 }, n: 9 });
   {

@@ -1926,6 +1926,26 @@ pub fn extend(rep: &mut Report) {
         }
     }
 
+    let g = "Stray light from the housing";
+    {
+        // a point source at the mouth of a black tube (radius R, length L) facing a detector disc of radius R
+        let (rr, ll): (f64, f64) = (10.0, 10.0);
+        let c1 = json!({"Constant": {"n": 1.0, "k": 0.0}});
+        let pres = json!({"name": "tube", "ambient": c1, "rows": [
+            {"name": "entrance", "radius": null, "thickness": ll, "material": c1, "semi_diameter": rr},
+            {"name": "detector", "radius": null, "thickness": 0.0, "material": c1, "semi_diameter": rr}]});
+        let n = 200_000;
+        let r = run_cmd(&json!({"cmd": "nsc_trace", "prescription": pres, "wl": 0.55, "paths": 0,
+            "sources": [{"kind": "point", "position": [0.0, 0.0, -1e-6], "cone_deg": 90.0, "rays": n}], "detectors": [{"row": 1, "nx": 4}],
+            "housing": [{"name": "Tube", "profile": [[rr, -0.5], [rr + 1.0, -0.5], [rr + 1.0, ll], [rr, ll]], "reflectance": 0.0}]}));
+        let want = 1.0 - ll / ll.hypot(rr);
+        let got = r["totals"]["detected"].as_f64().unwrap();
+        let sigma = (want * (1.0 - want) / n as f64).sqrt();
+        rep.add("HSG-1", g, "Isotropic point source (hemisphere, 200 000 rays) at the mouth of a perfectly black tube, R = L = 10 mm, the tube traced as a revolved housing mesh (64 sides); power on a detector disc of radius R at the far end", "Only rays inside the cone tanθ < R/L arrive: 1 − cosθ_max = 1 − L/√(L² + R²)", "fraction", want, got, 4.0 * sigma + 1e-3, &format!("σ = {sigma:.5} (Monte Carlo); the 64-sided bore is 0.12 % narrower than the circle."));
+        let ab = r["absorbed_by"].as_array().and_then(|a| a.iter().find(|x| x["name"] == "Housing: Tube")).and_then(|x| x["power"].as_f64()).unwrap_or(0.0);
+        rep.add("HSG-2", g, "Same: power absorbed by the tube wall", "Energy balance: everything else lands on the wall", "fraction", 1.0 - got, ab, 1e-9, "");
+    }
+
     let g = "Nodal aberration theory";
     {
         // stop 20 mm before an N-BK7 singlet (R 60 / −300, 5 mm), image plane at the paraxial focus;

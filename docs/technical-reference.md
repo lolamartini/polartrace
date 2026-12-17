@@ -878,6 +878,8 @@ At a surface with a `scatter` model, a fraction TIS of the specular power on the
 
 Here σ = sin(`sigma_deg`), s < 0 is the Harvey slope and l the roll-off (default 0.01). Scattered light keeps the specular Jones matrix. The `depolarization` value D is carried along each path (two events combine as 1 − (1 − D₁)(1 − D₂)). It does not change powers; in the split analysis the output Stokes vector keeps S₀ and scales S₁, S₂, S₃ by 1 − D, so a fraction D of the light arrives unpolarized.
 
+- **The housing as a stray-light surface.** `nsc_trace` can trace the barrel, spacers and retainers that the CAD export builds: each is a closed polygon in (r, z) turned about the lens axis into a 64-sided triangle mesh. Each part becomes a non-sequential absorbing surface. A fraction `reflectance` (default 0.05, typical of black paint) is scattered back in a Lambertian lobe and the rest is absorbed. Light that grazes the bore, reflects off a spacer edge or bounces between retainers then reaches the detector as scatter, and the power each part absorbs is reported. With a black tube (R = L) and a point source at its mouth, the power reaching the far end matches 1 − L/√(L² + R²) (HSG-1).
+
 ### 11.4 Photometry and colour
 
 - **Luminous quantities:** luminous flux is 683 lm/W × ȳ(λ) (CIE 1931 2°), which gives illuminance in lux on detectors and candela in the far field.

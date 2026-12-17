@@ -692,6 +692,17 @@ fn revolve(profile: &[(f64, f64)], o: V3, rot: &M3, na: usize) -> Vec<[V3; 3]> {
     tris
 }
 
+/// Triangles (global, outward normals) of a revolved body {profile [[r, z]…], origin,
+/// axis_z, axis_x}: the `bodies` extras of `cad_export` and the `housing` of `nsc_trace`.
+pub(crate) fn body_triangles(bv: &Value, k: usize, na: usize) -> Result<Vec<[V3; 3]>, String> {
+    let prof: Vec<(f64, f64)> = bv["profile"].as_array().map(|a| a.iter().filter_map(|q| Some((q[0].as_f64()?, q[1].as_f64()?))).collect()).unwrap_or_default();
+    if prof.len() < 3 {
+        return Err(format!("body {}: 'profile' needs at least three [r, z] points", k + 1));
+    }
+    let (o, rot) = frame_of(vec3(&bv["origin"]), vec3(&bv["axis_z"]), vec3(&bv["axis_x"]))?;
+    Ok(revolve(&prof, o, &rot, na))
+}
+
 /// A box |x| ≤ hx, |y| ≤ hy, z0 ≤ z ≤ z1 in the frame (origin, rot).
 fn cuboid(hx: f64, hy: f64, z0: f64, z1: f64, o: V3, rot: &M3) -> Vec<[V3; 3]> {
     let c = |i: usize| o + rot * V3::new(if i & 1 == 1 { hx } else { -hx }, if i & 2 == 2 { hy } else { -hy }, if i & 4 == 4 { z1 } else { z0 });
@@ -2181,13 +2192,10 @@ pub fn run_cad(req: &Value) -> Result<Value, String> {
         }
         if let Some(list) = req["bodies"].as_array() {
             for (k, bv) in list.iter().enumerate() {
-                let prof: Vec<(f64, f64)> = bv["profile"].as_array().map(|a| a.iter().filter_map(|q| Some((q[0].as_f64()?, q[1].as_f64()?))).collect()).unwrap_or_default();
-                if prof.len() < 3 {
-                    return Err(format!("body {}: 'profile' needs at least three [r, z] points", k + 1));
-                }
+                let tris = body_triangles(bv, k, na)?;
                 let (o, rot) = frame_of(vec3(&bv["origin"]), vec3(&bv["axis_z"]), vec3(&bv["axis_x"]))?;
                 let nm = bv["name"].as_str().map(|s| s.to_string()).unwrap_or_else(|| format!("Body {}", k + 1));
-                bodies.push(Body { name: nm, kind: "part", tris: revolve(&prof, o, &rot, na), origin: o, rot });
+                bodies.push(Body { name: nm, kind: "part", tris, origin: o, rot });
             }
         }
         if let Some(list) = req["rays"].as_array() {

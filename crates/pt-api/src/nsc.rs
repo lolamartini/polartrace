@@ -252,8 +252,39 @@ struct Det {
     xyz: [f64; 3],
 }
 
+/// The prescription with the `housing` bodies appended as non-sequential absorbing meshes
+/// (revolved profiles, 64 segments), and the number of rows it had before.
+/// Each body's finish: `reflectance` (default 0.05) scattered back as a Lambertian lobe,
+/// the rest absorbed; or a full `scatter` model; `reflectance: 0` is a perfect absorber.
+pub(crate) fn with_housing(req: &Value) -> Result<(Value, usize), String> {
+    let mut pv = req["prescription"].clone();
+    let n_rows = pv["rows"].as_array().map(|a| a.len()).unwrap_or(0);
+    if let Some(list) = req["housing"].as_array() {
+        for (k, bv) in list.iter().enumerate() {
+            let tris = crate::cad::body_triangles(bv, k, 64)?;
+            let mesh: Vec<Value> = tris.iter().map(|t| json!([t[0].x, t[0].y, t[0].z, t[1].x, t[1].y, t[1].z, t[2].x, t[2].y, t[2].z])).collect();
+            let nm = bv["name"].as_str().map(|s| s.to_string()).unwrap_or_else(|| format!("Body {}", k + 1));
+            let refl = bv["reflectance"].as_f64().unwrap_or(0.05);
+            if !(0.0..=1.0).contains(&refl) {
+                return Err(format!("housing body {}: reflectance must be within 0–1", k + 1));
+            }
+            let sc = match &bv["scatter"] {
+                Value::Object(_) => bv["scatter"].clone(),
+                _ if refl > 0.0 => json!({"model": "lambertian", "tis": refl}),
+                _ => Value::Null,
+            };
+            let rows = pv["rows"].as_array_mut().ok_or("bad request: missing prescription rows")?;
+            rows.push(json!({"name": format!("Housing: {nm}"), "kind": "mesh", "mesh": mesh, "radius": null, "conic": 0.0, "asphere": [], "thickness": 0.0,
+                "material": {"Constant": {"n": 1.0, "k": 0.0}}, "semi_diameter": null, "mirror": false, "global": {"origin": [0.0, 0.0, 0.0]},
+                "nonsequential": true, "surface_mode": "absorb", "scatter": sc}));
+        }
+    }
+    Ok((pv, n_rows))
+}
+
 pub(crate) fn run(req: &Value) -> Result<Value, String> {
-    let p: Prescription = serde_json::from_value(req["prescription"].clone()).map_err(|e| format!("bad request: {e}"))?;
+    let (pv, n_rows) = with_housing(req)?;
+    let p: Prescription = serde_json::from_value(pv).map_err(|e| format!("bad request: {e}"))?;
     let wl0 = req["wl"].as_f64().unwrap_or(0.55);
     let srcs = sources(req, wl0)?;
     let total_rays: usize = srcs.iter().map(|s| s.rays).sum();
@@ -265,7 +296,7 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
     let opt = Options { threshold: g("threshold", 1e-3).max(1e-12), max_hits: g("max_hits", 60.0) as usize, state: None, max_nodes: 0, max_scatter: g("max_scatter", 2.0) as usize };
     // detectors: scene surfaces of the given rows
     let surf_of = |row: usize| scene.surfaces.iter().position(|q| q.rows.contains(&row));
-    let last_row = p.rows.len().saturating_sub(1);
+    let last_row = n_rows.saturating_sub(1);
     let dlist = req["detectors"].as_array().cloned().filter(|a| !a.is_empty()).unwrap_or_else(|| vec![json!({"row": last_row})]);
     let mut dets: Vec<Det> = vec![];
     for d in &dlist {

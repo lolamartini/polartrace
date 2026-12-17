@@ -1253,6 +1253,7 @@
       h('div', { class: 'form' }, field('Rays', n.rays, (v) => { n.rays = clamp(Math.round(v || 1000), 100, 500000); rerun(); }, { id: 'nsc-rays' }), field('Seed', n.seed, (v) => { n.seed = Math.max(0, Math.round(v || 0)); rerun(); }, { id: 'nsc-seed' }),
         field('Paths drawn', n.paths, (v) => { n.paths = clamp(Math.round(v || 0), 0, 2000); rerun(); }, { id: 'nsc-paths' }), field('Most scatter events per ray', n.maxScatter, (v) => { n.maxScatter = clamp(Math.round(v || 0), 0, 10); rerun(); }, { id: 'nsc-ms' }),
         select('Map', n.show, [['total', 'All light'], ['stray', 'Stray light only (ghosts + scatter)'], ['lux', 'Illuminance (lux, per W launched)']], (v) => { n.show = v; save(); drawNscMap(); }, 'nsc-show'),
+        select('Housing walls', n.housing || 'off', [['off', 'Not traced'], ['0.05', 'Traced: black paint (5 % diffuse)'], ['0.02', 'Traced: black anodised (2 %)'], ['0.1', 'Traced: bare metal, matte (10 %)'], ['0', 'Traced: perfect absorber']], (v) => { n.housing = v; rerun(); }, 'nsc-hs'),
         select('Map scale', n.log ? 'log' : 'lin', [['lin', 'Linear'], ['log', 'Logarithmic (5 decades)']], (v) => { n.log = v === 'log'; save(); drawNscMap(); }, 'nsc-log'),
         select('Far field (escaping light)', n.far === 'angular' ? 'angular' : n.far ? 'map' : 'off', [['off', 'Off'], ['map', 'Direction-cosine map'], ['angular', 'Candela table (for an IES file)']], (v) => { n.far = v === 'off' ? false : v === 'map' ? true : 'angular'; rerun(); }, 'nsc-far'),
         r && r.far_field && r.far_field.ies ? h('label', { class: 'f' }, 'Peak ' + num(Math.max(...r.far_field.candela.flat()), 4) + ' cd per W', h('button', { class: 'btn sm', type: 'button', id: 'nsc-ies', onclick: () => download(fileStem() + '_farfield.ies', 'text/plain', r.far_field.ies) }, 'Download .ies')) : null),
@@ -1261,7 +1262,7 @@
       const L = r.launched || 1, pc = (x) => num(100 * x / L, 4) + ' %';
       out.push(h('div', { class: 'rtable' }, h('table', null, h('thead', null, h('tr', null, ['Detector', 'Power', 'Direct', 'Ghost', 'Scattered', 'Peak (/mm²)', 'RMS radius'].map((x) => h('th', null, x)))),
         h('tbody', null, r.detectors.map((d) => h('tr', null, h('td', { style: 'text-align:left' }, (d.row + 1) + ' ' + d.name), h('td', null, pc(d.power)), h('td', null, pc(d.direct)), h('td', null, pc(d.ghost)), h('td', null, pc(d.scattered)), h('td', null, num(d.peak, 4)), h('td', null, num(d.rms_radius, 4) + ' mm')))))),
-        r.absorbed_by.length ? h('p', { class: 'hint', style: 'margin-top:6px' }, 'Absorbed: ' + r.absorbed_by.map((a) => (a.rows[0] + 1) + ' ' + a.name + ' ' + pc(a.power)).join(', ') + '.') : null);
+        r.absorbed_by.length ? h('p', { class: 'hint', style: 'margin-top:6px' }, 'Absorbed: ' + r.absorbed_by.map((a) => (/^Housing: /.test(a.name) ? '' : (a.rows[0] + 1) + ' ') + a.name + ' ' + pc(a.power)).join(', ') + '.') : null);
     } else if (lens.nscErr) out.push(h('p', { class: 'no' }, lens.nscErr));
     body.replaceChildren(...out.filter(Boolean));
     drawNscMap();
@@ -1542,7 +1543,13 @@
   }
   function nscReq() {
     const n = nscState(), last = state.rows.length - 1, tot = n.sources.length, per = Math.max(1, Math.round(n.rays / Math.max(tot, 1)));
-    return { cmd: 'nsc_trace', prescription: prescription(), wl: state.wl / 1000, seed: n.seed, paths: n.paths, max_hits: n.maxHits, max_scatter: n.maxScatter,
+    let hsBodies;
+    if (n.housing && n.housing !== 'off') {
+      const HS = housing();
+      if (HS.err) throw new Error('Housing: ' + HS.err + ' (Elements tab → Housing)');
+      hsBodies = HS.parts.map((p) => ({ name: p.name, profile: p.pts.map((q) => [q[0], q[1]]), origin: HS.frame.O, axis_z: HS.frame.Z, axis_x: HS.frame.X, reflectance: +n.housing }));
+    }
+    return { cmd: 'nsc_trace', prescription: prescription(), wl: state.wl / 1000, seed: n.seed, paths: n.paths, max_hits: n.maxHits, max_scatter: n.maxScatter, housing: hsBodies,
       sources: n.sources.map((sr) => {
         const o = { kind: sr.kind, position: sr.pos, direction: sr.dir, power: sr.power || 1, rays: per, wavelengths: state.wls.map((w) => [w / 1000, 1]) };
         if (sr.kind === 'luminaire') o.luminaire = sr.lum || { v_deg: [0, 90, 180], h_deg: [0, 360], candela: [[1, 0, 0], [1, 0, 0]] };
@@ -1560,7 +1567,9 @@
   function runNsc() {
     const n = nscState(), t0 = performance.now(), my = ++lens.nscJob;
     $('#lensStatus').textContent = 'Monte Carlo: ' + n.rays + ' rays…';
-    callAsync(nscReq()).then((r) => {
+    let req;
+    try { req = nscReq(); } catch (e) { lens.nscRes = null; lens.nscErr = e.message; $('#lensStatus').textContent = e.message; return; }
+    callAsync(req).then((r) => {
       if (my !== lens.nscJob) return;
       if (r.error) { lens.nscRes = null; lens.nscErr = r.error; $('#lensStatus').textContent = r.error; }
       else {
