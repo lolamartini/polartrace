@@ -35,7 +35,7 @@ Optional:
 - `decenter` [x,y], `tilt` [x,y,z] deg, `follow` "None"(default, only this surface)|"Tilt"(coordinate break)|"Fold"(fold mirror: tilt applied twice; next thickness negative); `global` {origin:[x,y,z], tilt:[3]}
 - `kind` "standard"|"biconic"(`radius_x`,`conic_x`)|"polynomial"(`poly` [[i,j,a]] Σ a xⁱyʲ)|"zernike"(`zernike` [mm], `zernike_set` "standard"|Fringe default, `norm_radius`)|"qcon"(`qcon`,`norm_radius`)|"mesh"(`mesh` [[9 vertex coords]] triangles)
 - `deformation` {zernike:[mm], norm_radius, set} added to any surface
-- `grating` {period_um, order, model:"rcwa"(default)|"ideal", depth_um, fill(0.5), angle_deg, ridge:M, groove:M, harmonics(10), profile:"lamellar"|"polarization", t_pass,t_block(ideal)} — period_um>0
+- `grating` {period_um, order, model:"rcwa"(default)|"ideal", depth_um, fill(0.5), angle_deg, ridge:M, groove:M, harmonics(10), profile:"lamellar"|"blazed"|"sinusoidal"|"slanted"|"polarization", slices(16; staircase of blazed/sinusoidal/slanted), slant_deg(slanted), t_pass,t_block(ideal)} — period_um>0
 - `crystal` {kind:"uniaxial"([no,ne])|"biaxial"([nx,ny,nz]), indices:[M], axis:[3], euler:[3], mode:"o"|"e"|"slow"|"fast", frame:"local"|"global", rotation_deg_per_mm} — bulk after this surface
 - `stress` {kind:"uniform"|"radial", nm_per_cm, angle_deg, radius, power}; `thermal_gradient` {delta_k, radius, youngs_gpa, stress_optic, cte}
 - `coating_taper` {power, a2, a4}: the coating's layers scale by |cos θ|^power·(1 + a2 sin²θ + a4 sin⁴θ), θ = angle between the local surface normal and the row's z axis (film thinning on steep surfaces)

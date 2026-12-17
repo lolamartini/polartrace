@@ -2529,6 +2529,7 @@
       W = I2; q = kq.concat(kq); V = vOf(qHomo(e), W, q);
     } else {
       const ce = lamellar(g.er, g.eg, g.fill, N), ci = lamellar(cinv(g.er), cinv(g.eg), g.fill, N);
+      if (g.shift) { shiftCoeffs(ce, g.shift, N); shiftCoeffs(ci, g.shift, N); }
       const E = RC(M, M), A = RC(M, M);
       for (let i = 0; i < M; i++) for (let j = 0; j < M; j++) { const c = ce[i - j + 2 * N], d = ci[i - j + 2 * N]; E.re[i * M + j] = c[0]; E.im[i * M + j] = c[1]; A.re[i * M + j] = d[0]; A.im[i * M + j] = d[1]; }
       const Zm = rcSolve(E, rcEye(M)), Exx = rcSolve(A, rcEye(M));
@@ -2564,6 +2565,121 @@
     for (let i = 0; i < M2; i++) for (let c = 0; c < inc.length; c++) { const u = cp.re[i * inc.length + c], v = cp.im[i * inc.length + c], x = X[i]; Xc.re[i * inc.length + c] = u * x[0] - v * x[1] + cm.re[i * inc.length + c]; Xc.im[i * inc.length + c] = u * x[1] + v * x[0] + cm.im[i * inc.length + c]; }
     const t = rcMul(W, Xc);
     const pick = (Mx, c) => { const out = []; for (let i = 0; i < M; i++) out.push([[Mx.re[i * inc.length + c], Mx.im[i * inc.length + c]], [Mx.re[(M + i) * inc.length + c], Mx.im[(M + i) * inc.length + c]]]); return out; };
+    return { N, kx, ky, k1, k2, refl: inc.map((_, c) => pick(r, c)), trans: inc.map((_, c) => pick(t, c)) };
+  }
+
+  // move a ridge from x = 0 to x = shift·Λ: c_m → c_m·e^{−2πi·m·shift} (mirrors rcwa.rs shift_coeffs)
+  function shiftCoeffs(c, shift, N) {
+    for (let idx = 0; idx < c.length; idx++) {
+      const m = idx - 2 * N;
+      if (m === 0) continue;
+      const a = -2 * Math.PI * m * shift, co = Math.cos(a), si = Math.sin(a), z = c[idx];
+      c[idx] = [z[0] * co - z[1] * si, z[0] * si + z[1] * co];
+    }
+  }
+  // slices of a grating profile from the incidence side: [fill, centre shift / Λ, thickness / depth] (mirrors profile_slices)
+  function profileSlices(g) {
+    const kind = g.profile || 'lamellar', ns = g.slices === undefined || g.slices === null ? 16 : g.slices;
+    if (!(Number.isInteger(ns) && ns >= 1 && ns <= 200)) throw new Error('grating slices must be between 1 and 200');
+    const u = (j) => (j + 0.5) / ns, fill = g.fill === undefined ? 0.5 : g.fill, out = [];
+    if (kind === 'lamellar' || kind === 'polarization') return [[fill, 0, 1]];
+    if (kind === 'blazed') { for (let j = 0; j < ns; j++) out.push([u(j), -0.5 + 0.5 * u(j), 1 / ns]); return out; }
+    if (kind === 'sinusoidal') { for (let j = 0; j < ns; j++) out.push([Math.acos(Math.min(Math.max(1 - 2 * u(j), -1), 1)) / Math.PI, 0, 1 / ns]); return out; }
+    if (kind === 'slanted') {
+      const t = Math.tan((g.slant_deg || 0) * Math.PI / 180) * (g.depth_um || 0) / g.period_um;
+      for (let j = 0; j < ns; j++) out.push([fill, (0.5 - u(j)) * t, 1 / ns]);
+      return out;
+    }
+    throw new Error("unknown grating profile '" + kind + "' (lamellar, blazed, sinusoidal, slanted or polarization)");
+  }
+  function rcwaProfile(gr, base, inc) {
+    const sl = profileSlices(gr);
+    if (sl.length === 1 && sl[0][1] === 0) return rcwaSolve(base, inc);
+    if (base.profile === 'polarization' || base.erT || base.egT) throw new Error('blazed, sinusoidal and slanted profiles need isotropic ridge and groove media');
+    return rcwaStack(sl.map(([fill, shift, frac]) => Object.assign({}, base, { fill, shift, d: base.d * frac })), inc);
+  }
+  // stack of isotropic lamellar layers, enhanced transmittance-matrix recursion (mirrors rcwa.rs rcwa_stack)
+  function rcwaStack(ls, inc) {
+    if (ls.length === 1) return rcwaSolve(ls[0], inc);
+    const g = ls[0], N = g.N, M = 2 * N + 1, M2 = 2 * M, ky = g.ky0, kx = [];
+    for (let m = -N; m <= N; m++) kx.push(g.kx0 + m * g.ratio);
+    const kzOf = (e) => kx.map((x) => kzBranch(e[0] - x * x - ky * ky, e[1]));
+    const qHomo = (e) => {
+      const Q = RC(M2, M2);
+      for (let i = 0; i < M; i++) {
+        Q.re[i * M2 + i] = ky * kx[i];
+        Q.re[i * M2 + M + i] = e[0] - kx[i] * kx[i]; Q.im[i * M2 + M + i] = e[1];
+        Q.re[(M + i) * M2 + i] = ky * ky - e[0]; Q.im[(M + i) * M2 + i] = -e[1];
+        Q.re[(M + i) * M2 + M + i] = -ky * kx[i];
+      }
+      return Q;
+    };
+    const vOf = (Q, W, q) => {
+      const QW = rcMul(Q, W), V = RC(M2, M2);
+      for (let j = 0; j < M2; j++) {
+        const [ir, ii] = cinv(q[j]);
+        const fr = ii, fi = -ir;
+        for (let i = 0; i < M2; i++) { const a = QW.re[i * M2 + j], b = QW.im[i * M2 + j]; V.re[i * M2 + j] = a * fr - b * fi; V.im[i * M2 + j] = a * fi + b * fr; }
+      }
+      return V;
+    };
+    const k1 = kzOf(g.eps1), k2 = kzOf(g.eps2), q1 = k1.concat(k1), q2 = k2.concat(k2), I2 = rcEye(M2);
+    const V1 = vOf(qHomo(g.eps1), I2, q1), V2 = vOf(qHomo(g.eps2), I2, q2);
+    const modes = (l) => {
+      const same = l.er[0] === l.eg[0] && l.er[1] === l.eg[1];
+      if (!(l.fill > 0 && l.fill < 1) || same) {
+        const e = l.fill >= 1 || same ? l.er : l.eg, kq = kzOf(e), q = kq.concat(kq);
+        return { W: I2, V: vOf(qHomo(e), I2, q), q };
+      }
+      const ce = lamellar(l.er, l.eg, l.fill, N), ci = lamellar(cinv(l.er), cinv(l.eg), l.fill, N);
+      if (l.shift) { shiftCoeffs(ce, l.shift, N); shiftCoeffs(ci, l.shift, N); }
+      const E = RC(M, M), A = RC(M, M);
+      for (let i = 0; i < M; i++) for (let j = 0; j < M; j++) { const c = ce[i - j + 2 * N], d = ci[i - j + 2 * N]; E.re[i * M + j] = c[0]; E.im[i * M + j] = c[1]; A.re[i * M + j] = d[0]; A.im[i * M + j] = d[1]; }
+      const Zm = rcSolve(E, rcEye(M)), Exx = rcSolve(A, rcEye(M));
+      const P = RC(M2, M2), Q = RC(M2, M2);
+      for (let i = 0; i < M; i++) for (let j = 0; j < M; j++) {
+        const zr = Zm.re[i * M + j], zi = Zm.im[i * M + j], d = i === j ? 1 : 0;
+        P.re[i * M2 + j] = ky * kx[i] * zr; P.im[i * M2 + j] = ky * kx[i] * zi;
+        P.re[i * M2 + M + j] = d - kx[i] * zr * kx[j]; P.im[i * M2 + M + j] = -kx[i] * zi * kx[j];
+        P.re[(M + i) * M2 + j] = ky * ky * zr - d; P.im[(M + i) * M2 + j] = ky * ky * zi;
+        P.re[(M + i) * M2 + M + j] = -ky * zr * kx[j]; P.im[(M + i) * M2 + M + j] = -ky * zi * kx[j];
+        Q.re[i * M2 + j] = d * ky * kx[i];
+        Q.re[i * M2 + M + j] = E.re[i * M + j] - d * kx[i] * kx[i]; Q.im[i * M2 + M + j] = E.im[i * M + j];
+        Q.re[(M + i) * M2 + j] = d * ky * ky - Exx.re[i * M + j]; Q.im[(M + i) * M2 + j] = -Exx.im[i * M + j];
+        Q.re[(M + i) * M2 + M + j] = -d * ky * kx[i];
+      }
+      const eg = rcEig(rcMul(P, Q)), q = [];
+      for (let j = 0; j < M2; j++) q.push(kzBranch(-eg.val.re[j], -eg.val.im[j]));
+      return { W: eg.vec, V: vOf(Q, eg.vec, q), q };
+    };
+    let Y = V2;
+    const st = [];
+    for (let li = ls.length - 1; li >= 0; li--) {
+      const l = ls[li], { W, V, q } = modes(l);
+      const X = q.map((z) => { const a = Math.exp(-z[1] * l.d); return [a * Math.cos(z[0] * l.d), a * Math.sin(z[0] * l.d)]; });
+      const YW = rcMul(Y, W), Rl = rcAdd(V, YW, 1), Rr = rcAdd(V, YW, -1);
+      for (let i = 0; i < M2; i++) for (let j = 0; j < M2; j++) { const a = Rr.re[i * M2 + j], b = Rr.im[i * M2 + j], x = X[j]; Rr.re[i * M2 + j] = a * x[0] - b * x[1]; Rr.im[i * M2 + j] = a * x[1] + b * x[0]; }
+      const R = rcSolve(Rl, Rr), XR = RC(M2, M2);
+      for (let i = 0; i < M2; i++) for (let j = 0; j < M2; j++) { const a = R.re[i * M2 + j], b = R.im[i * M2 + j], x = X[i]; XR.re[i * M2 + j] = a * x[0] - b * x[1]; XR.im[i * M2 + j] = a * x[1] + b * x[0]; }
+      const F = rcMul(W, rcAdd(I2, XR, 1)), G = rcMul(V, rcAdd(I2, XR, -1));
+      Y = rcMul(G, rcSolve(F, I2));
+      st.push({ W, X, R, F, G });
+    }
+    st.reverse();
+    const S = rcAdd(st[0].G, rcMul(V1, st[0].F), 1), ni = inc.length;
+    const a = RC(M2, ni);
+    inc.forEach((e, c) => { a.re[N * ni + c] = e[0][0]; a.im[N * ni + c] = e[0][1]; a.re[(M + N) * ni + c] = e[1][0]; a.im[(M + N) * ni + c] = e[1][1]; });
+    const rhs = rcMul(V1, a);
+    for (let i = 0; i < rhs.re.length; i++) { rhs.re[i] *= 2; rhs.im[i] *= 2; }
+    let cp = rcSolve(S, rhs), t = null;
+    const r = rcAdd(rcMul(st[0].F, cp), a, -1);
+    st.forEach((L, li) => {
+      const cm = rcMul(L.R, cp), Xc = RC(M2, ni);
+      for (let i = 0; i < M2; i++) for (let c = 0; c < ni; c++) { const u = cp.re[i * ni + c], v = cp.im[i * ni + c], x = L.X[i]; Xc.re[i * ni + c] = u * x[0] - v * x[1] + cm.re[i * ni + c]; Xc.im[i * ni + c] = u * x[1] + v * x[0] + cm.im[i * ni + c]; }
+      const eb = rcMul(L.W, Xc);
+      if (li + 1 < st.length) cp = rcSolve(st[li + 1].F, eb); else t = eb;
+    });
+    const pick = (Mx, c) => { const out = []; for (let i = 0; i < M; i++) out.push([[Mx.re[i * ni + c], Mx.im[i * ni + c]], [Mx.re[(M + i) * ni + c], Mx.im[(M + i) * ni + c]]]); return out; };
     return { N, kx, ky, k1, k2, refl: inc.map((_, c) => pick(r, c)), trans: inc.map((_, c) => pick(t, c)) };
   }
 
@@ -2646,7 +2762,7 @@
       let sol = prep.gcache.get(key);
       if (!sol) {
         const tg = (e) => [[dot(e, gx), 0], [dot(e, gy), 0]], e1 = cmulz(nIn, nIn);
-        sol = rcwaSolve({ N, kx0, ky0, ratio, d: 2 * Math.PI * (g.depth_um || 0) / wl, fill: g.fill === undefined ? 0.5 : g.fill, er: rg.er, eg: rg.eg || cmulz(groove || nIn, groove || nIn), erT: rg.erT, egT: rg.egT, profile: rg.profile, eps1: e1, eps2: cmulz(nOut, nOut) }, [tg(bi.s), tg(bi.p)]);
+        sol = rcwaProfile(g, { N, kx0, ky0, ratio, d: 2 * Math.PI * (g.depth_um || 0) / wl, fill: g.fill === undefined ? 0.5 : g.fill, er: rg.er, eg: rg.eg || cmulz(groove || nIn, groove || nIn), erT: rg.erT, egT: rg.egT, profile: rg.profile, eps1: e1, eps2: cmulz(nOut, nOut) }, [tg(bi.s), tg(bi.p)]);
         prep.gcache.set(key, sol);
       }
       const idx = m + N, side = refl ? sol.refl : sol.trans, kzz = refl ? sol.k1[idx] : sol.k2[idx];
@@ -2665,7 +2781,7 @@
     const th = (req.theta_deg || 0) * Math.PI / 180, ph = (req.phi_deg || 0) * Math.PI / 180, N = Math.max(0, Math.min(40, Math.trunc(g.harmonics === undefined ? 10 : g.harmonics)));
     const k = [Math.sin(th) * Math.cos(ph), Math.sin(th) * Math.sin(ph), Math.cos(th)], sx = cross(k, [0, 0, 1]), sTE = norm(sx) < 1e-12 ? [0, 1, 0] : unit(sx), pTM = cross(k, sTE);
     const e1 = cmulz(n1, n1), ratio = wl / g.period_um, kx0 = n1[0] * k[0], ky0 = n1[0] * k[1], kz0 = n1[0] * k[2];
-    const sol = rcwaSolve({ N, kx0, ky0, ratio, d: 2 * Math.PI * (g.depth_um || 0) / wl, fill: g.fill === undefined ? 0.5 : g.fill, er: rg.er, eg: rg.eg || e1, erT: rg.erT, egT: rg.egT, profile: rg.profile, eps1: e1, eps2: cmulz(n2, n2) },
+    const sol = rcwaProfile(g, { N, kx0, ky0, ratio, d: 2 * Math.PI * (g.depth_um || 0) / wl, fill: g.fill === undefined ? 0.5 : g.fill, er: rg.er, eg: rg.eg || e1, erT: rg.erT, egT: rg.egT, profile: rg.profile, eps1: e1, eps2: cmulz(n2, n2) },
       [[[sTE[0], 0], [sTE[1], 0]], [[pTM[0], 0], [pTM[1], 0]]]);
     const orders = [], sum = { r_te: 0, r_tm: 0, t_te: 0, t_tm: 0 };
     for (let m = -N; m <= N; m++) {

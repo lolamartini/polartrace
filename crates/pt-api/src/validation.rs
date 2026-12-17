@@ -1887,6 +1887,43 @@ pub fn extend(rep: &mut Report) {
             dev = dev.max((tot - 1.0).abs());
             rep.add("GRT-10", g, "Ghost/split tracing through a lossless lamellar grating in air (Λ = 1.6 µm, n = 1.5 ridges, 0.5 µm deep), normal incidence, TE: power of every reflected and transmitted order branch", "Equal to the RCWA efficiency of that order; the branches' powers sum to 1", "max |Δη|", 0.0, dev, 1e-12, &format!("{nb} branches, sum of powers {tot:.15}."));
         }
+        // sliced profiles: blazed, slanted
+        {
+            let cs = |n: f64| json!({"Constant": {"n": n, "k": 0.0}});
+            let ge = |gr: Value, wl: f64, th: f64, inc: f64, sub: f64| run_cmd(&json!({"cmd": "grating_efficiency", "wl": wl, "grating": gr, "incident": cs(inc), "substrate": cs(sub), "theta_deg": th}));
+            let base = json!({"period_um": 1.0, "depth_um": 0.3, "fill": 0.4, "ridge": cs(1.5), "harmonics": 12});
+            let mut sl = base.clone();
+            sl["profile"] = json!("slanted");
+            sl["slices"] = json!(16);
+            sl["slant_deg"] = json!(0.0);
+            let (a, b) = (ge(base, 0.6328, 10.0, 1.0, 1.5), ge(sl, 0.6328, 10.0, 1.0, 1.5));
+            let mut worst = 0.0f64;
+            for (x, y) in a["orders"].as_array().unwrap().iter().zip(b["orders"].as_array().unwrap()) {
+                for k in ["r_te", "r_tm", "t_te", "t_tm"] {
+                    if let (Some(u), Some(v)) = (x[k].as_f64(), y[k].as_f64()) {
+                        worst = worst.max((u - v).abs());
+                    }
+                }
+            }
+            rep.add("GRT-11", g, "Lamellar grating (Λ = 1 µm, 0.3 µm deep, fill 0.4, n = 1.5 on 1.5) cut into 16 equal slices (slanted profile at 0°), 10° incidence, 632.8 nm", "The multilayer recursion reproduces the single-layer solution", "max |Δη|", 0.0, worst, 1e-12, "");
+            let sinc2 = |x: f64| if x == 0.0 { 1.0 } else { ((std::f64::consts::PI * x).sin() / (std::f64::consts::PI * x)).powi(2) };
+            let mut dev = 0.0f64;
+            let mut cons = 0.0f64;
+            let mut note = String::new();
+            for wl in [0.5, 0.6] {
+                let r = ge(json!({"period_um": 20.0, "depth_um": 1.0, "ridge": cs(1.5), "harmonics": 40, "profile": "blazed", "slices": 64}), wl, 0.0, 1.0, 1.5);
+                let os = r["orders"].as_array().unwrap();
+                let t: f64 = os.iter().filter_map(|o| o["t_te"].as_f64()).sum();
+                let rr: f64 = os.iter().filter_map(|o| o["r_te"].as_f64()).sum();
+                cons = cons.max((t + rr - 1.0).abs());
+                let t1 = os.iter().find(|o| o["m"] == -1).and_then(|o| o["t_te"].as_f64()).unwrap() / t;
+                let want = sinc2(1.0 - 0.5 / wl);
+                dev = dev.max((t1 - want).abs());
+                note += &format!("{:.0} nm: {:.4} (scalar {:.4}); ", wl * 1000.0, t1, want);
+            }
+            rep.add("GRT-12", g, "Sawtooth (blazed) grating, Λ = 20 µm, 1 µm deep, n = 1.5, 64 slices, TE at normal incidence from air, 500 and 600 nm: share of the transmitted power in the blazed order", "Scalar theory (Swanson 1989): η = sinc²(1 − (n − 1)h/λ); valid to O(λ/Λ) = 3 %", "max |Δη|", 0.0, dev, 0.03, &note);
+            rep.add("GRT-13", g, "The same blazed grating: power conservation (lossless media)", "R + T = 1", "|R + T − 1|", 0.0, cons, 1e-10, "");
+        }
     }
 
     let g = "Optimisation (damped least squares)";

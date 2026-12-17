@@ -178,8 +178,8 @@ pub fn grating_order_m(wl: f64, cache: &GCache, key_i: usize, rg: &crate::rcwa::
             None => {
                 let tg = |e: &V3| [(e.dot(&gx), 0.0), (e.dot(&gy), 0.0)];
                 let e1 = cmul((n_in.re, n_in.im), (n_in.re, n_in.im));
-                let layer = crate::rcwa::Layer { n: nh, kx0, ky0, ratio, d: 2.0 * std::f64::consts::PI * g.depth_um / wl, fill: g.fill, er: rg.er, eg: rg.eg.unwrap_or(cmul((groove.re, groove.im), (groove.re, groove.im))), eps1: e1, eps2: cmul((n_out.re, n_out.im), (n_out.re, n_out.im)), er_t: rg.er_t, eg_t: rg.eg_t, pg: rg.pg };
-                let s = std::sync::Arc::new(crate::rcwa::rcwa(&layer, &[tg(&bi.s), tg(&bi.p)])?);
+                let layer = crate::rcwa::Layer { n: nh, kx0, ky0, ratio, d: 2.0 * std::f64::consts::PI * g.depth_um / wl, fill: g.fill, shift: 0.0, er: rg.er, eg: rg.eg.unwrap_or(cmul((groove.re, groove.im), (groove.re, groove.im))), eps1: e1, eps2: cmul((n_out.re, n_out.im), (n_out.re, n_out.im)), er_t: rg.er_t, eg_t: rg.eg_t, pg: rg.pg };
+                let s = std::sync::Arc::new(crate::rcwa::rcwa_profile(g, &layer, &[tg(&bi.s), tg(&bi.p)])?);
                 cache.lock().unwrap().insert(key, s.clone());
                 s
             }

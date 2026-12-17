@@ -74,8 +74,19 @@ pub struct Grating {
     pub groove_medium: Option<crate::thinfilm::coating::Medium>,
     /// `lamellar` (default) or `polarization`: a liquid-crystal polarization grating, the ridge
     /// medium filling the layer with its tensor turned about z by π·x/Λ (one half turn per period).
+    /// Groove shape, cut into `slices` lamellar slices for the rigorous solver:
+    /// `lamellar` (default), `blazed` (sawtooth, vertical wall at x = −Λ/2),
+    /// `sinusoidal`, `slanted` (lamellar ridges leaning by `slant_deg`), or
+    /// `polarization`: a liquid-crystal polarization grating, the ridge
+    /// medium filling the layer with its tensor turned about z by π·x/Λ (one half turn per period).
     #[serde(default)]
     pub profile: Option<String>,
+    /// Slices of a `blazed`, `sinusoidal` or `slanted` profile (default 16, at most 200).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slices: Option<usize>,
+    /// Lean of a `slanted` grating's ridges from the surface normal (degrees, towards +x).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slant_deg: Option<f64>,
     /// Diffractive phase surface (DOE, kinoform or metasurface): the grating
     /// period and direction become local, from the gradient of this phase.
     #[serde(default)]
@@ -635,6 +646,249 @@ fn lamellar(vr: Z, vg: Z, fill: f64, n: usize) -> Vec<Z> {
         .collect()
 }
 
+/// Move a ridge from x = 0 to x = shift·Λ: c_m → c_m·e^{−2πi·m·shift}.
+fn shift_coeffs(c: &mut [Z], shift: f64, n: usize) {
+    let ni = n as i64;
+    for (idx, z) in c.iter_mut().enumerate() {
+        let m = idx as i64 - 2 * ni;
+        if m == 0 {
+            continue;
+        }
+        let a = -2.0 * std::f64::consts::PI * m as f64 * shift;
+        let (co, si) = (a.cos(), a.sin());
+        *z = (z.0 * co - z.1 * si, z.0 * si + z.1 * co);
+    }
+}
+
+/// The slices of a grating's profile, from the incidence side: (fill, centre shift as a
+/// fraction of Λ, thickness as a fraction of the depth). One slice for a lamellar grating.
+pub fn profile_slices(g: &Grating) -> Result<Vec<(f64, f64, f64)>, String> {
+    let kind = g.profile.as_deref().unwrap_or("lamellar");
+    let ns = g.slices.unwrap_or(16);
+    if !(1..=200).contains(&ns) {
+        return Err("grating slices must be between 1 and 200".into());
+    }
+    let nf = ns as f64;
+    let u = |j: usize| (j as f64 + 0.5) / nf;
+    Ok(match kind {
+        "lamellar" | "polarization" => vec![(g.fill, 0.0, 1.0)],
+        // sawtooth: the ridge grows from nothing at the tip to the full period at the base, against the wall at x = −Λ/2
+        "blazed" => (0..ns).map(|j| (u(j), -0.5 + 0.5 * u(j), 1.0 / nf)).collect(),
+        // surface h(x) = depth·(1 + cos Kx)/2: material where h > depth·(1 − u)
+        "sinusoidal" => (0..ns).map(|j| ((1.0 - 2.0 * u(j)).clamp(-1.0, 1.0).acos() / std::f64::consts::PI, 0.0, 1.0 / nf)).collect(),
+        "slanted" => {
+            let t = g.slant_deg.unwrap_or(0.0).to_radians().tan() * g.depth_um / g.period_um;
+            (0..ns).map(|j| (g.fill, (0.5 - u(j)) * t, 1.0 / nf)).collect()
+        }
+        other => return Err(format!("unknown grating profile '{other}' (lamellar, blazed, sinusoidal, slanted or polarization)")),
+    })
+}
+
+/// Solve a grating of any profile: one lamellar layer goes to [`rcwa`], a sliced profile to [`rcwa_stack`].
+pub fn rcwa_profile(g: &Grating, base: &Layer, inc: &[[Z; 2]]) -> Result<Solution, String> {
+    let sl = profile_slices(g)?;
+    if sl.len() == 1 && sl[0].1 == 0.0 {
+        return rcwa(base, inc);
+    }
+    if base.pg || base.er_t.is_some() || base.eg_t.is_some() {
+        return Err("blazed, sinusoidal and slanted profiles need isotropic ridge and groove media".into());
+    }
+    let ls: Vec<Layer> = sl.iter().map(|&(fill, shift, frac)| Layer { fill, shift, d: base.d * frac, ..*base }).collect();
+    rcwa_stack(&ls, inc)
+}
+
+/// A stack of isotropic lamellar layers sharing the period, harmonics, incidence and outer media
+/// (`ls[0]` faces region I). Enhanced transmittance-matrix recursion (Moharam et al., JOSA A 12,
+/// 1077, 1995): from the substrate up, each layer's modes and the admittance Y below it give the
+/// backward-mode ratio r = (V + YW)⁻¹(V − YW)X and the fields at its top F = W(I + Xr),
+/// G = V(I − Xr); then Y = GF⁻¹. The incident side is solved as for one layer and the forward
+/// amplitudes carried down: c_{l+1} = F_{l+1}⁻¹ W_l (X_l + r_l) c_l. One layer reduces to [`rcwa`].
+pub fn rcwa_stack(ls: &[Layer], inc: &[[Z; 2]]) -> Result<Solution, String> {
+    if ls.len() == 1 {
+        return rcwa(&ls[0], inc);
+    }
+    let g = &ls[0];
+    let nh = g.n;
+    let m = 2 * nh + 1;
+    let m2 = 2 * m;
+    let ky = g.ky0;
+    let kx: Vec<f64> = (-(nh as i64)..=nh as i64).map(|o| g.kx0 + o as f64 * g.ratio).collect();
+    let kz_of = |e: Z| -> Vec<Z> { kx.iter().map(|x| kz_branch(e.0 - x * x - ky * ky, e.1)).collect() };
+    let q_homo = |e: Z| -> Mat {
+        let mut q = Mat::zeros(m2, m2);
+        for i in 0..m {
+            q.re[i * m2 + i] = ky * kx[i];
+            q.re[i * m2 + m + i] = e.0 - kx[i] * kx[i];
+            q.im[i * m2 + m + i] = e.1;
+            q.re[(m + i) * m2 + i] = ky * ky - e.0;
+            q.im[(m + i) * m2 + i] = -e.1;
+            q.re[(m + i) * m2 + m + i] = -ky * kx[i];
+        }
+        q
+    };
+    let v_of = |q: &Mat, w: &Mat, qz: &[Z]| -> Mat {
+        let qw = q.mul(w);
+        let mut v = Mat::zeros(m2, m2);
+        for j in 0..m2 {
+            let (ir, ii) = cinv(qz[j]);
+            let (fr, fi) = (ii, -ir);
+            for i in 0..m2 {
+                let (a, b) = (qw.re[i * m2 + j], qw.im[i * m2 + j]);
+                v.re[i * m2 + j] = a * fr - b * fi;
+                v.im[i * m2 + j] = a * fi + b * fr;
+            }
+        }
+        v
+    };
+    let k1 = kz_of(g.eps1);
+    let k2 = kz_of(g.eps2);
+    let q1: Vec<Z> = k1.iter().chain(k1.iter()).copied().collect();
+    let q2: Vec<Z> = k2.iter().chain(k2.iter()).copied().collect();
+    let i2 = Mat::eye(m2);
+    let v1 = v_of(&q_homo(g.eps1), &i2, &q1);
+    let v2 = v_of(&q_homo(g.eps2), &i2, &q2);
+    // modes of one layer: W, V and q
+    let modes = |l: &Layer| -> Result<(Mat, Mat, Vec<Z>), String> {
+        let same = l.er.0 == l.eg.0 && l.er.1 == l.eg.1;
+        if !(l.fill > 0.0 && l.fill < 1.0) || same {
+            let e = if l.fill >= 1.0 || same { l.er } else { l.eg };
+            let kq = kz_of(e);
+            let qq: Vec<Z> = kq.iter().chain(kq.iter()).copied().collect();
+            return Ok((i2.clone(), v_of(&q_homo(e), &i2, &qq), qq));
+        }
+        let mut ce = lamellar(l.er, l.eg, l.fill, nh);
+        let mut ci = lamellar(cinv(l.er), cinv(l.eg), l.fill, nh);
+        if l.shift != 0.0 {
+            shift_coeffs(&mut ce, l.shift, nh);
+            shift_coeffs(&mut ci, l.shift, nh);
+        }
+        let mut em = Mat::zeros(m, m);
+        let mut am = Mat::zeros(m, m);
+        for i in 0..m {
+            for j in 0..m {
+                let idx = i + 2 * nh - j;
+                em.re[i * m + j] = ce[idx].0;
+                em.im[i * m + j] = ce[idx].1;
+                am.re[i * m + j] = ci[idx].0;
+                am.im[i * m + j] = ci[idx].1;
+            }
+        }
+        let zmat = solve(&em, &Mat::eye(m))?;
+        let exx = solve(&am, &Mat::eye(m))?;
+        let mut p = Mat::zeros(m2, m2);
+        let mut qm = Mat::zeros(m2, m2);
+        for i in 0..m {
+            for j in 0..m {
+                let (zr, zi) = (zmat.re[i * m + j], zmat.im[i * m + j]);
+                let d = if i == j { 1.0 } else { 0.0 };
+                p.re[i * m2 + j] = ky * kx[i] * zr;
+                p.im[i * m2 + j] = ky * kx[i] * zi;
+                p.re[i * m2 + m + j] = d - kx[i] * zr * kx[j];
+                p.im[i * m2 + m + j] = -kx[i] * zi * kx[j];
+                p.re[(m + i) * m2 + j] = ky * ky * zr - d;
+                p.im[(m + i) * m2 + j] = ky * ky * zi;
+                p.re[(m + i) * m2 + m + j] = -ky * zr * kx[j];
+                p.im[(m + i) * m2 + m + j] = -ky * zi * kx[j];
+                qm.re[i * m2 + j] = d * ky * kx[i];
+                qm.re[i * m2 + m + j] = em.re[i * m + j] - d * kx[i] * kx[i];
+                qm.im[i * m2 + m + j] = em.im[i * m + j];
+                qm.re[(m + i) * m2 + j] = d * ky * ky - exx.re[i * m + j];
+                qm.im[(m + i) * m2 + j] = -exx.im[i * m + j];
+                qm.re[(m + i) * m2 + m + j] = -d * ky * kx[i];
+            }
+        }
+        let (val, vec) = eig(&p.mul(&qm))?;
+        let qq: Vec<Z> = val.iter().map(|z| kz_branch(-z.0, -z.1)).collect();
+        let v = v_of(&qm, &vec, &qq);
+        Ok((vec, v, qq))
+    };
+    // from the substrate up
+    let mut y = v2.clone();
+    let mut st: Vec<(Mat, Vec<Z>, Mat, Mat, Mat)> = Vec::with_capacity(ls.len()); // W, X, r, F, G
+    for l in ls.iter().rev() {
+        let (w, v, q) = modes(l)?;
+        let x: Vec<Z> = q
+            .iter()
+            .map(|z| {
+                let a = (-z.1 * l.d).exp();
+                (a * (z.0 * l.d).cos(), a * (z.0 * l.d).sin())
+            })
+            .collect();
+        let yw = y.mul(&w);
+        let rl = v.add(&yw, 1.0);
+        let mut rr = v.add(&yw, -1.0);
+        for i in 0..m2 {
+            for j in 0..m2 {
+                let (a, b) = (rr.re[i * m2 + j], rr.im[i * m2 + j]);
+                let xx = x[j];
+                rr.re[i * m2 + j] = a * xx.0 - b * xx.1;
+                rr.im[i * m2 + j] = a * xx.1 + b * xx.0;
+            }
+        }
+        let r = solve(&rl, &rr)?;
+        let mut xr = Mat::zeros(m2, m2);
+        for i in 0..m2 {
+            for j in 0..m2 {
+                let (a, b) = (r.re[i * m2 + j], r.im[i * m2 + j]);
+                let xx = x[i];
+                xr.re[i * m2 + j] = a * xx.0 - b * xx.1;
+                xr.im[i * m2 + j] = a * xx.1 + b * xx.0;
+            }
+        }
+        let f = w.mul(&i2.add(&xr, 1.0));
+        let gm = v.mul(&i2.add(&xr, -1.0));
+        y = gm.mul(&solve(&f, &i2)?);
+        st.push((w, x, r, f, gm));
+    }
+    st.reverse();
+    let (_, _, _, f1, g1) = &st[0];
+    let s = g1.add(&v1.mul(f1), 1.0);
+    let ni = inc.len();
+    let mut a = Mat::zeros(m2, ni);
+    for (c, e) in inc.iter().enumerate() {
+        a.re[nh * ni + c] = e[0].0;
+        a.im[nh * ni + c] = e[0].1;
+        a.re[(m + nh) * ni + c] = e[1].0;
+        a.im[(m + nh) * ni + c] = e[1].1;
+    }
+    let mut rhs = v1.mul(&a);
+    for i in 0..rhs.re.len() {
+        rhs.re[i] *= 2.0;
+        rhs.im[i] *= 2.0;
+    }
+    let mut cp = solve(&s, &rhs)?;
+    let refl_m = f1.mul(&cp).add(&a, -1.0);
+    let mut t = Mat::zeros(m2, ni);
+    for (li, (w, x, r, _, _)) in st.iter().enumerate() {
+        let cm = r.mul(&cp);
+        let mut xc = Mat::zeros(m2, ni);
+        for i in 0..m2 {
+            for c in 0..ni {
+                let (u, vv) = (cp.re[i * ni + c], cp.im[i * ni + c]);
+                let xx = x[i];
+                xc.re[i * ni + c] = u * xx.0 - vv * xx.1 + cm.re[i * ni + c];
+                xc.im[i * ni + c] = u * xx.1 + vv * xx.0 + cm.im[i * ni + c];
+            }
+        }
+        let e_bottom = w.mul(&xc);
+        if li + 1 < st.len() {
+            cp = solve(&st[li + 1].3, &e_bottom)?;
+        } else {
+            t = e_bottom;
+        }
+    }
+    let pick = |mx: &Mat, c: usize| -> Vec<[Z; 2]> { (0..m).map(|i| [(mx.re[i * ni + c], mx.im[i * ni + c]), (mx.re[(m + i) * ni + c], mx.im[(m + i) * ni + c])]).collect() };
+    Ok(Solution {
+        n: nh,
+        kx: kx.clone(),
+        ky,
+        k1,
+        k2,
+        refl: (0..ni).map(|c| pick(&refl_m, c)).collect(),
+        trans: (0..ni).map(|c| pick(&t, c)).collect(),
+    })
+}
+
 /// One lamellar layer.
 #[derive(Clone, Copy, Debug)]
 pub struct Layer {
@@ -646,6 +900,8 @@ pub struct Layer {
     /// k₀·depth.
     pub d: f64,
     pub fill: f64,
+    /// Centre of the ridge as a fraction of the period (0: centred on x = 0).
+    pub shift: f64,
     pub er: Z,
     pub eg: Z,
     pub eps1: Z,
@@ -722,8 +978,12 @@ pub fn rcwa(g: &Layer, inc: &[[Z; 2]]) -> Result<Solution, String> {
         w = i2.clone();
         q = qq;
     } else {
-        let ce = lamellar(g.er, g.eg, g.fill, nh);
-        let ci = lamellar(cinv(g.er), cinv(g.eg), g.fill, nh);
+        let mut ce = lamellar(g.er, g.eg, g.fill, nh);
+        let mut ci = lamellar(cinv(g.er), cinv(g.eg), g.fill, nh);
+        if g.shift != 0.0 {
+            shift_coeffs(&mut ce, g.shift, nh);
+            shift_coeffs(&mut ci, g.shift, nh);
+        }
         let mut em = Mat::zeros(m, m);
         let mut am = Mat::zeros(m, m);
         for i in 0..m {

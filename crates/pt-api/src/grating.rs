@@ -36,8 +36,8 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
     let e1 = cmul((n1.re, n1.im), (n1.re, n1.im));
     let ratio = wl / g.period_um;
     let (kx0, ky0, kz0) = (n1.re * k.x, n1.re * k.y, n1.re * k.z);
-    let layer = rcwa::Layer { n: nh, kx0, ky0, ratio, d: 2.0 * std::f64::consts::PI * g.depth_um / wl, fill: g.fill, er: rg.er, eg: rg.eg.unwrap_or(e1), eps1: e1, eps2: cmul((n2.re, n2.im), (n2.re, n2.im)), er_t: rg.er_t, eg_t: rg.eg_t, pg: rg.pg };
-    let sol = rcwa::rcwa(&layer, &[[(s_te.x, 0.0), (s_te.y, 0.0)], [(p_tm.x, 0.0), (p_tm.y, 0.0)]])?;
+    let layer = rcwa::Layer { n: nh, kx0, ky0, ratio, d: 2.0 * std::f64::consts::PI * g.depth_um / wl, fill: g.fill, shift: 0.0, er: rg.er, eg: rg.eg.unwrap_or(e1), eps1: e1, eps2: cmul((n2.re, n2.im), (n2.re, n2.im)), er_t: rg.er_t, eg_t: rg.eg_t, pg: rg.pg };
+    let sol = rcwa::rcwa_profile(&g, &layer, &[[(s_te.x, 0.0), (s_te.y, 0.0)], [(p_tm.x, 0.0), (p_tm.y, 0.0)]])?;
     let mut sum = [0.0f64; 4]; // r_te, r_tm, t_te, t_tm
     let mut orders = vec![];
     for (idx, m) in (-(nh as i64)..=nh as i64).enumerate() {

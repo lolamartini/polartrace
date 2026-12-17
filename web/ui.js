@@ -513,7 +513,7 @@
       if (r.coating && (r.taper || r.taperA2)) o.coating_taper = { power: +r.taper || 0, a2: +r.taperA2 || 0 };
       if (r.gr) {
         o.grating = { model: r.gr, period_um: +r.grPeriod || 1, depth_um: +r.grDepth || 0, fill: +r.grFill, angle_deg: +r.grAngle || 0, order: Math.trunc(+r.grOrder || 0), ridge: matWire(r.grRidge), groove: r.grGroove ? matWire(r.grGroove) : null, harmonics: Math.trunc(+r.grN || 10), t_pass: +r.grTp, t_block: +r.grTb };
-        if (r.gr === 'rcwa') Object.assign(o.grating, gratingAniso(r.grProfile, r.grBire, r.grNo, r.grNe, r.grAxTh, r.grAxPh));
+        if (r.gr === 'rcwa') Object.assign(o.grating, gratingAniso(r.grProfile, r.grBire, r.grNo, r.grNe, r.grAxTh, r.grAxPh, r.grSlices, r.grSlant));
         if (r.grPh) {
           const ph = { kind: r.grPh, design_um: (+r.grPhW || 550) / 1000, efficiency: r.grPhEff || 'ideal' };
           if (r.grPh === 'radial') { ph.coeffs = String(r.grPhC || '').split(/[\s,;]+/).filter(Boolean).map(Number).filter(Number.isFinite); ph.norm_radius = +r.grPhR || 1; }
@@ -1080,15 +1080,23 @@
         h('button', { class: 'btn sm danger', type: 'button', onclick: () => { if (state.rows.length > 1) { state.rows.splice(i, 1); lens.open = -1; changed(true); } else toast('A system needs at least one surface'); } }, 'Delete')));
   }
   /** Birefringent ridge (uniaxial: optic axis tilted θ from the normal toward azimuth φ from the grating vector) and profile. */
-  function gratingAniso(profile, bire, no, ne, th, ph) {
+  const SLICED = ['blazed', 'sinusoidal', 'slanted'];
+  function gratingAniso(profile, bire, no, ne, th, ph, slices, slant) {
+    if (SLICED.includes(profile)) {
+      const out = { profile, slices: Math.max(1, Math.min(200, Math.round(+slices || 16))) };
+      if (profile === 'slanted') out.slant_deg = +slant || 0;
+      return out;
+    }
     const out = { profile: profile === 'pg' ? 'polarization' : 'lamellar' };
     if (bire || profile === 'pg') out.ridge_medium = { Biaxial: { n: [matWire(no), matWire(no), matWire(ne)], phi_deg: +ph || 0, theta_deg: +th || 0, psi_deg: 0 } };
     return out;
   }
   function anisoFields(o, mats, prefix, onSet) {
-    const pg = o.grProfile === 'pg';
-    return [select('Profile', o.grProfile || 'lamellar', [['lamellar', 'Binary ridges (lamellar)'], ['pg', 'Liquid-crystal polarization grating']], (v) => { o.grProfile = v; onSet(); }, prefix + 'prof'),
-      pg ? null : select('Ridge medium', o.grBire ? 'bire' : 'iso', [['iso', 'Isotropic'], ['bire', 'Birefringent (uniaxial)']], (v) => { o.grBire = v === 'bire'; onSet(); }, prefix + 'bire'),
+    const pg = o.grProfile === 'pg', sl = SLICED.includes(o.grProfile);
+    return [select('Profile', o.grProfile || 'lamellar', [['lamellar', 'Binary ridges (lamellar)'], ['blazed', 'Sawtooth (blazed)'], ['sinusoidal', 'Sinusoidal'], ['slanted', 'Slanted ridges'], ['pg', 'Liquid-crystal polarization grating']], (v) => { o.grProfile = v; onSet(); }, prefix + 'prof'),
+      sl ? field('Slices (staircase steps)', o.grSlices || 16, (v) => { o.grSlices = v; onSet(); }, { id: prefix + 'sl' }) : null,
+      o.grProfile === 'slanted' ? field('Slant from the normal (°)', o.grSlant || 0, (v) => { o.grSlant = v; onSet(); }, { id: prefix + 'sa' }) : null,
+      pg || sl ? null : select('Ridge medium', o.grBire ? 'bire' : 'iso', [['iso', 'Isotropic'], ['bire', 'Birefringent (uniaxial)']], (v) => { o.grBire = v === 'bire'; onSet(); }, prefix + 'bire'),
       pg || o.grBire ? select('Ordinary index', o.grNo, mats, (v) => { o.grNo = v; onSet(); }, prefix + 'no') : null,
       pg || o.grBire ? select('Extraordinary index', o.grNe, mats, (v) => { o.grNe = v; onSet(); }, prefix + 'ne') : null,
       pg || o.grBire ? field(pg ? 'Director tilt from the normal (°, 90 = in plane)' : 'Optic axis tilt from the normal (°)', o.grAxTh, (v) => { o.grAxTh = v; onSet(); }, { id: prefix + 'th' }) : null,
@@ -1168,7 +1176,7 @@
       r.grPh ? null : field('Period (µm)', r.grPeriod, num0('grPeriod', 1e-6), { id: nid('s-grp') }), r.grPh ? null : field('Grooves at (deg from local y)', r.grAngle, num0('grAngle'), { id: nid('s-gra') }),
       r.gr === 'rcwa' ? field(r.grProfile === 'pg' ? 'Layer thickness (µm)' : 'Ridge height (µm)', r.grDepth, num0('grDepth', 0), { id: nid('s-grd') }) : null,
       ...(r.gr === 'rcwa' ? anisoFields(r, mats, nid('s-gx'), () => changed(true)) : []),
-      r.gr === 'rcwa' && r.grProfile !== 'pg' ? field('Ridge width (fraction of period)', r.grFill, (v) => { if (!(v >= 0 && v <= 1)) { toast('Fill must be between 0 and 1'); renderSide(); return; } r.grFill = v; changed(true); }, { id: nid('s-grf') }) : null,
+      r.gr === 'rcwa' && r.grProfile !== 'pg' && r.grProfile !== 'blazed' && r.grProfile !== 'sinusoidal' ? field('Ridge width (fraction of period)', r.grFill, (v) => { if (!(v >= 0 && v <= 1)) { toast('Fill must be between 0 and 1'); renderSide(); return; } r.grFill = v; changed(true); }, { id: nid('s-grf') }) : null,
       r.gr === 'rcwa' && r.grProfile !== 'pg' && !r.grBire ? select('Ridge material', r.grRidge, mats, (v) => { r.grRidge = v; changed(true); }, nid('s-grr')) : null,
       r.gr === 'rcwa' && r.grProfile !== 'pg' ? select('Between the ridges', r.grGroove || '', [['', 'The medium light comes from']].concat(mats.map((m) => [m, m])), (v) => { r.grGroove = v; changed(true); }, nid('s-grg')) : null,
       r.gr === 'rcwa' ? select('Fourier harmonics', String(r.grN), [['5', '5 (11 orders)'], ['10', '10 (21)'], ['15', '15 (31)'], ['20', '20 (41)'], ['30', '30 (61, metals)']], (v) => { r.grN = +v; changed(true); }, nid('s-grn')) : null,
@@ -2090,11 +2098,11 @@
   /** The grating, media and incidence the explorer uses: its own, or those of a grating surface. */
   function grSpec(over) {
     const L = Object.assign({}, grLab(), over || {});
-    let g = Object.assign({ period_um: L.period, depth_um: L.depth, fill: L.fill, ridge: matWire(L.ridge), groove: L.groove ? matWire(L.groove) : null, harmonics: L.N }, gratingAniso(L.grProfile, L.grBire, L.grNo, L.grNe, L.grAxTh, L.grAxPh)), inc = matWire(L.inc), sub = matWire(L.sub);
+    let g = Object.assign({ period_um: L.period, depth_um: L.depth, fill: L.fill, ridge: matWire(L.ridge), groove: L.groove ? matWire(L.groove) : null, harmonics: L.N }, gratingAniso(L.grProfile, L.grBire, L.grNo, L.grNe, L.grAxTh, L.grAxPh, L.grSlices, L.grSlant)), inc = matWire(L.inc), sub = matWire(L.sub);
     if (L.src !== 'free') {
       const i = +L.src.slice(4), r = state.rows[i];
       if (r && r.gr === 'rcwa') {
-        g = Object.assign({ period_um: over && over.period !== undefined ? L.period : +r.grPeriod, depth_um: over && over.depth !== undefined ? L.depth : +r.grDepth, fill: over && over.fill !== undefined ? L.fill : +r.grFill, ridge: matWire(r.grRidge), groove: r.grGroove ? matWire(r.grGroove) : null, harmonics: +r.grN }, gratingAniso(r.grProfile, r.grBire, r.grNo, r.grNe, r.grAxTh, r.grAxPh));
+        g = Object.assign({ period_um: over && over.period !== undefined ? L.period : +r.grPeriod, depth_um: over && over.depth !== undefined ? L.depth : +r.grDepth, fill: over && over.fill !== undefined ? L.fill : +r.grFill, ridge: matWire(r.grRidge), groove: r.grGroove ? matWire(r.grGroove) : null, harmonics: +r.grN }, gratingAniso(r.grProfile, r.grBire, r.grNo, r.grNe, r.grAxTh, r.grAxPh, r.grSlices, r.grSlant));
         inc = i === 0 ? matWire(state.ambient) : matWire(state.rows[i - 1].material);
         sub = matWire(r.material);
       }

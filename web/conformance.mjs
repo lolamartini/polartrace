@@ -219,6 +219,16 @@ for (const [coating, nin, nout] of [[ar, C(1), cat('N-BK7')], [hr, C(1), C(1.52)
   reqs.push({ cmd: 'spots', prescription: curved, wl: 0.6, source: { kind: 'collimated', radius: 2, n: 5, fields: [[0, 0], [0, 3]] } });
   reqs.push({ cmd: 'ray_table', prescription: curved, wl: 0.6, source: { kind: 'collimated', radius: 2, n: 3, fields: [[1, 2]] } });
 }
+// sliced grating profiles (blazed, sinusoidal, slanted)
+{
+  const ge = (gr, wl, th, ph) => ({ cmd: 'grating_efficiency', wl, grating: gr, incident: C(1), substrate: C(1.5), theta_deg: th, phi_deg: ph || 0 });
+  reqs.push(ge({ period_um: 3, depth_um: 1.1, ridge: C(1.5), harmonics: 15, profile: 'blazed', slices: 12 }, 0.55, 5));
+  reqs.push(ge({ period_um: 1.2, depth_um: 0.4, ridge: C(1.6), harmonics: 10, profile: 'sinusoidal', slices: 10 }, 0.6328, 20, 30));
+  reqs.push(ge({ period_um: 0.8, depth_um: 0.5, fill: 0.45, ridge: C(1.7), groove: C(1.2), harmonics: 9, profile: 'slanted', slant_deg: 35, slices: 8 }, 0.532, -12));
+  reqs.push(ge({ period_um: 0.9, depth_um: 0.15, ridge: { Constant: { n: 0.15, k: 3.5 } }, harmonics: 10, profile: 'blazed', slices: 10 }, 0.633, 30));
+  const bz = { name: 'blazed grating', ambient: C(1), rows: [row(null, 3, C(1.5), 10, { grating: { period_um: 4, depth_um: 1.2, ridge: C(1.5), harmonics: 12, order: -1, profile: 'blazed', slices: 10 } }), row(null, 40, C(1), 10), row(null, 0, C(1), null)] };
+  reqs.push({ cmd: 'ray_table', prescription: bz, wl: 0.6, source: { kind: 'collimated', radius: 3, n: 3, fields: [[0, 0], [0, 3]] } });
+}
 // coating thickness taper across a curved surface
 {
   const film = { name: 'AR3', items: [1.38, 2.1, 1.38].map((n, i) => ({ Layer: { medium: { Iso: C(n) }, thickness: { Nm: [95, 60, 110][i] }, label: '' } })) };
