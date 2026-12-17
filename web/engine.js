@@ -4115,6 +4115,77 @@
   /** Orientations in degrees on (−90, 90], with values within 1e-6° of −90 sent to +90 so both engines agree at the cut. */
   const wrapO = (o) => (Number.isFinite(o) && o < -90 + 1e-6 ? o + 180 : o);
   /** Polarization across the field: one Jones pupil per field point, summarised (mirrors decompose::run_field_map). */
+  // nodal_aberrations: Fringe Z1–Z9 per field point, then the nodal fits (see crates/pt-api/src/nodal.rs)
+  function natFringe9(x, y) { const r2 = x * x + y * y; return [1, x, y, 2 * r2 - 1, x * x - y * y, 2 * x * y, (3 * r2 - 2) * x, (3 * r2 - 2) * y, 6 * r2 * r2 - 6 * r2 + 1]; }
+  function natLsq(a, b, k) {
+    const m = [...Array(k)].map(() => new Array(k + 1).fill(0));
+    a.forEach((row, q) => { const y = b[q]; for (let i = 0; i < k; i++) { for (let j = 0; j < k; j++) m[i][j] += row[i] * row[j]; m[i][k] += row[i] * y; } });
+    for (let c = 0; c < k; c++) {
+      let p = c;
+      for (let r = c + 1; r < k; r++) if (Math.abs(m[r][c]) > Math.abs(m[p][c])) p = r;
+      if (Math.abs(m[p][c]) < 1e-300) return null;
+      const t = m[c]; m[c] = m[p]; m[p] = t;
+      for (let r = c + 1; r < k; r++) { const f = m[r][c] / m[c][c]; for (let j = c; j <= k; j++) m[r][j] -= f * m[c][j]; }
+    }
+    const x = new Array(k).fill(0);
+    for (let c = k - 1; c >= 0; c--) { let s = m[c][k]; for (let j = c + 1; j < k; j++) s -= m[c][j] * x[j]; x[c] = s / m[c][c]; }
+    return x;
+  }
+  function natAngle(x, y) { const m = Math.hypot(x, y), sn = (v) => (Math.abs(v) <= Math.max(1e-8 * m, 1e-9) ? 0 : v); return Math.atan2(sn(y), sn(x)) * 180 / Math.PI; }
+  function nodalAberrations(req) {
+    const n = Math.min(41, Math.max(5, Number.isInteger(req.n) && req.n >= 0 ? req.n : 15));
+    if (srcKind(req) !== 'collimated') throw new Error('nodal_aberrations needs a collimated beam (fields in degrees)');
+    const fmax = launches(req).reduce((m, l) => Math.max(m, Math.abs(l.label[0] || 0), Math.abs(l.label[1] || 0)), 0);
+    const g = req.grid || {}, gi = (k) => Math.min(21, Math.max(3, Math.trunc(typeof g[k] === 'number' ? g[k] : 5)));
+    const nx = gi('nx'), ny = gi('ny'), xm = typeof g.x_max === 'number' ? g.x_max : (fmax > 0 ? fmax : 1), ym = typeof g.y_max === 'number' ? g.y_max : xm;
+    const hmax = Math.max(Math.abs(xm), Math.abs(ym));
+    if (!(hmax > 0)) throw new Error('nodal_aberrations needs a field grid with x_max or y_max > 0');
+    const ax = (k, m, mx) => -mx + 2 * mx * k / (m - 1), pts = [];
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) pts.push([ax(i, nx, xm), ax(j, ny, ym)]);
+    const r2 = JSON.parse(JSON.stringify(req));
+    r2.source = r2.source || {}; r2.source.fields = pts;
+    const fits = pts.map((_, fi) => {
+      let jp; try { jp = jonesPupil(r2, n, fi, req.wl); } catch (e) { return null; }
+      const a = [], b = [];
+      for (const p of jp.points) if (p.jones && Number.isFinite(p.opd) && p.px * p.px + p.py * p.py <= 1 + 1e-12) { a.push(natFringe9(p.px, p.py)); b.push(p.opd); }
+      if (a.length < 12) return null;
+      const z = natLsq(a, b, 9); if (!z) return null;
+      let rr = 0; a.forEach((row, q) => { let f = 0; for (let i = 0; i < 9; i++) f += row[i] * z[i]; rr += (b[q] - f) * (b[q] - f); });
+      return [z, Math.sqrt(rr / a.length)];
+    });
+    const ra = [], ba = [], rc = [], bc = [], rf = [], bf = [], fields = [];
+    pts.forEach((p, k) => {
+      const f = fits[k], hx = p[0] / hmax, hy = p[1] / hmax;
+      if (!f) { fields.push({ field: p, error: 'no wavefront at this field' }); return; }
+      const [z, res] = f, h2 = [hx * hx - hy * hy, 2 * hx * hy];
+      ra.push([1, 0, hx, -hy, h2[0], -h2[1]]); ba.push(z[4]); ra.push([0, 1, hy, hx, h2[1], h2[0]]); ba.push(z[5]);
+      rc.push([1, 0, hx, -hy]); bc.push(z[6]); rc.push([0, 1, hy, hx]); bc.push(z[7]);
+      rf.push([1, hx, hy, hx * hx + hy * hy]); bf.push(z[3]);
+      fields.push({ field: p, zernike_waves: z, residual_rms_waves: res, astigmatism_waves: Math.hypot(z[4], z[5]), astigmatism_angle_deg: 0.5 * natAngle(z[4], z[5]), coma_waves: Math.hypot(z[6], z[7]), coma_angle_deg: natAngle(z[6], z[7]) });
+    });
+    const ca = natLsq(ra, ba, 6); if (!ca) throw new Error('astigmatism fit failed (too few fields)');
+    const cc = natLsq(rc, bc, 4); if (!cc) throw new Error('coma fit failed (too few fields)');
+    const cf = natLsq(rf, bf, 4); if (!cf) throw new Error('focus fit failed (too few fields)');
+    const rms = (rows, b, c) => { let s = 0; rows.forEach((r, q) => { let f = 0; for (let i = 0; i < c.length; i++) f += r[i] * c[i]; s += (b[q] - f) * (b[q] - f); }); return Math.sqrt(s / Math.max(rows.length, 1)); };
+    const cdiv = (a, b) => { const d = b[0] * b[0] + b[1] * b[1]; return [(a[0] * b[0] + a[1] * b[1]) / d, (a[1] * b[0] - a[0] * b[1]) / d]; };
+    const cmul = (a, b) => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
+    const csqrt = (z) => { const r = Math.hypot(z[0], z[1]), re = Math.sqrt(Math.max((r + z[0]) / 2, 0)), im = Math.sqrt(Math.max((r - z[0]) / 2, 0)); return [re, z[1] < 0 ? -im : im]; };
+    const c0 = [ca[0], ca[1]], c1 = [ca[2], ca[3]], c2 = [ca[4], ca[5]], d0 = [cc[0], cc[1]], d1 = [cc[2], cc[3]];
+    const deg = (z) => [z[0] * hmax, z[1] * hmax];
+    const comaNode = Math.hypot(d1[0], d1[1]) > 1e-12 ? deg(cdiv([-d0[0], -d0[1]], d1)) : null;
+    let astigNodes = null;
+    if (Math.hypot(c2[0], c2[1]) > 1e-12) {
+      const cc1 = cmul(c1, c1), c20 = cmul(c2, c0), disc = csqrt([cc1[0] - 4 * c20[0], cc1[1] - 4 * c20[1]]), two = [2 * c2[0], 2 * c2[1]];
+      astigNodes = [deg(cdiv([-c1[0] + disc[0], -c1[1] + disc[1]], two)), deg(cdiv([-c1[0] - disc[0], -c1[1] - disc[1]], two))];
+    }
+    const focusCentre = Math.abs(cf[3]) > 1e-12 ? [-cf[1] / (2 * cf[3]) * hmax, -cf[2] / (2 * cf[3]) * hmax] : null;
+    return {
+      wl: req.wl, n, h_max_deg: hmax, grid: { nx, ny, x_max: xm, y_max: ym }, fields,
+      astigmatism: { c0, c1, c2, nodes_deg: astigNodes, fit_rms_waves: rms(ra, ba, ca) },
+      coma: { d0, d1, node_deg: comaNode, fit_rms_waves: rms(rc, bc, cc) },
+      focus: { e0: cf[0], tilt: [cf[1], cf[2]], curvature: cf[3], centre_deg: focusCentre, fit_rms_waves: rms(rf, bf, cf) },
+    };
+  }
   function fieldMap(req) {
     const n = (typeof req.n === 'number' ? req.n : 11), undo = req.undo_flip === undefined ? true : !!req.undo_flip, g = req.grid || null;
     const r2 = JSON.parse(JSON.stringify(req)), kind = srcKind(r2);
@@ -10841,6 +10912,7 @@
       return { columns: cols, rows, rays: nr, truncated, geometric: !polar };
     },
     field_map(req) { return fieldMap(req); },
+    nodal_aberrations(req) { return nodalAberrations(req); },
     grating_efficiency(req) { return gratingEfficiency(req); },
     inspect(req) {
       const wl = (typeof req.wl === 'number' ? req.wl : 0.55), isys = buildSystem(req.prescription), p = trace(prepare(isys, wl), req.ray.r, req.ray.k), first = p.hits[0], st = inputState(req), this_sys = () => isys;

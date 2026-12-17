@@ -262,6 +262,13 @@
       rows: [
       row('GRIN rod (front)', null, 4.6336, 'N-SK16', 0.9, { grin: { nr2: -0.09296, nr4: 0.0006 } }),
       row('Back face (focus)', null, 0, 'Air', 0.9)] },
+    'Tilted lens: nodal aberrations move off axis': { wl: 587.6, field: [0, 0], fields: [[0, 0], [0, 3]], beam: 5, pattern: 'fan_y', nrays: 11, ambient: 'Air',
+      show: { tab: 'ana', ana: 'nodal', tip: 'Analysis → Full-field aberrations: an f/9.5 N-BK7 singlet with its stop 20 mm in front, tilted by 1.5° about x. A centred lens has zero coma and astigmatism on axis; the tilt moves the coma node (red cross, right) 1.3° off axis and splits astigmatism into two nodes 0.9° apart (left). Set the lens tilts to 0 on the Lens tab to bring every node back to the centre.' },
+      rows: [
+      row('Stop', null, 20, 'Air', 5, { stop: true }),
+      row('Singlet front', 60, 5, 'N-BK7', 8, { tx: 1.5 }),
+      row('Singlet back', -300, 94.449, 'Air', 8, { tx: 1.5 }),
+      row('Image', null, 0, 'Air', 25)] },
     'Stress birefringence: edge-clamped window': { wl: 633, field: [0, 0], beam: 24, pattern: 'cross', nrays: 9, ambient: 'Air', pol: { kind: 'lin', angle: 0 },
       show: { tab: 'pol', pol: 'scalar', metric: 'retardance_deg', n: 31, tip: 'Polarization → pupil map of retardance: a 20 mm N-BK7 window whose mount squeezes its edge (radial stress birefringence, 20 nm/cm at the 25 mm edge, growing as r²) retards the edge of the beam by about 21° (37 nm), with the fast axis tangential. Switch to the Jones pupil to see the cross-polarized cloverleaf a polariscope shows.' }, rows: [
       row('Window front (stressed)', null, 20, 'N-BK7', 25, { st: 'radial', stB: 20, stR: 25, stP: 2 }),
@@ -6190,8 +6197,9 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
     sn: { scene: 'star', period: null, irr: 0.04, pixel: 3.45, ff: 0.9, qe: 0.7, fw: 10000, rn: 2.5, dark: 5, exp: 10, bits: 12, pol: false, er: 300, noise: true, seed: 1 },
     pc: { obj: 'bars', period: null, duty: 0.5, bg: 0, depth: 0.2, il: 'disk', sigma: 0.5, sin: 0.3, sout: 0.7, sc: 0.5, rad: 0.2, ns: 21, n: 33 },
     gb: { w: null, wy: null, wz: null, sz: -1, m2: 1, after: null, mfd: 10.4, fkind: 'sm', slow: 0, ox: 0, oy: 0, dz: null, tilt: 0, n: 64 }, gbAuto: 0 };
-  const ANA_VIEWS = [['fan', 'Ray fans (transverse aberration)'], ['opd', 'OPD fans'], ['field', 'Field curvature and distortion'], ['foot', 'Footprints and vignetting'], ['seidel', 'Seidel aberrations'], ['mtf', 'MTF (polychromatic)'], ['tf', 'Through-focus MTF'], ['ee', 'Encircled energy'], ['gauss', 'Gaussian beam (q-parameter)'], ['fiber', 'Fibre coupling (SM / PM)'], ['pop', 'Physical optics propagation'], ['eyebox', 'Eye box: the design seen by an eye'], ['pulse', 'Ultrafast pulse: dispersion and pulse front'], ['pcoh', 'Partially coherent imaging (bars, edges)'], ['sensor', 'Camera sensor: sampling, noise, polarization camera'], ['stop', 'STOP: surface deformations, rigid-body motion, temperature'], ['stock', 'Stock-lens matching'], ['draw', 'Element drawings and CAD export']];
+  const ANA_VIEWS = [['fan', 'Ray fans (transverse aberration)'], ['opd', 'OPD fans'], ['field', 'Field curvature and distortion'], ['foot', 'Footprints and vignetting'], ['seidel', 'Seidel aberrations'], ['nodal', 'Full-field aberrations (nodal)'], ['mtf', 'MTF (polychromatic)'], ['tf', 'Through-focus MTF'], ['ee', 'Encircled energy'], ['gauss', 'Gaussian beam (q-parameter)'], ['fiber', 'Fibre coupling (SM / PM)'], ['pop', 'Physical optics propagation'], ['eyebox', 'Eye box: the design seen by an eye'], ['pulse', 'Ultrafast pulse: dispersion and pulse front'], ['pcoh', 'Partially coherent imaging (bars, edges)'], ['sensor', 'Camera sensor: sampling, noise, polarization camera'], ['stop', 'STOP: surface deformations, rigid-body motion, temperature'], ['stock', 'Stock-lens matching'], ['draw', 'Element drawings and CAD export']];
   const ANA_HINT = {
+    nodal: 'Astigmatism and coma across the whole field, from real-ray Zernike fits (Fringe Z5/Z6 and Z7/Z8) on a field grid. In a centred system both vanish on axis; tilting or decentring an element moves these zeros (the nodes) off axis, and astigmatism usually splits into two nodes. Lines show the astigmatism axis, arrows the coma direction, both scaled to the largest; red marks are the fitted nodes. Put the image surface at best focus first: a far-defocused reference adds false coma.',
     foot: 'Where the beam lands on each surface, against its semi-diameter, and how much of the entrance pupil reaches the image at each field. Pick a surface; a 21 × 21 grid per field and wavelength is traced through every surface in one run.',
     stock: 'Replace one lens element of the design by a stock lens. Candidates come from a generic catalogue of plano-convex, biconvex and plano-concave N-BK7 singlets and cemented N-BK7/N-SF11 achromats (D 6–50.8 mm, f 10–1000 mm; radii follow the usual vendor formulas, so check the vendor’s own data before ordering). Lenses whose focal length is within the tolerance of the element’s, and whose diameter covers the element but is at most the given ratio larger, are tried in both orientations. For each, the air spaces before and after it are re-optimised for polychromatic RMS spot with the system focal length held. Candidates that keep the system focal length within the EFL tolerance are ranked first by RMS spot, the others after them (greyed): the air spaces cannot restore the focal length of a single-element system, and a longer focal length would otherwise win on spot size alone. The design itself, with the same air spaces free, is the reference. “Use” puts the lens and its air spaces into the design.',
     fan: 'Transverse ray aberration on the image surface against normalised pupil coordinate, for the tangential (y) and sagittal (x) fans, relative to the primary-wavelength chief ray (so lateral colour shows as an offset). Pupil coordinates are on the stop when rays are aimed at it.',
@@ -6380,6 +6388,12 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
     if (v === 'fan' || v === 'opd') { const r = traceReq('fans', {}); r.n = ana.nfan; return r; }
     if (v === 'field') return traceReq('field_curves', {});
     if (v === 'seidel') return traceReq('seidel', {});
+    if (v === 'nodal') {
+      if (state.src.kind !== 'collimated') throw new Error('Full-field aberrations need a collimated beam with field angles (Lens tab → Rays).');
+      const F = fieldExtent();
+      if (!(F > 0)) throw new Error('Add an off-axis field on the Lens tab: the grid spans ± the largest one.');
+      const r = traceReq('nodal_aberrations', {}); r.grid = { nx: ana.nodG || 7, ny: ana.nodG || 7, x_max: F, y_max: F }; r.n = 15; return r;
+    }
     const r = traceReq('mtf', {}); r.field_index = ana.field; r.n = ana.n; r.m = Math.max(ana.m, 2 * ana.n <= 64 ? 64 : 2 * ana.n <= 128 ? 128 : 256);
     if (v === 'tf') r.through_focus = { range_mm: ana.tfRange, steps: 21, nu: ana.nu > 0 ? ana.nu : undefined };
     return r;
@@ -6486,17 +6500,46 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
     keys.forEach((k, j) => { g.fillStyle = css(cols[j]); g.fillRect(ml + j * 56, 4, 10, 10); g.fillStyle = css('--ink2'); g.fillText(k.replace('S1', 'S_I').replace('S2', 'S_II').replace('S3', 'S_III').replace('S4', 'S_IV').replace('S5', 'S_V').replace('CL', 'C_I').replace('CT', 'C_II'), ml + j * 56 + 13, 13); });
     g.fillStyle = css('--mute'); g.textAlign = 'center'; g.fillText('surface (bars scaled to the largest, ' + num(mx, 3) + ' mm)', (ml + w) / 2, hh - 8); g.textAlign = 'left';
   }
+  // full-field display: astigmatism as lines along the axis, coma as arrows, nodes as red crosses
+  function nodalPlot(id, d) {
+    const cv = $('#' + id); if (!cv) return;
+    const { g, w, h: hh } = fitCanvas(cv), gr = d.grid, xm = gr.x_max || 1, ym = gr.y_max || 1, ok = d.fields.filter((f) => !f.error);
+    const gap = 28, top = 34, side = Math.max(60, Math.min((w - 3 * gap) / 2, hh - top - 34));
+    [['astig', 'Astigmatism (Z5, Z6): line along the axis'], ['coma', 'Coma (Z7, Z8): arrow along the direction']].forEach(([kind, title], pi) => {
+      const ox = gap + pi * (side + gap) + Math.max(0, (w - 3 * gap - 2 * side) / 2), oy = top;
+      const cell = side / Math.max(gr.nx, gr.ny), pad = cell / 2;
+      const X = (x) => ox + pad + (x + xm) / (2 * xm) * (side - 2 * pad), Y = (y) => oy + pad + (ym - y) / (2 * ym) * (side - 2 * pad);
+      g.fillStyle = css('--ink2'); g.font = '12px ' + css('--body'); g.textAlign = 'center'; g.fillText(title, ox + side / 2, oy - 12);
+      g.strokeStyle = css('--line'); g.lineWidth = 1; g.strokeRect(ox + 0.5, oy + 0.5, side, side);
+      g.beginPath(); g.moveTo(X(0), oy); g.lineTo(X(0), oy + side); g.moveTo(ox, Y(0)); g.lineTo(ox + side, Y(0)); g.setLineDash([3, 4]); g.stroke(); g.setLineDash([]);
+      const mag = (f) => (kind === 'astig' ? f.astigmatism_waves : f.coma_waves), mx = Math.max(1e-300, ...ok.map(mag)), L = 0.42 * cell;
+      g.strokeStyle = css('--accent'); g.fillStyle = css('--accent'); g.lineWidth = 2;
+      for (const f of ok) {
+        const cx = X(f.field[0]), cy = Y(f.field[1]), l = L * mag(f) / mx, a = (kind === 'astig' ? f.astigmatism_angle_deg : f.coma_angle_deg) * Math.PI / 180, ux = Math.cos(a), uy = -Math.sin(a);
+        g.beginPath(); g.moveTo(cx - ux * l, cy - uy * l); g.lineTo(cx + ux * l, cy + uy * l); g.stroke();
+        if (kind === 'coma' && l > 4) { const tx = cx + ux * l, ty = cy + uy * l; g.beginPath(); g.moveTo(tx, ty); g.lineTo(tx - 6 * ux + 3.5 * uy, ty - 6 * uy - 3.5 * ux); g.lineTo(tx - 6 * ux - 3.5 * uy, ty - 6 * uy + 3.5 * ux); g.closePath(); g.fill(); }
+        g.beginPath(); g.arc(cx, cy, 1.5, 0, 2 * Math.PI); g.fill();
+      }
+      const nodes = kind === 'astig' ? d.astigmatism.nodes_deg || [] : d.coma.node_deg ? [d.coma.node_deg] : [];
+      g.strokeStyle = css('--bad'); g.lineWidth = 2.5;
+      for (const q of nodes) { if (Math.abs(q[0]) > xm || Math.abs(q[1]) > ym) continue; const cx = X(q[0]), cy = Y(q[1]); g.beginPath(); g.moveTo(cx - 6, cy - 6); g.lineTo(cx + 6, cy + 6); g.moveTo(cx - 6, cy + 6); g.lineTo(cx + 6, cy - 6); g.stroke(); }
+      g.lineWidth = 1; g.fillStyle = css('--mute'); g.font = '11px ' + css('--body');
+      g.fillText('field ±' + num(xm, 3) + '° · longest ' + num(mx, 3) + ' waves', ox + side / 2, oy + side + 16);
+    });
+    g.textAlign = 'left';
+  }
   function drawAna() {
     if (active !== 'ana') return;
     if (ana.view === 'foot') { footDraw(); return; }
     const v = ana.view, d = ana.data;
-    { const c2 = $('#anaC2'); if (c2) c2.parentElement.style.display = v === 'seidel' || v === 'tf' || v === 'ee' || v === 'gauss' || v === 'fiber' || v === 'draw' || v === 'pop' || v === 'stock' ? 'none' : ''; }
+    { const c2 = $('#anaC2'); if (c2) c2.parentElement.style.display = v === 'nodal' || v === 'seidel' || v === 'tf' || v === 'ee' || v === 'gauss' || v === 'fiber' || v === 'draw' || v === 'pop' || v === 'stock' ? 'none' : ''; }
     { const c1 = $('#anaC1'), sv = $('#anaSvg'); if (c1) c1.parentElement.parentElement.style.display = v === 'draw' ? 'none' : 'grid'; if (sv) sv.style.display = v === 'draw' ? 'block' : 'none'; }
     $('#anaView').replaceChildren(select('', v, ANA_VIEWS, (x) => { ana.view = x; computeAna(false); }, 'ana-view'));
     $('#anaHint').textContent = ANA_HINT[v];
     const fl = fieldList(), fieldSel = fl.length > 1 && (v === 'fan' || v === 'opd' || v === 'mtf' || v === 'tf' || v === 'ee' || v === 'pulse' || v === 'pcoh' || v === 'sensor') ? select('Field', String(ana.field), fl.map((f, i) => [String(i), fieldLabel(i)]), (x) => { ana.field = +x; if (v === 'fan' || v === 'opd') drawAna(); else computeAna(false); }, 'ana-field') : null;
     const recalc = h('label', { class: 'f' }, 'Recalculate', h('button', { class: 'btn', type: 'button', onclick: () => computeAna(true) }, 'Compute'));
     const form = [fieldSel];
+    if (v === 'nodal') form.push(select('Field grid', String(ana.nodG || 7), [['5', '5 × 5'], ['7', '7 × 7'], ['9', '9 × 9'], ['11', '11 × 11']], (x) => { ana.nodG = +x; computeAna(false); }, 'ana-nodg'));
     if (v === 'fan' || v === 'opd') form.push(select('Rays per fan', String(ana.nfan), [['11', '11'], ['21', '21'], ['41', '41'], ['81', '81']], (x) => { ana.nfan = +x; computeAna(false); }, 'ana-nfan'));
     if (v === 'mtf' || v === 'tf' || v === 'ee') form.push(select('Pupil samples', String(ana.n), [['17', '17 × 17'], ['33', '33 × 33'], ['49', '49 × 49'], ['65', '65 × 65']], (x) => { ana.n = +x; computeAna(false); }, 'ana-n'));
     if (v === 'gauss' || v === 'fiber') {
@@ -6655,6 +6698,24 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
         tile('Field curvature', num(1000 * (((last(c0.tangential) || 0) + (last(c0.sagittal) || 0)) / 2 - ((c0.tangential[0] || 0) + (c0.sagittal[0] || 0)) / 2), 2), 'µm mean focus, edge − centre'));
       $('#anaTable').replaceChildren(h('div', { class: 'rtable' }, h('table', null, h('caption', null, 'Primary wavelength'), h('thead', null, h('tr', null, ['Field (°)', 'T (mm)', 'S (mm)', 'Distortion (%)', 'Chief height (mm)'].map((x) => h('th', null, x)))),
         h('tbody', null, d.fields.map((f, i) => h('tr', null, h('td', null, num(f, 3)), h('td', null, num(c0.tangential[i], 5)), h('td', null, num(c0.sagittal[i], 5)), h('td', null, num(c0.distortion_percent[i], 5)), h('td', null, num(c0.chief_height[i], 5))))))));
+      return;
+    }
+    if (v === 'nodal') {
+      $('#anaLegend').replaceChildren();
+      nodalPlot('anaC1', d);
+      const z6 = (v) => (Math.abs(v) < 1e-4 * d.h_max_deg ? 0 : v), pt = (q) => (q ? '(' + num(z6(q[0]), 3) + '°, ' + num(z6(q[1]), 3) + '°)' : '—'), an = d.astigmatism.nodes_deg;
+      $('#anaTiles').replaceChildren(tile('Coma node', pt(d.coma.node_deg), 'field where coma vanishes'), tile('Astigmatism nodes', an ? pt(an[0]) + ' · ' + pt(an[1]) : '—', 'one double node when centred'),
+        tile('Image-surface centre', pt(d.focus.centre_deg), 'vertex of the fitted focus bowl'), tile('Fit residual', num(Math.max(d.astigmatism.fit_rms_waves, d.coma.fit_rms_waves), 3), 'waves RMS, A and C fits'));
+      const ok = d.fields.filter((f) => !f.error);
+      const cfmtN = (c) => num(Math.abs(c[0]) < 1e-9 ? 0 : c[0], 5) + (Math.abs(c[1]) > 1e-9 ? (c[1] < 0 ? ' − ' : ' + ') + num(Math.abs(c[1]), 5) + 'i' : '');
+      const coefRows = [['Astigmatism c₀ (constant)', d.astigmatism.c0], ['Astigmatism c₁ (linear in H)', d.astigmatism.c1], ['Astigmatism c₂ (quadratic in H)', d.astigmatism.c2], ['Coma d₀ (constant)', d.coma.d0], ['Coma d₁ (linear in H)', d.coma.d1]]
+        .map(([a, c]) => h('tr', null, h('td', { style: 'text-align:left' }, a), h('td', null, cfmtN(c))));
+      const fieldRows = ok.map((f) => h('tr', null, h('td', null, num(f.field[0], 2) + ', ' + num(f.field[1], 2)), h('td', null, num(f.astigmatism_waves, 4)), h('td', null, num(f.astigmatism_angle_deg, 1)),
+        h('td', null, num(f.coma_waves, 4)), h('td', null, num(f.coma_angle_deg, 1)), h('td', null, num(f.zernike_waves[3], 4)), h('td', null, num(f.residual_rms_waves, 4))));
+      $('#anaTable').replaceChildren(
+        h('div', { class: 'rtable' }, h('table', null, h('caption', null, 'Nodal coefficients (H normalised to ' + num(d.h_max_deg, 3) + '°; waves)'), h('tbody', null, coefRows))),
+        h('div', { class: 'rtable', style: 'margin-top:8px' }, h('table', null, h('caption', null, 'Per field'),
+          h('thead', null, h('tr', null, ['Field (°)', 'Astig. (waves)', 'Axis (°)', 'Coma (waves)', 'Dir. (°)', 'Z4 focus', 'Fit resid.'].map((x) => h('th', null, x)))), h('tbody', null, fieldRows))));
       return;
     }
     if (v === 'seidel') {

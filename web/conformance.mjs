@@ -447,6 +447,15 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
   reqs.push({ cmd: 'field_map', prescription: cooke, wl: 0.5876, source: aimC({}), grid: { nx: 3, ny: 3, x_max: 14, y_max: 20 }, n: 7, polarization: lin45 });
   reqs.push({ cmd: 'field_map', prescription: fold, wl: 0.633, source: { kind: 'collimated', fields: [[0, 0], [2, -3]], radius: 4 }, n: 5, polarization: { jones: [[0.7071, 0], [0, 0.7071]] } });
   reqs.push({ cmd: 'field_map', prescription: doublet, wl: 0.5876, source: { kind: 'point', position: [0, 0, -300], radius: 8 }, grid: { nx: 1, ny: 3, y_max: 15 }, n: 5, undo_flip: false });
+  // nodal aberration fits
+  reqs.push({ cmd: 'nodal_aberrations', prescription: cooke, wl: 0.5876, source: aimC({ fields: [[0, 20]] }), grid: { nx: 3, ny: 3 }, n: 9 });
+  {
+    const tl = (b) => ({ name: 'tilted singlet', stop: 0, ambient: C(1), rows: [row(null, 20, C(1), 5),
+      row(60, 5, cat('N-BK7'), 8, { tilt: [b, 0, 0], decenter: [0, -20 * Math.sin(b * Math.PI / 180)] }),
+      row(-300, 94.449, C(1), 8, { tilt: [b, 0, 0], decenter: [0, -25 * Math.sin(b * Math.PI / 180)] }), row(null, 0, C(1), 30, { tilt: [b, 0, 0], decenter: [0, -119.449 * Math.sin(b * Math.PI / 180)] })] });
+    reqs.push({ cmd: 'nodal_aberrations', prescription: tl(1), wl: 0.5876, source: { kind: 'collimated', radius: 5, fields: [[0, 3]] }, grid: { nx: 4, ny: 3, x_max: 2 }, n: 11 });
+    reqs.push({ cmd: 'nodal_aberrations', prescription: tl(0), wl: 0.5876, source: { kind: 'point', position: [0, 0, -100] } });
+  }
   reqs.push({ cmd: 'field_map', prescription: pancake, wl: 0.55, field: [3, 5], beam_radius: 6, n: 5, polarization: { jones: [[0.7071, 0], [0, -0.7071]] } });
   // ray doubling
   const qwp = { name: 'quartz qwp', ambient: C(1), rows: [row(null, 0.01749, cat('QUARTZ-O'), 10, { crystal: uni(cat('QUARTZ-O'), cat('QUARTZ-E'), [S2, S2, 0], 'o') }), row(null, 5, C(1), 10), row(null, 0, C(1), null)] };

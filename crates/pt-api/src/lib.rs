@@ -26,6 +26,7 @@ pub mod global;
 pub mod psf;
 pub mod zernike;
 pub mod decompose;
+pub mod nodal;
 mod grating;
 pub mod poincare;
 pub mod birefringence;
@@ -1436,6 +1437,7 @@ fn handle_req(req: &Value) -> Result<Value, String> {
         "pupil_fit" => zernike::run_fit(&req),
         "pupil_decompose" => decompose::run_pupil(&req),
         "field_map" => decompose::run_field_map(&req),
+        "nodal_aberrations" => nodal::run(&req),
         "grating_efficiency" => grating::run(&req),
         "pulse" => pulse::run(&req),
         "partial_coherence" => pcoh::run(&req),

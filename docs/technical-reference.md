@@ -755,6 +755,28 @@ Two bases are available:
 
 Both are fitted to the OPD at transmitted samples by least squares (normal equations). The Jones pupil is expanded on the Pauli matrices, J = Σc\_kσ\_k with c\_k = tr(Jσ\_k)/2, after the wavefront is removed. Each complex map c\_k(p) is then fitted with the same basis.
 
+### 9.6a Full-field aberrations and nodal aberration theory (`nodal_aberrations`)
+
+Seidel sums assume a rotationally symmetric system. Once an element is tilted or decentred, the aberration field is no longer centred on the axis: each surface's contribution is centred on its own point σ in the field. Shack and Thompson showed that, to third order, the total stays a polynomial in the normalised complex field H = (H\_x + iH\_y)/H\_max, with the zeros ("nodes") moved off axis (K. P. Thompson, JOSA A 22, 1389 (2005)).
+
+The command measures this directly from real rays:
+
+1. **Per-field fit.** On a grid of fields (default 5 × 5 over the source's fields), the Jones-pupil OPD (§ 9.5) is fitted with Fringe Z1–Z9 over the unit pupil.
+2. **Field fits.** Astigmatism A = Z₅ + iZ₆, coma C = Z₇ + iZ₈ and focus Z₄ are fitted, by complex least squares over the field grid, to the forms nodal theory predicts:
+
+```latex
+C(H)=d_0+d_1H,\qquad A(H)=c_0+c_1H+c_2H^2,\qquad Z_4=e_0+e_xH_x+e_yH_y+e_2|H|^2
+```
+
+3. **Nodes.**
+   - Coma vanishes at one node, H = −d₀/d₁.
+   - Astigmatism vanishes at the two roots of the quadratic. A centred system has a double node at the origin. Tilts usually split it into two ("binodal astigmatism").
+   - The image surface is a paraboloid in field whose vertex sits at −(e\_x + ie\_y)/(2e₂): a tilted, displaced Petzval surface.
+
+Two checks link the fits to § 9.3. For a centred system, c₀ = c₁ = d₀ = 0, c₂ = −W₂₂₂/2 and d₁ = −W₁₃₁/3. The minus sign comes from the OPD convention (ray path minus reference). The checks agree to 0.03 % and 0.5 % at f/38 (NAT-1, NAT-2). At f/9.5 and 3°, coma differs from the Seidel value by 12 %, which is fifth-order coma. Turning the whole system rigidly about the stop moves every node by the same angle the other way (NAT-4).
+
+- **Image plane at best focus.** The reference sphere is centred on the chief ray's landing point. Far from focus, the asymmetry of the cone about an oblique chief ray adds a coma-like term proportional to the defocus. In the test singlet, 4.4 mm of defocus halved the fitted coma, so fit at focus.
+
 ### 9.7 Image simulation
 
 The isoplanatic mode convolves the scene with the Mueller PSF by FFT: S\_out,k = Σⱼ MPSF\_kⱼ ⊗ (scene·S\_in,j), and I = a·S\_out, where a is the analyser's first Mueller row. The field mode works differently:

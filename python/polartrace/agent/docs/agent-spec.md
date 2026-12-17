@@ -120,7 +120,7 @@ Geometry/first order
 Image quality
 - Single-field commands (jones_pupil, mtf, psf_matrix, pupil_fit, pupil_decompose, …): `field_index` (0-based into source.fields; past the end = error) or `field:[x°,y°]` (replaces the source's fields).
 - mtf: field_index|field, n (pupil grid, rounded up to odd, 33), m (FFT, rounded up to a power of two ≥ 2n, 128), nu_steps (100, ≤2000), nu_max (default cutoff; set it to the band you care about, e.g. 100 cyc/mm), weights, through_focus{range_mm,steps,nu}, ee_radius_mm → nu, tangential, sagittal, encircled, n, m.
-- psf_matrix: n, m, crop, decompose → mpsf, strehl. jones_pupil: n, field_index|field → points[{retardance_deg, diattenuation,…}], rms_waves, strehl, chief. pupil_fit: basis, terms. pupil_decompose. field_map: grid{nx,ny,x_max}.
+- psf_matrix: n, m, crop, decompose → mpsf, strehl. jones_pupil: n, field_index|field → points[{retardance_deg, diattenuation,…}], rms_waves, strehl, chief. pupil_fit: basis, terms. pupil_decompose. field_map: grid{nx,ny,x_max}. nodal_aberrations (collimated): grid{nx,ny,x_max,y_max} (default 5×5 over the source fields), n (pupil, odd) → fields[{field, zernike_waves Z1–Z9 Fringe, astigmatism_waves/angle_deg, coma_waves/angle_deg}], astigmatism{c0,c1,c2,nodes_deg}, coma{d0,d1,node_deg}, focus{e0,tilt,curvature,centre_deg} (fit A = c₀+c₁H+c₂H², C = d₀+d₁H; place the image at best focus).
 - image_sim: scene{pattern,period_um}, n, m, mode, analyzer → image, contrast. partial_coherence: object, illumination{kind,sigma_in,sigma_out}. sensor: input, sensor.
 Polarization
 - birefringence, split (threshold, max_scatter → paths), depolarize, coherence, poincare (states), mueller_decompose (mueller 4×4 → retardance_deg, diattenuation, depolarization_index, physical).

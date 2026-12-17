@@ -1926,6 +1926,41 @@ pub fn extend(rep: &mut Report) {
         }
     }
 
+    let g = "Nodal aberration theory";
+    {
+        // stop 20 mm before an N-BK7 singlet (R 60 / −300, 5 mm), image plane at the paraxial focus;
+        // the whole system after the stop can be turned rigidly about the stop by `b` degrees
+        let lens = |b: f64| {
+            let (sb, z) = (b.to_radians().sin(), [20.0, 25.0, 119.4491656526083]);
+            let c = |n: f64| json!({"Constant": {"n": n, "k": 0.0}});
+            json!({"name": "singlet", "stop": 0, "ambient": c(1.0), "rows": [
+                {"name": "stop", "radius": null, "thickness": 20.0, "material": c(1.0), "semi_diameter": 5.0},
+                {"name": "f", "radius": 60.0, "thickness": 5.0, "material": {"Catalog": {"name": "N-BK7"}}, "semi_diameter": 8.0, "tilt": [b, 0.0, 0.0], "decenter": [0.0, -z[0] * sb]},
+                {"name": "b", "radius": -300.0, "thickness": 94.4491656526083, "material": c(1.0), "semi_diameter": 8.0, "tilt": [b, 0.0, 0.0], "decenter": [0.0, -z[1] * sb]},
+                {"name": "img", "radius": null, "thickness": 0.0, "material": c(1.0), "semi_diameter": 30.0, "tilt": [b, 0.0, 0.0], "decenter": [0.0, -z[2] * sb]}]})
+        };
+        let src = json!({"kind": "collimated", "radius": 1.25, "fields": [[0.0, 0.0], [0.0, 0.5]]});
+        let sd = run_cmd(&json!({"cmd": "seidel", "prescription": lens(0.0), "wl": 0.5876, "source": src}));
+        let na = run_cmd(&json!({"cmd": "nodal_aberrations", "prescription": lens(0.0), "wl": 0.5876, "source": src, "n": 21}));
+        let w = &sd["wavefront_waves"];
+        let ra = na["astigmatism"]["c2"][0].as_f64().unwrap() / (w["W222"].as_f64().unwrap() / 2.0);
+        let rc = na["coma"]["d1"][0].as_f64().unwrap() / (w["W131"].as_f64().unwrap() / 3.0);
+        rep.add("NAT-1", g, "Centred singlet at f/38, 0.5° field: field-quadratic astigmatism coefficient c₂ of the real-ray Zernike fits against Seidel", "Third order: c₂ = −W222/2 (the wavefront fit uses OPD = ray path − reference, the opposite sign to W)", "c₂ / (W222/2)", -1.0, ra, 1e-3, "");
+        rep.add("NAT-2", g, "Same: field-linear coma coefficient d₁", "Third order: d₁ = −W131/3", "d₁ / (W131/3)", -1.0, rc, 0.01, "Fifth-order coma makes up the rest; at f/9.5 and 3° the ratio is −1.12.");
+        let mut off = 0.0f64;
+        for v in [&na["coma"]["node_deg"], &na["astigmatism"]["nodes_deg"][0], &na["astigmatism"]["nodes_deg"][1], &na["focus"]["centre_deg"]] {
+            off = off.max(v[0].as_f64().unwrap().hypot(v[1].as_f64().unwrap()));
+        }
+        rep.add("NAT-3", g, "Same: coma node, both astigmatism nodes and the image-surface centre", "Rotational symmetry puts every node on axis (Thompson 2005)", "deg", 0.0, off, 1e-4, "The astigmatism nodes are the roots of c₀ + c₂H², so rounding noise in c₀ (~1e-12 waves) shows as its square root.");
+        let src = json!({"kind": "collimated", "radius": 5.0, "fields": [[0.0, 0.0], [0.0, 3.0]]});
+        let nt = run_cmd(&json!({"cmd": "nodal_aberrations", "prescription": lens(1.0), "wl": 0.5876, "source": src, "n": 21}));
+        let pt = |v: &Value| (v[0].as_f64().unwrap(), v[1].as_f64().unwrap());
+        let d = |p: (f64, f64)| p.0.hypot(p.1 + 1.0);
+        let (a0, a1) = (pt(&nt["astigmatism"]["nodes_deg"][0]), pt(&nt["astigmatism"]["nodes_deg"][1]));
+        let dev = d(pt(&nt["coma"]["node_deg"])).max(d(pt(&nt["focus"]["centre_deg"]))).max(d(((a0.0 + a1.0) / 2.0, (a0.1 + a1.1) / 2.0)));
+        rep.add("NAT-4", g, "The singlet, its image plane included, turned rigidly by 1° about the stop (f/9.5, ±3° field grid)", "The aberration field is the centred one shifted to the new axis: coma node, astigmatism node pair and image-surface centre at 1° the other way", "deg", 0.0, dev, 0.05, &format!("astigmatism nodes {:.3}° apart (higher-order binodal split).", (a0.0 - a1.0).hypot(a0.1 - a1.1)));
+    }
+
     let g = "Optimisation (damped least squares)";
     {
         // A paraboloid with its image plane 2 mm out of focus; only the image distance varies.
