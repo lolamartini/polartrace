@@ -2,7 +2,8 @@
 //
 //   python3 site/build.py                        # builds site/dist/app.html
 //   python3 -m http.server -d site/dist 8765 &
-//   node tools/site_media/capture.mjs shots      # site/img/tolerance.webp, measured.webp, synth.webp, grating.webp, ghosts.webp, elements.webp
+//   node tools/site_media/capture.mjs shots      # site/img/tolerance.webp, measured.webp, synth.webp, grating.webp, ghosts.webp, elements.webp, nodal.webp, nulltest.webp
+//   node tools/site_media/capture.mjs depth      # only nodal.webp and nulltest.webp
 //   node tools/site_media/capture.mjs videos [workbench|solver|measured]   # site/media/*.mp4 and *_poster.jpg
 //
 // Needs Playwright with Chromium, ffmpeg and Python Pillow (for WebP). Dark theme,
@@ -159,7 +160,29 @@ async function shots() {
   console.log('wrote site/img/tolerance.webp, site/img/measured.webp, site/img/synth.webp, site/img/grating.webp, site/img/ghosts.webp, site/img/elements.webp');
 }
 
+// nodal.webp and nulltest.webp: the full-field aberration maps of the tilted singlet, and the CGH null test of the f/4 paraboloid
+async function depth() {
+  const browser = await chromium.launch();
+  const tmp = mkdtempSync(join(tmpdir(), 'pt-shots-'));
+  try {
+    for (const [ex, out, ready] of [['Tilted lens: nodal aberrations move off axis', 'nodal', /node/i], ['Null test: f/4 paraboloid with a CGH', 'nulltest', /residual/i]]) {
+      const { ctx, page } = await open(browser, { scale: 1.5 });
+      await app(page, 'example=' + encodeURIComponent(ex));
+      await page.waitForFunction((re) => new RegExp(re, 'i').test(document.querySelector('#tab-ana')?.textContent || ''), ready.source, { timeout: 60000 });
+      await sleep(2500);
+      await page.evaluate(() => document.querySelector('#toast')?.classList.remove('on'));
+      await page.mouse.move(5, 875);
+      await sleep(400);
+      await page.screenshot({ path: join(tmp, out + '.png') });
+      webp(join(tmp, out + '.png'), join(ROOT, 'site/img/' + out + '.webp'));
+      await ctx.close();
+    }
+  } finally { rmSync(tmp, { recursive: true, force: true }); await browser.close(); }
+  console.log('wrote site/img/nodal.webp, site/img/nulltest.webp');
+}
+
 const what = process.argv[2];
-if (what === 'shots') await shots();
+if (what === 'shots') { await shots(); await depth(); }
+else if (what === 'depth') await depth();
 else if (what === 'videos') { const { videos } = await import('./videos.mjs'); await videos({ open, app, button, selectByLabel, solverToTolerance, sleep, ROOT }); }
-else { console.error('usage: node tools/site_media/capture.mjs shots|videos'); process.exit(1); }
+else { console.error('usage: node tools/site_media/capture.mjs shots|depth|videos'); process.exit(1); }

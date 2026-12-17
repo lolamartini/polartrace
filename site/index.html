@@ -42,6 +42,63 @@ figure { margin: 0; }
 :focus-visible { outline: 2px solid var(--blue2); outline-offset: 2px; border-radius: 4px; }
 ::selection { background: rgba(91, 156, 245, .35); }
 
+/* ── "The physics" buttons and explainer ── */
+.phys { display: inline-flex; align-items: center; gap: 7px; font: 600 14px var(--sans); color: #bfd247; background: rgba(191,210,71,.08); border: 1px solid rgba(191,210,71,.28); border-radius: 999px; padding: 5px 12px 5px 9px; cursor: pointer; white-space: nowrap; }
+.phys:hover { background: rgba(191,210,71,.16); border-color: rgba(191,210,71,.55); }
+.phys svg { width: 15px; height: 15px; }
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin-top: 18px; }
+.acts .live { margin-top: 0; }
+.slide .num { display: flex; align-items: center; gap: 10px; }
+.slide .num .phys { margin-left: auto; font-size: 13px; padding: 3px 10px 3px 8px; }
+.pol .acts { margin-top: 36px; }
+.px { position: fixed; inset: 0; z-index: 200; display: none; place-items: center; padding: 3vh 16px; background: rgba(6,9,13,.78); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.px.on { display: grid; animation: pgin .18s ease-out; }
+body.px-open { overflow: hidden; }
+.pxc { position: relative; width: min(820px, 100%); max-height: 94vh; overflow-y: auto; background: #0f151e; border: 1px solid var(--dline); border-radius: 16px; box-shadow: 0 40px 120px rgba(0,0,0,.6); scrollbar-width: thin; scrollbar-color: #2a3442 transparent; }
+.pxc::before { content: ""; display: block; height: 4px; background: var(--iri); position: sticky; top: 0; z-index: 2; }
+.pxh { position: sticky; top: 4px; z-index: 1; padding: 22px 64px 14px 30px; background: linear-gradient(#0f151e 75%, rgba(15,21,30,0)); }
+.pxh .kicker { color: #bfd247; margin: 0 0 4px; font-size: 13.5px; letter-spacing: .02em; }
+.pxh h2 { font-size: clamp(24px, 3vw, 32px); margin: 0; max-width: none; }
+.pxx { position: absolute; top: 18px; right: 18px; width: 38px; height: 38px; border-radius: 10px; border: 1px solid var(--dline); background: #151d29; color: var(--dink); display: grid; place-items: center; cursor: pointer; }
+.pxx:hover { border-color: #4b5b70; }
+.pxx svg { width: 16px; height: 16px; }
+.pxb { padding: 4px 30px 8px; }
+.pxb .lead { font-size: 19px; line-height: 1.5; color: var(--dink); margin: 0 0 8px; padding: 14px 18px; border-left: 3px solid #bfd247; background: rgba(191,210,71,.05); border-radius: 0 10px 10px 0; }
+.pxb h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--dmute); margin: 26px 0 10px; font-weight: 600; }
+.pxb p { color: #c3cdda; font-size: 16px; line-height: 1.6; margin: 0 0 12px; }
+.pxb b { color: var(--dink); font-weight: 600; }
+.eqs { display: grid; gap: 10px; }
+.eq { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 14px 18px; background: #0a0f16; border: 1px solid var(--dline); border-radius: 12px; }
+.eq .f { font: 400 19px/1.7 "Plex", var(--sans); color: var(--dink); overflow-x: auto; white-space: nowrap; scrollbar-width: thin; }
+.eq .f i { font-family: Georgia, "Times New Roman", serif; font-size: 1.08em; }
+.eq .c { font-size: 14px; color: var(--dmute); line-height: 1.45; }
+.eq .c i { font-family: Georgia, serif; }
+.fr { display: inline-flex; flex-direction: column; vertical-align: middle; text-align: center; margin: 0 .12em; line-height: 1.25; }
+.fr > span { padding: 0 .2em; font-size: .86em; }
+.fr > span:first-child { border-bottom: 1px solid currentColor; }
+.mx { display: inline-grid; grid-template-columns: repeat(2, auto); gap: 0 .9em; vertical-align: middle; padding: 0 .45em; margin: 0 .1em; border-left: 1.5px solid currentColor; border-right: 1.5px solid currentColor; border-radius: 6px; line-height: 1.35; font-size: .9em; text-align: center; }
+.mx.m3 { grid-template-columns: repeat(3, auto); }
+.pxg { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 28px; }
+.pxg ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 9px; }
+.pxg li { position: relative; padding-left: 22px; color: #c3cdda; font-size: 15px; line-height: 1.5; }
+.pxg > div:first-child li::before { content: "→"; position: absolute; left: 0; color: #bfd247; }
+.pxg > div:last-child li::before { content: ""; position: absolute; left: 4px; top: .62em; width: 6px; height: 6px; border-radius: 50%; background: var(--blue); }
+.pxf { display: flex; flex-wrap: wrap; gap: 12px; padding: 18px 30px 26px; border-top: 1px solid var(--dline); margin-top: 18px; }
+.pxf .btn { height: 40px; font-size: 14.5px; }
+@media (max-width: 700px) { .pxg { grid-template-columns: minmax(0, 1fr); } .pxh { padding: 18px 58px 12px 20px; } .pxb { padding: 4px 20px 8px; } .pxf { padding: 16px 20px 22px; } .eq .f { font-size: 17px; } .pxb .lead { font-size: 17px; } }
+
+/* ── deeper physics cards ── */
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 72px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 22px 22px 18px; display: flex; flex-direction: column; gap: 10px; }
+.card .tag { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 600; color: var(--ink2); }
+.card .tag i { width: 22px; height: 3px; border-radius: 2px; background: var(--iri); display: inline-block; }
+.card h3 { font-size: 20px; margin: 0; font-stretch: 92%; line-height: 1.25; }
+.card p { margin: 0; color: var(--ink2); font-size: 15.5px; line-height: 1.55; }
+.card .acts { margin-top: auto; padding-top: 6px; gap: 10px 16px; }
+.card .live { font-size: 14.5px; }
+@media (max-width: 1100px) { .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .cards { grid-template-columns: minmax(0, 1fr); } }
+
 /* ── nav ── */
 .nav { position: sticky; top: 0; z-index: 40; background: rgba(9, 13, 19, .82); backdrop-filter: saturate(1.4) blur(12px); -webkit-backdrop-filter: saturate(1.4) blur(12px); color: var(--dink); border-bottom: 1px solid rgba(255,255,255,.06); }
 .nav .wrap { display: flex; align-items: center; gap: 28px; height: 60px; }
@@ -179,8 +236,8 @@ body.fs-lock { overflow: hidden; }
 .arr:hover:not(:disabled) { border-color: #4b5b70; background: #151d29; }
 .arr:disabled { opacity: .35; cursor: default; }
 .arr svg { width: 17px; height: 17px; }
-.dots { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
-.dots button { border: 0; background: transparent; color: var(--dmute); font: 500 13.5px var(--sans); padding: 6px 10px; border-radius: 999px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.dots { display: flex; gap: 2px; align-items: center; flex-wrap: wrap; }
+.dots button { border: 0; background: transparent; color: var(--dmute); font: 500 13.5px var(--sans); padding: 6px 8px; border-radius: 999px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .dots button:hover { color: var(--dink); }
 .dots button::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #3a4656; transition: background .2s, width .2s; }
 .dots button[aria-current="true"] { color: var(--dink); background: #151d29; }
@@ -399,7 +456,7 @@ body.pg-open { overflow: hidden; }
 </header>
 
 <main id="top">
-<nav class="rail" aria-label="Page sections"><ol><li><a href="#top" data-sec="top"><span>Demos</span></a></li><li><a href="#workbench" data-sec="workbench"><span>Workbench</span></a></li><li><a href="#workflow" data-sec="workflow"><span>Workflow</span></a></li><li><a href="#polarization" data-sec="polarization"><span>Polarization</span></a></li><li><a href="#parts" data-sec="parts"><span>Parts</span></a></li><li><a href="#specs" data-sec="specs"><span>Specs</span></a></li><li><a href="#tobench" data-sec="tobench"><span>Bench</span></a></li><li><a href="#gallery" data-sec="gallery"><span>Gallery</span></a></li><li><a href="#playground" data-sec="playground"><span>Playground</span></a></li><li><a href="#accuracy" data-sec="accuracy"><span>Accuracy</span></a></li><li><a href="#tutorials" data-sec="tutorials"><span>Tutorials</span></a></li></ol></nav>
+<nav class="rail" aria-label="Page sections"><ol><li><a href="#top" data-sec="top"><span>Demos</span></a></li><li><a href="#workbench" data-sec="workbench"><span>Workbench</span></a></li><li><a href="#workflow" data-sec="workflow"><span>Workflow</span></a></li><li><a href="#polarization" data-sec="polarization"><span>Polarization</span></a></li><li><a href="#parts" data-sec="parts"><span>Parts</span></a></li><li><a href="#specs" data-sec="specs"><span>Specs</span></a></li><li><a href="#depth" data-sec="depth"><span>Deeper</span></a></li><li><a href="#tobench" data-sec="tobench"><span>Bench</span></a></li><li><a href="#gallery" data-sec="gallery"><span>Gallery</span></a></li><li><a href="#playground" data-sec="playground"><span>Playground</span></a></li><li><a href="#accuracy" data-sec="accuracy"><span>Accuracy</span></a></li><li><a href="#tutorials" data-sec="tutorials"><span>Tutorials</span></a></li></ol></nav>
 <section class="hero" aria-labelledby="h1">
   <div class="wrap htop">
     <div>
@@ -414,12 +471,12 @@ body.pg-open { overflow: hidden; }
           </div>
   </div>
   <div class="car" id="demos" role="region" aria-roledescription="carousel" aria-label="Interactive demos">
-    <div class="wrap cbar"><p class="kicker">Try the physics</p><div class="dots" role="group" aria-label="Choose a demo"><button type="button" data-i="0" aria-label="Demo 1: Waveplate" aria-current="true"><span>Waveplate</span></button><button type="button" data-i="1" aria-label="Demo 2: Fresnel"><span>Fresnel</span></button><button type="button" data-i="2" aria-label="Demo 3: Coating"><span>Coating</span></button><button type="button" data-i="3" aria-label="Demo 4: Singlet"><span>Singlet</span></button><button type="button" data-i="4" aria-label="Demo 5: Diffraction"><span>Diffraction</span></button><button type="button" data-i="5" aria-label="Demo 6: Conoscope"><span>Conoscope</span></button><button type="button" data-i="6" aria-label="Demo 7: Lyot filter"><span>Lyot filter</span></button><button type="button" data-i="7" aria-label="Demo 8: Photoelasticity"><span>Photoelasticity</span></button></div><span class="sp"></span><button class="arr" type="button" id="dprev" aria-label="Previous demo"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg></button><button class="arr" type="button" id="dnext" aria-label="Next demo"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></button></div>
+    <div class="wrap cbar"><p class="kicker">Try the physics</p><div class="dots" role="group" aria-label="Choose a demo"><button type="button" data-i="0" aria-label="Demo 1: Waveplate" aria-current="true"><span>Waveplate</span></button><button type="button" data-i="1" aria-label="Demo 2: Fresnel"><span>Fresnel</span></button><button type="button" data-i="2" aria-label="Demo 3: Coating"><span>Coating</span></button><button type="button" data-i="3" aria-label="Demo 4: Singlet"><span>Singlet</span></button><button type="button" data-i="4" aria-label="Demo 5: Diffraction"><span>Airy</span></button><button type="button" data-i="5" aria-label="Demo 6: Conoscope"><span>Conoscope</span></button><button type="button" data-i="6" aria-label="Demo 7: Lyot filter"><span>Lyot</span></button><button type="button" data-i="7" aria-label="Demo 8: Photoelasticity"><span>Stress</span></button><button type="button" data-i="8" aria-label="Demo 9: GRIN rod"><span>GRIN</span></button><button type="button" data-i="9" aria-label="Demo 10: Gratings"><span>Gratings</span></button><button type="button" data-i="10" aria-label="Demo 11: Nodal"><span>Nodal</span></button></div><span class="sp"></span><button class="arr" type="button" id="dprev" aria-label="Previous demo"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg></button><button class="arr" type="button" id="dnext" aria-label="Next demo"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></button></div>
     <div class="track" id="track" tabindex="0" aria-label="Demos: use the left and right arrow keys to move between them">
-      <article class="slide" id="demo-wp" role="group" aria-roledescription="slide" aria-label="1 of 8: A polarizer and a waveplate">
+      <article class="slide" id="demo-wp" role="group" aria-roledescription="slide" aria-label="1 of 11: A polarizer and a waveplate">
         <div class="viz"><canvas id="bench" role="img" aria-label="A polarizer and a waveplate, drawn live from the settings beside it"></canvas><button class="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg class="in" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg><svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/></svg></button></div>
         <div class="side">
-          <div class="num"><b>01</b> / 08</div>
+          <div class="num"><span><b>01</b> / 11</span><button class="phys" type="button" data-phys="wp" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
           <h3>A polarizer and a waveplate</h3>
           <p>Unpolarized light, a polarizer, then a retarder: the field vector is drawn along the beam, with the output ellipse and its point on the Poincaré sphere. Press Sweep to turn the polarizer, the plate or both, and watch the output state trace its path over the sphere.</p>
           <div class="ctl">
@@ -445,10 +502,10 @@ body.pg-open { overflow: hidden; }
           <button class="live" type="button" data-open="" data-view="synth"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the retarder solver</button>
         </div>
       </article>
-      <article class="slide" id="demo-fr" role="group" aria-roledescription="slide" aria-label="2 of 8: Fresnel, Brewster and total reflection">
+      <article class="slide" id="demo-fr" role="group" aria-roledescription="slide" aria-label="2 of 11: Fresnel, Brewster and total reflection">
         <div class="viz"><canvas id="fr-cv" role="img" aria-label="Fresnel, Brewster and total reflection, drawn live from the settings beside it"></canvas><button class="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg class="in" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg><svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/></svg></button></div>
         <div class="side">
-          <div class="num"><b>02</b> / 08</div>
+          <div class="num"><span><b>02</b> / 11</span><button class="phys" type="button" data-phys="fr" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
           <h3>Fresnel, Brewster and total reflection</h3>
           <p>How much light an interface reflects depends on the angle and on the polarization. p light vanishes at Brewster’s angle; inside glass, past the critical angle, everything comes back with a phase step between s and p. Two of those steps make a Fresnel rhomb.</p>
           <div class="ctl">
@@ -459,10 +516,10 @@ body.pg-open { overflow: hidden; }
           <button class="live" type="button" data-open="Fresnel rhomb: circular from two TIRs"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the Fresnel rhomb</button>
         </div>
       </article>
-      <article class="slide" id="demo-tf" role="group" aria-roledescription="slide" aria-label="3 of 8: An anti-reflection coating">
+      <article class="slide" id="demo-tf" role="group" aria-roledescription="slide" aria-label="3 of 11: An anti-reflection coating">
         <div class="viz"><canvas id="tf-cv" role="img" aria-label="An anti-reflection coating, drawn live from the settings beside it"></canvas><button class="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg class="in" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg><svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/></svg></button></div>
         <div class="side">
-          <div class="num"><b>03</b> / 08</div>
+          <div class="num"><span><b>03</b> / 11</span><button class="phys" type="button" data-phys="tf" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
           <h3>An anti-reflection coating</h3>
           <p>Films a quarter or half a wave thick on N-BK7. Interference cancels the reflection near the design wavelength, and the residual colours the surface. Tilt the light and the minimum moves to the blue, and s and p part ways.</p>
           <div class="ctl">
@@ -474,10 +531,10 @@ body.pg-open { overflow: hidden; }
           <button class="live" type="button" data-open="Coating designer: broadband AR at 0–30°"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the coating designer</button>
         </div>
       </article>
-      <article class="slide" id="demo-sg" role="group" aria-roledescription="slide" aria-label="4 of 8: Spherical aberration of a singlet">
+      <article class="slide" id="demo-sg" role="group" aria-roledescription="slide" aria-label="4 of 11: Spherical aberration of a singlet">
         <div class="viz"><canvas id="sg-cv" role="img" aria-label="Spherical aberration of a singlet, drawn live from the settings beside it"></canvas><button class="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg class="in" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg><svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/></svg></button></div>
         <div class="side">
-          <div class="num"><b>04</b> / 08</div>
+          <div class="num"><span><b>04</b> / 11</span><button class="phys" type="button" data-phys="sg" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
           <h3>Spherical aberration of a singlet</h3>
           <p>A 100 mm N-BK7 lens traced with real rays at 587.6 nm. The edge of the beam focuses short of the paraxial focus; open the aperture and the blur grows with its cube. Which way round the lens faces matters, and the bent “best form” does better still.</p>
           <div class="ctl">
@@ -488,10 +545,10 @@ body.pg-open { overflow: hidden; }
           <button class="live" type="button" data-open="Uncoated asphere"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open an asphere that removes it</button>
         </div>
       </article>
-      <article class="slide" id="demo-df" role="group" aria-roledescription="slide" aria-label="5 of 8: Diffraction: the Airy pattern">
+      <article class="slide" id="demo-df" role="group" aria-roledescription="slide" aria-label="5 of 11: Diffraction: the Airy pattern">
         <div class="viz"><canvas id="df-cv" role="img" aria-label="Diffraction: the Airy pattern, drawn live from the settings beside it"></canvas><button class="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg class="in" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg><svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/></svg></button></div>
         <div class="side">
-          <div class="num"><b>05</b> / 08</div>
+          <div class="num"><span><b>05</b> / 11</span><button class="phys" type="button" data-phys="df" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
           <h3>Diffraction: the Airy pattern</h3>
           <p>The image of a star through a perfect lens is not a point but the Airy pattern, set by the f-number and the wavelength. A central obstruction, as in a Cassegrain, moves light out of the core into the rings; defocus of a fraction of a wave lowers the peak long before the spot looks blurred.</p>
           <div class="ctl">
@@ -503,10 +560,10 @@ body.pg-open { overflow: hidden; }
           <button class="live" type="button" data-open="Cassegrain telescope (aluminium mirrors)" data-tab="ana"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open a Cassegrain telescope</button>
         </div>
       </article>
-      <article class="slide" id="demo-cs" role="group" aria-roledescription="slide" aria-label="6 of 8: A conoscopic figure">
+      <article class="slide" id="demo-cs" role="group" aria-roledescription="slide" aria-label="6 of 11: A conoscopic figure">
         <div class="viz"><canvas id="cs-cv" role="img" aria-label="A conoscopic figure, drawn live from the settings beside it"></canvas><button class="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg class="in" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg><svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/></svg></button></div>
         <div class="side">
-          <div class="num"><b>06</b> / 08</div>
+          <div class="num"><span><b>06</b> / 11</span><button class="phys" type="button" data-phys="cs" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
           <h3>A conoscopic figure</h3>
           <p>A uniaxial plate cut across its optic axis, in a converging cone between polarizers. Each direction through the plate sees its own retardance: rings of equal retardance, crossed by dark brushes where the light meets the plate as pure o or e. In white light the rings take the interference colours.</p>
           <div class="ctl">
@@ -520,10 +577,10 @@ body.pg-open { overflow: hidden; }
           <button class="live" type="button" data-open="Conoscopic figure: liquid-crystal C-plate"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the conoscope in the workbench</button>
         </div>
       </article>
-      <article class="slide" id="demo-ly" role="group" aria-roledescription="slide" aria-label="7 of 8: A Lyot birefringent filter">
+      <article class="slide" id="demo-ly" role="group" aria-roledescription="slide" aria-label="7 of 11: A Lyot birefringent filter">
         <div class="viz"><canvas id="ly-cv" role="img" aria-label="A Lyot birefringent filter, drawn live from the settings beside it"></canvas><button class="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg class="in" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg><svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/></svg></button></div>
         <div class="side">
-          <div class="num"><b>07</b> / 08</div>
+          <div class="num"><span><b>07</b> / 11</span><button class="phys" type="button" data-phys="ly" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
           <h3>A Lyot birefringent filter</h3>
           <p>Quartz plates between parallel polarizers, each twice as thick as the last, with their axes at 45°. Each stage transmits a comb of wavelengths; multiplied together, only the teeth they share survive, and the passband narrows by half with every stage.</p>
           <div class="ctl">
@@ -534,10 +591,10 @@ body.pg-open { overflow: hidden; }
           <button class="live" type="button" data-open="Quartz quarter-wave plate"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open a quartz waveplate</button>
         </div>
       </article>
-      <article class="slide" id="demo-pe" role="group" aria-roledescription="slide" aria-label="8 of 8: Photoelastic fringes">
+      <article class="slide" id="demo-pe" role="group" aria-roledescription="slide" aria-label="8 of 11: Photoelastic fringes">
         <div class="viz"><canvas id="pe-cv" role="img" aria-label="Photoelastic fringes, drawn live from the settings beside it"></canvas><button class="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg class="in" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg><svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/></svg></button></div>
         <div class="side">
-          <div class="num"><b>08</b> / 08</div>
+          <div class="num"><span><b>08</b> / 11</span><button class="phys" type="button" data-phys="pe" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
           <h3>Photoelastic fringes</h3>
           <p>A polycarbonate disk squeezed across a diameter, between polarizers. Stress makes it birefringent, so each fringe is a contour of equal difference of principal stresses. In a plane polariscope dark isoclinics also show where the stress axes line up with the polarizer; a circular polariscope removes them.</p>
           <div class="ctl">
@@ -548,6 +605,51 @@ body.pg-open { overflow: hidden; }
           </div>
           <div class="ro" aria-live="polite"><div>Fringe order at the centre<b id="pe-n0">—</b></div><div>σ₁ − σ₂ at the centre<b id="pe-ds">—</b></div></div>
           <button class="live" type="button" data-open="Stress birefringence: edge-clamped window"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open stress birefringence in the workbench</button>
+        </div>
+      </article>
+      <article class="slide" id="demo-gr" role="group" aria-roledescription="slide" aria-label="9 of 11: A gradient-index rod lens">
+        <div class="viz"><canvas id="gr-cv" role="img" aria-label="A gradient-index rod lens, drawn live from the settings beside it"></canvas><button class="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg class="in" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg><svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/></svg></button></div>
+        <div class="side">
+          <div class="num"><span><b>09</b> / 11</span><button class="phys" type="button" data-phys="gr" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
+          <h3>A gradient-index rod lens</h3>
+          <p>A glass rod whose index falls from the axis outward. Rays bend continuously inside it and follow sine waves of one period, the pitch. A quarter-pitch rod focuses a parallel beam on its own back face, with flat faces and no curved surface at all.</p>
+          <div class="ctl">
+            <span>Light in</span><div class="seg" id="gr-s" role="group" aria-label="Light in"><button type="button" data-v="par" aria-pressed="true">Parallel</button><button type="button" data-v="tilt" aria-pressed="false">Tilted 3°</button><button type="button" data-v="pt" aria-pressed="false">Point on face</button></div>
+            <label for="gr-l">Rod length</label><div class="slider"><input id="gr-l" type="range" min="0.05" max="1" step="0.01" value="0.25"><output id="gr-lo">0.25 P</output></div>
+            <label for="gr-g">Gradient g</label><div class="slider"><input id="gr-g" type="range" min="0.15" max="0.6" step="0.001" value="0.339"><output id="gr-go">0.339 /mm</output></div>
+          </div>
+          <div class="ro" aria-live="polite"><div>Pitch<b id="gr-p">—</b></div><div>Rod length<b id="gr-len">—</b></div><div>Focal length<b id="gr-f">—</b></div><div>Back focus<b id="gr-b">—</b></div><div>Numerical aperture<b id="gr-na">—</b></div></div>
+          <button class="live" type="button" data-open="GRIN rod lens: quarter pitch focuses on its back face"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the GRIN rod in the workbench</button>
+        </div>
+      </article>
+      <article class="slide" id="demo-bg" role="group" aria-roledescription="slide" aria-label="10 of 11: Blazed, sinusoidal and binary gratings">
+        <div class="viz"><canvas id="bg-cv" role="img" aria-label="Diffraction efficiency of a grating, drawn live from the settings beside it"></canvas><button class="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg class="in" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg><svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/></svg></button></div>
+        <div class="side">
+          <div class="num"><span><b>10</b> / 11</span><button class="phys" type="button" data-phys="bg" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
+          <h3>Blazed, sinusoidal and binary gratings</h3>
+          <p>The period of a grating decides where each order goes; the shape of its grooves decides how much light each gets. A sawtooth blazed for one wavelength sends nearly all of it into the first order. Symmetric grooves split it between +1 and −1.</p>
+          <div class="ctl">
+            <span>Grooves</span><div class="seg" id="bg-p" role="group" aria-label="Grooves"><button type="button" data-v="saw" aria-pressed="true">Sawtooth</button><button type="button" data-v="sin" aria-pressed="false">Sinusoidal</button><button type="button" data-v="bin" aria-pressed="false">Binary</button></div>
+            <label for="bg-b">Blaze λB</label><div class="slider"><input id="bg-b" type="range" min="300" max="1200" step="5" value="500"><output id="bg-bo">500 nm</output></div>
+            <label for="bg-d">Lines</label><div class="slider"><input id="bg-d" type="range" min="100" max="1800" step="10" value="600"><output id="bg-do">600 /mm</output></div>
+          </div>
+          <div class="ro" aria-live="polite"><div>Peak, order +1<b id="bg-pk">—</b></div><div>Order +1 above 50 %<b id="bg-50">—</b></div><div>Order 0 at λB<b id="bg-0">—</b></div><div>Period / λB<b id="bg-r">—</b></div></div>
+          <button class="live" type="button" data-open="Grating spectrometer (600 lines/mm, RCWA)" data-tab="grat"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open RCWA in the workbench</button>
+        </div>
+      </article>
+      <article class="slide" id="demo-na" role="group" aria-roledescription="slide" aria-label="11 of 11: Nodal aberrations of a misaligned telescope">
+        <div class="viz"><canvas id="na-cv" role="img" aria-label="Astigmatism and coma across the field of a telescope, drawn live from the settings beside it"></canvas><button class="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg class="in" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg><svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/></svg></button></div>
+        <div class="side">
+          <div class="num"><span><b>11</b> / 11</span><button class="phys" type="button" data-phys="na" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
+          <h3>Nodal aberrations of a misaligned telescope</h3>
+          <p>Decentre the secondary mirror of a two-mirror telescope and its aberrations stop being centred on the axis. Astigmatism’s single zero splits into two nodes that wander across the field, and coma becomes the same everywhere.</p>
+          <div class="ctl">
+            <label for="na-s">Decentre</label><div class="slider"><input id="na-s" type="range" min="0" max="0.6" step="0.01" value="0.25"><output id="na-so">0.25</output></div>
+            <label for="na-a">Direction</label><div class="slider"><input id="na-a" type="range" min="0" max="360" step="1" value="30"><output id="na-ao">30°</output></div>
+            <span>Show</span><div class="seg" id="na-w" role="group" aria-label="Show"><button type="button" data-v="astig" aria-pressed="true">Astigmatism</button><button type="button" data-v="coma" aria-pressed="false">Coma</button></div>
+          </div>
+          <div class="ro" aria-live="polite"><div>Astigmatism nodes<b id="na-n">—</b></div><div>Astigmatism on axis<b id="na-a0">—</b></div><div>Coma, everywhere<b id="na-c">—</b></div></div>
+          <button class="live" type="button" data-open="Tilted lens: nodal aberrations move off axis"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open a tilted lens in the workbench</button>
         </div>
       </article>
     </div>
@@ -577,9 +679,10 @@ body.pg-open { overflow: hidden; }
           <ul>
             <li>The refractiveindex.info database built in: 3,576 pages of glasses, crystals and metals</li>
             <li>Zemax files in and out, with their glasses and coatings; one-click release package</li>
+            <li>Gradient-index media and absorbing glass, traced with real rays</li>
             <li>A design assistant that starts singlets, achromats, triplets and mirrors from a specification</li>
           </ul>
-          <button class="live" type="button" data-open="Grating spectrometer (600 lines/mm, RCWA)" data-tab="grat"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the grating spectrometer</button>
+          <div class="acts"><button class="live" type="button" data-open="Grating spectrometer (600 lines/mm, RCWA)" data-tab="grat"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the grating spectrometer</button><button class="phys" type="button" data-phys="build" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
         </div>
         <div class="shot" data-zoom><img src="img/grating.webp" width="2160" height="1320" alt="RCWA efficiencies of an aluminium wire grid against its period: the zero order in TE and TM, then orders ±1, ±2 and ±3 switching on one after another as the period grows" loading="lazy"></div>
       </article>
@@ -591,9 +694,10 @@ body.pg-open { overflow: hidden; }
           <ul>
             <li>Physical optics propagation, Gaussian beams and fibre coupling</li>
             <li>Image simulation over the whole field, through to a camera sensor</li>
+            <li>Full-field aberration maps that find the nodes of tilted and decentred systems</li>
             <li>Partial coherence, ultrafast pulses, and stray light by Monte Carlo</li>
           </ul>
-          <button class="live" type="button" data-open="Cooke triplet, three fields" data-view="mtf"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the triplet's MTF</button>
+          <div class="acts"><button class="live" type="button" data-open="Cooke triplet, three fields" data-view="mtf"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the triplet's MTF</button><button class="phys" type="button" data-phys="analyse" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
         </div>
         <div class="shot" data-zoom><img src="img/mtf.webp" width="2160" height="1320" alt="Polychromatic MTF of the Cooke triplet" loading="lazy"></div>
       </article>
@@ -606,7 +710,7 @@ body.pg-open { overflow: hidden; }
             <li>Merit operands from any analysis: distortion, MTF, retardance, leak</li>
             <li>Stock-lens matching against a catalogue</li>
           </ul>
-          <button class="live" type="button" data-open="Coating designer: broadband AR at 0–30°" data-tab="coat"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the coating designer</button>
+          <div class="acts"><button class="live" type="button" data-open="Coating designer: broadband AR at 0–30°" data-tab="coat"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the coating designer</button><button class="phys" type="button" data-phys="improve" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
         </div>
         <div class="shot" data-zoom><img src="img/coating.webp" width="2160" height="1320" alt="The coating designer fitting a broadband anti-reflection stack" loading="lazy"></div>
       </article>
@@ -620,7 +724,7 @@ body.pg-open { overflow: hidden; }
             <li>Lambertian, Gaussian and Harvey scatter, separated from ghosts on the detector</li>
             <li>STOP analysis from finite-element displacements</li>
           </ul>
-          <button class="live" type="button" data-open="Pancake fold (demo)" data-tab="ghost"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the pancake lens ghosts</button>
+          <div class="acts"><button class="live" type="button" data-open="Pancake fold (demo)" data-tab="ghost"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the pancake lens ghosts</button><button class="phys" type="button" data-phys="check" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
         </div>
         <div class="shot" data-zoom><img src="img/ghosts.webp" width="2160" height="1320" alt="Ghost paths of a VR pancake lens: the folded nominal path through the half mirror, quarter-wave plate and reflective polarizer, and a ghost that makes six reflections, with both landing on the eye-plane detector" loading="lazy"></div>
       </article>
@@ -648,7 +752,7 @@ body.pg-open { overflow: hidden; }
       <div><b>9.0° → 1.2°</b><span>H to right-circular across 500–600 nm: one QWP against HWP then QWP, at 2.2× the alignment sensitivity</span></div>
       <div><b>90° − 2<i style="font-family:var(--sans);font-style:normal">θ</i></b><span>the geometric phase read off a QWP–HWP family: a phase shifter falls out of the table</span></div>
     </div>
-    <p style="margin-top:36px"><button class="btn go" type="button" data-open="" data-view="synth"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 2.6v10.8L13 8z"/></svg>Try the retarder solver</button></p>
+    <div class="acts"><p style="margin:0"><button class="btn go" type="button" data-open="" data-view="synth"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 2.6v10.8L13 8z"/></svg>Try the retarder solver</button></p><button class="phys" type="button" data-phys="solver" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
   </div>
 </section>
 
@@ -710,7 +814,7 @@ body.pg-open { overflow: hidden; }
             <li>Footprint and vignetting analysis shows how full every surface is</li>
             <li>ISO 10110 callouts and a rough cost per element, at 1 to 1,000 off</li>
           </ul>
-          <button class="live" type="button" data-open="Cooke triplet, three fields" data-view="glassmap"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the glass map</button>
+          <div class="acts"><button class="live" type="button" data-open="Cooke triplet, three fields" data-view="glassmap"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the glass map</button><button class="phys" type="button" data-phys="glass" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
         </div>
         <div class="shot" data-zoom><img src="img/glassmap.webp" width="2160" height="1320" alt="Glass map: catalogue glasses from seven makers as index against Abbe number, with the triplet's N-SK16 and N-F2 marked and N-F2's nearest equivalents listed" loading="lazy"></div>
       </article>
@@ -748,7 +852,7 @@ body.pg-open { overflow: hidden; }
             <li>Thin-lens check d ln f/dT = α − (dn/dT)/(n − 1) to 0.4 %</li>
             <li>A passive athermal test against the depth of focus</li>
           </ul>
-          <button class="live" type="button" data-open="" data-tab="env"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open Thermal &amp; laser</button>
+          <div class="acts"><button class="live" type="button" data-open="" data-tab="env"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open Thermal &amp; laser</button><button class="phys" type="button" data-phys="thermal" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
         </div>
         <div class="shot" data-zoom><img src="img/thermal.webp" width="2160" height="1320" alt="Focus change of a doublet against temperature with the depth of focus band, and the table per temperature" loading="lazy"></div>
       </article>
@@ -762,7 +866,7 @@ body.pg-open { overflow: hidden; }
             <li>Waist, place, peak fluence and damage margin for each ghost</li>
             <li>Pulsed fluence or CW irradiance, any M²</li>
           </ul>
-          <button class="live" type="button" data-open="" data-tab="env"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the laser check</button>
+          <div class="acts"><button class="live" type="button" data-open="" data-tab="env"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the laser check</button><button class="phys" type="button" data-phys="laser" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
         </div>
         <div class="shot" data-zoom><img src="img/laser.webp" width="2160" height="1320" alt="Damage margins of three laser ghosts in a doublet on a log scale, one far over the threshold" loading="lazy"></div>
       </article>
@@ -798,6 +902,82 @@ body.pg-open { overflow: hidden; }
   </div>
 </section>
 
+<section id="depth" aria-labelledby="dh">
+  <div class="wrap">
+    <p class="kicker">Beyond the centred lens</p>
+    <h2 id="dh">Tilted, graded, absorbing, and on the test bench.</h2>
+    <p class="intro">Real systems are misaligned, their glass absorbs, their coatings thin toward the edge and their barrels scatter light. Polartrace models each with real rays and checks each against a closed form. Then it designs the test that proves the mirror was made right.</p>
+    <div class="flow">
+      <article class="step">
+        <div class="txt">
+          <div class="tag"><i></i>Nodal aberrations</div>
+          <h3>Where the aberrations go when an element tilts</h3>
+          <p>Seidel sums assume a centred system. Tilt one lens and the zeros of coma and astigmatism, the nodes, move off axis. The full-field view fits nodal aberration theory to real-ray wavefronts over a grid of fields and marks where the nodes went: a 1.5° tilt moves the coma node 1.3° off axis and splits astigmatism into two.</p>
+          <ul>
+            <li>Astigmatism and coma drawn as lines and arrows over the whole field</li>
+            <li>Coma and astigmatism nodes, and the tilted image surface</li>
+            <li>Checked against Seidel’s W₂₂₂ and W₁₃₁ and a rigid tilt</li>
+          </ul>
+          <div class="acts"><button class="live" type="button" data-open="Tilted lens: nodal aberrations move off axis"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the tilted lens</button><button class="phys" type="button" data-phys="nat" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
+        </div>
+        <div class="shot" data-zoom><img src="img/nodal.webp" width="2160" height="1320" alt="Full-field aberration maps of a tilted singlet: astigmatism lines and coma comets across the field, with the nodes marked off axis" loading="lazy"></div>
+      </article>
+      <article class="step">
+        <div class="txt">
+          <div class="tag"><i></i>Null test</div>
+          <h3>A hologram that makes an asphere look like a sphere</h3>
+          <p>Choose a concave asphere and Polartrace designs its interferometric test: the best-fit sphere, the departure and its fringe density, and a computer-generated hologram that turns the test wave into the surface’s normals. The whole test is then traced as a prescription, so the null is proven, not assumed.</p>
+          <ul>
+            <li>f/4 paraboloid: 3.04 µm from its best-fit sphere, 9.6 waves double pass</li>
+            <li>CGH phase, line density and size for any plate position</li>
+            <li>Traced residual of the null: 2 × 10⁻⁵ waves RMS</li>
+          </ul>
+          <div class="acts"><button class="live" type="button" data-open="Null test: f/4 paraboloid with a CGH"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the null test</button><button class="phys" type="button" data-phys="null" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
+        </div>
+        <div class="shot" data-zoom><img src="img/nulltest.webp" width="2160" height="1320" alt="Interferometric null test of an f/4 paraboloid: departure from the best-fit sphere, CGH line density and the traced residual" loading="lazy"></div>
+      </article>
+    </div>
+    <div class="cards">
+      <article class="card">
+        <div class="tag"><i></i>GRIN</div>
+        <h3>Gradient-index lenses</h3>
+        <p>Rays curve inside glass whose index changes with radius and depth, integrated with a fourth-order Runge–Kutta step and carried with their polarization. A quarter-pitch rod focuses on its own back face.</p>
+        <div class="acts"><button class="live" type="button" data-open="GRIN rod lens: quarter pitch focuses on its back face"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the GRIN rod</button><button class="phys" type="button" data-phys="grin" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
+      </article>
+      <article class="card">
+        <div class="tag"><i></i>Absorption</div>
+        <h3>Glass that absorbs</h3>
+        <p>Every path inside a medium loses power to its extinction coefficient. Catalogue internal transmittance becomes κ at each wavelength, so filters, infrared glasses and long prisms lose the right amount of light.</p>
+        <div class="acts"><button class="live" type="button" data-open="" data-tab="mat"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open Materials</button><button class="phys" type="button" data-phys="abs" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
+      </article>
+      <article class="card">
+        <div class="tag"><i></i>Coatings</div>
+        <h3>Coatings that thin toward the edge</h3>
+        <p>A cosᵖ deposition law with a fitted correction scales every layer at each ray’s intercept, so a steep lens edge gets the reflectance and retardance of its thinner film.</p>
+        <div class="acts"><button class="live" type="button" data-open="" data-tab="coat"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open Coatings</button><button class="phys" type="button" data-phys="taper" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
+      </article>
+      <article class="card">
+        <div class="tag"><i></i>Gratings</div>
+        <h3>Blazed, sinusoidal and slanted gratings</h3>
+        <p>RCWA slices each groove into a staircase of ridges joined by a stable recursion: blazed spectrometer gratings and slanted waveguide couplers, in both polarizations.</p>
+        <div class="acts"><button class="live" type="button" data-open="Grating spectrometer (600 lines/mm, RCWA)" data-tab="grat"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the spectrometer</button><button class="phys" type="button" data-phys="grat" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
+      </article>
+      <article class="card">
+        <div class="tag"><i></i>Stray light</div>
+        <h3>Light off the barrel walls</h3>
+        <p>Switch on housing walls and the barrel, spacers and retaining ring join the stray-light trace as matte absorbers. Scatter is sampled one ray per hit, more than twice as fast for the same answer.</p>
+        <div class="acts"><button class="live" type="button" data-open="Stray light: scatter from a dusty doublet" data-tab="ghost"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open stray light</button><button class="phys" type="button" data-phys="house" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
+      </article>
+      <article class="card">
+        <div class="tag"><i></i>Physics</div>
+        <h3>Every demo explained</h3>
+        <p>Each demo at the top of this page and each section has a <b style="color:#bfd247;font-weight:600">The physics</b> button: the idea in plain words, the equations, things to try, and a link to the full derivation.</p>
+        <div class="acts"><button class="phys" type="button" data-phys="wp" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>Try one: the waveplate</button></div>
+      </article>
+    </div>
+  </div>
+</section>
+
 <section id="tobench" aria-labelledby="bh">
   <div class="wrap">
     <p class="kicker">From the solver to the bench</p>
@@ -814,7 +994,7 @@ body.pg-open { overflow: hidden; }
             <li>First-order budget checked against the Monte Carlo</li>
             <li>The outputs drawn as a cloud on the Poincaré sphere</li>
           </ul>
-          <button class="live" type="button" data-open="" data-view="synth"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the retarder solver</button>
+          <div class="acts"><button class="live" type="button" data-open="" data-view="synth"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the retarder solver</button><button class="phys" type="button" data-phys="tol" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
         </div>
         <div class="shot" data-zoom><img src="img/tolerance.webp" width="2160" height="1320" alt="Monte Carlo tolerance of a quarter-wave and half-wave plate pair: yield, histogram and error budget" loading="lazy"></div>
       </article>
@@ -828,7 +1008,7 @@ body.pg-open { overflow: hidden; }
             <li>Or any retarder and rotator sequence against a spectral scan</li>
             <li>The nearest physical matrix when calibration has drifted</li>
           </ul>
-          <button class="live" type="button" data-open="" data-view="meas"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the measured-data view</button>
+          <div class="acts"><button class="live" type="button" data-open="" data-view="meas"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the measured-data view</button><button class="phys" type="button" data-phys="meas" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
         </div>
         <div class="shot" data-zoom><img src="img/measured.webp" width="2160" height="1320" alt="Sixteen Mueller elements of a tilt scan, measured against the fitted film model, with the fitted R0, Rth and slow axis" loading="lazy"></div>
       </article>
@@ -881,7 +1061,7 @@ body.pg-open { overflow: hidden; }
       <p class="intro" style="margin-bottom:0">Each case compares the engine with a closed form, a published value or an independent algorithm, and states its tolerance. The app can re-run the comparison on your own machine from its Verify tab.</p>
       <div class="engines">
         <div><b>477 / 477</b><span>physics validation cases pass, in 68 groups</span></div>
-        <div><b>558 / 558</b><span>requests give the same numbers in the Rust engine and the in-browser JavaScript engine, worst deviation 7 × 10⁻⁹</span></div>
+        <div><b>651 / 651</b><span>requests give the same numbers in the Rust engine and the in-browser JavaScript engine, worst deviation 7 × 10⁻⁹</span></div>
       </div>
     </div>
     <table class="ref">
@@ -898,6 +1078,7 @@ body.pg-open { overflow: hidden; }
         <tr><td>Crystals, gratings, beams, pulses, sensors</td><td>Moharam RCWA, Siegman, Bor</td><td class="n">54</td></tr>
         <tr><td>Polarization synthesis</td><td>Simon &amp; Mukunda, Pancharatnam</td><td class="n">10</td></tr>
         <tr><td>Tolerancing and measured data</td><td>Closed forms, exact o/e waves, Fresnel, Cloude</td><td class="n">10</td></tr>
+        <tr><td>Absorption, GRIN, coating taper, grating profiles, nodal aberrations, null tests, housing stray light</td><td>Beer–Lambert, GRIN closed forms, Thompson, Malacara, view factors</td><td class="n">17</td></tr>
         <tr><td>LC cells, polarimeters, metasurfaces, thermal, laser, specs</td><td>Gooch–Tarry, Fréedericksz, Azzam, Rytov, thin-lens thermal, Gaussian beams</td><td class="n">22</td></tr>
       </tbody>
     </table>
@@ -1553,6 +1734,505 @@ body.pg-open { overflow: hidden; }
       $('#ly-col').innerHTML = '<i style="display:inline-block;width:42px;height:14px;border-radius:4px;vertical-align:-2px;border:1px solid rgba(255,255,255,.15);background:' + rgbCss(col, 0.95 / mx) + '"></i>';
     };
   });
+
+
+  // 9. GRIN rod: paraxial rays in n(r) = n0 (1 − g² r² / 2) are sinusoids of period P = 2π/g ──────
+  demo('gr', (d) => {
+    const n0 = 1.62, a = 1.0; // index on the axis, rod radius (mm)
+    let pl = sliderBind('gr-l', (v) => v.toFixed(2) + ' P', (v) => { pl = v; redraw(d); });
+    let gg = sliderBind('gr-g', (v) => v.toFixed(3) + ' /mm', (v) => { gg = v; redraw(d); });
+    let src = segBind('gr-s', (v) => { src = v; redraw(d); });
+    const COLS = ['#e6ecf3', '#bfd247', '#22ad9c', '#5b9cf5', '#c8395f'];
+    const fmm = (v) => !Number.isFinite(v) ? '∞' : Math.abs(v) >= 100 ? v.toFixed(0) + ' mm' : v.toFixed(2) + ' mm';
+    return () => {
+      const { g, w, h } = cfit(d.cv), P = 2 * Math.PI / gg, L = pl * P, gL = gg * L, sn = Math.sin(gL), cn = Math.cos(gL);
+      const nr = (r) => n0 * (1 - gg * gg * r * r / 2), NA = Math.sqrt(Math.max(0, n0 * n0 - nr(a) ** 2));
+      const f = Math.abs(sn) < 1e-3 ? Infinity : 1 / (n0 * gg * sn), bfd = Math.abs(sn) < 1e-3 ? Infinity : cn / (n0 * gg * sn);
+      // the rays, as entry height r0 and angle in air th
+      const rays = [];
+      for (let i = -4; i <= 4; i++) {
+        if (src === 'par') rays.push({ r0: 0.85 * a * i / 4, th: 0, k: Math.abs(i) });
+        else if (src === 'tilt') rays.push({ r0: 0.85 * a * i / 4, th: 3 * D, k: Math.abs(i) });
+        else { const tm = Math.asin(Math.min(0.95, 0.8 * NA)); rays.push({ r0: 0, th: tm * i / 4, k: Math.abs(i), pt: true }); }
+      }
+      const pre = src === 'pt' ? 0 : Math.max(0.22 * L, 1.2);
+      let post = bfd > 0 && Number.isFinite(bfd) ? Math.min(Math.max(1.35 * bfd, 0.45 * L), 2.2 * L) : 0.6 * L;
+      post = Math.max(post, 1.5);
+      const x0 = 30, x1 = w - 24, top = 54, bot = h - 34, cy = (top + bot) / 2;
+      const sx = (x1 - x0) / (pre + L + post), sy = Math.min((bot - top) * 0.40 / a, sx * 40), X = (z) => x0 + (z + pre) * sx, Y = (r) => cy - r * sy;
+      // the rod, shaded by its index
+      const gr = g.createLinearGradient(0, Y(a), 0, Y(-a));
+      gr.addColorStop(0, 'rgba(46,111,216,.07)'); gr.addColorStop(0.5, 'rgba(91,156,245,.30)'); gr.addColorStop(1, 'rgba(46,111,216,.07)');
+      g.fillStyle = gr; g.fillRect(X(0), Y(a), X(L) - X(0), Y(-a) - Y(a));
+      g.strokeStyle = 'rgba(138,184,255,.55)'; g.lineWidth = 1; g.strokeRect(X(0), Y(a), X(L) - X(0), Y(-a) - Y(a));
+      g.strokeStyle = AXIS; g.setLineDash([3, 4]); g.beginPath(); g.moveTo(x0 - 10, cy); g.lineTo(x1, cy); g.stroke(); g.setLineDash([]);
+      // quarter-pitch marks along the top
+      g.font = '11' + MONO; g.textAlign = 'center'; g.fillStyle = MUTE;
+      for (let q = 1; q * P / 4 <= L + 1e-9; q++) { const xq = X(q * P / 4); g.strokeStyle = 'rgba(191,210,71,.5)'; g.beginPath(); g.moveTo(xq, Y(a) - 6); g.lineTo(xq, Y(a)); g.stroke(); g.fillText(['¼', '½', '¾', '1'][(q - 1) % 4] + (q > 4 ? '+' + Math.floor((q - 1) / 4) : '') + ' P', xq, Y(a) - 10); }
+      g.textAlign = 'left'; g.font = '12' + FONT; g.fillStyle = INK2;
+      g.fillText('n(r) = ' + n0.toFixed(2) + ' (1 − g²r²/2)   rod Ø ' + (2 * a).toFixed(1) + ' mm', x0, 22);
+      g.fillStyle = MUTE; g.font = '11' + FONT; g.fillText('heights × ' + (sy / sx).toFixed(1) + ' for clarity', x0, 38);
+      // trace
+      for (const ry of rays) {
+        const u0 = Math.tan(Math.asin(Math.sin(ry.th) / n0));
+        g.strokeStyle = COLS[ry.k]; g.lineWidth = 1.5; g.globalAlpha = 0.9; g.beginPath();
+        if (!ry.pt) { g.moveTo(X(-pre), Y(ry.r0 - Math.tan(ry.th) * pre)); g.lineTo(X(0), Y(ry.r0)); } else g.moveTo(X(0), Y(0));
+        let lost = false, rL = 0, uL = 0;
+        for (let i = 1; i <= 240; i++) {
+          const z = L * i / 240, r = ry.r0 * Math.cos(gg * z) + u0 / gg * Math.sin(gg * z);
+          if (Math.abs(r) > a) { g.lineTo(X(z), Y(Math.sign(r) * a)); lost = true; break; }
+          g.lineTo(X(z), Y(r));
+        }
+        if (!lost) {
+          rL = ry.r0 * cn + u0 / gg * sn; uL = -ry.r0 * gg * sn + u0 * cn;
+          const s = nr(rL) * uL / Math.sqrt(1 + uL * uL);
+          if (Math.abs(s) < 1) { const t = Math.tan(Math.asin(s)); g.lineTo(X(L + post), Y(rL + t * post)); }
+        }
+        g.stroke(); g.globalAlpha = 1;
+      }
+      // the focus of a parallel beam
+      if (src === 'par' && Number.isFinite(bfd) && bfd >= -1e-9 && bfd <= post) { const xf = X(L + Math.max(0, bfd)); g.strokeStyle = '#f2cd43'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(xf, cy - 10); g.lineTo(xf, cy + 10); g.stroke(); g.fillStyle = '#f2cd43'; g.font = '11' + FONT; g.textAlign = 'center'; g.fillText('focus', xf, cy + 24); }
+      $('#gr-p').textContent = P.toFixed(2) + ' mm'; $('#gr-len').textContent = L.toFixed(2) + ' mm';
+      $('#gr-f').textContent = Number.isFinite(f) ? fmm(f) : '∞ (afocal)';
+      $('#gr-b').textContent = !Number.isFinite(bfd) ? '—' : Math.abs(bfd) < 0.005 ? 'on the face' : bfd > 0 ? fmm(bfd) : fmm(-bfd) + ' inside';
+      $('#gr-na').textContent = NA.toFixed(3);
+    };
+  });
+
+  // 10. diffraction efficiency of blazed, sinusoidal and binary gratings (scalar, thin phase) ──────
+  demo('bg', (d) => {
+    let prof = segBind('bg-p', (v) => { prof = v; redraw(d); });
+    let lb = sliderBind('bg-b', (v) => v.toFixed(0) + ' nm', (v) => { lb = v; redraw(d); });
+    let lpm = sliderBind('bg-d', (v) => v.toFixed(0) + ' /mm', (v) => { lpm = v; redraw(d); });
+    const sinc = (x) => Math.abs(x) < 1e-9 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x);
+    function J(m, x) { m = Math.abs(m); let t = 1; for (let k = 1; k <= m; k++) t *= x / 2 / k; let s = 0; for (let k = 0; k < 60; k++) { s += t; t *= -(x * x / 4) / ((k + 1) * (k + m + 1)); if (Math.abs(t) < 1e-17) break; } return s; }
+    function eff(m, lam) { // same groove depth for all three: a peak-to-valley phase of 2π λB/λ
+      const x = lb / lam;
+      if (prof === 'saw') return sinc(m - x) ** 2;
+      if (prof === 'sin') return J(m, Math.PI * x) ** 2;
+      if (m === 0) return Math.cos(Math.PI * x) ** 2;
+      return m % 2 ? (2 / (m * Math.PI)) ** 2 * Math.sin(Math.PI * x) ** 2 : 0;
+    }
+    const ORD = [[1, '#bfd247', 2.6], [0, 'rgba(230,236,243,.55)', 1.4, [5, 4]], [-1, '#5b9cf5', 1.6], [2, '#e7843a', 1.6]];
+    return () => {
+      const { g, w, h } = cfit(d.cv), dnm = 1e6 / lpm, si = lb / (2 * dnm), L0 = 250, L1 = 2000;
+      const prop = (m, lam) => si <= 1 && Math.abs(m * lam / dnm - si) <= 1;
+      // the groove profile, three periods across the top
+      const px0 = 56, pw = Math.min(260, w * 0.36), py = 18, ph = 34;
+      g.strokeStyle = '#e6ecf3'; g.lineWidth = 1.6; g.beginPath();
+      for (let i = 0; i <= 300; i++) { const u = i / 100, fr = u - Math.floor(u); const y = prof === 'saw' ? fr : prof === 'sin' ? 0.5 + 0.5 * Math.sin(2 * Math.PI * u) : (fr < 0.5 ? 1 : 0); const X_ = px0 + u / 3 * pw, Y_ = py + ph - y * ph; if (i) g.lineTo(X_, Y_); else g.moveTo(X_, Y_); }
+      g.stroke(); g.fillStyle = MUTE; g.font = '11' + FONT; g.textAlign = 'left';
+      g.fillText('groove profile, depth λB/2 (reflection)', px0 + pw + 14, py + 14);
+      g.fillText('period ' + (dnm / 1000).toFixed(2) + ' µm' + (si <= 1 ? ', Littrow at λB: ' + (Math.asin(si) / D).toFixed(1) + '°' : ''), px0 + pw + 14, py + 30);
+      // efficiencies against wavelength
+      const gx = 56, gy = py + ph + 34, gw = w - gx - 24, gh = h - gy - 56;
+      const { X, Y } = frame(g, gx, gy, gw, gh, [L0, L1], [0, 1], { xt: [250, 500, 750, 1000, 1250, 1500, 1750, 2000], yt: [0, 0.25, 0.5, 0.75, 1], xl: 'Wavelength (nm)', yl: 'Efficiency' });
+      g.fillStyle = 'rgba(191,210,71,.08)';
+      for (const [m, col, lw, dash] of ORD) {
+        let xs = [], ys = [];
+        const flush = () => { if (xs.length > 1) curve(g, xs, ys, X, Y, col, lw, dash); xs = []; ys = []; };
+        for (let lam = L0; lam <= L1; lam += 2) { if (prop(m, lam)) { xs.push(lam); ys.push(eff(m, lam)); } else flush(); }
+        flush();
+      }
+      g.strokeStyle = 'rgba(230,236,243,.35)'; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(X(lb), gy); g.lineTo(X(lb), gy + gh); g.stroke(); g.setLineDash([]);
+      g.fillStyle = MUTE; g.font = '11' + FONT; g.textAlign = 'center'; g.fillText('λB', X(lb), gy - 6);
+      legend(g, gx + 8, gy + 14, ORD.map(([m, col, , dash]) => [col, 'order ' + (m > 0 ? '+' : '') + m, dash]));
+      // numbers
+      let best = 0, bl = 0, a50 = null, b50 = null;
+      for (let lam = L0; lam <= L1; lam += 1) { if (!prop(1, lam)) continue; const e = eff(1, lam); if (e > best) { best = e; bl = lam; } if (e >= 0.5) { if (a50 == null) a50 = lam; b50 = lam; } }
+      $('#bg-pk').textContent = (100 * best).toFixed(1) + ' % at ' + bl.toFixed(0) + ' nm';
+      $('#bg-50').textContent = a50 == null ? 'nowhere' : a50.toFixed(0) + '–' + b50.toFixed(0) + ' nm';
+      $('#bg-0').textContent = (100 * eff(0, lb)).toFixed(1) + ' %';
+      const r = dnm / lb; $('#bg-r').textContent = r.toFixed(1) + (r < 3 ? '  (use RCWA)' : '');
+    };
+  });
+
+  // 11. nodal aberration theory: astigmatism and coma of a two-mirror telescope with a decentred secondary ──────
+  demo('na', (d) => {
+    const A_P = 1.6, A_S = -0.6, C_P = 1, C_S = -1; // illustrative W222 and W131 of the primary and secondary (aplanatic: the comas cancel)
+    let sg = sliderBind('na-s', (v) => v.toFixed(2), (v) => { sg = v; redraw(d); });
+    let az = sliderBind('na-a', (v) => v.toFixed(0) + '°', (v) => { az = v; redraw(d); });
+    let what = segBind('na-w', (v) => { what = v; redraw(d); });
+    const off = document.createElement('canvas'), N = 120; off.width = off.height = N; const og = off.getContext('2d'), img = og.createImageData(N, N);
+    const cmul = (p, q) => C(p.re * q.re - p.im * q.im, p.re * q.im + p.im * q.re);
+    return () => {
+      const { g, w, h } = cfit(d.cv), s = C(sg * Math.cos(az * D), sg * Math.sin(az * D));
+      const A = (H) => { const u = C(H.re - s.re, H.im - s.im); const a1 = cmul(H, H), a2 = cmul(u, u); return C(A_P * a1.re + A_S * a2.re, A_P * a1.im + A_S * a2.im); };
+      const Cm = (H) => C((C_P + C_S) * H.re - C_S * s.re, (C_P + C_S) * H.im - C_S * s.im);
+      const size = Math.min(w - 60, h - 60), x0 = (w - size) / 2, y0 = 36, F = (u) => x0 + (u + 1) / 2 * size, G = (v) => y0 + (1 - (v + 1) / 2) * size;
+      // the magnitude as a background
+      const mx = 2.2 + 1.5 * sg, px = img.data;
+      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+        const H = C(-1 + 2 * (i + 0.5) / N, 1 - 2 * (j + 0.5) / N), m = what === 'astig' ? Math.hypot(A(H).re, A(H).im) / mx : Math.hypot(Cm(H).re, Cm(H).im) / 1.2, t = Math.min(1, Math.sqrt(m)), k = (j * N + i) * 4;
+        px[k] = 12 + 26 * t; px[k + 1] = 18 + 58 * t; px[k + 2] = 28 + 112 * t; px[k + 3] = 255;
+      }
+      og.putImageData(img, 0, 0); g.imageSmoothingEnabled = true; g.drawImage(off, x0, y0, size, size);
+      g.strokeStyle = 'rgba(230,236,243,.25)'; g.strokeRect(x0, y0, size, size);
+      g.beginPath(); g.moveTo(F(0), y0); g.lineTo(F(0), y0 + size); g.moveTo(x0, G(0)); g.lineTo(x0 + size, G(0)); g.stroke();
+      // glyphs on a grid
+      const n = 11, cell = size / n;
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+        const H = C(-1 + 2 * (i + 0.5) / n, 1 - 2 * (j + 0.5) / n), cx = F(H.re), cy = G(H.im);
+        if (what === 'astig') {
+          const a = A(H), m = Math.hypot(a.re, a.im), L = Math.min(1, m / mx) * cell * 0.9, ang = Math.atan2(a.im, a.re) / 2;
+          if (L < 0.8) { g.fillStyle = '#f2cd43'; g.beginPath(); g.arc(cx, cy, 1.4, 0, 7); g.fill(); continue; }
+          g.strokeStyle = '#f2cd43'; g.lineWidth = 2; g.beginPath(); g.moveTo(cx - L / 2 * Math.cos(ang), cy + L / 2 * Math.sin(ang)); g.lineTo(cx + L / 2 * Math.cos(ang), cy - L / 2 * Math.sin(ang)); g.stroke();
+        } else {
+          const c = Cm(H), m = Math.hypot(c.re, c.im), r = Math.min(1, m / 1.2) * cell * 0.42, ang = Math.atan2(c.im, c.re);
+          if (r < 0.8) { g.fillStyle = '#f2cd43'; g.beginPath(); g.arc(cx, cy, 1.4, 0, 7); g.fill(); continue; }
+          const ux = Math.cos(ang), uy = -Math.sin(ang); // a comet: head toward the coma direction, a 60° flare behind it
+          g.fillStyle = 'rgba(242,205,67,.85)'; g.beginPath(); g.moveTo(cx + ux * r, cy + uy * r);
+          g.lineTo(cx - ux * r + uy * r * 0.58, cy - uy * r - ux * r * 0.58); g.lineTo(cx - ux * r - uy * r * 0.58, cy - uy * r + ux * r * 0.58); g.closePath(); g.fill();
+        }
+      }
+      // nodes: roots of (A_P + A_S) H² − 2 A_S σ H + A_S σ² = 0
+      const W = A_P + A_S, sq0 = Math.sqrt(A_S * A_S - W * A_S), sq = C(sq0 * s.re, sq0 * s.im); // the discriminant is σ²(A_S² − W A_S)
+      const nodes = [C((A_S * s.re + sq.re) / W, (A_S * s.im + sq.im) / W), C((A_S * s.re - sq.re) / W, (A_S * s.im - sq.im) / W)];
+      const cross = (H, col) => { const x = F(H.re), y = G(H.im); if (Math.abs(H.re) > 1.02 || Math.abs(H.im) > 1.02) return; g.strokeStyle = '#0a0f16'; g.lineWidth = 5; g.beginPath(); g.moveTo(x - 7, y - 7); g.lineTo(x + 7, y + 7); g.moveTo(x + 7, y - 7); g.lineTo(x - 7, y + 7); g.stroke(); g.strokeStyle = col; g.lineWidth = 2.2; g.stroke(); };
+      if (what === 'astig') nodes.forEach((H) => cross(H, '#e7843a'));
+      if (sg > 0) { g.strokeStyle = '#22ad9c'; g.lineWidth = 1.6; g.beginPath(); g.arc(F(s.re), G(s.im), 6, 0, 7); g.stroke(); }
+      g.font = '11' + FONT; g.fillStyle = MUTE; g.textAlign = 'center';
+      g.fillText('field x', x0 + size / 2, y0 + size + 18); g.save(); g.translate(x0 - 12, y0 + size / 2); g.rotate(-Math.PI / 2); g.fillText('field y', 0, 0); g.restore();
+      g.textAlign = 'left'; g.fillStyle = INK2; g.font = '12' + FONT;
+      g.fillText(what === 'astig' ? 'astigmatism: line length = size, line angle = axis    ✕ node   ○ secondary’s axis' : 'coma: comet size and direction    ○ secondary’s axis', x0, y0 - 14);
+      const fmtH = (H) => Math.hypot(H.re, H.im).toFixed(2) + ' ∠ ' + ((Math.atan2(H.im, H.re) / D + 360) % 360).toFixed(0) + '°';
+      $('#na-n').textContent = sg === 0 ? 'both at the centre' : fmtH(nodes[0]) + ', ' + fmtH(nodes[1]);
+      $('#na-a0').textContent = (Math.abs(A_S) * sg * sg).toFixed(3) + ' W₂₂₂';
+      $('#na-c').textContent = (Math.abs(C_S) * sg).toFixed(2) + ' W₁₃₁';
+    };
+  });
+
+  // ───── "The physics": a short, correct explainer behind each demo and section ─────
+  // Each entry: t title, lead (one line), idea (paragraphs), eq [formula, what it says], tryit, know, ref (technical-reference heading), open (example to load)
+  const fr = (a, b) => '<span class="fr"><span>' + a + '</span><span>' + b + '</span></span>';
+  const mx = (...c) => '<span class="mx' + (c.length === 9 ? ' m3' : '') + '">' + c.map((v) => '<span>' + v + '</span>').join('') + '</span>';
+  const PH = {
+    wp: { t: 'A polarizer and a waveplate',
+      lead: 'A polarizer chooses a direction for the field; a waveplate delays one part of it. Together they make any polarization state.',
+      idea: ['The polarizer passes the component of the field along its axis, at angle <i>α</i>, so half of unpolarized light gets through, linearly polarized.',
+        'A waveplate is a slice of birefringent crystal. Light polarized along its slow axis travels a little slower than light along its fast axis, so after the plate that component lags by the <b>retardance</b> <i>δ</i>: 90° for a quarter-wave plate, 180° for a half-wave plate. Two components in step add up to a line; out of step, to an ellipse.',
+        'On the Poincaré sphere a lossless plate is a <b>rotation</b>: by <i>δ</i>, about the axis through its fast-axis state, at longitude 2<i>θ</i> on the equator. That is why the output point swings around a circle as you change the plate.'],
+      eq: [['<i>E</i> = (cos <i>α</i>, sin <i>α</i>)', 'the Jones vector after a polarizer at <i>α</i>'],
+        ['<i>J</i>(<i>θ</i>, <i>δ</i>) = <i>R</i>(−<i>θ</i>) ' + mx('1', '0', '0', 'e<sup><i>iδ</i></sup>') + ' <i>R</i>(<i>θ</i>)', 'a retarder with its fast axis at <i>θ</i>; <i>R</i> is the 2 × 2 rotation matrix'],
+        ['tan 2<i>ψ</i> = ' + fr('<i>S</i><sub>2</sub>', '<i>S</i><sub>1</sub>') + ',&nbsp;&nbsp; sin 2<i>χ</i> = ' + fr('<i>S</i><sub>3</sub>', '<i>S</i><sub>0</sub>'), 'azimuth <i>ψ</i> and ellipticity angle <i>χ</i> from the Stokes vector']],
+      tryit: ['Quarter-wave, polarizer at 0°, fast axis at 45°: the state goes to a pole. That is circular light.',
+        'Half-wave: the output stays linear, at 2<i>θ</i> − <i>α</i>. The plate mirrors the polarization about its fast axis.',
+        'Sweep the fast axis of a quarter-wave plate: the state traces a figure of eight through both poles.'],
+      know: ['The plate changes no power, only the state. All the loss is at the polarizer.',
+        'Which circular state is called “right” is a convention. Polartrace follows Born &amp; Wolf, looking into the oncoming beam.'],
+      ref: '5.7 The Poincaré sphere', open: ['', 'synth', 'Open the retarder solver'] },
+    fr: { t: 'Fresnel reflection, Brewster and total reflection',
+      lead: 'How much light a bare surface reflects depends on the angle and on whether the field lies in the plane of incidence (p) or across it (s).',
+      idea: ['At an interface the field must match on both sides. Solving that for a plane wave gives Fresnel’s amplitude coefficients, different for s and p light.',
+        'For p light there is an angle, <b>Brewster’s</b>, where the reflected wave would have to oscillate along its own direction, so nothing is reflected. Inside glass, past the <b>critical angle</b>, no transmitted ray exists: all the light comes back, and s and p return with different phases.',
+        'For a metal the index is complex, so the coefficients are complex at every angle. The p–s phase passes 90° at the <b>principal angle</b>, which is what ellipsometers measure.'],
+      eq: [['<i>n</i><sub>1</sub> sin <i>θ</i><sub>i</sub> = <i>n</i><sub>2</sub> sin <i>θ</i><sub>t</sub>', 'Snell’s law'],
+        ['<i>r</i><sub>s</sub> = ' + fr('<i>n</i><sub>1</sub> cos <i>θ</i><sub>i</sub> − <i>n</i><sub>2</sub> cos <i>θ</i><sub>t</sub>', '<i>n</i><sub>1</sub> cos <i>θ</i><sub>i</sub> + <i>n</i><sub>2</sub> cos <i>θ</i><sub>t</sub>') + ',&nbsp;&nbsp; <i>r</i><sub>p</sub> = ' + fr('<i>n</i><sub>2</sub> cos <i>θ</i><sub>i</sub> − <i>n</i><sub>1</sub> cos <i>θ</i><sub>t</sub>', '<i>n</i><sub>2</sub> cos <i>θ</i><sub>i</sub> + <i>n</i><sub>1</sub> cos <i>θ</i><sub>t</sub>'), 'reflected amplitudes; the power is <i>R</i> = |<i>r</i>|²'],
+        ['tan <i>θ</i><sub>B</sub> = ' + fr('<i>n</i><sub>2</sub>', '<i>n</i><sub>1</sub>') + ',&nbsp;&nbsp; sin <i>θ</i><sub>c</sub> = ' + fr('<i>n</i><sub>2</sub>', '<i>n</i><sub>1</sub>'), 'Brewster’s angle; the critical angle (<i>n</i><sub>2</sub> &lt; <i>n</i><sub>1</sub>)'],
+        ['tan ' + fr('|Δ|', '2') + ' = ' + fr('cos <i>θ</i> √(sin²<i>θ</i> − <i>n</i>²)', 'sin²<i>θ</i>'), 'the s–p phase step on total reflection, with <i>n</i> = <i>n</i><sub>2</sub>/<i>n</i><sub>1</sub>']],
+      tryit: ['Air to glass at 56.6°: <i>R</i><sub>p</sub> drops to zero, so the reflection is purely s-polarized. That is the glare polarizing sunglasses block.',
+        'Glass to air past 41.3°: everything is reflected. At 54.6° the phase step is 45°, so two reflections make a quarter-wave: the Fresnel rhomb.',
+        'Aluminium: the phase passes 90° near 82°, and <i>R</i><sub>p</sub> dips but never reaches zero.'],
+      know: ['The sign of <i>r</i><sub>p</sub> is a convention. Polartrace uses the one where <i>r</i><sub>p</sub> = −<i>r</i><sub>s</sub> at normal incidence.',
+        'Transmitted power is not |<i>t</i>|²: it is (<i>n</i><sub>2</sub> cos <i>θ</i><sub>t</sub>)/(<i>n</i><sub>1</sub> cos <i>θ</i><sub>i</sub>)·|<i>t</i>|², because the beam changes width and speed.'],
+      ref: '6.1 Isotropic stacks (characteristic matrices)', open: ['Fresnel rhomb: circular from two TIRs', '', 'Open the Fresnel rhomb'] },
+    tf: { t: 'An anti-reflection coating',
+      lead: 'A film a quarter of a wavelength thick sends back a second reflection half a wave late, which cancels the first.',
+      idea: ['Each interface reflects a little. Inside a film of index <i>n</i> and thickness <i>d</i>, the wave from the lower face travels an extra 2<i>nd</i>; at a quarter-wave thickness it returns exactly out of step with the wave from the top face.',
+        'The cancellation is complete only when the two reflections are equally strong, which needs a film index of √(<i>n</i><sub>0</sub><i>n</i><sub>s</sub>), about 1.23 on N-BK7. MgF₂ at 1.38 is the nearest durable material, so a single layer still leaves about 1.3 %.',
+        'More layers give more freedom. A quarter–half–quarter stack keeps the zero at the design wavelength and spreads the low-reflection band across the visible.'],
+      eq: [['<i>M</i> = ' + mx('cos <i>δ</i>', '<i>i</i> sin <i>δ</i> / <i>η</i>', '<i>iη</i> sin <i>δ</i>', 'cos <i>δ</i>') + ',&nbsp;&nbsp; <i>δ</i> = ' + fr('2π <i>n d</i> cos <i>θ</i>', '<i>λ</i>'), 'the characteristic matrix of one layer; <i>η</i> = <i>n</i> cos <i>θ</i> for s, <i>n</i> / cos <i>θ</i> for p'],
+        ['(<i>B</i>, <i>C</i>) = <i>M</i><sub>1</sub><i>M</i><sub>2</sub> ⋯ (1, <i>η</i><sub>s</sub>),&nbsp;&nbsp; <i>r</i> = ' + fr('<i>η</i><sub>0</sub><i>B</i> − <i>C</i>', '<i>η</i><sub>0</sub><i>B</i> + <i>C</i>'), 'multiply the layers, then read off the reflected amplitude'],
+        ['<i>R</i> = ' + '(' + fr('<i>n</i><sub>0</sub><i>n</i><sub>s</sub> − <i>n</i><sub>f</sub>²', '<i>n</i><sub>0</sub><i>n</i><sub>s</sub> + <i>n</i><sub>f</sub>²') + ')²', 'a single quarter-wave layer at its design wavelength']],
+      tryit: ['Uncoated N-BK7 reflects 4.2 %; one MgF₂ layer brings it to 1.3 % at the design wavelength.',
+        'Tilt to 45°: the phase thickness shrinks with cos <i>θ</i>, so the curve moves to shorter wavelengths and s and p separate.',
+        'Look at the colour: the residual reflection is lowest in the green, so coated lenses look purple.'],
+      know: ['Polartrace solves the same matrices at every ray’s own angle, and with crystals in the stack it switches to a 4 × 4 field method.'],
+      ref: '6.1 Isotropic stacks (characteristic matrices)', open: ['Coating designer: broadband AR at 0–30°', '', 'Open the coating designer'] },
+    sg: { t: 'Spherical aberration of a singlet',
+      lead: 'A spherical surface bends rays at the edge of the beam too strongly, so they cross the axis short of the paraxial focus.',
+      idea: ['Every ray is refracted exactly by Snell’s law at each surface. Near the axis, sin <i>θ</i> ≈ <i>θ</i> and all rays meet at the paraxial focus. Further out, the sine falls behind the angle and the edge rays focus closer to the lens.',
+        'To third order the focus moves with the square of the ray height <i>h</i>, so the blur at the paraxial focus grows with <i>h</i>³. The smallest blur is three quarters of the way from the paraxial to the marginal focus.',
+        'How the power is shared between the two surfaces, the <b>bending</b>, changes the aberration a lot. Each surface adds its own; turning the curved side to the parallel beam shares the bending more evenly.'],
+      eq: [['<i>n</i><sub>2</sub><b>k</b><sub>2</sub> = <i>n</i><sub>1</sub><b>k</b><sub>1</sub> + (<i>n</i><sub>2</sub> cos <i>θ</i><sub>2</sub> − <i>n</i><sub>1</sub> cos <i>θ</i><sub>1</sub>) <b>n</b>', 'exact refraction in vector form: ray directions <b>k</b>, surface normal <b>n</b>'],
+        ['Δ<i>z</i>(<i>h</i>) ≈ <i>a h</i>²,&nbsp;&nbsp; blur ∝ <i>h</i>³', 'third-order longitudinal and transverse spherical aberration'],
+        ['<i>q</i> = ' + fr('<i>R</i><sub>2</sub> + <i>R</i><sub>1</sub>', '<i>R</i><sub>2</sub> − <i>R</i><sub>1</sub>') + ',&nbsp;&nbsp; <i>q</i><sub>best</sub> = ' + fr('2(<i>n</i>² − 1)', '<i>n</i> + 2') + ' ≈ 0.74', 'the shape factor, and the bending with least spherical aberration for a distant object']],
+      tryit: ['Flat side first gives about four times the blur of convex side first.',
+        'Halve the beam radius: the blur shrinks about eight times.',
+        'Best form (<i>q</i> = 0.74) beats convex first (<i>q</i> = 1) only slightly. A single lens cannot reach zero: that needs an asphere or a second element.'],
+      know: ['The workbench’s Seidel sums give the third-order part, and the ray fans show the full real-ray curve.'],
+      ref: '9.3 Third-order (Seidel) sums', open: ['Cooke triplet, three fields', 'ana', 'Open a lens in the workbench'] },
+    df: { t: 'Diffraction: the Airy pattern',
+      lead: 'Even a perfect lens cannot focus to a point: the finite aperture spreads the light into a central disk and faint rings.',
+      idea: ['The field at focus is the Fourier transform of the field across the pupil. For a clear circle that transform is the Airy pattern, whose size is set only by the wavelength and the f-number <i>N</i>.',
+        'A central obstruction removes the middle of the pupil. The core gets a little narrower but loses power to the rings, which hurts contrast at middle frequencies.',
+        'Defocus adds a phase that grows as <i>ρ</i>² across the pupil. Its effect on the peak, the <b>Strehl ratio</b>, shows long before the spot looks bigger.'],
+      eq: [['<i>I</i>(<i>v</i>) = [' + fr('2 <i>J</i><sub>1</sub>(<i>v</i>)', '<i>v</i>') + ']²,&nbsp;&nbsp; <i>v</i> = ' + fr('π <i>r</i>', '<i>λ N</i>'), 'the Airy pattern; the first dark ring is at <i>r</i> = 1.22 <i>λN</i>'],
+        ['<i>E</i>(<i>v</i>) ∝ ' + fr('2<i>J</i><sub>1</sub>(<i>v</i>)', '<i>v</i>') + ' − <i>ε</i>² ' + fr('2<i>J</i><sub>1</sub>(<i>εv</i>)', '<i>εv</i>'), 'with an obstruction of radius ratio <i>ε</i>; the peak falls as (1 − <i>ε</i>²)², the power only as 1 − <i>ε</i>²'],
+        ['<i>S</i> = [' + fr('sin <i>πu</i>', '<i>πu</i>') + ']²,&nbsp;&nbsp; <i>u</i> = ' + fr('<i>W</i><sub>020</sub>(1 − <i>ε</i>²)', '<i>λ</i>'), 'the Strehl ratio for pure defocus of <i>W</i><sub>020</sub> at the pupil edge']],
+      tryit: ['Clear pupil: 83.8 % of the light is inside the first dark ring.',
+        'A quarter wave of defocus: Strehl 0.81. Maréchal’s criterion, Strehl 0.8, is the usual line for “diffraction limited”.',
+        'Obstruction 0.4: the peak drops to 71 % of a clear pupil’s, while 16 % of the light is blocked.'],
+      know: ['The workbench computes the PSF from the full Jones pupil, so polarization aberrations show up in it too.'],
+      ref: '9.5 Jones pupil, polarized PSF and transfer functions', open: ['Cassegrain telescope (aluminium mirrors)', 'ana', 'Open a Cassegrain telescope'] },
+    cs: { t: 'A conoscopic figure',
+      lead: 'In a cone of light, each direction through a crystal plate sees a different retardance. Between polarizers that draws rings and a dark cross.',
+      idea: ['The plate is cut across its optic axis, so light along the axis sees no birefringence. Tilted rays travel at an angle to the axis and split into ordinary and extraordinary waves, with a retardance that grows roughly as the square of the angle.',
+        'Directions with the same retardance form rings, the <b>isochromes</b>. Where the plane of the ray contains the polarizer’s axis, the light is a pure o or e wave and is not changed, so crossed polarizers stay dark: the cross-shaped <b>isogyres</b>.',
+        'In white light each ring is at a different place for each wavelength, so they take the interference colours.'],
+      eq: [['<i>T</i> = sin² 2<i>φ</i> · sin² ' + fr('<i>δ</i>', '2'), 'crossed polarizers; <i>φ</i> is the azimuth of the ray’s plane'],
+        ['<i>δ</i> ≈ ' + fr('2π <i>d</i> |<i>n</i><sub>e</sub> − <i>n</i><sub>o</sub>|', '<i>λ</i>') + ' · ' + fr('sin² <i>θ</i>', 'cos <i>θ</i>'), 'retardance at internal angle <i>θ</i> to the axis, for a weak birefringence']],
+      tryit: ['Make the plate thicker: the rings crowd in, as √(<i>λ</i>/<i>d</i>Δ<i>n</i>).',
+        'Calcite needs a plate about twenty times thinner than quartz for the same rings: its birefringence is 0.17 against quartz’s 0.009.',
+        'Switch to parallel polarizers: the picture inverts, with a bright cross.'],
+      know: ['Real quartz also rotates the polarization along its axis (21.7°/mm at 589 nm), which fills in the middle of the cross. The workbench’s crystal model includes optical activity.'],
+      ref: '7.2 Refraction into and out of crystals', open: ['Conoscopic figure: liquid-crystal C-plate', '', 'Open a conoscope'] },
+    ly: { t: 'A Lyot birefringent filter',
+      lead: 'Each waveplate between parallel polarizers passes a comb of wavelengths. Stack plates of doubling thickness and only every few teeth survive.',
+      idea: ['A plate at 45° between parallel polarizers transmits cos²(<i>δ</i>/2): fully where its retardance is a whole number of waves, not at all half-way between. The comb’s spacing shrinks as the plate gets thicker.',
+        'Lyot’s trick is to put several such stages in series, each plate twice as thick as the last. The thin plate sets which teeth survive; the thick one sets how narrow they are.',
+        'Bernard Lyot built these in the 1930s to photograph the solar corona in the light of one spectral line.'],
+      eq: [['<i>T</i> = ∏<sub><i>k</i></sub> cos² ' + fr('π Δ<i>n d</i><sub>0</sub> 2<sup><i>k</i></sup>', '<i>λ</i>') + ' = [' + fr('sin 2<sup><i>N</i></sup><i>x</i>', '2<sup><i>N</i></sup> sin <i>x</i>') + ']²', 'with <i>x</i> = πΔ<i>n d</i><sub>0</sub>/<i>λ</i> and <i>N</i> stages'],
+        ['Δ<i>λ</i><sub>FSR</sub> ≈ ' + fr('<i>λ</i>²', 'Δ<i>n d</i><sub>0</sub>') + ',&nbsp;&nbsp; FWHM ≈ 0.443 ' + fr('<i>λ</i>²', 'Δ<i>n d</i><sub>max</sub>'), 'spacing of the passbands, and their width']],
+      tryit: ['Add a stage: the passband halves, the spacing stays.',
+        'Make the thinnest plate thicker: the teeth move closer together and all get narrower.',
+        'Watch the colour: with one wide tooth in the visible the filter looks strongly coloured; with many it looks grey.'],
+      know: ['Only the first polarizer costs half of unpolarized light: at a passband’s peak, ideal later stages pass everything. Real polarizers lose a little at every stage.'],
+      ref: '5.8 Polarization synthesis: solving for retarders', open: ['Quartz quarter-wave plate', '', 'Open a quartz waveplate'] },
+    pe: { t: 'Photoelastic fringes',
+      lead: 'Stress makes clear plastic birefringent. Between polarizers each fringe is a contour of equal difference of principal stresses.',
+      idea: ['Squeeze a transparent part and its index changes differently along the two principal stress directions. The retardance it builds up is proportional to the difference of the principal stresses and to the thickness: the <b>stress-optic law</b>.',
+        'In a plane polariscope the light also goes dark wherever the stress axes line up with the polarizer, the <b>isoclinics</b>. Circular polarizers remove those, leaving the <b>isochromatic</b> fringes alone.',
+        'For a disk squeezed across a diameter the stresses are known in closed form (Hertz and Flamant), which makes it the classic calibration specimen.'],
+      eq: [['<i>δ</i> = ' + fr('2π <i>C t</i> (<i>σ</i><sub>1</sub> − <i>σ</i><sub>2</sub>)', '<i>λ</i>'), 'the stress-optic law; <i>C</i> is about 78 × 10⁻¹² /Pa for polycarbonate'],
+        ['<i>σ</i><sub>1</sub> − <i>σ</i><sub>2</sub> = ' + fr('8<i>P</i>', 'π <i>D t</i>') + ',&nbsp;&nbsp; <i>N</i><sub>0</sub> = ' + fr('8 <i>C P</i>', 'π <i>D λ</i>'), 'at the centre of a disk of diameter <i>D</i> under load <i>P</i>; the fringe order does not depend on the thickness'],
+        ['<i>I</i><sub>plane</sub> = sin² 2<i>φ</i> sin² ' + fr('<i>δ</i>', '2') + ',&nbsp;&nbsp; <i>I</i><sub>circular</sub> = sin² ' + fr('<i>δ</i>', '2'), 'dark field; <i>φ</i> is the angle between a stress axis and the polarizer']],
+      tryit: ['Raise the load: fringes are born at the load points and move toward the centre.',
+        'Plane polariscope: turn the polarizer and the dark isoclinic brushes sweep across the disk.',
+        'Monochromatic light: count the black fringes from the edge to read the centre’s fringe order.'],
+      know: ['In glass the same effect is much weaker (<i>C</i> ≈ 2.8 × 10⁻¹² /Pa for N-BK7), but enough to spoil a polarimeter. The workbench traces it through lenses.'],
+      ref: '7.4 Stress birefringence', open: ['Stress birefringence: edge-clamped window', '', 'Open stress birefringence'] },
+    gr: { t: 'A gradient-index rod lens',
+      lead: 'A glass rod whose index falls from the axis outward bends rays continuously, so they follow sine waves along it.',
+      idea: ['Light slows down where the index is high. With the highest index on the axis, the edges of a wavefront run ahead and the wavefront curves inward: the rod acts as a lens all along its length, with flat faces.',
+        'For a parabolic profile every paraxial ray is a sinusoid with the same period, the <b>pitch</b> <i>P</i>. A quarter-pitch rod focuses a parallel beam on its back face; a half pitch images the front face inverted; a full pitch images it upright.',
+        'These rods collimate light from optical fibres, relay images down endoscopes, and the eye’s own crystalline lens is a gradient-index lens.'],
+      eq: [['<i>n</i>(<i>r</i>) = <i>n</i><sub>0</sub> (1 − ' + fr('<i>g</i>²<i>r</i>²', '2') + ')', 'the parabolic profile; <i>g</i> is the gradient constant'],
+        ['<i>r</i>(<i>z</i>) = <i>r</i><sub>0</sub> cos <i>gz</i> + ' + fr('<i>u</i><sub>0</sub>', '<i>g</i>') + ' sin <i>gz</i>,&nbsp;&nbsp; <i>P</i> = ' + fr('2π', '<i>g</i>'), 'paraxial rays in the rod (<i>u</i><sub>0</sub> = slope inside)'],
+        ['<i>f</i> = ' + fr('1', '<i>n</i><sub>0</sub> <i>g</i> sin <i>gL</i>') + ',&nbsp;&nbsp; <i>s</i>′ = ' + fr('cos <i>gL</i>', '<i>n</i><sub>0</sub> <i>g</i> sin <i>gL</i>'), 'focal length and back focal distance of a rod of length <i>L</i>'],
+        ['NA = √(<i>n</i><sub>0</sub>² − <i>n</i>(<i>a</i>)²) ≈ <i>n</i><sub>0</sub> <i>g a</i>', 'the largest acceptance angle of a rod of radius <i>a</i>']],
+      tryit: ['Quarter pitch with a parallel beam: the focus lands on the back face.',
+        'Point on the face at quarter pitch: the light leaves collimated. That is a fibre collimator.',
+        'Half and full pitch: an inverted, then an upright relay.'],
+      know: ['The demo uses the paraxial solution. The workbench integrates the exact ray equation with a fourth-order Runge–Kutta step, through any polynomial profile in <i>r</i> and <i>z</i>, and keeps the polarization.'],
+      ref: '7.5 Gradient-index media', open: ['GRIN rod lens: quarter pitch focuses on its back face', '', 'Open the GRIN rod'] },
+    bg: { t: 'Blazed, sinusoidal and binary gratings',
+      lead: 'The shape of the grooves decides which diffraction order gets the light. A sawtooth can send almost all of it into one.',
+      idea: ['A grating’s period fixes where each order goes. The shape of one groove fixes how much light each order gets: the efficiencies are the squared Fourier coefficients of the phase the groove imprints.',
+        'A sawtooth adds a phase ramp, like a tiny tilted mirror on each groove. At the <b>blaze wavelength</b> the ramp is exactly one wave deep, and the whole beam goes into the first order. Away from it, the light leaks into neighbouring orders.',
+        'A sinusoidal profile (holographic gratings) and a binary one (lithographic gratings) are symmetric, so they split light equally between +1 and −1 and never pass 33.8 % and 40.5 % in either.'],
+      eq: [['sin <i>θ</i><sub>m</sub> + sin <i>θ</i><sub>i</sub> = ' + fr('<i>mλ</i>', '<i>d</i>') + ',&nbsp;&nbsp; <i>λ</i><sub>B</sub> = 2<i>d</i> sin <i>θ</i><sub>B</sub>', 'the grating equation, and the blaze wavelength in Littrow'],
+        ['<i>η</i><sub>m</sub> = sinc²(<i>m</i> − ' + fr('<i>λ</i><sub>B</sub>', '<i>λ</i>') + ')', 'sawtooth; sinc <i>x</i> = sin π<i>x</i> / π<i>x</i>'],
+        ['<i>η</i><sub>m</sub> = <i>J</i><sub>m</sub>²(' + fr('π<i>λ</i><sub>B</sub>', '<i>λ</i>') + ')', 'sinusoid of the same depth'],
+        ['<i>η</i><sub>0</sub> = cos²' + fr('π<i>λ</i><sub>B</sub>', '<i>λ</i>') + ',&nbsp;&nbsp; <i>η</i><sub>m odd</sub> = ' + fr('4', '<i>m</i>²π²') + ' sin²' + fr('π<i>λ</i><sub>B</sub>', '<i>λ</i>'), 'binary, half ridge, half groove; even orders are empty']],
+      tryit: ['Sawtooth: the first order stays above 50 % from about 0.69 to 1.8 × the blaze wavelength, the classic rule of thumb.',
+        'Binary: no light at all in order +2, and half of what leaves order 0 goes to −1.',
+        'Raise the line density: orders switch off when they would leave at more than 90°, and the period nears the wavelength.'],
+      know: ['This is scalar, thin-grating theory, good when the period is many wavelengths. For fine gratings the efficiencies depend strongly on polarization; the workbench’s RCWA solves Maxwell’s equations exactly for blazed, sinusoidal and slanted profiles.'],
+      ref: '8.2 Rigorous coupled-wave analysis (Fourier modal method)', open: ['Grating spectrometer (600 lines/mm, RCWA)', 'grat', 'Open the grating spectrometer'] },
+    na: { t: 'Nodal aberrations of a misaligned telescope',
+      lead: 'Tilt or decentre one mirror and the aberrations stop being centred on the axis: their zeros, the nodes, move across the field.',
+      idea: ['In a centred system each aberration grows from the middle of the field: astigmatism as the square of the field, coma in proportion to it. Each surface contributes its own share, centred on the axis.',
+        'Shack and Thompson noticed that when a surface is tilted or decentred, its share is simply centred somewhere else, at a point <i>σ</i> in the field. Adding up the shares, written with complex field coordinates, gives the whole misaligned field.',
+        'For astigmatism the sum is a quadratic with two roots, so one central node splits into two: <b>binodal</b> astigmatism. In an aplanatic telescope the comas of the two mirrors cancel on axis; misalign the secondary and what is left is the same everywhere: <b>field-constant coma</b>, the telltale sign of a decentred secondary.'],
+      eq: [['<i>H</i> = (<i>H</i><sub>x</sub> + <i>iH</i><sub>y</sub>) / <i>H</i><sub>max</sub>', 'the field as a complex number'],
+        ['<i>A</i>(<i>H</i>) = Σ<sub><i>j</i></sub> <i>W</i><sub>222<i>j</i></sub> (<i>H</i> − <i>σ</i><sub><i>j</i></sub>)²', 'astigmatism; the line’s angle is ½ arg <i>A</i>'],
+        ['<i>C</i>(<i>H</i>) = Σ<sub><i>j</i></sub> <i>W</i><sub>131<i>j</i></sub> (<i>H</i> − <i>σ</i><sub><i>j</i></sub>) → −Σ<sub><i>j</i></sub> <i>W</i><sub>131<i>j</i></sub> <i>σ</i><sub><i>j</i></sub>', 'coma; constant when the system is aplanatic (Σ<i>W</i><sub>131<i>j</i></sub> = 0)']],
+      tryit: ['Decentre 0: astigmatism vanishes only at the centre and grows outward.',
+        'Decentre the secondary: two nodes appear and separate along the decentre’s direction.',
+        'Switch to coma: the same comet everywhere, pointing along the decentre.'],
+      know: ['The two mirrors’ shares here are illustrative. The workbench’s full-field view fits these forms to real-ray wavefronts of any prescription and reports where the nodes are.'],
+      ref: '9.6a Full-field aberrations and nodal aberration theory (`nodal_aberrations`)', open: ['Tilted lens: nodal aberrations move off axis', '', 'Open the tilted lens'] },
+
+    // sections
+    build: { t: 'Polarization ray tracing',
+      lead: 'Every ray carries a 3 × 3 matrix that records what each surface did to its polarization.',
+      idea: ['At an interface, the Fresnel coefficients (or a coating’s, a crystal’s or a grating’s) act on the field components across (s) and in (p) the plane of incidence. That plane is different for every ray and every surface.',
+        'The polarization ray-tracing matrix <i>P</i> writes each interaction in global x, y, z coordinates, so the matrices of a whole path simply multiply. At the exit pupil the matrices of all the rays form the <b>Jones pupil</b>, from which the polarized image follows.'],
+      eq: [['<i>P</i> = <i>O</i><sub>out</sub> ' + mx('<i>t</i><sub>s</sub>', '0', '0', '0', '<i>t</i><sub>p</sub>', '0', '0', '0', '1') + ' <i>O</i><sub>in</sub><sup>−1</sup>,&nbsp;&nbsp; <i>O</i> = [<b>ŝ</b>, <b>p̂</b>, <b>k̂</b>]', 'one interaction, from the local s–p bases of the ray in and out'],
+        ['<i>P</i><sub>total</sub> = <i>P</i><sub><i>N</i></sub> ⋯ <i>P</i><sub>2</sub> <i>P</i><sub>1</sub>', 'a whole path']],
+      tryit: ['Open the Wollaston prism: one ray splits into two orthogonal polarizations.', 'Open the Maltese cross: an uncoated fast lens between crossed polarizers leaks light in a cross.'],
+      know: ['Diattenuation, retardance and depolarization of any path follow from <i>P</i>; the Mueller matrix too.'],
+      ref: '5.1 Local bases and the PRT matrix of one interaction', open: ['Wollaston prism', '', 'Open the Wollaston prism'] },
+    analyse: { t: 'The image from the Jones pupil',
+      lead: 'The point spread function is the Fourier transform of the pupil, polarization included.',
+      idea: ['At the exit pupil each ray has an amplitude, a phase (the wavefront error) and a Jones matrix. Fourier-transforming each element of that 2 × 2 pupil gives the <b>amplitude response matrix</b>, the polarized PSF.',
+        'For unpolarized light the image is the sum of the four elements’ intensities. The MTF is the magnitude of the PSF’s Fourier transform, normalised at zero frequency.'],
+      eq: [['<i>A</i><sub><i>ij</i></sub>(<i>x</i>, <i>y</i>) = ℱ{ <i>J</i><sub><i>ij</i></sub>(<i>u</i>, <i>v</i>) }', 'the amplitude response matrix'],
+        ['PSF<sub>unpol</sub> = ½ Σ<sub><i>ij</i></sub> |<i>A</i><sub><i>ij</i></sub>|²,&nbsp;&nbsp; MTF = ' + fr('|ℱ{PSF}|', 'ℱ{PSF}(0)'), 'unpolarized PSF and the modulation transfer function'],
+        ['<i>S</i> ≈ e<sup>−(2π<i>σ</i><sub>W</sub>/<i>λ</i>)²</sup>', 'Strehl ratio from the RMS wavefront error (Maréchal)']],
+      tryit: ['Open the triplet’s MTF and change a field angle.', 'The image simulation shows a scene through a Cassegrain between crossed polarizers.'],
+      know: ['Polarization aberrations matter most in fast systems and in anything with polarizers: they show up as leakage and as a wider PSF.'],
+      ref: '9.5 Jones pupil, polarized PSF and transfer functions', open: ['Cooke triplet, three fields', 'ana', 'Open the triplet'] },
+    improve: { t: 'Damped least squares',
+      lead: 'The optimiser treats every target as a residual and moves all variables at once to shrink their weighted sum of squares.',
+      idea: ['Each operand (a focal length, a spot size, a retardance) is a residual <i>f</i><sub><i>i</i></sub> with a weight. The Jacobian <i>J</i>, how every residual changes with every variable, is found by small finite differences.',
+        'A pure Gauss–Newton step can overshoot badly in lens design, so a damping term <i>μ</i> blends it with a cautious gradient step, raised after a bad step and lowered after a good one (Levenberg–Marquardt).'],
+      eq: [['Φ = Σ<sub><i>i</i></sub> <i>w</i><sub><i>i</i></sub> <i>f</i><sub><i>i</i></sub>²', 'the merit function'],
+        ['Δ<b>x</b> = −(<i>J</i><sup>T</sup><i>WJ</i> + <i>μ D</i>)<sup>−1</sup> <i>J</i><sup>T</sup><i>W</i><b>f</b>,&nbsp;&nbsp; <i>D</i> = diag(<i>J</i><sup>T</sup><i>WJ</i>)', 'one damped least-squares step']],
+      tryit: ['Open the coating designer: the same algorithm fits layer thicknesses to a reflectance target.'],
+      know: ['Least squares finds the nearest minimum. Multi-start and glass substitution look further afield, at more cost.'],
+      ref: '13.2 Damped least squares (Levenberg–Marquardt)', open: ['Coating designer: broadband AR at 0–30°', 'coat', 'Open the coating designer'] },
+    check: { t: 'Ghosts and Monte Carlo tolerancing',
+      lead: 'Weak reflections add up to ghost images, and small manufacturing errors add up to a yield.',
+      idea: ['Every surface reflects a little. A ghost is light reflected twice, so its power is about the product of two reflectances: two 1 % surfaces give 10⁻⁴. Polartrace splits each ray at every interface and ranks the paths that reach the detector.',
+        'Tolerancing asks what fraction of built lenses meet the specification. A Monte Carlo draws every error from its distribution, refocuses (or applies other compensators), and scores the result. A first-order sensitivity table shows which tolerance matters most.'],
+      eq: [['<i>P</i><sub>ghost</sub> ≈ <i>P</i><sub>0</sub> <i>R</i><sub><i>i</i></sub> <i>R</i><sub><i>j</i></sub> ∏ <i>T</i>', 'a two-reflection ghost'],
+        ['<i>σ</i><sub>M</sub>² ≈ Σ<sub><i>k</i></sub> (∂<i>M</i>/∂<i>x</i><sub><i>k</i></sub>)² <i>σ</i><sub><i>k</i></sub>²', 'the root-sum-square estimate of a metric’s spread']],
+      tryit: ['The pancake lens’s six-reflection ghost: the folded design makes extra trips between its half mirror and reflective polarizer.'],
+      know: ['The RSS estimate assumes small, independent, linear errors. The Monte Carlo needs none of that, which is why it decides the yield.'],
+      ref: '14.3 Monte Carlo and compensators', open: ['Pancake fold (demo)', 'ghost', 'Open the pancake lens'] },
+    solver: { t: 'Waveplates as rotations of the sphere',
+      lead: 'Every lossless polarization element is a rotation of the Poincaré sphere, so finding waveplates is solving for rotations.',
+      idea: ['A retarder of retardance <i>δ</i> with its fast axis at <i>θ</i> rotates the sphere by <i>δ</i> about the axis through the point 2<i>θ</i> on the equator. A rotator turns it about the poles.',
+        'Any rotation can be written as three simpler ones. Quarter, half and quarter-wave plates at the right angles reach every possible retarder (Simon and Mukunda), and two variable retarders do it too.',
+        'Taking a state round a closed loop adds a <b>geometric phase</b> equal to half the solid angle the loop encloses (Pancharatnam). The solver reports it for every solution.'],
+      eq: [['<i>J</i> = e<sup>−<i>i</i>(<i>δ</i>/2) <b>â</b>·<b>σ</b></sup>', 'a retarder as a rotation by <i>δ</i> about the axis <b>â</b> (<b>σ</b>: the Pauli matrices)'],
+        ['|<i>γ</i>| = Ω / 2', 'Pancharatnam’s geometric phase for a loop enclosing solid angle Ω']],
+      tryit: ['Connect horizontal to right-circular: one quarter-wave plate is the obvious answer; the solver lists every family of answers.', 'Design a half-wave plate achromat: three plates in Pancharatnam’s arrangement hold the retardance across a band.'],
+      know: ['Real plates have retardance that falls as 1/<i>λ</i> (or follows a crystal’s dispersion) and mounting errors; the tolerance view measures both.'],
+      ref: '5.8 Polarization synthesis: solving for retarders', open: ['', 'synth', 'Open the retarder solver'] },
+    glass: { t: 'Glass maps and colour correction',
+      lead: 'Two numbers, the index and the Abbe number, place a glass on the map; a third, the partial dispersion, decides apochromats.',
+      idea: ['The Abbe number measures how little a glass disperses. A positive crown with a high <i>V</i> and a negative flint with a low <i>V</i> can bring two colours to the same focus: an achromat.',
+        'What remains, the secondary spectrum, depends on how differently the glasses disperse in the blue. Matching or deliberately mismatching the partial dispersion <i>P</i><sub>g,F</sub> is how apochromats bring three colours together.'],
+      eq: [['<i>V</i><sub>d</sub> = ' + fr('<i>n</i><sub>d</sub> − 1', '<i>n</i><sub>F</sub> − <i>n</i><sub>C</sub>') + ',&nbsp;&nbsp; <i>P</i><sub>g,F</sub> = ' + fr('<i>n</i><sub>g</sub> − <i>n</i><sub>F</sub>', '<i>n</i><sub>F</sub> − <i>n</i><sub>C</sub>'), 'Abbe number and partial dispersion'],
+        [fr('<i>φ</i><sub>1</sub>', '<i>V</i><sub>1</sub>') + ' + ' + fr('<i>φ</i><sub>2</sub>', '<i>V</i><sub>2</sub>') + ' = 0', 'the thin achromat condition, for element powers <i>φ</i>'],
+        ['|Δ<i>f</i>| ≈ <i>f</i> ' + fr('|<i>P</i><sub>1</sub> − <i>P</i><sub>2</sub>|', '<i>V</i><sub>1</sub> − <i>V</i><sub>2</sub>'), 'secondary spectrum of a thin achromat (g light against F and C)']],
+      tryit: ['Open the glass map and switch to partial dispersion: the “normal line” and the glasses that leave it.'],
+      know: ['The equivalents are matched on <i>n</i><sub>d</sub>, <i>V</i><sub>d</sub> and <i>P</i><sub>g,F</sub> together, so a substitute keeps the colour correction.'],
+      ref: '14.12 Glass map and equivalents (Materials tab)', open: ['Cooke triplet, three fields', '', 'Open the triplet'] },
+    thermal: { t: 'Focus over temperature',
+      lead: 'Warm a lens and its glass expands and changes index; warm the barrel and the spacings grow. Athermal design balances the two.',
+      idea: ['A thin lens’s power depends on its curvature and on <i>n</i> − 1. Expansion flattens the curves (longer focus); most glasses also raise their index (shorter focus). The net change of focal length per kelvin is the glass’s thermo-optic constant.',
+        'The image plane moves with the mount. The design is passively athermal when the focus and the mount move together, within the depth of focus.'],
+      eq: [[fr('1', '<i>f</i>') + fr('d<i>f</i>', 'd<i>T</i>') + ' = <i>α</i><sub>g</sub> − ' + fr('1', '<i>n</i> − 1') + fr('d<i>n</i>', 'd<i>T</i>'), 'a thin lens in air (<i>n</i> and d<i>n</i>/d<i>T</i> relative to air)'],
+        [fr('d<i>n</i><sub>abs</sub>', 'd<i>T</i>') + ' = ' + fr('<i>n</i>² − 1', '2<i>n</i>') + ' (<i>D</i><sub>0</sub> + 2<i>D</i><sub>1</sub>Δ<i>T</i> + 3<i>D</i><sub>2</sub>Δ<i>T</i>² + ' + fr('<i>E</i><sub>0</sub> + 2<i>E</i><sub>1</sub>Δ<i>T</i>', '<i>λ</i>² − <i>λ</i><sub>TK</sub>²') + ')', 'Schott’s model of the index change'],
+        ['DOF ≈ ±2 <i>λ N</i>²', 'depth of focus at f-number <i>N</i>']],
+      tryit: ['Change the mount from aluminium to steel or invar and read the drift against the depth of focus.'],
+      know: ['The air index also changes with temperature; Polartrace holds it fixed, so air-spaced designs over large ranges are slightly optimistic.'],
+      ref: '14.6 Thermal sweep (`thermal_sweep`)', open: ['', 'env', 'Open Thermal &amp; laser'] },
+    laser: { t: 'Gaussian beams and ghost foci',
+      lead: 'A laser beam is a Gaussian; through any lens it stays one, and a ghost reflection can bring it to a tight focus inside the optics.',
+      idea: ['A Gaussian beam is described by one complex number <i>q</i>, which holds its width and its wavefront curvature. Through a lens, a gap or a mirror it transforms with the same ABCD matrices as a paraxial ray.',
+        'A ghost bounces off two surfaces. Its power is small, but if it comes to focus inside glass or on a coating, the energy per area can exceed the damage threshold.'],
+      eq: [[fr('1', '<i>q</i>') + ' = ' + fr('1', '<i>R</i>') + ' − <i>i</i>' + fr('<i>λ</i>', 'π <i>n w</i>²') + ',&nbsp;&nbsp; <i>q</i>′ = ' + fr('<i>Aq</i> + <i>B</i>', '<i>Cq</i> + <i>D</i>'), 'the beam parameter and its ABCD law'],
+        ['<i>F</i><sub>0</sub> = ' + fr('2<i>E</i>', 'π <i>w</i>²'), 'peak fluence of a Gaussian pulse of energy <i>E</i> and radius <i>w</i> (1/e²)']],
+      tryit: ['In the doublet, the ghost focusing 7.6 mm behind the lens is weak, yet 30 times over the threshold at 10 mJ.'],
+      know: ['Use M² for real beams: the waist grows by M and the far-field divergence by M as well.'],
+      ref: '14.7 Laser ghost focus (`ghost_focus`)', open: ['', 'env', 'Open the laser check'] },
+    tol: { t: 'Tolerancing a waveplate design',
+      lead: 'Each plate has a mounting error and a retardance error. A Monte Carlo builds thousands of copies and counts how many work.',
+      idea: ['Each simulated build draws every plate’s axis error and retardance error from its distribution, multiplies the Jones matrices, and measures how far the output state lands from the target on the Poincaré sphere.',
+        'The fraction within the specification is the yield. A first-order budget, the share of the variance each error causes, shows where a tighter tolerance pays.'],
+      eq: [['<i>J</i> = ∏<sub><i>k</i></sub> <i>J</i>(<i>θ</i><sub><i>k</i></sub> + Δ<i>θ</i><sub><i>k</i></sub>, <i>δ</i><sub><i>k</i></sub>(1 + <i>ε</i><sub><i>k</i></sub>))', 'one random build'],
+        ['share<sub><i>k</i></sub> = ' + fr('(∂<i>e</i>/∂<i>x</i><sub><i>k</i></sub>)² <i>σ</i><sub><i>k</i></sub>²', 'Σ<sub><i>j</i></sub> (∂<i>e</i>/∂<i>x</i><sub><i>j</i></sub>)² <i>σ</i><sub><i>j</i></sub>²'), 'the error budget']],
+      tryit: ['Tighten only the largest contributor and re-run: the yield jumps more than tightening everything a little.'],
+      know: ['The budget is linear and the Monte Carlo is not; when they disagree, believe the Monte Carlo.'],
+      ref: '5.9 Monte Carlo tolerancing of a retarder sequence (`pol_synth`, mode `tolerance`)', open: ['', 'synth', 'Open the retarder solver'] },
+    meas: { t: 'Measured Mueller matrices',
+      lead: 'A measured Mueller matrix must describe a physical device. Check it, decompose it, then fit a model to it.',
+      idea: ['Not every 4 × 4 matrix is a possible optical element. Cloude’s test builds a Hermitian coherency matrix from the 16 elements; the device is physical only if its four eigenvalues are all non-negative. Noise and drift can break this, and the nearest physical matrix is found by clipping the negative eigenvalues.',
+        'The Lu–Chipman decomposition splits any physical matrix into a diattenuator, a retarder and a depolarizer, so the retardance and the axis of a film can be read off directly.'],
+      eq: [['<i>H</i> = ¼ Σ<sub><i>ij</i></sub> <i>M</i><sub><i>ij</i></sub> (<i>σ</i><sub><i>i</i></sub> ⊗ <i>σ</i><sub><i>j</i></sub><sup>*</sup>),&nbsp;&nbsp; eig(<i>H</i>) ≥ 0', 'Cloude’s criterion'],
+        ['<i>M</i> = <i>M</i><sub>Δ</sub> <i>M</i><sub>R</sub> <i>M</i><sub>D</sub>,&nbsp;&nbsp; <i>D</i> = ' + fr('√(<i>m</i><sub>01</sub>² + <i>m</i><sub>02</sub>² + <i>m</i><sub>03</sub>²)', '<i>m</i><sub>00</sub>'), 'the Lu–Chipman decomposition and the diattenuation']],
+      tryit: ['Load the example tilt scan and fit the film: in-plane and out-of-plane retardance come out with their uncertainties.'],
+      know: ['A fit is only as good as its model: check the residual maps before trusting the parameters.'],
+      ref: '5.10 Importing measured Mueller matrices (`mueller_data`, mode `parse`)', open: ['', 'meas', 'Open the measured-data view'] },
+    null: { t: 'Testing an asphere with a hologram',
+      lead: 'An interferometer compares a surface with a sphere. A computer-generated hologram reshapes the test wave so an asphere looks like a sphere.',
+      idea: ['At its centre of curvature a sphere sends every ray straight back. An asphere does not: the returning wave departs from the sphere, and when the fringes get too dense to count the test fails.',
+        'A <b>CGH</b> is a phase plate with curved, unevenly spaced lines. Placed between the interferometer’s focus and the mirror, it bends each ray so that it meets the surface along its normal. The light retraces its path, and a perfect asphere gives a null: no fringes at all.',
+        'Polartrace designs the phase from the surface normals, then builds the whole test as a prescription and traces it to check the residual.'],
+      eq: [['<i>W</i>(<i>r</i>) = ' + fr('2', '<i>λ</i>') + ' ( |<i>P</i>(<i>r</i>) − <i>F</i>| − <i>R</i><sub>bfs</sub> )', 'the double-pass departure from the best-fit sphere, in waves'],
+        [fr('d<i>φ</i>', 'd<i>h</i>') + ' = ' + fr('2π', '<i>λ</i>') + ' (<i>b</i><sub><i>r</i></sub> − <i>a</i><sub><i>r</i></sub>)', 'the CGH phase gradient that turns each incoming ray (<i>a</i>) into the surface normal (<i>b</i>)'],
+        ['<i>W</i><sub>PV</sub> ≈ ' + fr('<i>a</i>⁴', '32 <i>R</i>³') + ' (surface)', 'third-order departure of a paraboloid of semi-aperture <i>a</i>']],
+      tryit: ['The f/4 paraboloid departs 3.04 µm from its best-fit sphere: 9.6 waves double pass. The CGH brings that to 2 × 10⁻⁵ waves.', 'Move the CGH closer to the focus: smaller plate, denser lines.'],
+      know: ['Not covered: substrate and writing errors, alignment marks, and the other orders a real CGH sends out.'],
+      ref: '9.8 Interferometric null tests (`null_test`)', open: ['Null test: f/4 paraboloid with a CGH', '', 'Open the null test'] },
+    nat: null, // filled below: the same as na
+    grin: null,
+    abs: { t: 'Glass that absorbs',
+      lead: 'Light loses power exponentially along its path inside an absorbing glass, at a rate set by the imaginary part of the index.',
+      idea: ['A complex index <i>n</i> + <i>iκ</i> makes the wave decay as it travels. Polartrace applies that decay to every straight piece of every ray inside a medium, so a thick prism, a filter glass or an infrared material removes the right share of light.',
+        'Catalogues quote the internal transmittance <i>τ</i> through a stated thickness; Polartrace turns it into <i>κ</i> at each wavelength.'],
+      eq: [['<i>T</i><sub>int</sub> = e<sup>−4π<i>κL</i>/<i>λ</i></sup>', 'Beer–Lambert along a path of length <i>L</i>'],
+        ['<i>κ</i> = −' + fr('<i>λ</i> ln <i>τ</i>', '4π <i>d</i>'), 'from a catalogue’s internal transmittance <i>τ</i> over thickness <i>d</i>']],
+      tryit: ['Load a Zemax glass catalogue with transmission data, or a material with n and k, and compare a thin and a thick lens.'],
+      know: ['The built-in Sellmeier glasses have <i>κ</i> = 0. Absorption also reaches the gradient-index media, through their base glass.'],
+      ref: '4.3 Optical path', open: ['', 'mat', 'Open Materials'] },
+    taper: { t: 'Coatings that thin toward the edge',
+      lead: 'Evaporated films are thinner where a curved surface tilts away from the source, and that changes the coating at a steep lens edge.',
+      idea: ['In a coating chamber the vapour arrives roughly along the lens axis. Where the surface is tilted by <i>θ</i>, the same flux spreads over more area, so the film is thinner, by about cos <i>θ</i>.',
+        'Polartrace scales every layer at each ray’s intercept and then solves the stack at that ray’s angle, so both effects, the thinner film and the steeper incidence, reach the reflectance, the retardance and the diattenuation.'],
+      eq: [['<i>f</i>(<i>θ</i>) = |cos <i>θ</i>|<sup><i>p</i></sup> (1 + <i>a</i><sub>2</sub> sin²<i>θ</i> + <i>a</i><sub>4</sub> sin⁴<i>θ</i>)', 'thickness factor; <i>θ</i> is the angle between the surface normal and the axis']],
+      tryit: ['On a fast lens, compare the edge reflectance with and without a taper: the design wavelength of an AR coating moves to the blue at the edge.'],
+      know: ['<i>p</i> = 1 is the usual first guess; fit <i>a</i><sub>2</sub> and <i>a</i><sub>4</sub> to a measurement on a witness part.'],
+      ref: '6.5 Coating thickness across a surface', open: ['', 'coat', 'Open Coatings'] },
+    grat: { t: 'Rigorous gratings: RCWA',
+      lead: 'When a grating’s period nears the wavelength, only Maxwell’s equations give the efficiencies. RCWA solves them layer by layer.',
+      idea: ['Inside a periodic layer the field and the permittivity are written as Fourier series across the period. Each layer becomes an eigenvalue problem, and the layers are joined by matching the fields at their boundaries.',
+        'A blazed, sinusoidal or slanted groove is cut into thin slices, each a simple ridge pattern: a staircase that converges to the real profile as the slices increase. The enhanced transmittance matrix keeps the many-layer product numerically stable.',
+        'Li’s factorization rules make the TM case converge as fast as TE.'],
+      eq: [['<i>k</i><sub><i>x,m</i></sub> = <i>k</i><sub>0</sub> sin <i>θ</i><sub>i</sub> + <i>m</i> ' + fr('2π', '<i>d</i>'), 'the Floquet orders: one plane wave per diffraction order'],
+        ['Σ<sub><i>m</i></sub> (<i>η</i><sub><i>R,m</i></sub> + <i>η</i><sub><i>T,m</i></sub>) = 1', 'energy balance for a lossless grating, checked on every run']],
+      tryit: ['In the Gratings tab, choose a sawtooth profile and raise the slices until the efficiencies stop changing.', 'A slanted grating sends light preferentially one way, which is how AR waveguide couplers work.'],
+      know: ['The profiles are staircases of isotropic slices. Liquid-crystal and other anisotropic gratings use their own model.'],
+      ref: '8.2 Rigorous coupled-wave analysis (Fourier modal method)', open: ['Grating spectrometer (600 lines/mm, RCWA)', 'grat', 'Open the grating spectrometer'] },
+    house: { t: 'Stray light from the housing',
+      lead: 'Light that hits the inside of the barrel is not gone: a few per cent scatters back toward the detector.',
+      idea: ['With housing walls switched on, the barrel, spacers and retaining ring become surfaces of the non-sequential trace. They absorb most of the light and scatter the rest like matte paint, equally bright from every angle (Lambertian).',
+        'Rather than splitting every scattered ray into many children, each hit sends out one ray in a random direction, chosen with the right probability and weight. On average it is the same answer, at more than twice the speed.'],
+      eq: [['BRDF = ' + fr('<i>ρ</i>', 'π'), 'a Lambertian surface of total reflectance <i>ρ</i>'],
+        ['<i>p</i>(<i>θ</i>) d<i>Ω</i> = ' + fr('cos <i>θ</i>', 'π') + ' d<i>Ω</i>', 'the direction of the one scattered ray, drawn cosine-weighted']],
+      tryit: ['Compare black paint (5 %) with bare metal (10 %) and read the share of the detector’s light that came off the walls.'],
+      know: ['The walls are smooth turned parts: threads, vanes and measured BRDFs are not modelled. Add vanes as extra parts.'],
+      ref: '11.3 Scatter models', open: ['Stray light: scatter from a dusty doublet', 'ghost', 'Open the stray-light example'] },
+  };
+  PH.nat = PH.na; PH.grin = PH.gr;
+  const GH = 'https://github.com/lolamartini/polartrace/blob/main/docs/technical-reference.md';
+  const anchor = (h) => '#' + h.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-');
+  let px = null, pxBack = null;
+  function physOpen(key, back) {
+    const p = PH[key]; if (!p) return;
+    pxBack = back || null;
+    if (!px) {
+      px = document.createElement('div'); px.className = 'px'; px.setAttribute('role', 'dialog'); px.setAttribute('aria-modal', 'true'); px.setAttribute('aria-labelledby', 'px-t');
+      px.addEventListener('click', (e) => { if (e.target === px || e.target.closest('[data-pxclose]')) physClose(); else if (e.target.closest('[data-open]')) physClose(true); });
+      px.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Escape') { e.preventDefault(); physClose(); return; }
+        if (e.key === 'Tab') { const f = [...px.querySelectorAll('button,a[href]')]; const i = f.indexOf(document.activeElement); if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); } }
+      });
+    }
+    const list = (a) => '<ul>' + a.map((x) => '<li>' + x + '</li>').join('') + '</ul>';
+    const op = p.open ? '<button class="btn go" type="button" data-open="' + p.open[0].replace(/"/g, '&quot;') + '"' + (p.open[1] && !['synth', 'meas', 'lc', 'glassmap', 'mtf'].includes(p.open[1]) ? ' data-tab="' + p.open[1] + '"' : p.open[1] ? ' data-view="' + p.open[1] + '"' : '') + '><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 2.6v10.8L13 8z"/></svg>' + p.open[2] + '</button>' : '';
+    px.innerHTML = '<div class="pxc"><div class="pxh"><p class="kicker">The physics</p><h2 id="px-t">' + p.t + '</h2><button class="pxx" type="button" data-pxclose aria-label="Close"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>'
+      + '<div class="pxb"><p class="lead">' + p.lead + '</p>'
+      + '<h3>What is going on</h3>' + p.idea.map((x) => '<p>' + x + '</p>').join('')
+      + '<h3>The equations</h3><div class="eqs">' + p.eq.map(([f, c]) => '<div class="eq"><div class="f">' + f + '</div><div class="c">' + c + '</div></div>').join('') + '</div>'
+      + '<div class="pxg"><div><h3>Try this</h3>' + list(p.tryit) + '</div><div><h3>Good to know</h3>' + list(p.know) + '</div></div></div>'
+      + '<div class="pxf">' + op + '<a class="btn ghost" href="' + GH + anchor(p.ref) + '" target="_blank" rel="noopener">Full derivation: technical reference §' + p.ref.split(' ')[0] + '</a></div></div>';
+    (document.fullscreenElement || document.body).append(px);
+    px.classList.add('on'); document.body.classList.add('px-open');
+    px.querySelector('.pxc').scrollTop = 0; px.querySelector('.pxx').focus({ preventScroll: true });
+  }
+  function physClose(keepFocus) {
+    if (!px || !px.classList.contains('on')) return;
+    px.classList.remove('on'); document.body.classList.remove('px-open');
+    if (!keepFocus && pxBack) pxBack.focus({ preventScroll: true });
+  }
+  document.addEventListener('click', (e) => { const b = e.target.closest('[data-phys]'); if (b) { e.preventDefault(); e.stopPropagation(); physOpen(b.dataset.phys, b); } }, true);
 
   // the carousel: native scroll-snap does the swiping; arrows, dots, keys and mouse drag drive it too
   const track = $('#track'), slides = [...track.querySelectorAll('.slide')], dots = [...document.querySelectorAll('.dots button')];

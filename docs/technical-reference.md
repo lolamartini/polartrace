@@ -1421,7 +1421,7 @@ Every case states its tolerance and the reason for it.
 
 ### 16.2 Two-engine conformance
 
-`web/conformance.mjs` sends the same JSON requests to the Rust engine and the JavaScript port and compares every number in the responses. The current run gives 558/558 requests in agreement, with a worst relative deviation of 6.8 × 10⁻⁹. Optimiser outputs are compared at 10⁻⁴ (worst 5.7 × 10⁻⁵), because an iteration-count tie can end one step apart. The app's Verify tab replays 402 of these cases on the user's own device.
+`web/conformance.mjs` sends the same JSON requests to the Rust engine and the JavaScript port and compares every number in the responses. The current run gives 651/651 requests in agreement, with a worst relative deviation of 6.8 × 10⁻⁹. Optimiser outputs are compared at 10⁻⁴ (worst 8.1 × 10⁻⁵), because an iteration-count tie can end one step apart. The app's Verify tab replays 439 of these cases on the user's own device.
 
 ### 16.3 What each check guarantees
 

@@ -195,7 +195,8 @@ These are the known gaps, in rough order of importance:
    Gaussian-beam theory along a whole focus scan.
 6. **Model limits are not errors, but they matter.** Validation shows the
    models are computed correctly. It cannot show a model fits a physical
-   situation (no GRIN, laterally uniform coatings, lamellar RCWA, and so on).
+   situation (a fitted coating taper, staircase RCWA profiles, Lambertian housing
+   walls, and so on).
    The [technical reference](technical-reference.md#17-assumptions-and-limitations)
    lists them.
 
