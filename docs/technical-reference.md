@@ -1388,7 +1388,7 @@ The same seed therefore gives the same Monte Carlo result whatever the thread co
 
 ### 16.1 The physics validation suite
 
-`pt validate` runs 460 cases in 63 groups, all passing in this build ([how the physics is checked](validation.md) explains the kinds of evidence and the known gaps). Each case compares the engine with an independent answer:
+`pt validate` runs 477 cases in 68 groups, all passing in this build ([how the physics is checked](validation.md) explains the kinds of evidence and the known gaps). Each case compares the engine with an independent answer:
 
 - a closed form (Fresnel, Airy, Seidel sums, the Strehl ratio of pure defocus);
 - a published value (Born & Wolf, Welford, Macleod, Chipman, Moharam);
@@ -1417,6 +1417,7 @@ Every case states its tolerance and the reason for it.
 | XIM | 8 | thin films against a separately written characteristic-matrix code, through both the isotropic and the anisotropic solver, on 300 random stacks |
 | INV | 12 | seeded random checks of energy, passivity, reciprocity, Lu–Chipman uniqueness, rotational symmetry and scale invariance |
 | SYN | 10 | polarization synthesis: element conventions, textbook waveplate settings, Q-H-Q and LCVR Euler universality, geometric phase, Pancharatnam achromat, fold-mirror compensator |
+| ABS, GRIN, NAT, NUL, HSG | 14 | bulk absorption against Beer–Lambert, GRIN rod pitch and focal length against the closed forms, nodal aberration fits against the Seidel W222 and W131 and a rigid tilt, null-test departure against the paraboloid closed form with a traced residual, housing stray light against a view factor |
 
 ### 16.2 Two-engine conformance
 

@@ -17,7 +17,7 @@ tolerance and result, and the figures. `cargo test --release` runs the same
 suite (`crates/pt-api/tests/validation.rs`). CI runs it on every push and keeps
 the HTML report as a downloadable artifact of the run.
 
-Today the suite has **460 cases in 63 groups, all passing**. A case passes when
+Today the suite has **477 cases in 68 groups, all passing**. A case passes when
 `|computed − expected| ≤ tolerance` and the computed value is finite. Every case
 states its tolerance, and the note explains what sets it (the method, the
 sampling, or the digits of the published value).
@@ -58,14 +58,14 @@ weakest:
 
 | Area | Groups | Cases | Kinds of evidence |
 |---|---|---|---|
-| Interfaces and thin films | FRE, PRT, ISO, ANI, COR, CF, CDS, XIM, part of SWP and INV | 78 | published, closed form, independent code, laws |
-| Materials and dispersion | MAT, RII, AGF, THM, TSW, part of SWP | 32 | published (catalogue data), closed form |
-| Ray tracing and first-order optics | TRC, RAY, FF, AST, GO, part of SWP and INV | 40 | closed form, laws, published |
-| Aberrations and image quality | ANA, PSF, ZRN, PAU, IMG, PCI, SEN, part of SWP | 44 | closed form, published, second algorithm |
+| Interfaces and thin films | FRE, PRT, ISO, ANI, COR, CF, CDS, XIM, part of SWP and INV | 79 | published, closed form, independent code, laws |
+| Materials, dispersion and absorption | MAT, RII, AGF, THM, TSW, ABS, part of SWP | 33 | published (catalogue data), closed form |
+| Ray tracing and first-order optics | TRC, RAY, FF, AST, GO, GRIN, part of SWP and INV | 42 | closed form, laws, published |
+| Aberrations, image quality and testing | ANA, PSF, ZRN, PAU, IMG, PCI, SEN, NAT, NUL, part of SWP | 51 | closed form, published, second algorithm |
 | Polarization calculus | POL, DEC, DEP, POI, SYN, MEA, PMT, LC, part of INV | 77 | published, closed form, laws |
 | Crystals and stress | BIR, CRF, ACT, STR, FB | 31 | closed form, published |
-| Diffraction and beams | GRT, DOE, GB, FC, POP, PUL | 28 | published, closed form, second algorithm |
-| Stray light and illumination | NSC, SPL, SCT, MODE, LUM, ILL, COL, GF, EYE | 33 | laws (power balance), closed form, published |
+| Diffraction and beams | GRT, DOE, GB, FC, POP, PUL | 31 | published, closed form, second algorithm |
+| Stray light and illumination | NSC, SPL, SCT, HSG, MODE, LUM, ILL, COL, GF, EYE | 36 | laws (power balance), closed form, published |
 | Design tools | OPT, TOL, COST, ASM, STOP, SLM, ZMX, CAD, REQ | 35 | closed form, consistency |
 | Optimiser operands, variables and algorithms | OPD, ALG | 37 | closed form, independent recomputation, known optima |
 | Numerical robustness | ROB, CLS, PAR | 25 | laws, published, consistency |
