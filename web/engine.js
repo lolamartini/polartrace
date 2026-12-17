@@ -1022,7 +1022,7 @@
         cx: curv(row.radius_x), kx: row.conic_x || 0, terms: row.poly || [],
         ffc: kind === 'zernike' ? (row.zernike || []) : (row.qcon || []), ffStd: row.zernike_set === 'standard',
         ffNorm: row.norm_radius > 0 ? row.norm_radius : (typeof row.semi_diameter === 'number' ? row.semi_diameter : 1),
-        mode: row.surface_mode || 'auto', mirror: (!!row.mirror && row.surface_mode !== 'refract') || row.surface_mode === 'reflect', material: row.material, coating: row.coating || { name: '', items: [] }, crystal: row.crystal || null, reflect_mode: row.reflect_mode || null, nonseq: !!row.nonsequential, depolarizer: row.depolarizer || null, grating: row.grating || null, stress: row.stress || null, scatter: row.scatter || null, grin: row.grin || null,
+        mode: row.surface_mode || 'auto', mirror: (!!row.mirror && row.surface_mode !== 'refract') || row.surface_mode === 'reflect', material: row.material, coating: row.coating || { name: '', items: [] }, crystal: row.crystal || null, reflect_mode: row.reflect_mode || null, nonseq: !!row.nonsequential, depolarizer: row.depolarizer || null, grating: row.grating || null, stress: row.stress || null, scatter: row.scatter || null, grin: row.grin || null, coating_taper: row.coating_taper || null,
         key: JSON.stringify([kind, cu, row.conic || 0, asph, row.radius_x || null, row.conic_x || 0, row.poly || [], row.mesh || [], ap, row.coating || null, row.zernike || [], row.zernike_set || null, row.qcon || [], row.norm_radius || null, row.deformation || null]),
       };
       // surface deformation (STOP analysis): see surface.rs Deform
@@ -1214,7 +1214,18 @@
     return m2(m[0][0], m[0][1], m[1][0], m[1][1]);
   }
   // coating frame = tangent frame at the intercept (see system.rs)
-  function evalTangent(s, rc, nIn, nOut, k, sv, ng) {
+  // coating thickness factor across a surface (mirrors surface.rs CoatingTaper): |cos θ|^p (1 + a2 sin²θ + a4 sin⁴θ)
+  function taperFactor(tp, cosT) {
+    const c = Math.min(Math.abs(cosT), 1), s2 = 1 - c * c;
+    return Math.pow(c, tp.power || 0) * (1 + s2 * ((tp.a2 || 0) + s2 * (tp.a4 || 0)));
+  }
+  function taperCoating(s, rc, ng) {
+    if (!s.coating_taper) return rc;
+    const f = taperFactor(s.coating_taper, dot(ng, [s.rot[0][2], s.rot[1][2], s.rot[2][2]]));
+    return Object.assign({}, rc, { iso: rc.iso.map((l) => Object.assign({}, l, { d: l.d * f })), aniso: rc.aniso.map((l) => Object.assign({}, l, { d: l.d * f })) });
+  }
+  function evalTangent(s, rc0, nIn, nOut, k, sv, ng) {
+    const rc = taperCoating(s, rc0, ng);
     const xr = [s.rot[0][0], s.rot[1][0], s.rot[2][0]];
     let xt = vsub(xr, vsc(ng, dot(xr, ng)));
     if (norm(xt) < 1e-9) { const yr = [s.rot[0][1], s.rot[1][1], s.rot[2][1]]; xt = vsub(yr, vsc(ng, dot(yr, ng))); }
@@ -1419,7 +1430,8 @@
     else for (const m of [0, 1]) if (!evanQ(b.q[m])) { const l = crystalLabel(b, [0, 1], sp.alpha, out.cr, R, m); v.push([crystalBuild(sp, inc, eIn, kUnit, ['trans', m], mirror, tir, null), l]); }
     return v;
   }
-  function coatingLayers(s, rc, k, ng) {
+  function coatingLayers(s, rc0, k, ng) {
+    const rc = taperCoating(s, rc0, ng);
     let out;
     if (rc.isotropic) out = rc.iso.map((l) => { const n2 = mul(l.n, l.n); return [[[n2, ZERO, ZERO], [ZERO, n2, ZERO], [ZERO, ZERO, n2]], l.d]; });
     else {

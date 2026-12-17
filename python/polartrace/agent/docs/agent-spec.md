@@ -38,6 +38,7 @@ Optional:
 - `grating` {period_um, order, model:"rcwa"(default)|"ideal", depth_um, fill(0.5), angle_deg, ridge:M, groove:M, harmonics(10), profile:"lamellar"|"polarization", t_pass,t_block(ideal)} — period_um>0
 - `crystal` {kind:"uniaxial"([no,ne])|"biaxial"([nx,ny,nz]), indices:[M], axis:[3], euler:[3], mode:"o"|"e"|"slow"|"fast", frame:"local"|"global", rotation_deg_per_mm} — bulk after this surface
 - `stress` {kind:"uniform"|"radial", nm_per_cm, angle_deg, radius, power}; `thermal_gradient` {delta_k, radius, youngs_gpa, stress_optic, cte}
+- `coating_taper` {power, a2, a4}: the coating's layers scale by |cos θ|^power·(1 + a2 sin²θ + a4 sin⁴θ), θ = angle between the local surface normal and the row's z axis (film thinning on steep surfaces)
 - `grin` {nr2, nr4, nr6, nz1, nz2, nz3, step_mm(0.05)}: gradient index of the medium after the row, n = n₀(material) + nr2·r² + nr4·r⁴ + nr6·r⁶ + nz1·z + nz2·z² + nz3·z³ in the row's local frame; traced by Runge–Kutta; Seidel refuses it
 - `scatter` {model:"lambertian"|"gaussian"|"harvey", tis, side:"reflect"|"transmit"|"both", sigma_deg, slope, rolloff, depolarization, rings, azimuths}
 - `depolarizer` {mueller:4×4, combine:"after"|"replace", frame:"sp"|"global"}

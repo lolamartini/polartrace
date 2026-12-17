@@ -219,6 +219,13 @@ for (const [coating, nin, nout] of [[ar, C(1), cat('N-BK7')], [hr, C(1), C(1.52)
   reqs.push({ cmd: 'spots', prescription: curved, wl: 0.6, source: { kind: 'collimated', radius: 2, n: 5, fields: [[0, 0], [0, 3]] } });
   reqs.push({ cmd: 'ray_table', prescription: curved, wl: 0.6, source: { kind: 'collimated', radius: 2, n: 3, fields: [[1, 2]] } });
 }
+// coating thickness taper across a curved surface
+{
+  const film = { name: 'AR3', items: [1.38, 2.1, 1.38].map((n, i) => ({ Layer: { medium: { Iso: C(n) }, thickness: { Nm: [95, 60, 110][i] }, label: '' } })) };
+  const dome = { name: 'tapered dome', ambient: C(1), rows: [row(14, 6, C(1.52), 12, { coating: film, coating_taper: { power: 1.3, a2: 0.05, a4: -0.02 } }), row(-30, 20, C(1), 12, { coating: film, coating_taper: { power: 0.8 } }), row(null, 0, C(1), null)] };
+  reqs.push({ cmd: 'ray_table', prescription: dome, wl: 0.55, source: { kind: 'collimated', radius: 10, n: 5, fields: [[0, 0], [0, 10]] } });
+  reqs.push({ cmd: 'jones_pupil', prescription: dome, wl: 0.55, source: { kind: 'collimated', fields: [[0, 5]], radius: 10 }, n: 9 });
+}
 // inverse illumination design (0.26)
 reqs.push({ cmd: 'illum_design', kind: 'lens', material: cat('N-BK7'), max_angle_deg: 35, inner_radius_mm: 4, vertex_mm: 8, target: { distance_mm: 300, radius_mm: 80, profile: 'gaussian', sigma_mm: 30 }, steps: 400, terms: 6, verify_rays: 3000, seed: 3 });
 reqs.push({ cmd: 'illum_design', kind: 'reflector', source: { intensity: 'isotropic' }, max_angle_deg: 95, vertex_mm: 12, target: { distance_mm: 800, radius_mm: 150, profile: 'ring', inner_mm: 60 }, steps: 300, terms: 7 });

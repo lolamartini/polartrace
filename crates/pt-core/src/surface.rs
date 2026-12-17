@@ -163,6 +163,9 @@ pub struct Surface {
     pub stress: Option<crate::stress::Stress>,
     /// Scatter model for ghost analysis.
     pub scatter: Option<crate::scatter::Scatter>,
+    /// Coating thickness across the surface (see [`CoatingTaper`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coating_taper: Option<CoatingTaper>,
     /// Gradient index of the medium after this surface (see [`crate::grin`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grin: Option<crate::grin::Grin>,
@@ -173,6 +176,30 @@ pub struct Surface {
     /// added to the sag: Σ aⱼ Zⱼ(r/norm, θ), Fringe or Standard Zernike terms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deform: Option<Deform>,
+}
+
+/// Coating thickness varying across a curved surface: in a deposition chamber
+/// the film is thinner where the surface slopes away from the source. The
+/// factor multiplies every layer of the surface's coating at each intercept.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Default)]
+pub struct CoatingTaper {
+    /// Exponent p of |cos θ|.
+    #[serde(default)]
+    pub power: f64,
+    #[serde(default)]
+    pub a2: f64,
+    #[serde(default)]
+    pub a4: f64,
+}
+
+impl CoatingTaper {
+    /// Thickness factor where the local surface normal makes angle θ with the
+    /// surface's z axis (the deposition direction): |cos θ|^p · (1 + a2 sin²θ + a4 sin⁴θ).
+    pub fn factor(&self, cos_t: f64) -> f64 {
+        let c = cos_t.abs().min(1.0);
+        let s2 = 1.0 - c * c;
+        c.powf(self.power) * (1.0 + s2 * (self.a2 + s2 * self.a4))
+    }
 }
 
 /// Zernike surface deformation (mm) added to any surface shape.
@@ -202,6 +229,7 @@ impl Surface {
             stress: None,
             scatter: None,
             grin: None,
+            coating_taper: None,
             nonseq: false,
             behaviour: Behaviour::Auto,
             deform: None,

@@ -601,6 +601,14 @@ pub fn eval_in_tangent_frame(
     s: &V3,
     n_local: &V3,
 ) -> Result<crate::thinfilm::FilmJones, String> {
+    let tapered;
+    let coating = match &surf.coating_taper {
+        Some(tp) => {
+            tapered = coating.scaled(tp.factor(n_local.z));
+            &tapered
+        }
+        None => coating,
+    };
     let n_g = surf.rotation * n_local;
     let x_ref = surf.rotation * V3::x();
     let mut x_t = x_ref - n_g * x_ref.dot(&n_g);
@@ -619,6 +627,14 @@ pub fn eval_in_tangent_frame(
 /// film tensor in the surface's tangent frame, as `eval_in_tangent_frame`), in
 /// the order a ray with wave direction `k` meets them.
 pub fn coating_layers(surf: &Surface, coating: &ResolvedCoating, k: &V3, n_local: &V3) -> Vec<(CM3, f64)> {
+    let tapered;
+    let coating = match &surf.coating_taper {
+        Some(tp) => {
+            tapered = coating.scaled(tp.factor(n_local.z));
+            &tapered
+        }
+        None => coating,
+    };
     let n_g = surf.rotation * n_local;
     let mut out: Vec<(CM3, f64)> = if coating.isotropic {
         coating.iso.iter().map(|l| (CM3::identity() * (l.n * l.n), l.d_nm)).collect()
@@ -846,6 +862,9 @@ pub struct RowSpec {
     /// Surface scatter, used by the ghost and splitting analyses.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scatter: Option<crate::scatter::Scatter>,
+    /// Coating thickness across the surface (see [`crate::surface::CoatingTaper`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coating_taper: Option<crate::surface::CoatingTaper>,
     /// Gradient index of the medium after this row (see [`crate::grin`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grin: Option<crate::grin::Grin>,
@@ -897,7 +916,7 @@ impl RowSpec {
         RowSpec {
             name: String::new(), radius, conic: 0.0, asphere: vec![], thickness, material, semi_diameter,
             coating: Coating::none(), mirror: false, decenter: [0.0; 2], tilt: [0.0; 3], follow: Follow::None,
-            kind: SurfaceKind::Standard, radius_x: None, conic_x: 0.0, poly: vec![], mesh: vec![], zernike: vec![], zernike_set: None, qcon: vec![], norm_radius: None, aperture: None, global: None, crystal: None, reflect_mode: None, depolarizer: None, deformation: None, grating: None, stress: None, thermal_gradient: None, scatter: None, grin: None, surface_mode: None, nonsequential: false, front_material: None, front_medium_of: None, back_medium_of: None,
+            kind: SurfaceKind::Standard, radius_x: None, conic_x: 0.0, poly: vec![], mesh: vec![], zernike: vec![], zernike_set: None, qcon: vec![], norm_radius: None, aperture: None, global: None, crystal: None, reflect_mode: None, depolarizer: None, deformation: None, grating: None, stress: None, thermal_gradient: None, scatter: None, grin: None, coating_taper: None, surface_mode: None, nonsequential: false, front_material: None, front_medium_of: None, back_medium_of: None,
         }
     }
 
@@ -1108,6 +1127,7 @@ impl Prescription {
             s.stress = row.stress.clone();
             s.scatter = row.scatter.clone();
             s.grin = row.grin.clone();
+            s.coating_taper = row.coating_taper.clone();
             s.nonseq = row.nonsequential;
             s.behaviour = row.surface_mode.unwrap_or_default();
             s = s.with_aperture(row.clear_aperture());

@@ -140,6 +140,20 @@ pub struct ResolvedCoating {
     pub aniso: Vec<AnisoLayer>,
 }
 
+impl ResolvedCoating {
+    /// The same stack with every layer thickness multiplied by `f`.
+    pub fn scaled(&self, f: f64) -> ResolvedCoating {
+        let mut out = self.clone();
+        for l in &mut out.iso {
+            l.d_nm *= f;
+        }
+        for l in &mut out.aniso {
+            l.d_nm *= f;
+        }
+        out
+    }
+}
+
 impl Coating {
     pub fn new(name: &str) -> Coating {
         Coating { name: name.to_string(), items: vec![] }

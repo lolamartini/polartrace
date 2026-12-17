@@ -1353,6 +1353,21 @@ pub fn extend(rep: &mut Report) {
             let want = (-4.0 * pi * kap * 10.0e3 / (wl * ct)).exp();
             rep.add("ABS-1", g, "10 mm slab, n = 1.5 + 2·10⁻⁶ i, 500 nm, ray at 30°: transmission with κ over transmission with κ = 0", "Beer–Lambert internal transmittance exp(−4πκL/λ) over the refracted path L = d/cos θ′ = 10.607 mm: 0.58676", "ratio", want, ratio, 1e-4, "The small residual is the change of the Fresnel coefficients with κ.");
         }
+        // coating thickness falling off across a curved surface
+        {
+            let g = "Thin-film coating designer";
+            let film = |d: f64| json!({"name": "MgF2", "items": [{"Layer": {"medium": {"Iso": cst(1.38)}, "thickness": {"Nm": d}, "label": ""}}]});
+            let p = json!({"name": "dome", "ambient": cst(1.0), "rows": [{"name": "front", "radius": 20.0, "thickness": 5.0, "material": cst(1.52), "semi_diameter": 15.0, "coating": film(100.0), "coating_taper": {"power": 1.0}},
+                {"name": "back", "radius": null, "thickness": 0.0, "material": cst(1.52), "semi_diameter": 15.0}]});
+            let rt = run_cmd(&json!({"cmd": "ray_table", "prescription": p, "wl": 0.55, "source": {"kind": "list", "rays": [{"r": [0.0, 10.0, -5.0], "k": [0.0, 0.0, 1.0]}]}}));
+            let cols = rt["columns"].as_array().unwrap();
+            let ci = cols.iter().position(|c| c == "transmission").unwrap();
+            let t_ray = rt["rows"][0][ci].as_f64().unwrap();
+            let d = 100.0 * (30f64).to_radians().cos();
+            let sc = run_cmd(&json!({"cmd": "coating_scan", "coating": film(d), "n_in": cst(1.0), "n_out": cst(1.52), "scan": "angle", "from": 30.0, "to": 30.0, "steps": 1, "wl": 0.55}));
+            let want = 0.5 * (sc["ts"][0].as_f64().unwrap() + sc["tp"][0].as_f64().unwrap());
+            rep.add("CDS-4", g, "100 nm MgF₂ layer (n = 1.38) on a 20 mm radius n = 1.52 surface whose film thins as cos θ; ray at 10 mm height (local slope and incidence 30°), 550 nm: transmittance at the surface", "Flat-film calculation of an 86.603 nm layer at 30° (coating scan), unpolarized", "|ΔT|", want, t_ray, 1e-12, "");
+        }
         // gradient-index media
         {
             let g = "Gradient-index media";
