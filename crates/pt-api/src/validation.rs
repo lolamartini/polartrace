@@ -1353,6 +1353,29 @@ pub fn extend(rep: &mut Report) {
             let want = (-4.0 * pi * kap * 10.0e3 / (wl * ct)).exp();
             rep.add("ABS-1", g, "10 mm slab, n = 1.5 + 2·10⁻⁶ i, 500 nm, ray at 30°: transmission with κ over transmission with κ = 0", "Beer–Lambert internal transmittance exp(−4πκL/λ) over the refracted path L = d/cos θ′ = 10.607 mm: 0.58676", "ratio", want, ratio, 1e-4, "The small residual is the change of the Fresnel coefficients with κ.");
         }
+        // scattered light loses the depolarized fraction of its polarization
+        {
+            let g = "Scatter in ghost analysis";
+            let win = |d: f64| json!({"name": "w", "ambient": cst(1.0), "rows": [{"name": "front", "radius": null, "thickness": 5.0, "material": cst(1.5), "semi_diameter": 12.0, "scatter": {"model": "lambertian", "tis": 0.01, "side": "reflect", "rings": 2, "azimuths": 4, "depolarization": d}},
+                {"name": "back", "radius": null, "thickness": 0.0, "material": cst(1.0), "semi_diameter": 12.0}]});
+            let run = |d: f64| run_cmd(&json!({"cmd": "split", "prescription": win(d), "wl": 0.55, "ray": {"r": [0.0, 0.0, -5.0], "k": [0.0, 0.1, 1.0]}, "threshold": 1e-9, "polarization": {"jones": [[0.6, 0.0], [0.0, 0.8]]}}));
+            let (a, b) = (run(0.0), run(0.3));
+            let br = |v: &Value| v["rays"][0]["branches"].as_array().cloned().unwrap_or_default();
+            let (ba, bb) = (br(&a), br(&b));
+            let mut worst = 0.0f64;
+            let mut n = 0;
+            for (x, y) in ba.iter().zip(bb.iter()) {
+                let d = y["depolarized"].as_f64().unwrap_or(0.0);
+                if d > 0.0 {
+                    n += 1;
+                    worst = worst.max((y["dop"].as_f64().unwrap() - (1.0 - d) * x["dop"].as_f64().unwrap()).abs());
+                }
+            }
+            if n == 0 {
+                worst = f64::NAN;
+            }
+            rep.add("SCT-4", g, "Lambertian scatter with depolarization D = 0.3 on a window, elliptical input: degree of polarization of every scattered branch", "A fraction D becomes unpolarized: DOP = (1 − D)·DOP without depolarization", "max |ΔDOP|", 0.0, worst, 1e-12, &format!("{n} scattered branches."));
+        }
         // coating thickness falling off across a curved surface
         {
             let g = "Thin-film coating designer";

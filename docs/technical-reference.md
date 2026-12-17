@@ -851,7 +851,7 @@ At a surface with a `scatter` model, a fraction TIS of the specular power on the
 \text{Lambertian: } \mathrm{BSDF}=\text{const};\qquad \text{Gaussian: } \mathrm{BSDF}\propto e^{-|\beta-\beta_0|^2/2\sigma^2};\qquad \text{Harvey: } \mathrm{BSDF}\propto\Big(1+\big(|\beta-\beta_0|/l\big)^2\Big)^{s/2}
 ```
 
-Here σ = sin(`sigma_deg`), s < 0 is the Harvey slope and l the roll-off (default 0.01). Scattered light keeps the specular Jones matrix. The `depolarization` value is carried along and reported, but does not change powers.
+Here σ = sin(`sigma_deg`), s < 0 is the Harvey slope and l the roll-off (default 0.01). Scattered light keeps the specular Jones matrix. The `depolarization` value D is carried along each path (two events combine as 1 − (1 − D₁)(1 − D₂)). It does not change powers; in the split analysis the output Stokes vector keeps S₀ and scales S₁, S₂, S₃ by 1 − D, so a fraction D of the light arrives unpolarized.
 
 ### 11.4 Photometry and colour
 
@@ -1360,7 +1360,7 @@ None of these checks shows that a model fits a particular physical situation. Se
 | Temperature | Glass dn/dT (Schott model) and expansion are temperature dependent; the ambient air index is not | Air-spaced designs over large temperature ranges are slightly optimistic |
 | Coatings | Plane-parallel, laterally uniform stacks; thick substrates incoherent through the environment model | Coating non-uniformity across a lens is not modelled |
 | Gratings | Lamellar (binary) profiles in RCWA; diffractive surfaces use the locally periodic approximation | Blazed or slanted profiles are approximated; very fast diffractive zones lose accuracy |
-| Scatter | Polarization-preserving BSDF models; depolarization reported, not applied | Use a depolarizing surface where scattered depolarization matters |
+| Scatter | BSDF models keep the specular Jones matrix; depolarization is a single fraction per surface, not a full Mueller BSDF | Use a depolarizing surface where a measured Mueller BSDF matters |
 | Seidel sums | Coaxial systems only (no tilts or decentres) | Use real-ray fans and spots for tilted systems |
 | POP | Coaxial systems; scalar field with normal-incidence coating transmittance; far-zone stationary-phase error \~1/(k\|s\|) | Watch `far_zone_error_est`; raise `near` for fast beams |
 | Gaussian beams | ABCD from rays next to the central ray (paraxial about it) | Strongly aberrated beams need POP |

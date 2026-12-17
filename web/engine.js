@@ -2146,6 +2146,8 @@
         if (b.detected) det += b.power; else if (b.absorbed) abso += b.power; else esc += b.power;
         const f = Math.sqrt(Math.max(b.flux, 0)), j = pLocal(b.prt, k0, b.k).map((r) => r.map((z) => sc(z, f))), m = jonesToMueller(j);
         const so = [0, 1, 2, 3].map((r) => m[r][0] * sIn[0] + m[r][1] * sIn[1] + m[r][2] * sIn[2] + m[r][3] * sIn[3]);
+        // scattering depolarizes a fraction D of the light: that part keeps its power and loses its polarization
+        for (let q = 1; q < 4; q++) so[q] *= 1 - b.depol;
         const pp = Math.sqrt(so[1] * so[1] + so[2] * so[2] + so[3] * so[3]), dop = so[0] > 0 ? pp / so[0] : NaN;
         const psi0 = Math.hypot(so[1], so[2]) > 1e-9 * so[0] ? 0.5 * Math.atan2(so[2], so[1]) : NaN, psi = psi0 <= -0.5 * Math.PI + 1e-12 ? psi0 + Math.PI : psi0, chi = pp > 1e-12 * so[0] ? 0.5 * Math.asin(Math.min(1, Math.max(-1, so[3] / pp))) : NaN;
         const path = sigs[bi], exit = b.detected ? null : b.steps.length ? b.steps[b.steps.length - 1].surface : null;

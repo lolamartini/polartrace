@@ -132,6 +132,11 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
                     *x += m[(i, k)] * y;
                 }
             }
+            // scattering depolarizes a fraction D of the light: that part keeps its power and loses its polarization
+            let keep = 1.0 - b.depolarized;
+            for x in so.iter_mut().skip(1) {
+                *x *= keep;
+            }
             let pp = (so[1] * so[1] + so[2] * so[2] + so[3] * so[3]).sqrt();
             let dop = if so[0] > 0.0 { pp / so[0] } else { f64::NAN };
             let psi = if so[1].hypot(so[2]) > 1e-9 * so[0] { 0.5 * so[2].atan2(so[1]) } else { f64::NAN };
