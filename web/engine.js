@@ -7795,6 +7795,32 @@
     }
     const planes = [];
     for (const q of pl) if (!planes.some((p) => dot(p[0], q[0]) > 1 - 1e-9 && Math.abs(p[1] - q[1]) < dtol)) planes.push(q);
+    let pp = cadPolySolve(planes, dtol, name);
+    if (e.chamfer > 0) {
+      // a bevel on every edge: on the bisector of its faces' normals, through the lines a chamfer width in on each face
+      const done = new Set(), add = [];
+      pp.f.forEach(([ids, n1], fi) => {
+        for (let t = 0; t < ids.length; t++) {
+          const a = ids[t], b = ids[(t + 1) % ids.length], key = Math.min(a, b) + ',' + Math.max(a, b);
+          if (done.has(key)) continue;
+          done.add(key);
+          const other = pp.f.find((q, fj) => fj !== fi && q[0].includes(a) && q[0].includes(b));
+          if (!other) continue;
+          const n2 = other[1], ed = cadUnit(vsub(pp.v[b], pp.v[a]));
+          let t1 = cadUnit(cross(n1, ed));
+          const mid = [(pp.v[a][0] + pp.v[b][0]) / 2, (pp.v[a][1] + pp.v[b][1]) / 2, (pp.v[a][2] + pp.v[b][2]) / 2];
+          let c1 = [0, 0, 0]; for (const i of ids) c1 = vadd(c1, pp.v[i]); c1 = [c1[0] / ids.length, c1[1] / ids.length, c1[2] / ids.length];
+          if (dot(t1, vsub(c1, mid)) < 0) t1 = [-t1[0], -t1[1], -t1[2]];
+          const nb = cadUnit(vadd(n1, n2)), p1 = [mid[0] + t1[0] * e.chamfer, mid[1] + t1[1] * e.chamfer, mid[2] + t1[2] * e.chamfer];
+          add.push([nb, dot(nb, p1), null]);
+        }
+      });
+      for (const q of add) planes.push(q);
+      pp = cadPolySolve(planes, dtol, name);
+    }
+    return pp;
+  }
+  function cadPolySolve(planes, dtol, name) {
     const v = [], np = planes.length;
     for (let i = 0; i < np; i++) for (let j = i + 1; j < np; j++) for (let k = j + 1; k < np; k++) {
       const a = planes[i], b = planes[j], c = planes[k], bc = cross(b[0], c[0]), det = dot(a[0], bc);
@@ -7821,7 +7847,7 @@
       const a = ids[t], b = ids[(t + 1) % ids.length], key = Math.min(a, b) + ',' + Math.max(a, b), d = a < b ? 1 : -1;
       used.set(key, used.has(key) ? used.get(key) + d * 10 : d);
     }
-    if (v.length < 4 || f.length < 4 || [...used.values()].some((q) => Math.abs(q) !== 9)) throw new Error(name + ": the prism's faces do not close a solid (check the clear apertures)");
+    if (v.length < 4 || f.length < 4 || [...used.values()].some((q) => Math.abs(q) !== 9)) throw new Error(name + ": the prism's faces do not close a solid (check the clear apertures and chamfers)");
     return { v, f };
   }
   function cadStepPoly(st, sys, e) {
@@ -7855,24 +7881,24 @@
         let lo = Infinity, hi = -Infinity;
         for (let j = 0; j < 64; j++) { const a = 2 * Math.PI * j / 64, z = cadSag(s, sd * Math.cos(a), sd * Math.sin(a)); lo = Math.min(lo, z); hi = Math.max(hi, z); }
         const zb = dir > 0 ? Math.max(hi, 0) + tsub : Math.min(lo, 0) - tsub;
-        out.push({ mirror: true, front: i, back: null, zb, rmax, sdF: sd, sdB: rmax, outline, axis, poly: [], hull: false });
+        out.push({ mirror: true, front: i, back: null, zb, rmax, sdF: sd, sdB: rmax, outline, axis, poly: [], hull: false, chamfer: 0 });
         continue;
       }
       const glassy = Math.abs(index(row.material, wl)[0] - nAmb) > 1e-6;
       if (glassy && i + 1 < n) {
         // flat faces joined by total internal reflection (a right-angle prism, a rhomb) make one solid; so does a
-        // pair of flat faces that meet inside the outline (a cube half)
+        // pair of flat faces that meet inside the outline (a cube half) or have a rectangular outline (a plate, a wedge)
         let j = i + 1;
         while (j + 1 < n && !p.rows[j].mirror && p.rows[j].follow === 'Fold' && !p.rows[j].nonsequential) j++;
         let tir = j > i + 1;
         for (let k = i; tir && k <= j; k++) if (!cadFlatRow(p.rows[k])) tir = false;
-        if (tir || (cadFlatRow(row) && cadFlatRow(p.rows[i + 1]) && cadCrossing(sys, i, i + 1))) {
+        if (tir || (cadFlatRow(row) && cadFlatRow(p.rows[i + 1]) && (cadCrossing(sys, i, i + 1) || outline))) {
           const last = tir ? j : i + 1, sa = sys.surfaces[axis];
           let hh = cadRect(sa); if (!hh) { const r = cadExtent(sa); if (r !== null) hh = [r, r]; }
           if (!hh) throw new Error('row ' + (axis + 1) + ' needs a clear aperture for its prism');
           const sdF0 = cadExtent(s), sdF = sdF0 !== null ? sdF0 : Math.max(hh[0], hh[1]), sdB0 = cadExtent(sys.surfaces[last]), sdB = sdB0 !== null ? sdB0 : sdF;
           const poly = []; for (let k = i; k <= last; k++) poly.push(k);
-          out.push({ mirror: false, front: i, back: last, zb: 0, rmax: Math.max(hh[0], hh[1]), sdF, sdB, outline: hh, axis, poly, hull: tir });
+          out.push({ mirror: false, front: i, back: last, zb: 0, rmax: Math.max(hh[0], hh[1]), sdF, sdB, outline: hh, axis, poly, hull: tir, chamfer: 0 });
           skip = tir ? j : 0;
           continue;
         }
@@ -7881,10 +7907,14 @@
         let sdB = cadExtent(sys.surfaces[i + 1]); if (sdB === null && i + 1 === n - 1) sdB = sdF;
         if (sdB === null) throw new Error('row ' + (i + 2) + ' needs a clear aperture (semi-diameter) for its element');
         const rmax = outline ? Math.max(outline[0], outline[1]) : Math.max(sdF, sdB) + margin;
-        out.push({ mirror: false, front: i, back: i + 1, zb: 0, rmax, sdF, sdB, outline, axis, poly: [], hull: false });
+        out.push({ mirror: false, front: i, back: i + 1, zb: 0, rmax, sdF, sdB, outline, axis, poly: [], hull: false, chamfer: 0 });
       }
     }
     if (!out.length) throw new Error(CAD_NO_ELEMENTS);
+    // chamfers: [{row (0-based front row of the element), size (mm)}]
+    for (const c of Array.isArray(req.chamfers) ? req.chamfers : []) {
+      if (c && Number.isInteger(c.row) && c.row >= 0 && typeof c.size === 'number') { const e = out.find((q) => q.front === c.row); if (e) e.chamfer = Math.max(c.size, 0); }
+    }
     return out;
   }
   function cadOrient(tris) { let vol = 0; for (const t of tris) vol += dot(t[0], cross(t[1], t[2])); if (vol < 0) for (const t of tris) { const x = t[1]; t[1] = t[2]; t[2] = x; } }
@@ -7942,9 +7972,13 @@
   const cadVolume = (tris) => { let v = 0; for (const t of tris) v += dot(t[0], cross(t[1], t[2])); return v / 6; };
   function cadMatName(p, i, req) {
     const mn = req.material_names; if (Array.isArray(mn) && typeof mn[i] === 'string') return mn[i];
-    const m = p.rows[i].material || {};
-    if (m.Catalog) return m.Catalog.name; if (m.Zemax) return m.Zemax.name;
+    return cadMatLabel(p.rows[i].material || {});
+  }
+  function cadMatLabel(m) {
+    if (m.Catalog) return m.Catalog.name; if (m.Zemax) return m.Zemax.name; if (m.Rii) return m.Rii.name;
     if (m.Constant) return 'n = ' + cadFmt(m.Constant.n, 4);
+    if (m.RiiDb) { const q = String(m.RiiDb.page).split('/'); return q.length >= 3 ? (q[0] === 'specs' ? q[2] : q[1]) : String(m.RiiDb.page); }
+    if (m.Offset) return cadMatLabel(m.Offset.base || {});
     return 'glass';
   }
   const cadR = (p, i) => { const r = p.rows[i].radius; return typeof r === 'number' && Number.isFinite(r) && r !== 0 ? r : null; };
@@ -8473,7 +8507,23 @@
     const sh = add("CLOSED_SHELL('',(" + faces.map((f) => '#' + f).join(',') + '))');
     return add("MANIFOLD_SOLID_BREP('element " + (e.front + 1) + "',#" + sh + ')');
   }
-  function cadStep(p, sys, els, name) {
+  // a STEP string: quoted, apostrophes doubled, outside printable ASCII as \X2\ hex (ISO 10303-21)
+  function cadStepStr(t) {
+    let o = "'";
+    for (const ch of String(t)) {
+      const c = ch.codePointAt(0);
+      if (ch === "'") o += "''"; else if (ch === '\\') o += '\\\\'; else if (c >= 32 && c <= 126) o += ch;
+      else { let h = ''; for (let i = 0; i < ch.length; i++) h += ch.charCodeAt(i).toString(16).toUpperCase().padStart(4, '0'); o += '\\X2\\' + h + '\\X0\\'; }
+    }
+    return o + "'";
+  }
+  function cadElName(p, e, k) {
+    const rn = (i) => String(p.rows[i].name || '').trim();
+    if (e.back !== null && (rn(e.front) || rn(e.back))) return rn(e.front) + ' / ' + rn(e.back);
+    if (e.back === null && rn(e.front)) return rn(e.front);
+    return (e.mirror ? 'Mirror' : 'Element') + ' ' + (k + 1);
+  }
+  function cadStep(p, sys, els, name, summaries) {
     const nm = name.split("'").join(''), st = [];
     st.push("APPLICATION_CONTEXT('core data for automotive mechanical design processes')", "APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,#1)", "PRODUCT_CONTEXT('',#1,'mechanical')",
       "PRODUCT_DEFINITION_CONTEXT('part definition',#1,'design')", "PRODUCT('" + nm + "','" + nm + "','',(#3))", "PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#5))", "PRODUCT_DEFINITION_FORMATION('','',#5)",
@@ -8482,10 +8532,25 @@
       "(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#13))GLOBAL_UNIT_ASSIGNED_CONTEXT((#10,#11,#12))REPRESENTATION_CONTEXT('Context #1','3D Context with UNIT and UNCERTAINTY'))");
     const add = (x) => { st.push(x); return st.length; };
     const a = add("CARTESIAN_POINT('',(0.000000,0.000000,0.000000))"), b = add("DIRECTION('',(0.000000000,0.000000000,1.000000000))"), c = add("DIRECTION('',(1.000000000,0.000000000,0.000000000))");
-    const origin = add("AXIS2_PLACEMENT_3D('',#" + a + ',#' + b + ',#' + c + ')'), solids = ['#' + origin];
-    for (const e of els) solids.push('#' + cadStepElement(st, p, sys, e));
-    const rep = add("ADVANCED_BREP_SHAPE_REPRESENTATION('" + nm + "',(" + solids.join(',') + '),#14)');
-    add('SHAPE_DEFINITION_REPRESENTATION(#9,#' + rep + ')');
+    const origin = add("AXIS2_PLACEMENT_3D('',#" + a + ',#' + b + ',#' + c + ')');
+    const top = add("SHAPE_REPRESENTATION('" + nm + "',(#" + origin + '),#14)');
+    add('SHAPE_DEFINITION_REPRESENTATION(#9,#' + top + ')');
+    els.forEach((e, k) => {
+      const sid = cadStepElement(st, p, sys, e), pn = cadStepStr(cadElName(p, e, k));
+      const pr = add('PRODUCT(' + pn + ',' + pn + ",'',(#3))");
+      add("PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#" + pr + '))');
+      const pf = add("PRODUCT_DEFINITION_FORMATION('','',#" + pr + ')'), pd = add("PRODUCT_DEFINITION('design','',#" + pf + ',#4)'), ps = add("PRODUCT_DEFINITION_SHAPE('','',#" + pd + ')');
+      const a2 = add("CARTESIAN_POINT('',(0.000000,0.000000,0.000000))"), b2 = add("DIRECTION('',(0.000000000,0.000000000,1.000000000))"), c2 = add("DIRECTION('',(1.000000000,0.000000000,0.000000000))");
+      const pa = add("AXIS2_PLACEMENT_3D('',#" + a2 + ',#' + b2 + ',#' + c2 + ')');
+      const rp = add('ADVANCED_BREP_SHAPE_REPRESENTATION(' + pn + ',(#' + pa + ',#' + sid + '),#14)');
+      add('SHAPE_DEFINITION_REPRESENTATION(#' + ps + ',#' + rp + ')');
+      const nu = add("NEXT_ASSEMBLY_USAGE_OCCURRENCE('" + (k + 1) + "'," + pn + ",'',#8,#" + pd + ',$)'), ns = add("PRODUCT_DEFINITION_SHAPE('','',#" + nu + ')');
+      const it = add("ITEM_DEFINED_TRANSFORMATION('','',#" + pa + ',#' + origin + ')');
+      const rr = add("(REPRESENTATION_RELATIONSHIP('','',#" + rp + ',#' + top + ')REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#' + it + ')SHAPE_REPRESENTATION_RELATIONSHIP())');
+      add('CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#' + rr + ',#' + ns + ')');
+      const m = summaries && summaries[k] ? summaries[k].material : null;
+      if (typeof m === 'string' && m) add('MATERIAL_DESIGNATION(' + cadStepStr(m) + ',(#' + pd + '))');
+    });
     let s = "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Polartrace optical elements'),'2;1');\n";
     s += "FILE_NAME('" + nm + ".step','',('Polartrace'),(''),'Polartrace','Polartrace','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\nENDSEC;\nDATA;\n";
     s += st.map((l, i) => '#' + (i + 1) + '=' + l + ';\n').join('');
@@ -8595,12 +8660,13 @@
     const warnings = [];
     let bodyInfo = [];
     const summaries = els.map((e) => cadSummary(p, sys, e, req, na, nr));
+    for (const e of els) if (e.chamfer > 0 && !e.poly.length) warnings.push('row ' + (e.front + 1) + ': the engine cuts chamfers on flat-faced prisms only; this part is written without one');
     let text = null, data = null, ext, mime, splineFit = null;
     if (format === 'step') {
       if (extra || req.stop_plate === true || req.detector === true) warnings.push('STEP holds the optical elements only; rays, plates and other bodies are written to the mesh formats (stl, stl_binary, obj, 3mf)');
       if (!els.length) throw new Error(CAD_NO_ELEMENTS);
       if (req.step_fragment === true) { const st = [], ids = els.map((e) => cadStepElement(st, p, sys, e)); return { format: 'step', entities: st.slice(), solids: ids, elements: summaries, warnings, spline_fit: cadFitJson(st.fit || []) }; }
-      const sf = cadStep(p, sys, els, name); text = sf[0]; ext = 'step'; mime = 'application/step'; splineFit = cadFitJson(sf[1]);
+      const sf = cadStep(p, sys, els, name, summaries); text = sf[0]; ext = 'step'; mime = 'application/step'; splineFit = cadFitJson(sf[1]);
       for (const q of splineFit) if (q.max_error_nm > CAD_FIT_TOL * 1e6) warnings.push('row ' + (q.row + 1) + ': a face written as a B-spline departs up to ' + cadFmt(q.max_error_nm, 1) + ' nm from its true shape (finest grid ' + q.grid + '); export a mesh at a fine resolution if that matters');
     } else {
       if (!['stl', 'stl_binary', 'obj', '3mf'].includes(format)) throw new Error("unknown CAD format '" + format + "' (step, stl, stl_binary, obj or 3mf)");

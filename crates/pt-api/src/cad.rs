@@ -72,6 +72,8 @@ struct Elem {
     /// Prism sides from the convex hull of its end faces (a run joined by total internal reflection), or
     /// else from the face `axis` drawn along its own axis (a cube half whose faces meet inside its outline).
     hull: bool,
+    /// Edge chamfer of a prism (mm, a 45° bevel on every edge); see the request's `chamfers`.
+    chamfer: f64,
 }
 
 /// Whether a row sits square on the running axis (no tilt, decentre or placement of its own).
@@ -238,6 +240,41 @@ fn poly_build(sys: &System, e: &Elem) -> Result<Poly, String> {
             planes.push(q);
         }
     }
+    let mut pp = poly_solve(&planes, dtol, &name)?;
+    if e.chamfer > 0.0 {
+        // a bevel on every edge: the plane along the edge, on the bisector of its faces' normals, through the lines a
+        // chamfer width in from the edge on each face (each bevel then cuts the same width; corners take the union)
+        let mut done: Vec<(usize, usize)> = vec![];
+        let mut add = vec![];
+        for (fi, (ids, n1, _)) in pp.f.iter().enumerate() {
+            for t in 0..ids.len() {
+                let (a, b) = (ids[t], ids[(t + 1) % ids.len()]);
+                let key = (a.min(b), a.max(b));
+                if done.contains(&key) {
+                    continue;
+                }
+                done.push(key);
+                let Some((_, n2, _)) = pp.f.iter().enumerate().find(|(fj, (q, _, _))| *fj != fi && q.contains(&a) && q.contains(&b)).map(|x| x.1) else { continue };
+                let ed = punit(pp.v[b] - pp.v[a]);
+                // into face 1, square to the edge
+                let mut t1 = punit(pcross(n1, &ed));
+                let mid = V3::new((pp.v[a].x + pp.v[b].x) / 2.0, (pp.v[a].y + pp.v[b].y) / 2.0, (pp.v[a].z + pp.v[b].z) / 2.0);
+                let c1 = ids.iter().fold(V3::zeros(), |c, &i| c + pp.v[i]) / ids.len() as f64;
+                if pdot(&t1, &(c1 - mid)) < 0.0 {
+                    t1 = V3::new(-t1.x, -t1.y, -t1.z);
+                }
+                let nb = punit(n1 + n2);
+                let p1 = V3::new(mid.x + t1.x * e.chamfer, mid.y + t1.y * e.chamfer, mid.z + t1.z * e.chamfer);
+                add.push((nb, pdot(&nb, &p1), None));
+            }
+        }
+        planes.extend(add);
+        pp = poly_solve(&planes, dtol, &name)?;
+    }
+    Ok(pp)
+}
+
+fn poly_solve(planes: &[(V3, f64, Option<usize>)], dtol: f64, name: &str) -> Result<Poly, String> {
     let mut v: Vec<V3> = vec![];
     let np = planes.len();
     for i in 0..np {
@@ -262,7 +299,7 @@ fn poly_build(sys: &System, e: &Elem) -> Result<Poly, String> {
         }
     }
     let mut f = vec![];
-    for p in &planes {
+    for p in planes {
         let mut ids: Vec<usize> = (0..v.len()).filter(|&i| (pdot(&p.0, &v[i]) - p.1).abs() <= dtol).collect();
         if ids.len() < 3 {
             continue;
@@ -294,7 +331,7 @@ fn poly_build(sys: &System, e: &Elem) -> Result<Poly, String> {
         }
     }
     if v.len() < 4 || f.len() < 4 || used.iter().any(|q| q.2.abs() != 9) {
-        return Err(format!("{name}: the prism's faces do not close a solid (check the clear apertures)"));
+        return Err(format!("{name}: the prism's faces do not close a solid (check the clear apertures and chamfers)"));
     }
     Ok(Poly { v, f })
 }
@@ -326,25 +363,25 @@ fn elements(p: &Prescription, sys: &System, wl: f64, req: &Value) -> Result<Vec<
                 hi = hi.max(z);
             }
             let zb = if dir > 0.0 { hi.max(0.0) + tsub } else { lo.min(0.0) - tsub };
-            out.push(Elem { mirror: true, front: i, back: None, zb, rmax, sd_f: sd, sd_b: rmax, outline, axis, poly: vec![], hull: false });
+            out.push(Elem { mirror: true, front: i, back: None, zb, rmax, sd_f: sd, sd_b: rmax, outline, axis, poly: vec![], hull: false, chamfer: 0.0 });
             continue;
         }
         let glassy = (row.material.index(wl).re - n_amb).abs() > 1e-6;
         if glassy && i + 1 < n {
             // flat faces joined by total internal reflection (a right-angle prism, a rhomb) make one solid; so does a
-            // pair of flat faces that meet inside the outline (a cube half)
+            // pair of flat faces that meet inside the outline (a cube half) or have a rectangular outline (a plate, a wedge)
             let mut j = i + 1;
             while j + 1 < n && !p.rows[j].mirror && p.rows[j].follow == pt_core::system::Follow::Fold && !p.rows[j].nonsequential {
                 j += 1;
             }
             let tir = j > i + 1 && (i..=j).all(|k| flat_row(&p.rows[k]));
-            if tir || (flat_row(row) && flat_row(&p.rows[i + 1]) && crossing(sys, i, i + 1)) {
+            if tir || (flat_row(row) && flat_row(&p.rows[i + 1]) && (crossing(sys, i, i + 1) || outline != Outline::Round)) {
                 let last = if tir { j } else { i + 1 };
                 let s0 = &sys.surfaces[i];
                 let (hx, hy) = rect_half(&sys.surfaces[axis]).or_else(|| extent(&sys.surfaces[axis]).map(|r| (r, r))).ok_or_else(|| format!("row {} needs a clear aperture for its prism", axis + 1))?;
                 let sd_f = extent(s0).unwrap_or(hx.max(hy));
                 let sd_b = extent(&sys.surfaces[last]).unwrap_or(sd_f);
-                out.push(Elem { mirror: false, front: i, back: Some(last), zb: 0.0, rmax: hx.max(hy), sd_f, sd_b, outline: Outline::Rect(hx, hy), axis, poly: (i..=last).collect(), hull: tir });
+                out.push(Elem { mirror: false, front: i, back: Some(last), zb: 0.0, rmax: hx.max(hy), sd_f, sd_b, outline: Outline::Rect(hx, hy), axis, poly: (i..=last).collect(), hull: tir, chamfer: 0.0 });
                 skip = if tir { j } else { 0 };
                 continue;
             }
@@ -357,11 +394,19 @@ fn elements(p: &Prescription, sys: &System, wl: f64, req: &Value) -> Result<Vec<
                 Outline::Rect(a, b) => a.max(b),
                 Outline::Round => sd_f.max(sd_b) + margin,
             };
-            out.push(Elem { mirror: false, front: i, back: Some(i + 1), zb: 0.0, rmax, sd_f, sd_b, outline, axis, poly: vec![], hull: false });
+            out.push(Elem { mirror: false, front: i, back: Some(i + 1), zb: 0.0, rmax, sd_f, sd_b, outline, axis, poly: vec![], hull: false, chamfer: 0.0 });
         }
     }
     if out.is_empty() {
         return Err(NO_ELEMENTS.into());
+    }
+    // chamfers: [{row (0-based front row of the element), size (mm)}]
+    for c in req["chamfers"].as_array().into_iter().flatten() {
+        if let (Some(r), Some(z)) = (c["row"].as_u64(), c["size"].as_f64()) {
+            if let Some(e) = out.iter_mut().find(|e| e.front as u64 == r) {
+                e.chamfer = z.max(0.0);
+            }
+        }
     }
     Ok(out)
 }
@@ -505,9 +550,20 @@ fn material_name(p: &Prescription, i: usize, req: &Value) -> String {
     if let Some(s) = req["material_names"][i].as_str() {
         return s.to_string();
     }
-    match &p.rows[i].material {
-        pt_core::material::Material::Catalog { name } | pt_core::material::Material::Zemax { name, .. } => name.clone(),
-        pt_core::material::Material::Constant { n, .. } => format!("n = {}", fmt(*n, 4)),
+    mat_label(&p.rows[i].material)
+}
+
+fn mat_label(m: &pt_core::material::Material) -> String {
+    use pt_core::material::Material as M;
+    match m {
+        M::Catalog { name } | M::Zemax { name, .. } | M::Rii { name, .. } => name.clone(),
+        M::Constant { n, .. } => format!("n = {}", fmt(*n, 4)),
+        // a database page: the glass for a catalogue page (specs/SCHOTT-optical/N-BK7), else the material (main/SiO2/Malitson)
+        M::RiiDb { page, .. } => {
+            let q: Vec<&str> = page.split('/').collect();
+            if q.len() >= 3 { if q[0] == "specs" { q[2] } else { q[1] } } else { page.as_str() }.to_string()
+        }
+        M::Offset { base, .. } => mat_label(base),
         _ => "glass".into(),
     }
 }
@@ -1759,7 +1815,38 @@ fn step_solid(st: &mut Step, p: &Prescription, sys: &System, e: &Elem) -> Result
     Ok(Some(st.add(format!("MANIFOLD_SOLID_BREP('element {}',#{sh})", e.front + 1))))
 }
 
-fn step(p: &Prescription, sys: &System, els: &[Elem], name: &str) -> Result<(String, Vec<(usize, f64, usize)>), String> {
+/// Name of an element as a part: its rows' names, else its kind and number.
+/// A STEP string: quoted, apostrophes doubled, outside printable ASCII as \X2\ hex (ISO 10303-21).
+fn step_str(t: &str) -> String {
+    let mut o = String::from("'");
+    for ch in t.chars() {
+        match ch {
+            '\'' => o.push_str("''"),
+            '\\' => o.push_str("\\\\"),
+            ' '..='~' => o.push(ch),
+            _ => {
+                let mut b = [0u16; 2];
+                let hex: String = ch.encode_utf16(&mut b).iter().map(|u| format!("{u:04X}")).collect();
+                o.push_str(&format!("\\X2\\{hex}\\X0\\"));
+            }
+        }
+    }
+    o.push('\'');
+    o
+}
+
+fn el_name(p: &Prescription, e: &Elem, k: usize) -> String {
+    let rn = |i: usize| p.rows[i].name.trim().to_string();
+    match e.back {
+        Some(b) if !rn(e.front).is_empty() || !rn(b).is_empty() => format!("{} / {}", rn(e.front), rn(b)),
+        None if !rn(e.front).is_empty() => rn(e.front),
+        _ => format!("{} {}", if e.mirror { "Mirror" } else { "Element" }, k + 1),
+    }
+}
+
+/// STEP text (AP214): an assembly with one part per element, each with its solid (global coordinates), name and
+/// material; and the B-spline fits.
+fn step(p: &Prescription, sys: &System, els: &[Elem], name: &str, summaries: &[Value]) -> Result<(String, Vec<(usize, f64, usize)>), String> {
     let nm = name.replace('\'', "");
     let mut st = Step { lines: vec![], fit: vec![] };
     st.add("APPLICATION_CONTEXT('core data for automotive mechanical design processes')".into());
@@ -1777,12 +1864,28 @@ fn step(p: &Prescription, sys: &System, els: &[Elem], name: &str) -> Result<(Str
     st.add("UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-06),#10,'distance_accuracy_value','confusion accuracy')".into());
     st.add("(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#13))GLOBAL_UNIT_ASSIGNED_CONTEXT((#10,#11,#12))REPRESENTATION_CONTEXT('Context #1','3D Context with UNIT and UNCERTAINTY'))".into());
     let origin = st.ax(V3::zeros(), V3::z(), V3::x());
-    let mut solids = vec![format!("#{origin}")];
-    for e in els {
-        solids.push(format!("#{}", step_element(&mut st, p, sys, e)?));
+    let top = st.add(format!("SHAPE_REPRESENTATION('{nm}',(#{origin}),#14)"));
+    st.add(format!("SHAPE_DEFINITION_REPRESENTATION(#9,#{top})"));
+    for (k, e) in els.iter().enumerate() {
+        let sid = step_element(&mut st, p, sys, e)?;
+        let pn = step_str(&el_name(p, e, k));
+        let pr = st.add(format!("PRODUCT({pn},{pn},'',(#3))"));
+        st.add(format!("PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#{pr}))"));
+        let pf = st.add(format!("PRODUCT_DEFINITION_FORMATION('','',#{pr})"));
+        let pd = st.add(format!("PRODUCT_DEFINITION('design','',#{pf},#4)"));
+        let ps = st.add(format!("PRODUCT_DEFINITION_SHAPE('','',#{pd})"));
+        let pa = st.ax(V3::zeros(), V3::z(), V3::x());
+        let rp = st.add(format!("ADVANCED_BREP_SHAPE_REPRESENTATION({pn},(#{pa},#{sid}),#14)"));
+        st.add(format!("SHAPE_DEFINITION_REPRESENTATION(#{ps},#{rp})"));
+        let nu = st.add(format!("NEXT_ASSEMBLY_USAGE_OCCURRENCE('{}',{pn},'',#8,#{pd},$)", k + 1));
+        let ns = st.add(format!("PRODUCT_DEFINITION_SHAPE('','',#{nu})"));
+        let it = st.add(format!("ITEM_DEFINED_TRANSFORMATION('','',#{pa},#{origin})"));
+        let rr = st.add(format!("(REPRESENTATION_RELATIONSHIP('','',#{rp},#{top})REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#{it})SHAPE_REPRESENTATION_RELATIONSHIP())"));
+        st.add(format!("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#{rr},#{ns})"));
+        if let Some(m) = summaries.get(k).and_then(|q| q["material"].as_str()).filter(|m| !m.is_empty()) {
+            st.add(format!("MATERIAL_DESIGNATION({},(#{pd}))", step_str(m)));
+        }
     }
-    let rep = st.add(format!("ADVANCED_BREP_SHAPE_REPRESENTATION('{nm}',({}),#14)", solids.join(",")));
-    st.add(format!("SHAPE_DEFINITION_REPRESENTATION(#9,#{rep})"));
     let mut s = String::from("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Polartrace optical elements'),'2;1');\n");
     s += &format!("FILE_NAME('{nm}.step','',('Polartrace'),(''),'Polartrace','Polartrace','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN {{ 1 0 10303 214 1 1 1 1 }}'));\nENDSEC;\nDATA;\n");
     for (i, l) in st.lines.iter().enumerate() {
@@ -2007,6 +2110,9 @@ pub fn run_cad(req: &Value) -> Result<Value, String> {
     let mut spline_fit: Option<Value> = None;
     let mut spline_fit_out: Option<Value> = None;
     let summaries: Vec<Value> = els.iter().map(|e| summary(&p, &sys, e, req, na, nr)).collect::<Result<_, _>>()?;
+    for e in els.iter().filter(|e| e.chamfer > 0.0 && e.poly.is_empty()) {
+        warnings.push(format!("row {}: the engine cuts chamfers on flat-faced prisms only; this part is written without one", e.front + 1));
+    }
     let (text, data, ext, mime) = if format == "step" {
         if extra || req["stop_plate"].as_bool() == Some(true) || req["detector"].as_bool() == Some(true) {
             warnings.push("STEP holds the optical elements only; rays, plates and other bodies are written to the mesh formats (stl, stl_binary, obj, 3mf)".into());
@@ -2020,7 +2126,7 @@ pub fn run_cad(req: &Value) -> Result<Value, String> {
             let ids: Vec<usize> = els.iter().map(|e| step_element(&mut st, &p, &sys, e)).collect::<Result<_, _>>()?;
             return Ok(json!({"format": "step", "entities": st.lines, "solids": ids, "elements": summaries, "warnings": warnings, "spline_fit": fit_json(&st.fit)}));
         }
-        let (text, fit) = step(&p, &sys, &els, &name)?;
+        let (text, fit) = step(&p, &sys, &els, &name, &summaries)?;
         spline_fit = Some(fit_json(&fit));
         (Some(text), None, "step", "application/step")
     } else {

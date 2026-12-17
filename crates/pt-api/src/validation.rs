@@ -1168,6 +1168,19 @@ pub fn extend(rep: &mut Report) {
             note6.push(format!("{nm}: {so} solid(s), {ne} edges"));
         }
         rep.add("CAD-6", g, "STEP of a beamsplitter cube (two prisms), a rectangular cylindrical lens (R = 40 mm) and a round lens with a 3° wedged back: topology", "Closed, orientable shells: every edge used once in each direction (plane faces exact, curved faces as interpolating B-splines); checked separately with Open CASCADE: valid solids, volumes 6912 + 6912 mm³ and 1514.147184 mm³ = 20·∫(5 − 40 + √(1600 − y²)) dy", "edges used wrongly", 0.0, bad6 as f64, 0.0, &format!("{}.", note6.join("; ")));
+        // flat-faced prisms built from their optical planes, and the exact (profile-integrated) volume of a lens
+        let th = 54.6f64.to_radians();
+        let (l1, dd) = (10.0 * th.tan(), 20.0 * th.tan());
+        let rw = |t: f64, m: Value, sd: f64, tilt: f64, fold: bool| json!({"radius": null, "thickness": t, "material": m, "semi_diameter": sd, "tilt": [tilt, 0.0, 0.0], "follow": if fold { "Fold" } else { "None" }});
+        let rap = json!({"name": "prism", "ambient": cst(1.0), "rows": [rw(10.0, cat("N-BK7"), 10.0, 0.0, false), rw(-10.0, cst(1.0), 14.0, 45.0, true), rw(-15.0, cst(1.0), 10.0, 0.0, false), rw(0.0, cst(1.0), 8.0, 0.0, false)]});
+        let rhomb = json!({"name": "rhomb", "ambient": cst(1.0), "rows": [rw(l1, cst(1.51), 10.0, 0.0, false), rw(-dd, cst(1.0), 30.0, 54.6, true), rw(l1, cst(1.0), 30.0, -54.6, true), rw(15.0, cst(1.0), 10.0, 0.0, false), rw(0.0, cst(1.0), 10.0, 0.0, false)]});
+        let vol = |pr: &Value| run_cmd(&json!({"cmd": "cad_export", "prescription": pr, "wl": 0.55, "format": "step"}))["elements"][0]["volume_mm3"].as_f64().unwrap_or(f64::NAN);
+        let (va, vr) = (vol(&rap), vol(&rhomb));
+        let vr_exact = 400.0 * (2.0 * l1 + dd * (std::f64::consts::PI - 2.0 * th).cos());
+        let d7 = ((va - 4000.0) / 4000.0).abs().max(((vr - vr_exact) / vr_exact).abs());
+        rep.add("CAD-7", g, "Right-angle prism (20 mm legs, TIR hypotenuse) and Fresnel rhomb (n = 1.51, 20 × 20 mm ends, faces at 54.6°) written as STEP solids from their optical planes: volume", "Triangular prism 20³/2 = 4000 mm³; rhomb 20·20·(2L₁ + D·cos(180° − 2θ)) with L₁ = 10·tan θ, D = 20·tan θ", "relative Δ", 0.0, d7, 1e-9, &format!("{va:.6} and {vr:.6} mm³ (rhomb exact {vr_exact:.6})."));
+        let ve = run_cmd(&json!({"cmd": "cad_export", "prescription": lens, "wl": 0.5876, "format": "step"}))["elements"][0]["volume_mm3"].as_f64().unwrap_or(f64::NAN);
+        rep.add("CAD-8", g, "The CAD-2 lens written as STEP: volume reported from its profile (Pappus, Simpson's rule)", "πr²·t_e + πh²(3R − h)/3 for each cap", "relative Δ", 0.0, ((ve - v_exact) / v_exact).abs(), 1e-9, &format!("{ve:.6} mm³ against {v_exact:.6} mm³."));
     }
 
     {

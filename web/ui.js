@@ -5923,7 +5923,10 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
   }
   function cadReq(cmd, extra) {
     const p = prescription();
-    return Object.assign({ cmd, prescription: p, wl: state.wl / 1000, material_names: state.rows.map((r) => (r.mirror ? null : r.material)), edge_margin: ana.cad.margin || 0 }, ana.cad.mirrorT > 0 ? { mirror_thickness: ana.cad.mirrorT } : {}, extra || {});
+    // the Elements tab's chamfers for parts the engine builds (round lenses take theirs in the app's own profile)
+    const chamfers = [];
+    try { for (const e of elList()) { if (elRevolvable(e)) continue; const m = elMech(e), c = Math.max(m.chamF || 0, m.chamB || 0); if (c > 0) chamfers.push({ row: e.front, size: c }); } } catch (err) { /* no elements */ }
+    return Object.assign({ cmd, prescription: p, wl: state.wl / 1000, material_names: state.rows.map((r) => (r.mirror ? null : r.material)), edge_margin: ana.cad.margin || 0 }, ana.cad.mirrorT > 0 ? { mirror_thickness: ana.cad.mirrorT } : {}, chamfers.length ? { chamfers } : {}, extra || {});
   }
   // ── CAD export: one engine exporter for every mesh format (STL, 3MF, OBJ); STEP from the element models ──
   const cadUi = { fmt: 'stl_binary', parts: 'bodies', quality: 'normal', units: '', frame: 'global', housing: false, rays: false, stop: false, detector: false };
@@ -8937,7 +8940,7 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
     const L = []; let id = 0;
     const R = (x) => { let v = Math.abs(x) < 1e-12 ? 0 : +(+x).toPrecision(13); let s = String(v); if (/e/i.test(s)) { let [m, e] = s.split(/e/i); if (!m.includes('.')) m += '.'; s = m + 'E' + e; } else if (!s.includes('.')) s += '.'; return s; };
     const add = (txt) => { id++; L.push('#' + id + '=' + txt + ';'); return '#' + id; };
-    const str = (s) => "'" + String(s).replace(/\\/g, '\\\\').replace(/'/g, "''").replace(/[^\x20-\x7e]/g, '_') + "'";
+    const str = (s) => "'" + Array.from(String(s)).map((ch) => (ch === '\\' ? '\\\\' : ch === "'" ? "''" : /[\x20-\x7e]/.test(ch) ? ch : '\\X2\\' + Array.from({ length: ch.length }, (_, i) => ch.charCodeAt(i).toString(16).toUpperCase().padStart(4, '0')).join('') + '\\X0\\')).join('') + "'";
     const pt = (p) => add('CARTESIAN_POINT(\'\',(' + p.map(R).join(',') + '))');
     const dir = (d) => { const n = Math.hypot(d[0], d[1], d[2]) || 1; return add('DIRECTION(\'\',(' + d.map((x) => R(x / n)).join(',') + '))'); };
     const ax2 = (o, z, x) => add('AXIS2_PLACEMENT_3D(\'\',' + pt(o) + ',' + dir(z) + ',' + dir(x) + ')');
@@ -9058,10 +9061,31 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
     const um = W.add("UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-06)," + lu + ",'distance_accuracy_value','confusion accuracy')");
     const ctx = W.add('(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((' + um + '))GLOBAL_UNIT_ASSIGNED_CONTEXT((' + lu + ',' + au + ',' + su + "))REPRESENTATION_CONTEXT('Context #1','3D Context with UNIT and UNCERTAINTY'))");
     const origin = W.ax2([0, 0, 0], [0, 0, 1], [1, 0, 0]);
+    // an assembly: one part (product, shape, material) per solid, placed at the origin (solids are in global coordinates)
+    const top = W.add("SHAPE_REPRESENTATION(" + W.str(title) + ',(' + origin + '),' + ctx + ')');
+    W.add('SHAPE_DEFINITION_REPRESENTATION(' + pds + ',' + top + ')');
+    let nPart = 0;
+    const part = (solid, name, material) => {
+      const pn = W.str(name), p2 = W.add('PRODUCT(' + pn + ',' + pn + ",'',(" + pc + '))');
+      W.add("PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(" + p2 + '))');
+      const f2 = W.add("PRODUCT_DEFINITION_FORMATION(''," + "''," + p2 + ')'), d2 = W.add("PRODUCT_DEFINITION('design',''," + f2 + ',' + pdc + ')'), s2 = W.add("PRODUCT_DEFINITION_SHAPE(''," + "''," + d2 + ')');
+      const a2 = W.ax2([0, 0, 0], [0, 0, 1], [1, 0, 0]), r2 = W.add('ADVANCED_BREP_SHAPE_REPRESENTATION(' + pn + ',(' + a2 + ',' + solid + '),' + ctx + ')');
+      W.add('SHAPE_DEFINITION_REPRESENTATION(' + s2 + ',' + r2 + ')');
+      const nu = W.add("NEXT_ASSEMBLY_USAGE_OCCURRENCE('" + (++nPart) + "'," + pn + ",''," + pd + ',' + d2 + ',$)'), ns = W.add("PRODUCT_DEFINITION_SHAPE(''," + "''," + nu + ')');
+      const it = W.add("ITEM_DEFINED_TRANSFORMATION(''," + "''," + a2 + ',' + origin + ')');
+      const rr = W.add("(REPRESENTATION_RELATIONSHIP(''," + "''," + r2 + ',' + top + ')REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(' + it + ')SHAPE_REPRESENTATION_RELATIONSHIP())');
+      W.add('CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(' + rr + ',' + ns + ')');
+      if (material) W.add('MATERIAL_DESIGNATION(' + W.str(material) + ',(' + d2 + '))');
+    };
     const solids = [], styled = [];
     for (const b of bodies) {
       // solids written by the engine (prisms, cubes, tilted and freeform parts): its entities, renumbered after ours
       const ids = b.raw ? (() => { const base = W.L.length; for (const l of b.raw.entities) W.add(l.replace(/#(\d+)/g, (m, n) => '#' + (+n + base))); return b.raw.solids.map((n) => '#' + (n + base)); })() : [stepSolid(W, b)];
+      ids.forEach((s, j) => {
+        const el = b.raw ? b.raw.elements[j] : null, rn = (i) => (i !== null && i !== undefined && state.rows[i] ? String(state.rows[i].name || '').trim() : '');
+        const name = el ? ([rn(el.front), rn(el.back)].filter((x) => x).join(' / ') || 'Element ' + (el.front + 1)) : b.name;
+        part(s, name || 'Part', el ? el.material : b.material);
+      });
       for (const s of ids) {
       solids.push(s);
       if (b.colour) {
@@ -9072,8 +9096,6 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
       }
       }
     }
-    const rep = W.add("ADVANCED_BREP_SHAPE_REPRESENTATION(''," + '(' + solids.concat([origin]).join(',') + '),' + ctx + ')');
-    W.add('SHAPE_DEFINITION_REPRESENTATION(' + pds + ',' + rep + ')');
     if (styled.length) W.add("MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',(" + styled.join(',') + '),' + ctx + ')');
     const now = new Date().toISOString().slice(0, 19);
     return 'ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((' + W.str(title + ': optical elements as solids') + "),'2;1');\nFILE_NAME(" + W.str(title) + ",'" + now + "',(''),(''),'Polartrace','Polartrace','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\nENDSEC;\nDATA;\n" + W.L.join('\n') + '\nENDSEC;\nEND-ISO-10303-21;\n';
@@ -9095,7 +9117,7 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
       if (!elRevolvable(e)) { viaEngine.push(e.front); return; }
       const P = elProfile(e); if (P.err && P.err.length) { stepSkipped.push(e.name + ': ' + P.err[0]); return; }
       const fr = frameOf(e.front) || (() => { let z = 0; for (let k = 0; k < e.front; k++) z += Math.abs(state.rows[k].thickness || 0); return { O: [0, 0, z], X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] }; })();
-      bodies.push({ name: e.name, pts: P.pts, tags: P.tags, ccw: P.ccw, frame: Object.assign({}, fr, { s: P.sgn }), spheres: elSpheres(e, P), colour: e.mirror ? [0.78, 0.8, 0.84] : [0.62, 0.78, 0.95] });
+      bodies.push({ name: e.name, material: e.mirror ? (P.m.substrate || '') : String(state.rows[e.front].material || ''), pts: P.pts, tags: P.tags, ccw: P.ccw, frame: Object.assign({}, fr, { s: P.sgn }), spheres: elSpheres(e, P), colour: e.mirror ? [0.78, 0.8, 0.84] : [0.62, 0.78, 0.95] });
     });
     if (viaEngine.length) {
       let r; try { r = call(cadReq('cad_export', { format: 'step', step_fragment: true, rows: viaEngine })); } catch (err) { r = { error: err.message }; }

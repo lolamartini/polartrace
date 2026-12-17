@@ -620,6 +620,17 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
     reqs.push({ cmd: 'cad_export', prescription: cass, wl: 0.55, format: 'stl', segments: 24, rings: 4 });
     reqs.push({ cmd: 'cad_export', prescription: ffs, wl: 0.55, format: 'stl', segments: 16, rings: 3 });
     reqs.push({ cmd: 'cad_export', prescription: ffs, wl: 0.55, format: 'step' });
+    // flat-faced prisms (a TIR run, a cube half pair, a plate), chamfers, an aspheric face with its seam, tilted flat faces as planes,
+    // a lens whose faces meet before its edge, the assembly with names and materials
+    const rap = { name: "right-angle prism 'A'", ambient: C(1), rows: [row(null, 10, cat('N-BK7'), 10, { name: 'Entrance' }), row(null, -10, C(1), 14, { name: 'Hypotenuse', tilt: [45, 0, 0], follow: 'Fold' }), row(null, -15, C(1), 10, { name: 'Exit' }), row(null, 0, C(1), 8)] };
+    const rhomb = { name: 'rhomb', ambient: C(1), rows: [row(null, 14.071367, C(1.51), 10), row(null, -28.142734, C(1), 30, { tilt: [54.6, 0, 0], follow: 'Fold' }), row(null, 14.071367, C(1), 30, { tilt: [-54.6, 0, 0], follow: 'Fold' }), row(null, 15, C(1), 10), row(null, 0, C(1), 10)] };
+    const rect = (h) => ({ Rectangular: { half_x: h[0], half_y: h[1] } });
+    const cube2 = { name: 'cube', ambient: C(1), rows: [row(null, 12, C(1.683), null, { aperture: rect([12, 12]) }), row(null, 12, C(1.683), null, { tilt: [45, 0, 0], aperture: rect([12, 16.9706]) }), row(null, 15, C(1), null, { aperture: rect([12, 12]) }), row(null, 0, C(1), 20)] };
+    const asph = { name: 'asphere Ø', ambient: C(1), rows: [row(5.2568465, 3, cat('N-BK7'), 3, { conic: -0.66139197, asphere: [8.9888599e-5, 6.5182399e-7] }), row(null, 8.5, C(1), 3), row(null, 0, C(1), 0.5)] };
+    const wedge = { name: 'tilted window', ambient: C(1), rows: [row(null, 5, cat('N-BK7'), 8), row(null, 20, C(1), 12, { tilt: [20, 0, 0] }), row(null, 0, C(1), 12)] };
+    const thin = { name: 'thin edge', ambient: C(1), rows: [row(11.16, 2.5, cat('N-BK7'), 7), row(-15.37, 30, C(1), 7), row(null, 0, C(1), 7)] };
+    for (const [pr, fmt, x] of [[rap, 'step', {}], [rap, 'stl', { chamfers: [{ row: 0, size: 1 }] }], [rap, 'step', { chamfers: [{ row: 0, size: 1 }] }], [rhomb, 'step', { chamfers: [{ row: 0, size: 0.5 }] }], [cube2, 'step', {}], [cube2, 'obj', { chamfers: [{ row: 1, size: 0.4 }] }],
+      [asph, 'step', {}], [wedge, 'step', { chamfers: [{ row: 0, size: 0.3 }] }], [thin, 'step', {}], [thin, 'stl', {}], [cube2, 'step', { step_fragment: true }]]) reqs.push(Object.assign({ cmd: 'cad_export', prescription: pr, wl: 0.55, format: fmt }, x));
     // mesh formats, named bodies, prisms with a rectangular outline, plates, rays, revolved parts, units and frames
     const cube = { name: 'cube', ambient: C(1), rows: [row(null, 12, C(1.6), null, { name: 'Entrance', aperture: { Rectangular: { half_x: 12, half_y: 12 } } }),
       row(null, 12, C(1.6), null, { name: 'Hypotenuse', tilt: [45, 0, 0], aperture: { Rectangular: { half_x: 12, half_y: 17 } } }),

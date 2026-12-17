@@ -9,14 +9,20 @@ this page lists only what does not yet.
 * **Stray light from the mechanics.** The housing (barrel, spacers, retainers)
   is drawn and exported but not traced; tracing it with scatter models would
   cover light that bounces off the barrel walls.
+* **Chamfers on curved and tilted parts.** Edge chamfers are cut on round
+  coaxial lenses (in the app) and on flat-faced prisms; tilted, decentred and
+  freeform parts are written without them, with a warning.
 
 ## Zemax interchange
 * Read multi-configuration data (`MNUM` and its operands); today the base
   configuration is imported and the others are reported.
 * Read ideal, table and encoded coatings from a coating file; today the
   importer skips them with a warning.
-* Write biconic, Q-type and mesh surfaces, and non-sequential components, which
-  the exporter reports as not written.
+* Write biconic, Q-type and high-order surfaces in their own Zemax types;
+  today they are fitted to EVENASPH or XPOLYNOM, with the deviation reported.
+* Write mesh surfaces, crystals (calcite polarizers), polarization elements and
+  non-sequential components, which the exporter reports as not written.
+* Check the files in OpticStudio itself; today they are read back by Polartrace.
 * Read merit functions.
 
 ## Performance
