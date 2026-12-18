@@ -258,6 +258,12 @@ fn pipeline(g: &Gpu, p: Precision) -> Result<wgpu::ComputePipeline, String> {
     Ok(pl)
 }
 
+/// Open the device and compile the kernel for `precision` (done by the first
+/// [`trace`] otherwise), so that a timed trace measures only the tracing.
+pub fn prepare(precision: Precision) -> Result<(), String> {
+    pipeline(gpu()?, precision).map(|_| ())
+}
+
 /// An f64 as the kernel's words: `f32` one word, `df64` two, `qf128` up to three (exact).
 fn words(p: Precision, x: f64) -> [f32; 4] {
     match p {
@@ -607,7 +613,7 @@ BODY}
     #[test]
     fn gpu_arithmetic_matches_cpu() {
         use pt_core::hprec::Dd;
-        let pairs = [(1.5707963267948966, 0.3183098520086247), (std::f64::consts::PI, std::f64::consts::E), (100.0 / 3.0, 7.0 / 9.0), (2.0, 3.0), (1.0e-3 / 7.0, 123.456), (61.0, -44.0)];
+        let pairs = [(std::f64::consts::FRAC_PI_2, std::f64::consts::FRAC_1_PI), (std::f64::consts::PI, std::f64::consts::E), (100.0 / 3.0, 7.0 / 9.0), (2.0, 3.0), (1.0e-3 / 7.0, 123.456), (61.0, -44.0)];
         for p in PRECISIONS {
             let Some(got) = run_ops(p, &pairs) else {
                 eprintln!("no GPU adapter: skipped");

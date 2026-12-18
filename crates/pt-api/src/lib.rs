@@ -9,6 +9,7 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::needless_range_loop, clippy::too_many_arguments, clippy::type_complexity)]
 use pt_core::analysis::{self, Launch};
 
+mod batch;
 pub mod optimize;
 pub mod coatdesign;
 pub mod imagesim;
@@ -1001,6 +1002,8 @@ fn handle_req(req: &Value) -> Result<Value, String> {
     let f = |k: &str, d: f64| req.get(k).and_then(|v| v.as_f64()).unwrap_or(d);
     match cmd.as_str() {
         "version" => Ok(json!({"engine": "rust", "version": env!("CARGO_PKG_VERSION")})),
+        "trace_batch" => batch::trace_batch(&req),
+        "gpu_info" => Ok(batch::gpu_info()),
         "catalog" => Ok(json!(["AIR", "N-BK7", "N-SF11", "N-SK16", "N-F2", "SIO2", "MGF2", "AL2O3", "CALCITE-O", "CALCITE-E", "QUARTZ-O", "QUARTZ-E"])),
         "layout" => {
             let p: Prescription = serde_json::from_value(req["prescription"].clone()).map_err(de)?;

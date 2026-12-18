@@ -10,5 +10,5 @@ path = "src/main.rs"
 
 [dependencies]
 pt-core = { path = "../pt-core" }
-pt-api = { path = "../pt-api" }
+pt-api = { path = "../pt-api", features = ["gpu"] }
 serde_json = "1"

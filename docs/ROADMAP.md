@@ -26,6 +26,10 @@ this page lists only what does not yet.
 * Read merit functions.
 
 ## Performance
-* SIMD or GPU tracing for very large ray counts. The Monte Carlo tracer
+* Extend the GPU batch tracer (`trace_batch`) beyond plane, conic and
+  even-asphere surfaces, and add coatings and polarization ray tracing to it.
+* Run spot, MTF and optimiser ray fans through the batch tracer, so they can
+  use the GPU and the extended precisions.
+* GPU tracing in the browser workbench (WebGPU). The Monte Carlo tracer
   already samples one scatter direction per hit; a run is limited to 2 million
   rays.

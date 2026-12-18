@@ -474,7 +474,7 @@ impl Div for Qf {
 
 impl Real for Qf {
     const NAME: &'static str = "qf128";
-    const EPS: f64 = 1.2621774483536189e-29; // 2^-96
+    const EPS: f64 = 1.262_177_448_353_619e-29; // 2^-96
     fn from_f64(x: f64) -> Self {
         // an f64 has 53 bits: three f32 words hold it exactly
         let c0 = x as f32;
@@ -570,10 +570,10 @@ mod tests {
         Dd::new(hi, lo)
     }
     fn pi() -> Dd {
-        dd_const(3.141592653589793116e+00, 1.224646799147353207e-16)
+        dd_const(std::f64::consts::PI, 1.2246467991473532e-16)
     }
     fn e() -> Dd {
-        dd_const(2.718281828459045091e+00, 1.445646891729250158e-16)
+        dd_const(std::f64::consts::E, 1.4456468917292502e-16)
     }
 
     #[test]
@@ -583,7 +583,7 @@ mod tests {
         let r2 = Dd::from_f64(2.0).sqrt();
         assert!(rel(r2 * r2, Dd::from_f64(2.0)) < 4.0 * Dd::EPS);
         // √2 = 1.41421356237309504880168872420969807…
-        let want = Dd::new(1.4142135623730951, -9.667293313452913e-17);
+        let want = Dd::new(std::f64::consts::SQRT_2, -9.667293313452913e-17);
         assert!(rel(r2, want) < 4.0 * Dd::EPS);
     }
 

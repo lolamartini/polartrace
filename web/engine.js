@@ -10812,6 +10812,8 @@
       focus: { t_fs: ts, intensity: it.map((v) => v / tlPeak), chief_intensity: ic.map((v) => v / icPk), fwhm_fs: pulseFwhm(ts, it), chief_fwhm_fs: pulseFwhm(ts, ic), input_fwhm_fs: tau0, peak_rel_transform_limited: pk / tlPeak, gaussian_estimate_fs: tauB } };
   }
   const handlers = {
+    trace_batch: traceBatchCmd,
+    gpu_info: () => ({ available: false, reason: 'the JavaScript engine has no GPU backend' }),
     pulse: pulseCmd,
     stock_catalog: () => ({ lenses: stockCatalog() }),
     stock_match: stockMatchCmd,
@@ -11422,6 +11424,324 @@
       if (e instanceof TypeError || e instanceof SyntaxError || e instanceof RangeError) return { error: 'bad ' + (req && req.cmd) + ' request: a field is missing or has the wrong type (' + msg + ')' };
       return { error: msg };
     }
+  }
+  // ───────── batch tracer at a chosen precision (mirrors hprec.rs, batch.rs) ─────────
+  // Each arithmetic is { name, EPS, from, add, sub, mul, div, neg, sqrt, ap (≈ value as a number), dd ([hi, lo]) }.
+  // f32 rounds every operation with Math.fround: a correctly rounded f64 result rounded again to f32 is the
+  // correctly rounded f32 result for + − × ÷ √, so this is IEEE single arithmetic, as Rust's f32.
+  const BATCH_MAX_RAYS = 20000000, BATCH_MAX_LISTED = 100000, BATCH_TINY = 1e-30, BATCH_MAX_COEFFS = 12;
+  function eftOps(R, splitter) {
+    const twoSum = (a, b) => { const s = R(a + b), bb = R(s - a); return [s, R(R(a - R(s - bb)) + R(b - bb))]; };
+    const quickTwoSum = (a, b) => { const s = R(a + b); return [s, R(b - R(s - a))]; };
+    const split = (a) => { const t = R(splitter * a), hi = R(t - R(t - a)); return [hi, R(a - hi)]; };
+    const twoProd = (a, b) => {
+      const p = R(a * b), [ah, al] = split(a), [bh, bl] = split(b);
+      return [p, R(R(R(R(R(ah * bh) - p) + R(ah * bl)) + R(al * bh)) + R(al * bl))];
+    };
+    // three_sum(a, b, c) → [a, b, c]; three_sum2(a, b, c) → [a, b]
+    const threeSum = (a, b, c) => { const [t1, t2] = twoSum(a, b), [s, t3] = twoSum(c, t1), [u, v] = twoSum(t2, t3); return [s, u, v]; };
+    const threeSum2 = (a, b, c) => { const [t1, t2] = twoSum(a, b), [s, t3] = twoSum(c, t1); return [s, R(t2 + t3)]; };
+    return { R, twoSum, quickTwoSum, split, twoProd, threeSum, threeSum2 };
+  }
+  const EF32 = eftOps(Math.fround, 4097), EF64 = eftOps((x) => x, 134217729);
+  function doubleWord(E) {
+    const R = E.R;
+    const mk = (hi, lo) => { const [h, l] = E.quickTwoSum(hi, lo); return [h, l]; };
+    const add = (a, b) => {
+      const [s1, s2] = E.twoSum(a[0], b[0]), [t1, t2] = E.twoSum(a[1], b[1]);
+      const [u1, u2] = E.quickTwoSum(s1, R(s2 + t1));
+      return E.quickTwoSum(u1, R(u2 + t2));
+    };
+    const neg = (a) => [-a[0], -a[1]];
+    const sub = (a, b) => add(a, neg(b));
+    const mul = (a, b) => {
+      const [p1, p2] = E.twoProd(a[0], b[0]);
+      return E.quickTwoSum(p1, R(p2 + R(R(a[0] * b[1]) + R(a[1] * b[0]))));
+    };
+    const mulWord = (a, b) => { const [p1, p2] = E.twoProd(a[0], b); return E.quickTwoSum(p1, R(p2 + R(a[1] * b))); };
+    const div = (a, b) => {
+      const q1 = R(a[0] / b[0]); let r = sub(a, mulWord(b, q1));
+      const q2 = R(r[0] / b[0]); r = sub(r, mulWord(b, q2));
+      const q3 = R(r[0] / b[0]);
+      return add(E.quickTwoSum(q1, q2), [q3, 0]);
+    };
+    const sqrt = (a) => {
+      if (!(a[0] > 0)) return a[0] === 0 ? [0, 0] : [NaN, NaN];
+      const x = R(1 / R(Math.sqrt(a[0]))), ax = R(a[0] * x);
+      const y = E.twoSum(ax, R(sub(a, mul([ax, 0], [ax, 0]))[0] * R(x * 0.5)));
+      return add(y, [R(sub(a, mul(y, y))[0] * R(0.5 / y[0])), 0]);
+    };
+    return { mk, add, sub, mul, div, neg, sqrt };
+  }
+  function qfOps() {
+    const E = EF32, R = Math.fround, q = E.quickTwoSum;
+    const renorm = (c0, c1, c2, c3, c4) => {
+      if (!Number.isFinite(c0)) return [c0, c1, c2, c3];
+      let s; [s, c4] = q(c3, c4); [s, c3] = q(c2, s); [s, c2] = q(c1, s); [c0, c1] = q(c0, s);
+      let [s0, s1] = q(c0, c1), s2 = 0, s3 = 0;
+      if (s1 !== 0) {
+        [s1, s2] = q(s1, c2);
+        if (s2 !== 0) { [s2, s3] = q(s2, c3); if (s3 !== 0) s3 = R(s3 + c4); else [s2, s3] = q(s2, c4); }
+        else { [s1, s2] = q(s1, c3); if (s2 !== 0) [s2, s3] = q(s2, c4); else [s1, s2] = q(s1, c4); }
+      } else {
+        [s0, s1] = q(s0, c2);
+        if (s1 !== 0) { [s1, s2] = q(s1, c3); if (s2 !== 0) [s2, s3] = q(s2, c4); else [s1, s2] = q(s1, c4); }
+        else { [s0, s1] = q(s0, c3); if (s1 !== 0) [s1, s2] = q(s1, c4); else [s0, s1] = q(s0, c4); }
+      }
+      return [s0, s1, s2, s3];
+    };
+    const mulWord = (a, b) => {
+      const [p0, q0] = E.twoProd(a[0], b); let [p1, q1] = E.twoProd(a[1], b); let [p2, q2] = E.twoProd(a[2], b);
+      const p3 = R(a[3] * b);
+      const s0 = p0; let s1, s2; [s1, s2] = E.twoSum(q0, p1);
+      [s2, q1, p2] = E.threeSum(s2, q1, p2);
+      [q1, q2] = E.threeSum2(q1, q2, p3);
+      return renorm(s0, s1, s2, q1, R(q2 + p2));
+    };
+    const neg = (a) => [-a[0], -a[1], -a[2], -a[3]];
+    const add = (a, b) => {
+      const [s0, t0a] = E.twoSum(a[0], b[0]); let [s1, t1] = E.twoSum(a[1], b[1]); let [s2, t2] = E.twoSum(a[2], b[2]); let [s3, t3] = E.twoSum(a[3], b[3]);
+      let t0; [s1, t0] = E.twoSum(s1, t0a);
+      [s2, t0, t1] = E.threeSum(s2, t0, t1);
+      [s3, t0] = E.threeSum2(s3, t0, t2);
+      t2 = R(R(t0 + t1) + t3);
+      return renorm(s0, s1, s2, s3, t2);
+    };
+    const sub = (a, b) => add(a, neg(b));
+    const mul = (a, b) => {
+      const [p0, q0] = E.twoProd(a[0], b[0]); let [p1, q1] = E.twoProd(a[0], b[1]); let [p2, q2] = E.twoProd(a[1], b[0]);
+      let [p3, q3] = E.twoProd(a[0], b[2]); let [p4, q4] = E.twoProd(a[1], b[1]); let [p5, q5] = E.twoProd(a[2], b[0]);
+      let q0m = q0, q1m = q1, q2m = q2;
+      [p1, p2, q0m] = E.threeSum(p1, p2, q0m);
+      [p2, q1m, q2m] = E.threeSum(p2, q1m, q2m);
+      [p3, p4, p5] = E.threeSum(p3, p4, p5);
+      const [s0, t0a] = E.twoSum(p2, p3); let [s1, t1] = E.twoSum(q1m, p4);
+      let s2 = R(q2m + p5), t0; [s1, t0] = E.twoSum(s1, t0a);
+      s2 = R(s2 + R(t0 + t1));
+      let x = R(a[0] * b[3]); x = R(x + R(a[1] * b[2])); x = R(x + R(a[2] * b[1])); x = R(x + R(a[3] * b[0]));
+      x = R(x + q0m); x = R(x + q3); x = R(x + q4); x = R(x + q5);
+      return renorm(p0, p1, s0, R(s1 + x), s2);
+    };
+    const div = (a, b) => {
+      const b0 = b[0], q0 = R(a[0] / b0); let r = sub(a, mulWord(b, q0));
+      const q1 = R(r[0] / b0); r = sub(r, mulWord(b, q1));
+      const q2 = R(r[0] / b0); r = sub(r, mulWord(b, q2));
+      const q3 = R(r[0] / b0); r = sub(r, mulWord(b, q3));
+      return renorm(q0, q1, q2, q3, R(r[0] / b0));
+    };
+    const D = doubleWord(EF64);
+    const dd = (a) => { let acc = [0, 0]; for (let i = 3; i >= 0; i--) acc = D.add(acc, [a[i], 0]); return acc; };
+    const sqrt = (a) => {
+      const a0 = a[0];
+      if (!(a0 > 0)) return a0 === 0 ? [0, 0, 0, 0] : [NaN, NaN, NaN, NaN];
+      const h = mulWord(a, 0.5); let r = [R(1 / R(Math.sqrt(a0))), 0, 0, 0];
+      for (let i = 0; i < 3; i++) r = add(r, mul(r, sub([0.5, 0, 0, 0], mul(h, mul(r, r)))));
+      return mul(a, r);
+    };
+    const from = (x) => {
+      const c0 = R(x), r1 = x - c0, c1 = R(r1), r2 = r1 - c1, c2 = R(r2), c3 = R(r2 - c2);
+      return renorm(c0, c1, c2, c3, 0);
+    };
+    return { name: 'qf128', EPS: 1.262177448353619e-29, from, add, sub, mul, div, neg, sqrt, ap: (a) => { const d = dd(a); return d[0] + d[1]; }, dd };
+  }
+  const BATCH_ARITH = (() => {
+    const F = Math.fround, Df = doubleWord(EF32), Dd = doubleWord(EF64);
+    return {
+      f32: { name: 'f32', EPS: 5.960464477539063e-8, from: F, add: (a, b) => F(a + b), sub: (a, b) => F(a - b), mul: (a, b) => F(a * b), div: (a, b) => F(a / b), neg: (a) => -a, sqrt: (a) => F(Math.sqrt(a)), ap: (a) => a, dd: (a) => [a, 0] },
+      f64: { name: 'f64', EPS: 1.1102230246251565e-16, from: (x) => x, add: (a, b) => a + b, sub: (a, b) => a - b, mul: (a, b) => a * b, div: (a, b) => a / b, neg: (a) => -a, sqrt: Math.sqrt, ap: (a) => a, dd: (a) => [a, 0] },
+      df64: Object.assign({}, Df, { name: 'df64', EPS: 3.552713678800501e-15, from: (x) => { const hi = F(x); return Df.mk(hi, F(x - hi)); }, ap: (a) => a[0] + a[1], dd: (a) => EF64.twoSum(a[0], a[1]) }),
+      qf128: qfOps(),
+      dd: Object.assign({}, Dd, { name: 'dd', EPS: 1.232595164407831e-32, from: (x) => [x, 0], ap: (a) => a[0] + a[1], dd: (a) => [a[0], a[1]] }),
+    };
+  })();
+  function batchPrecision(s) {
+    if (!Object.prototype.hasOwnProperty.call(BATCH_ARITH, s)) throw new Error("unknown precision '" + s + "' (f32, df64, f64, qf128, dd)");
+    return BATCH_ARITH[s];
+  }
+  /** Flatten a prepared system for the batch tracer, or say why it needs the full tracer (as BatchSystem::new). */
+  function batchSystem(prep) {
+    const out = [];
+    prep.sys.surfaces.forEach((s, i) => {
+      if (s.nonseq || s.mode === 'pass') return;
+      const why = (what) => new Error('surface ' + i + " ('" + s.name + "'): " + what + ' needs the full tracer (backend "cpu", precision "f64" in the other commands)');
+      if (s.grating) throw why('a grating');
+      if (s.crystal) throw why('a crystal');
+      if (s.grin) throw why('a gradient-index medium');
+      if (s.deform) throw why('a deformation');
+      const named = { biconic: 'a biconic', poly: 'a polynomial freeform', zernike: 'a Zernike freeform', qcon: 'a Q-con asphere', mesh: 'a mesh' };
+      if (named[s.kind]) throw why(named[s.kind]);
+      if (s.kind === 'asphere' && s.asph.length > BATCH_MAX_COEFFS) throw why('more than ' + BATCH_MAX_COEFFS + ' asphere coefficients');
+      out.push({ index: i, origin: s.origin, rot: s.rot, kind: s.kind, c: s.c, k: s.k, coeffs: s.kind === 'asphere' ? s.asph : [], ap: s.ap, reflect: !!s.mirror, absorb: s.mode === 'absorb', nOut: prep.nAfter[i][0] });
+    });
+    return { nAmbient: prep.nAmbient[0], surfaces: out };
+  }
+  /** Trace rays [{r, k}] through a batch system in arithmetic A (as batch::trace_one). */
+  function batchTrace(bsys, rays, A) {
+    const f = A.from, one = f(1), two = f(2), zero = f(0), half = f(0.5), four = f(4);
+    const vadd = (a, b) => [A.add(a[0], b[0]), A.add(a[1], b[1]), A.add(a[2], b[2])];
+    const vsub = (a, b) => [A.sub(a[0], b[0]), A.sub(a[1], b[1]), A.sub(a[2], b[2])];
+    const vsc = (a, s) => [A.mul(a[0], s), A.mul(a[1], s), A.mul(a[2], s)];
+    const vdot = (a, b) => A.add(A.add(A.mul(a[0], b[0]), A.mul(a[1], b[1])), A.mul(a[2], b[2]));
+    const vneg = (a) => [A.neg(a[0]), A.neg(a[1]), A.neg(a[2])];
+    const vunit = (a) => { const n = A.sqrt(vdot(a, a)); return [A.div(a[0], n), A.div(a[1], n), A.div(a[2], n)]; };
+    const conv = bsys.surfaces.map((s) => ({ origin: s.origin.map(f), rot: s.rot.map((row) => row.map(f)), c: f(s.c), k: f(s.k), coeffs: s.coeffs.map(f), nOut: f(s.nOut) }));
+    const toGlobal = (m, v) => [0, 1, 2].map((i) => A.add(A.add(A.mul(m[i][0], v[0]), A.mul(m[i][1], v[1])), A.mul(m[i][2], v[2])));
+    const toLocal = (m, v) => [0, 1, 2].map((i) => A.add(A.add(A.mul(m[0][i], v[0]), A.mul(m[1][i], v[1])), A.mul(m[2][i], v[2])));
+    function conicRootsR(c, k, o, d) {
+      const g = A.add(one, k);
+      const a = A.mul(c, A.add(A.add(A.mul(d[0], d[0]), A.mul(d[1], d[1])), A.mul(A.mul(g, d[2]), d[2])));
+      const b = A.mul(two, A.sub(A.mul(c, A.add(A.add(A.mul(o[0], d[0]), A.mul(o[1], d[1])), A.mul(A.mul(g, o[2]), d[2]))), d[2]));
+      const cc = A.sub(A.mul(c, A.add(A.add(A.mul(o[0], o[0]), A.mul(o[1], o[1])), A.mul(A.mul(g, o[2]), o[2]))), A.mul(two, o[2]));
+      const disc = A.sub(A.mul(b, b), A.mul(A.mul(four, a), cc)), out = [null, null];
+      if (A.ap(disc) < 0) return out;
+      const sq = A.sqrt(disc), bPos = A.ap(b) >= 0;
+      const qv = bPos ? A.neg(A.mul(half, A.add(b, sq))) : A.neg(A.mul(half, A.sub(b, sq)));
+      const near = bPos ? 1 : 0, far = 1 - near;
+      const cand = [[near, Math.abs(A.ap(qv)) < BATCH_TINY ? null : A.div(cc, qv)], [far, Math.abs(A.ap(a)) < BATCH_TINY ? null : A.div(qv, a)]];
+      for (const [i, t] of cand) if (t !== null && Number.isFinite(A.ap(t)) && A.ap(A.sub(one, A.mul(A.mul(c, g), A.add(o[2], A.mul(t, d[2]))))) >= -1e-12) out[i] = t;
+      return out;
+    }
+    function conicTR(c, k, o, d) {
+      const [t, u] = conicRootsR(c, k, o, d);
+      if (t === null) return u;
+      if (u === null) return t;
+      const [lo, hi] = A.ap(t) < A.ap(u) ? [t, u] : [u, t];
+      return A.ap(lo) >= -1e-9 ? lo : hi;
+    }
+    function conicSag(c, k, r2) {
+      const s = A.sub(one, A.mul(A.mul(A.mul(A.add(one, k), c), c), r2));
+      if (A.ap(s) < 0) return null;
+      const sq = A.sqrt(s), sqm = A.ap(sq) > BATCH_TINY ? sq : f(BATCH_TINY);
+      return [A.div(A.mul(c, r2), A.add(one, sq)), A.div(c, A.mul(two, sqm))];
+    }
+    function asphereSag(s, x, y) {
+      const r2 = A.add(A.mul(x, x), A.mul(y, y)), cs = conicSag(s.c, s.k, r2);
+      if (!cs) return null;
+      let [z, dd] = cs, pw = r2;
+      s.coeffs.forEach((a, i) => { dd = A.add(dd, A.mul(A.mul(a, f(i + 2)), pw)); pw = A.mul(pw, r2); z = A.add(z, A.mul(a, pw)); });
+      return [z, A.mul(A.mul(two, x), dd), A.mul(A.mul(two, y), dd)];
+    }
+    function newton(s, o, d, t0) {
+      let t = t0;
+      for (let it = 0; it < 60; it++) {
+        const p = vadd(o, vsc(d, t)), sg = asphereSag(s, p[0], p[1]);
+        if (!sg) return null;
+        const fv = A.sub(p[2], sg[0]), fp = A.sub(A.sub(d[2], A.mul(sg[1], d[0])), A.mul(sg[2], d[1]));
+        if (Math.abs(A.ap(fp)) < 1e-14) return null;
+        const dt = A.div(fv, fp);
+        t = A.sub(t, dt);
+        if (Math.abs(A.ap(dt)) <= 256 * A.EPS * (1 + Math.abs(A.ap(t)))) {
+          const q = vadd(o, vsc(d, t)), g = asphereSag(s, q[0], q[1]);
+          if (!g) return null;
+          return [t, q, vunit([A.neg(g[1]), A.neg(g[2]), one])];
+        }
+      }
+      return null;
+    }
+    function hit(bs, s, o, d) {
+      if (bs.kind === 'plane') {
+        if (Math.abs(A.ap(d[2])) < 1e-14) return null;
+        const t = A.neg(A.div(o[2], d[2]));
+        return [t, vadd(o, vsc(d, t)), [zero, zero, one]];
+      }
+      if (bs.kind === 'conic') {
+        const t = conicTR(s.c, s.k, o, d);
+        if (t === null) return null;
+        const p = vadd(o, vsc(d, t));
+        return [t, p, vunit([A.neg(A.mul(s.c, p[0])), A.neg(A.mul(s.c, p[1])), A.sub(one, A.mul(A.mul(s.c, A.add(one, s.k)), p[2]))])];
+      }
+      let t0 = conicTR(s.c, s.k, o, d);
+      if (t0 === null) t0 = A.neg(A.div(o[2], d[2]));
+      return newton(s, o, d, t0);
+    }
+    return rays.map((ray) => {
+      let r = ray.r.map(f), k = ray.k.map(f), nCur = f(bsys.nAmbient), opl = zero, stop = 'ok', at = 0;
+      for (let j = 0; j < bsys.surfaces.length; j++) {
+        const bs = bsys.surfaces[j], s = conv[j];
+        at = bs.index;
+        const h = hit(bs, s, toLocal(s.rot, vsub(r, s.origin)), toLocal(s.rot, k));
+        if (!h) { stop = 'missed'; break; }
+        const [t, pl, nl] = h;
+        if (!apContains(bs.ap, A.ap(pl[0]), A.ap(pl[1]))) { stop = 'vignetted'; break; }
+        if (bs.absorb) { stop = 'absorbed'; break; }
+        const pos = vadd(s.origin, toGlobal(s.rot, pl));
+        let eta = toGlobal(s.rot, nl);
+        if (A.ap(vdot(eta, k)) < 0) eta = vneg(eta);
+        const ci = vdot(k, eta), reflect = () => vunit(vsub(k, vsc(eta, A.mul(two, ci))));
+        let kOut, reflecting = true;
+        if (bs.reflect) kOut = reflect();
+        else {
+          const mu = A.div(nCur, s.nOut), disc = A.sub(one, A.mul(A.mul(mu, mu), A.sub(one, A.mul(ci, ci))));
+          if (A.ap(disc) < 0) kOut = reflect();
+          else { kOut = vunit(vadd(vsc(k, mu), vsc(eta, A.sub(A.sqrt(disc), A.mul(mu, ci))))); reflecting = false; }
+        }
+        opl = A.add(opl, A.mul(nCur, t));
+        if (!reflecting) nCur = s.nOut;
+        r = pos; k = kOut;
+      }
+      return { stop, at, r: r.map(A.dd), k: k.map(A.dd), opl: A.dd(opl) };
+    });
+  }
+  function traceBatchCmd(req) {
+    const backend = typeof req.backend === 'string' ? req.backend : 'cpu';
+    if (backend !== 'cpu' && backend !== 'gpu') throw new Error("unknown backend '" + backend + "' (cpu, gpu)");
+    if (backend === 'gpu') throw new Error('this build of the engine has no GPU backend: the JavaScript engine traces on the CPU (backend "cpu")');
+    const A = batchPrecision(typeof req.precision === 'string' ? req.precision : 'f64'), check = req.check === true;
+    const sys = buildSystem(req.prescription), at = prepCache(sys);
+    const srs = sourceRays(req, sys, null, false);
+    if (srs.length > BATCH_MAX_RAYS) throw new Error(srs.length + ' rays: the most trace_batch takes is ' + BATCH_MAX_RAYS);
+    const output = typeof req.output === 'string' ? req.output : srs.length > BATCH_MAX_LISTED ? 'summary' : 'rays';
+    if (output !== 'rays' && output !== 'summary') throw new Error("unknown output '" + output + "' (rays, summary)");
+    const wls = [];
+    for (const b of srs) if (!wls.includes(b.wl)) wls.push(b.wl);
+    const out = new Array(srs.length), ref = check ? new Array(srs.length) : null;
+    let ms = 0, msRef = 0;
+    for (const wl of wls) {
+      const bsys = batchSystem(at(wl)), idx = [];
+      srs.forEach((b, i) => { if (b.wl === wl) idx.push(i); });
+      const rays = idx.map((i) => ({ r: srs[i].r, k: unit(srs[i].k) }));
+      const t0 = Date.now(), got = batchTrace(bsys, rays, A);
+      ms += Date.now() - t0;
+      idx.forEach((i, j) => { out[i] = got[j]; });
+      if (check) { const t1 = Date.now(), want = batchTrace(bsys, rays, BATCH_ARITH.dd); msRef += Date.now() - t1; idx.forEach((i, j) => { ref[i] = want[j]; }); }
+    }
+    const dd = (v) => v[0] + v[1], counts = { ok: 0, missed: 0, vignetted: 0, absorbed: 0 };
+    for (const r of out) counts[r.stop]++;
+    const spots = [], nFields = srs.reduce((m, b) => Math.max(m, b.field + 1), 0);
+    for (let fi = 0; fi < nFields; fi++) {
+      wls.forEach((wl, wi) => {
+        const pts = [];
+        srs.forEach((b, i) => { if (b.field === fi && b.wl === wl && out[i].stop === 'ok') pts.push([dd(out[i].r[0]), dd(out[i].r[1])]); });
+        if (!pts.length) return;
+        const n = pts.length; let cx = 0, cy = 0;
+        for (const p of pts) { cx += p[0] / n; cy += p[1] / n; }
+        const rms = Math.sqrt(pts.reduce((a, p) => a + (p[0] - cx) ** 2 + (p[1] - cy) ** 2, 0) / n);
+        spots.push({ field_index: fi, wl, wl_index: wi, rays: n, centroid: [cx, cy], rms });
+      });
+    }
+    const res = { backend, precision: A.name, unit_roundoff: A.EPS, n: out.length, counts, spots, ms, rays_per_s: ms > 0 ? out.length / (ms / 1e3) : 0 };
+    if (output === 'rays') {
+      const more = A.name === 'qf128' || A.name === 'dd', lo = (v) => (v[0] - dd(v)) + v[1];
+      res.rays = srs.map((b, i) => {
+        const r = out[i], o = { status: r.stop, at: r.at, r: r.r.map(dd), k: r.k.map(dd), opl: dd(r.opl), field_index: b.field, wl: b.wl };
+        if (more) { o.r_lo = r.r.map(lo); o.k_lo = r.k.map(lo); o.opl_lo = lo(r.opl); }
+        return o;
+      });
+    }
+    if (check) {
+      let dr = 0, dk = 0, dopl = 0, differ = 0, both = 0;
+      const d = (a, b) => Math.abs((a[0] - b[0]) + (a[1] - b[1]));
+      out.forEach((g, i) => {
+        const w = ref[i];
+        if (g.stop !== w.stop) { differ++; return; }
+        if (g.stop !== 'ok') return;
+        both++;
+        for (let j = 0; j < 3; j++) { dr = Math.max(dr, d(g.r[j], w.r[j])); dk = Math.max(dk, d(g.k[j], w.k[j])); }
+        dopl = Math.max(dopl, d(g.opl, w.opl));
+      });
+      res.check = { reference: 'cpu dd', rays_compared: both, fates_differ: differ, max_dr_mm: dr, max_dk: dk, max_dopl_mm: dopl, ms_reference: msRef };
+    }
+    return res;
   }
   // ───────── design assistant (mirrors assist.rs) ─────────
   function acall(r) { const o = call(JSON.parse(JSON.stringify(r))); if (o && typeof o.error === 'string') throw new Error(o.error); return o; }

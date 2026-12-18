@@ -1384,6 +1384,24 @@ z \leftarrow S + k\cdot\mathtt{0x9E3779B9};\quad z \leftarrow (z\oplus z{\gg}16)
 
 The same seed therefore gives the same Monte Carlo result whatever the thread count, the scheduling, the split between workers, or the engine.
 
+### 15.4 Extended precision and the GPU batch tracer
+
+`trace_batch` traces many rays through plane, conic and even-asphere surfaces (geometry, refraction, reflection, apertures and optical path; no coatings or polarization). The tracer is written once over an arithmetic type and runs in five precisions:
+
+| Precision | Representation | Unit roundoff u | Exponent range |
+|---|---|---|---|
+| `f32` | one f32 | 2⁻²⁴ ≈ 6·10⁻⁸ | f32 |
+| `df64` | unevaluated sum of 2 f32 | 2⁻⁴⁸ ≈ 4·10⁻¹⁵ | f32 |
+| `f64` | one f64 | 2⁻⁵³ ≈ 1.1·10⁻¹⁶ | f64 |
+| `qf128` | unevaluated sum of 4 f32 | 2⁻⁹⁶ ≈ 1.3·10⁻²⁹ | f32 |
+| `dd` | unevaluated sum of 2 f64 | 2⁻¹⁰⁶ ≈ 1.2·10⁻³² | f64 |
+
+The multi-word types follow Hida, Li and Bailey's quad-double library [24], with Dekker's products [25] and Thall's double-float [26]. They are built on error-free transformations: two-sum gives s = fl(a + b) and the exact error e with a + b = s + e; Dekker's product (Veltkamp split with the constant 2¹² + 1 for f32, 2²⁷ + 1 for f64) gives p = fl(ab) and e with ab = p + e exactly. Double-word addition and multiplication combine these and renormalise. The quad-float renormalises five terms into four non-overlapping words. Division is long division by the leading word; the square root takes Newton steps from the f32 root. Inputs (positions, curvatures, indices at the wavelength) are computed in f64 and split exactly into words. The intersection with a conic or asphere is a Newton iteration in the working precision, stopped when |Δt| ≤ 256u(1 + |t|).
+
+Positions agree with the dd reference to about 10³u of the system's scale: on a Cooke triplet, 1.7·10⁻⁵ mm (f32), 9·10⁻¹³ mm (df64), 3·10⁻¹⁴ mm (f64) and 2·10⁻²⁷ mm (qf128). The aperture test uses the same edge tolerance (1 + 10⁻⁹) in every precision, so in f32 rays within about 10⁻⁷ of an edge can change fate. The f32-based types keep the f32 exponent range: a quantity below about 10⁻³⁸ loses its low words, which matters for none of the geometric quantities traced here.
+
+**GPU backend.** The same tracer is a WGSL compute kernel, run through wgpu on Vulkan, Metal or Direct3D 12, in f32, df64 and qf128 (a per-precision prelude supplies the arithmetic; GPUs run f64 slowly or not at all). Error-free transformations are only exact if the compiler neither fuses a·b + c into one rounding nor reorders or factors the operations. On Vulkan the kernel is compiled to SPIR-V and every floating-point instruction is decorated `NoContraction`, which forbids both; `gpu_info` reports this as `exact: true`. On the other backends the kernel only passes its constants through a uniform the compiler cannot see, which stops most rewriting but is not a guarantee. Use `check: true` there: it compares every ray with the CPU dd reference.
+
 ## 16. Verification
 
 ### 16.1 The physics validation suite
@@ -1484,3 +1502,6 @@ None of these checks shows that a model fits a particular physical situation. Se
 21. W. H. Press et al., *Numerical Recipes*, 3rd ed. (2007): Bessel J₁, QR and LU routines.
 22. K. Levenberg (1944) and D. W. Marquardt, "An algorithm for least-squares estimation of nonlinear parameters," SIAM J. Appl. Math. 11, 431 (1963).
 23. J. E. Harvey, "Light-scattering characteristics of optical surfaces," PhD thesis, University of Arizona (1976): Harvey BSDF.
+24. Y. Hida, X. S. Li & D. H. Bailey, "Algorithms for quad-double precision floating point arithmetic," Proc. 15th IEEE Symposium on Computer Arithmetic, 155 (2001): quad-word renormalisation, addition, multiplication, division.
+25. T. J. Dekker, "A floating-point technique for extending the available precision," Numer. Math. 18, 224 (1971): split and exact product.
+26. A. Thall, "Extended-precision floating-point numbers for GPU computation," ACM SIGGRAPH Research Posters (2006): double-float arithmetic on GPUs.

@@ -717,6 +717,7 @@ name = "pt-api"
 version = "0.37.0"
 dependencies = [
  "pt-core",
+ "pt-gpu",
  "rayon",
  "serde",
  "serde_json",

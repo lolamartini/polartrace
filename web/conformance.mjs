@@ -296,6 +296,10 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
   reqs.push({ cmd: 'trace', prescription: cooke, wl: 0.5876, wavelengths: W3, source: aimC() });
   reqs.push({ cmd: 'spots', prescription: cooke, wl: 0.5876, wavelengths: W3, source: aimC({ n: 7 }) });
   reqs.push({ cmd: 'pupil', prescription: cooke, wl: 0.5876, source: aimC({ fields: [[0, 14]], n: 5 }), polarization: lin45 });
+  // the batch tracer at every precision (timings are skipped in the comparison)
+  for (const precision of ['f32', 'df64', 'f64', 'qf128', 'dd']) reqs.push({ cmd: 'trace_batch', prescription: cooke, wl: 0.5876, wavelengths: W3, source: aimC({ pattern: 'grid' }), precision, check: precision === 'df64', output: 'rays' });
+  for (const p of [asphere, cass, tir, fold, wedge]) reqs.push({ cmd: 'trace_batch', prescription: p, wl: 0.55, beam_radius: 3, pattern: 'grid', n: 5, precision: 'qf128', output: 'rays' });
+  reqs.push({ cmd: 'trace_batch', prescription: cooke, wl: 0.5876, source: aimC(), output: 'summary' });
   reqs.push({ cmd: 'ghosts', prescription: cooke, wl: 0.5876, source: aimC({ fields: [[0, 10]], n: 3 }), threshold: 1e-5 });
   reqs.push({ cmd: 'spots', prescription: cooke, wl: 0.5876, source: { kind: 'collimated', fields: F3, radius: 4, n: 5 } });
   reqs.push({ cmd: 'trace', prescription: cooke, wl: 0.5876, source: { kind: 'point', points: [[0, 0, -400], [0, 60, -400]], pattern: 'fan_y', n: 5, aim: 'stop' } });
@@ -1005,6 +1009,7 @@ rust.push(JSON.parse(execFileSync(new URL('../target/release/pt', import.meta.ur
 
 function diff(a, b, path, st) {
   if (typeof a === 'number' && typeof b === 'number') {
+    if (/^trace_batch\.(ms|rays_per_s|check\.ms_reference)$/.test(path)) return; // timings
     let d = Math.abs(a - b) / (1 + Math.abs(a));
     // axis angles of a small diattenuation or retardance are ill-conditioned (round-off ÷ magnitude): compared at 1e-6°
     if (/\.(d|fast)_(orient|ellip)_deg$|\.linear_axis_deg$/.test(path)) d *= 1e-2;
