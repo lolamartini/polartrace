@@ -21,15 +21,15 @@ struct Params {
 // then per surface MS words: kind, number of coefficients, aperture kind, flags (1 reflect, 2 absorb), surface index,
 // first scalar of its coating layers (n, κ, d nm each, from the front), number of layers
 @group(0) @binding(2) var<storage, read> smeta: array<u32>;
-// rays: position, direction (6 values each)
-@group(0) @binding(3) var<storage, read> rin: array<vec4<f32>>;
+// rays: position, direction (6 values each, W words a value)
+@group(0) @binding(3) var<storage, read> rin: array<f32>;
 // out: position, direction, optical path (7 values each)
-@group(0) @binding(4) var<storage, read_write> rout: array<vec4<f32>>;
+@group(0) @binding(4) var<storage, read_write> rout: array<f32>;
 // in: the ray's system; out: stop code, surface index
 @group(0) @binding(5) var<storage, read_write> sout: array<u32>;
 // out with the polarization: PRT (9 complex, row-major), Q (9), flux factor, s and p of the first
 // hit's incident basis and the last hit's exit basis, 1 if the ray hit a surface (PW values each)
-@group(0) @binding(6) var<storage, read_write> pout: array<vec4<f32>>;
+@group(0) @binding(6) var<storage, read_write> pout: array<f32>;
 const PW: u32 = 41u;
 
 // surface record: 0–2 origin, 3–11 rotation (row-major), 12 c, 13 k, 14 n after,
@@ -64,6 +64,22 @@ struct Sag {
 }
 
 fn ld(i: u32) -> R { return r_load(sc[i]); }
+// value i of the ray buffers, W words each
+fn get_in(i: u32) -> R {
+    var v = vec4<f32>(0.0);
+    for (var j = 0u; j < W; j++) { v[j] = rin[W * i + j]; }
+    return r_load(v);
+}
+fn put_out(i: u32, a: R) {
+    let v = r_store(a);
+    for (var j = 0u; j < W; j++) { rout[W * i + j] = v[j]; }
+}
+// POL{
+fn put_pol(i: u32, a: R) {
+    let v = r_store(a);
+    for (var j = 0u; j < W; j++) { pout[W * i + j] = v[j]; }
+}
+// }POL
 fn v_add(a: V, b: V) -> V { return V(r_add(a.x, b.x), r_add(a.y, b.y), r_add(a.z, b.z)); }
 fn v_sub(a: V, b: V) -> V { return V(r_sub(a.x, b.x), r_sub(a.y, b.y), r_sub(a.z, b.z)); }
 fn v_scale(a: V, s: R) -> V { return V(r_mul(a.x, s), r_mul(a.y, s), r_mul(a.z, s)); }
@@ -244,8 +260,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let i = gid.x + gid.y * U.row;
     if (i >= U.n_rays) { return; }
     let one = r_c(1.0);
-    var r = V(r_load(rin[6u * i]), r_load(rin[6u * i + 1u]), r_load(rin[6u * i + 2u]));
-    var k = V(r_load(rin[6u * i + 3u]), r_load(rin[6u * i + 4u]), r_load(rin[6u * i + 5u]));
+    var r = V(get_in(6u * i), get_in(6u * i + 1u), get_in(6u * i + 2u));
+    var k = V(get_in(6u * i + 3u), get_in(6u * i + 4u), get_in(6u * i + 5u));
     let sid = sout[2u * i];
     let sb = smeta[4u * sid];
     let mb = smeta[4u * sid + 1u];
@@ -384,29 +400,29 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         k = k_out;
     }
     let o = 7u * i;
-    rout[o] = r_store(r.x);
-    rout[o + 1u] = r_store(r.y);
-    rout[o + 2u] = r_store(r.z);
-    rout[o + 3u] = r_store(k.x);
-    rout[o + 4u] = r_store(k.y);
-    rout[o + 5u] = r_store(k.z);
-    rout[o + 6u] = r_store(opl);
+    put_out(o, r.x);
+    put_out(o + 1u, r.y);
+    put_out(o + 2u, r.z);
+    put_out(o + 3u, k.x);
+    put_out(o + 4u, k.y);
+    put_out(o + 5u, k.z);
+    put_out(o + 6u, opl);
     // POL{
     {
         let w = PW * i;
         for (var j = 0u; j < 9u; j++) {
-            pout[w + 2u * j] = r_store(prt[j].re);
-            pout[w + 2u * j + 1u] = r_store(prt[j].im);
-            pout[w + 18u + j] = r_store(qm[j]);
+            put_pol(w + 2u * j, prt[j].re);
+            put_pol(w + 2u * j + 1u, prt[j].im);
+            put_pol(w + 18u + j, qm[j]);
         }
-        pout[w + 27u] = r_store(flux);
+        put_pol(w + 27u, flux);
         for (var j = 0u; j < 3u; j++) {
-            pout[w + 28u + j] = r_store(v_at(s_first, j));
-            pout[w + 31u + j] = r_store(v_at(p_first, j));
-            pout[w + 34u + j] = r_store(v_at(s_last, j));
-            pout[w + 37u + j] = r_store(v_at(p_last, j));
+            put_pol(w + 28u + j, v_at(s_first, j));
+            put_pol(w + 31u + j, v_at(p_first, j));
+            put_pol(w + 34u + j, v_at(s_last, j));
+            put_pol(w + 37u + j, v_at(p_last, j));
         }
-        pout[w + 40u] = r_store(r_c(select(0.0, 1.0, hit_any)));
+        put_pol(w + 40u, r_c(select(0.0, 1.0, hit_any)));
     }
     // }POL
     sout[2u * i] = stop;

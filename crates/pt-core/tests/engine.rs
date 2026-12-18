@@ -415,3 +415,52 @@ fn rays_aimed_at_the_stop_land_where_aimed() {
     // the stop plane (z = 15.0) and somewhat larger than the 9.2 mm stop
     assert!(ep.diameter > 9.2 && ep.diameter < 13.0 && ep.z > 15.0 && ep.z < 25.0, "{ep:?}");
 }
+
+#[test]
+fn batched_aiming_takes_the_steps_of_single_aiming() {
+    use pt_core::analysis::{aim, aim_many, aiming_system, ends_cpu, Launch};
+    let p = cooke_triplet();
+    let sys = p.build();
+    let aim_sys = aiming_system(&sys, 4);
+    // targets on, inside and well outside the stop (some cannot be reached: the rays miss a lens)
+    let mut targets = vec![(0.0, 0.0), (0.0, 4.6), (4.6, 0.0), (2.0, -3.0), (0.0, 60.0), (-80.0, 5.0)];
+    for i in 0..40 {
+        let a = i as f64 * 0.37;
+        targets.push((4.6 * (i as f64 / 40.0) * a.cos(), 4.6 * (i as f64 / 40.0) * a.sin()));
+    }
+    for wl in [0.4861, 0.6563] {
+        let prep = aim_sys.prepare(wl);
+        for deg in [0.0f64, 14.0] {
+            let launch = Launch::Collimated { dir: V3::new(0.0, deg.to_radians().tan(), 1.0).normalize(), back: 20.0 };
+            let many = aim_many(&prep, &launch, &targets, wl, &|rays| ends_cpu(&prep, rays));
+            for (t, m) in targets.iter().zip(&many) {
+                // the same steps, so the same numbers, bit for bit
+                assert_eq!(*m, aim(&prep, &launch, *t, wl), "{deg}° {t:?}");
+            }
+            assert!(many.iter().filter(|m| !m.1).count() >= 2, "the unreachable targets fail");
+        }
+    }
+}
+
+#[test]
+fn fast_aiming_tracer_follows_the_full_tracer() {
+    use pt_core::analysis::{aiming_system, ends_cpu, Launch};
+    let sys = cooke_triplet().build();
+    let aim_sys = aiming_system(&sys, 4);
+    let prep = aim_sys.prepare(0.5876);
+    assert!(prep.aimer.get_or_init(|| pt_core::batch::Aimer::new(&prep)).is_some(), "the triplet takes the fast path");
+    let launch = Launch::Collimated { dir: V3::new(0.0, 0.2, 1.0).normalize(), back: 20.0 };
+    let rays: Vec<_> = (0..200).map(|i| launch.ray(-12.0 + 0.12 * i as f64, 0.07 * i as f64 - 7.0, 0.5876)).collect();
+    let fast = ends_cpu(&prep, &rays);
+    let mut both = 0;
+    for (r, f) in rays.iter().zip(fast) {
+        let path = prep.trace_geometric(r);
+        let full = (path.ok() && path.hits.len() == prep.system.surfaces.len()).then(|| path.hits.last().unwrap().r);
+        assert_eq!(full.is_some(), f.is_some(), "{r:?}");
+        if let (Some(a), Some(b)) = (full, f) {
+            assert!((a - b).norm() < 1e-12, "{} mm", (a - b).norm());
+            both += 1;
+        }
+    }
+    assert!(both > 100);
+}

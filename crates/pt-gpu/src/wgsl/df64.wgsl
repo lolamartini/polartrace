@@ -1,6 +1,8 @@
 // R = double-float (hi, lo): two f32 words, ~48 bits. As hprec::Df.
 alias R = vec2<f32>;
 const EPS: f32 = 3.5527137e-15;
+// words per value in the ray buffers
+const W: u32 = 2u;
 fn r_load(v: vec4<f32>) -> R { return v.xy; }
 fn r_store(a: R) -> vec4<f32> { return vec4<f32>(a.x, a.y, 0.0, 0.0); }
 fn r_c(x: f32) -> R { return vec2<f32>(x, 0.0); }

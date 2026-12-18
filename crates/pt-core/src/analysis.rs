@@ -183,13 +183,22 @@ pub fn aiming_system(sys: &System, stop: usize) -> System {
 }
 
 /// Where a launched ray meets the stop, in the stop's own frame.
+/// The batch tracer's geometric f64 path when it covers the system (the same
+/// path as the full tracer to rounding, without its polarization records), else the full tracer.
 fn stop_hit(prep: &PreparedSystem, launch: &Launch, x: f64, y: f64, wl: f64) -> Option<(f64, f64)> {
-    let path = prep.trace_geometric(&launch.ray(x, y, wl));
-    if !path.ok() || path.hits.len() != prep.system.surfaces.len() {
-        return None;
-    }
+    let ray = launch.ray(x, y, wl);
+    let end = match prep.aimer.get_or_init(|| crate::batch::Aimer::new(prep)) {
+        Some(a) => a.end(&ray)?,
+        None => {
+            let path = prep.trace_geometric(&ray);
+            if !path.ok() || path.hits.len() != prep.system.surfaces.len() {
+                return None;
+            }
+            path.hits.last()?.r
+        }
+    };
     let s = prep.system.image()?;
-    let l = s.rotation.transpose() * (path.hits.last()?.r - s.origin);
+    let l = s.rotation.transpose() * (end - s.origin);
     Some((l.x, l.y))
 }
 
@@ -235,6 +244,127 @@ pub fn aim(prep: &PreparedSystem, launch: &Launch, target: (f64, f64), wl: f64) 
     }
     let ok = (f.0 - tx).hypot(f.1 - ty) < 1e-10;
     ((x, y), ok)
+}
+
+/// Where each ray ends (global frame), `None` for a ray that did not pass
+/// every surface of the aiming system: the tracer [`aim_many`] calls once per round.
+pub type EndTracer<'t> = dyn Fn(&[crate::ray::Ray]) -> Vec<Option<V3>> + 't;
+
+/// The geometric ends of `rays` through `prep` on the CPU (the batch tracer
+/// when it covers the system, else the full tracer), across the CPU's threads.
+pub fn ends_cpu(prep: &PreparedSystem, rays: &[crate::ray::Ray]) -> Vec<Option<V3>> {
+    match prep.aimer.get_or_init(|| crate::batch::Aimer::new(prep)) {
+        Some(a) => crate::par::map(rays, |r| a.end(r)),
+        None => crate::par::map(rays, |r| {
+            let path = prep.trace_geometric(r);
+            if !path.ok() || path.hits.len() != prep.system.surfaces.len() {
+                return None;
+            }
+            path.hits.last().map(|h| h.r)
+        }),
+    }
+}
+
+/// [`aim`] for many targets at once: the same Newton iteration for every
+/// target, run in lockstep so that each round's trial rays go to `trace` in one
+/// call (across the CPU's threads, or to the GPU). Each target takes exactly the
+/// steps [`aim`] takes, so with [`ends_cpu`] as the tracer the results are [`aim`]'s.
+pub fn aim_many(prep: &PreparedSystem, launch: &Launch, targets: &[(f64, f64)], wl: f64, trace: &EndTracer) -> Vec<((f64, f64), bool)> {
+    #[derive(Clone, Copy)]
+    enum Phase {
+        Start,
+        Jacobian,
+        Step { dx: f64, dy: f64, step: f64, tries: u32 },
+        Done(bool),
+    }
+    struct A {
+        t: (f64, f64),
+        x: f64,
+        y: f64,
+        f: (f64, f64),
+        it: u32,
+        phase: Phase,
+    }
+    let Some(img) = prep.system.image() else { return targets.iter().map(|t| (*t, false)).collect() };
+    let rot_t = img.rotation.transpose();
+    let to_stop = |e: Option<V3>| e.map(|e| {
+        let l = rot_t * (e - img.origin);
+        (l.x, l.y)
+    });
+    // the convergence test at the top of an iteration of `aim`'s loop (40 at most)
+    let next = |a: &mut A| {
+        if (a.f.0 - a.t.0).hypot(a.f.1 - a.t.1) < 1e-10 {
+            a.phase = Phase::Done(true);
+        } else if a.it == 40 {
+            a.phase = Phase::Done(false);
+        } else {
+            a.it += 1;
+            a.phase = Phase::Jacobian;
+        }
+    };
+    let h_of = |a: &A| 1e-6 * (1.0 + a.x.abs().max(a.y.abs()));
+    let mut st: Vec<A> = targets.iter().map(|t| A { t: *t, x: t.0, y: t.1, f: (0.0, 0.0), it: 0, phase: Phase::Start }).collect();
+    loop {
+        let mut req: Vec<crate::ray::Ray> = vec![];
+        for a in &st {
+            match a.phase {
+                Phase::Start => req.push(launch.ray(a.x, a.y, wl)),
+                Phase::Jacobian => {
+                    let h = h_of(a);
+                    req.push(launch.ray(a.x + h, a.y, wl));
+                    req.push(launch.ray(a.x, a.y + h, wl));
+                }
+                Phase::Step { dx, dy, step, .. } => req.push(launch.ray(a.x + step * dx, a.y + step * dy, wl)),
+                Phase::Done(_) => {}
+            }
+        }
+        if req.is_empty() {
+            break;
+        }
+        let ends = trace(&req);
+        let mut got = ends.into_iter().map(to_stop);
+        for a in &mut st {
+            match a.phase {
+                Phase::Start => match got.next().flatten() {
+                    Some(f) => {
+                        a.f = f;
+                        next(a);
+                    }
+                    None => a.phase = Phase::Done(false),
+                },
+                Phase::Jacobian => {
+                    let (fx, fy) = (got.next().flatten(), got.next().flatten());
+                    let (Some(fx), Some(fy)) = (fx, fy) else {
+                        a.phase = Phase::Done(false);
+                        continue;
+                    };
+                    let h = h_of(a);
+                    let (ex, ey) = (a.f.0 - a.t.0, a.f.1 - a.t.1);
+                    let (pa, pb, pc, pd) = ((fx.0 - a.f.0) / h, (fy.0 - a.f.0) / h, (fx.1 - a.f.1) / h, (fy.1 - a.f.1) / h);
+                    let det = pa * pd - pb * pc;
+                    if det.abs() < 1e-300 {
+                        a.phase = Phase::Done(false);
+                        continue;
+                    }
+                    let dx = -(pd * ex - pb * ey) / det;
+                    let dy = -(-pc * ex + pa * ey) / det;
+                    a.phase = Phase::Step { dx, dy, step: 1.0, tries: 0 };
+                }
+                Phase::Step { dx, dy, step, tries } => match got.next().flatten() {
+                    Some(nf) => {
+                        a.x += step * dx;
+                        a.y += step * dy;
+                        a.f = nf;
+                        next(a);
+                    }
+                    None if tries + 1 == 12 => a.phase = Phase::Done(false),
+                    None => a.phase = Phase::Step { dx, dy, step: step * 0.5, tries: tries + 1 },
+                },
+                Phase::Done(_) => {}
+            }
+        }
+    }
+    st.iter().map(|a| ((a.x, a.y), matches!(a.phase, Phase::Done(true)))).collect()
 }
 
 /// Half-extents of the stop's clear aperture (`fallback` if it is unlimited).

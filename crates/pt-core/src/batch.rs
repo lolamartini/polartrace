@@ -645,6 +645,33 @@ fn trace_one<R: Real>(sys: &BatchSystem, conv: &[SurfR<R>], ray: &Ray, pol: bool
 }
 
 /// Trace `rays` on the CPU in `R` (in parallel through [`crate::par`]).
+/// The geometric f64 trace of single rays through one system, built once: what
+/// ray aiming needs (where a ray meets the stop), without the full tracer's
+/// polarization bases and per-surface records.
+pub struct Aimer {
+    sys: BatchSystem,
+    conv: Vec<SurfR<f64>>,
+}
+
+impl Aimer {
+    /// `None` when the system needs the full tracer (also with pass-through or
+    /// non-sequential surfaces, which the full tracer counts as hits).
+    pub fn new(p: &PreparedSystem) -> Option<Aimer> {
+        if p.system.surfaces.iter().any(|s| s.nonseq || s.behaviour == Behaviour::Pass) {
+            return None;
+        }
+        let sys = BatchSystem::new(p).ok()?;
+        let conv = sys.surfaces.iter().map(SurfR::new).collect();
+        Some(Aimer { sys, conv })
+    }
+
+    /// Where `ray` leaves the last surface (global frame), if it passes every surface.
+    pub fn end(&self, ray: &Ray) -> Option<crate::V3> {
+        let (b, _) = trace_one(&self.sys, &self.conv, ray, false);
+        (b.stop == Stop::Ok).then(|| crate::V3::new(b.r[0].0, b.r[1].0, b.r[2].0))
+    }
+}
+
 pub fn trace_in<R: Real>(sys: &BatchSystem, rays: &[Ray]) -> Vec<BatchRay> {
     let conv: Vec<SurfR<R>> = sys.surfaces.iter().map(SurfR::new).collect();
     crate::par::map(rays, |r| trace_one(sys, &conv, r, false).0)

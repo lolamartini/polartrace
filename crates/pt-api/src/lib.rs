@@ -383,12 +383,33 @@ impl TraceReq {
                 let aim_sys = analysis::aiming_system(sys, stop);
                 let wls = self.wavelengths();
                 let preps: Vec<_> = wls.iter().map(|w| aim_sys.prepare(*w)).collect();
+                let targets: Vec<(f64, f64)> = pupil_points(&pattern, 1.0, n).into_iter().map(|(px, py)| (px * ax, py * ay)).collect();
+                // the aim depends only on the system up to the stop, its indices, the launches and the targets
+                // (an optimiser's candidates that change something after the stop share it)
+                let key = format!("{}|{:?}|{:?}|{:?}|{:?}", serde_json::to_string(&aim_sys).unwrap_or_default(),
+                    preps.iter().map(|p| (p.n_ambient, &p.n_after)).collect::<Vec<_>>(), launches.iter().map(|l| l.0).collect::<Vec<_>>(), wls, targets);
+                let aimed = match aim_cache_get(&key) {
+                    Some(a) => a,
+                    None => {
+                        let mut all = vec![];
+                        for (launch, _) in &launches {
+                            for (wi, wl) in wls.iter().enumerate() {
+                                // every target at once (the same steps as aiming one by one)
+                                let tracer = |rays: &[Ray]| analysis::ends_cpu(&preps[wi], rays);
+                                all.push(analysis::aim_many(&preps[wi], launch, &targets, *wl, &tracer));
+                            }
+                        }
+                        let all = std::sync::Arc::new(all);
+                        aim_cache_put(key, all.clone());
+                        all
+                    }
+                };
+                let mut groups = aimed.iter();
                 for (fi, (launch, _)) in launches.iter().enumerate() {
-                    for (wi, wl) in wls.iter().enumerate() {
-                        for (px, py) in pupil_points(&pattern, 1.0, n) {
-                            let target = (px * ax, py * ay);
-                            let ((x, y), ok) = analysis::aim(&preps[wi], launch, target, *wl);
-                            out.push(SrcRay { ray: launch.ray(x, y, *wl), pupil: target, state, field: fi, aimed: Some(ok) });
+                    for wl in &wls {
+                        let Some(group) = groups.next() else { break };
+                        for (target, ((x, y), ok)) in targets.iter().zip(group) {
+                            out.push(SrcRay { ray: launch.ray(*x, *y, *wl), pupil: *target, state, field: fi, aimed: Some(*ok) });
                         }
                     }
                 }
@@ -410,6 +431,28 @@ impl TraceReq {
             }
         }))
     }
+}
+
+/// Aimed launch points per (launch, wavelength) group, as `TraceReq::rays` computes them.
+type Aimed = std::sync::Arc<Vec<Vec<((f64, f64), bool)>>>;
+
+/// The last few aims, by everything they depend on (exact: a hit returns what aiming again would).
+fn aim_cache() -> &'static std::sync::Mutex<std::collections::VecDeque<(String, Aimed)>> {
+    static C: std::sync::OnceLock<std::sync::Mutex<std::collections::VecDeque<(String, Aimed)>>> = std::sync::OnceLock::new();
+    C.get_or_init(Default::default)
+}
+
+fn aim_cache_get(key: &str) -> Option<Aimed> {
+    let c = aim_cache().lock().unwrap_or_else(|e| e.into_inner());
+    c.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
+}
+
+fn aim_cache_put(key: String, v: Aimed) {
+    let mut c = aim_cache().lock().unwrap_or_else(|e| e.into_inner());
+    if c.len() >= 32 {
+        c.pop_front();
+    }
+    c.push_back((key, v));
 }
 
 /// Prepared systems per wavelength (linear lookup; few wavelengths).

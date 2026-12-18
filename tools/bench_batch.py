@@ -24,6 +24,23 @@ def call(reqs):
     return [json.loads(line) for line in out.stdout.splitlines()]
 
 
+def timed(warm, req):
+    """Run `warm` (process start, GPU device, kernel compile), then time `req` alone in the same process: (response, seconds)."""
+    proc = subprocess.Popen([str(PT), "api"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        def ask(r):
+            proc.stdin.write(json.dumps(r) + "\n")
+            proc.stdin.flush()
+            return json.loads(proc.stdout.readline())
+        ask(warm)
+        t0 = time.perf_counter()
+        r = ask(req)
+        return r, time.perf_counter() - t0
+    finally:
+        proc.stdin.close()
+        proc.wait()
+
+
 def coat(prescription):
     """The prescription with a quarter-wave MgF2 layer on every surface but the image."""
     ar = {"name": "ar", "items": [{"Layer": {"medium": {"Iso": {"Constant": {"n": 1.38, "k": 0}}}, "thickness": {"Qwot": {"at_um": 0.55}}, "label": ""}}]}
@@ -46,13 +63,8 @@ def optimize(d, n, info, pol):
         runs += [("gpu " + p, {"backend": "gpu", "precision": p}) for p in info["precisions"]]
     print(f'{"merit traced by":16}{"merit":>18}{"iterations":>11}{"evaluations":>12}{"s":>9}')
     for label, extra in runs:
-        # time a warm-up (process start, GPU device, kernel compile, one merit) and subtract it
-        warm = dict(base, max_iter=0, **extra)
-        t0 = time.time()
-        call([warm])
-        t1 = time.time()
-        r = call([warm, dict(base, **extra)])[-1]
-        dt = (time.time() - t1) - (t1 - t0)
+        # a warm-up (GPU device, kernel compile, one merit) first, untimed
+        r, dt = timed(dict(base, max_iter=0, **extra), dict(base, **extra))
         if "error" in r:
             print(f"{label:16} error: {r['error']}")
             continue
@@ -74,7 +86,8 @@ def main():
     runs = [("cpu", p) for p in ("f32", "df64", "f64", "qf128", "dd")]
     if info.get("available"):
         runs += [("gpu", p) for p in info["precisions"]]
-    print(f'{"backend":8}{"precision":10}{"rays":>10}{"ms":>10}{"rays/s":>12}{"max |Δr| mm":>14}{"max |Δopl| mm":>15}{"fates≠":>8}' + (f'{"max |ΔPRT|":>12}' if pol else ""))
+    print(f'{"backend":8}{"precision":10}{"rays":>10}{"ms":>10}{"rays/s":>12}{"max |Δr| mm":>14}{"max |Δopl| mm":>15}{"fates≠":>8}' + (f'{"max |ΔPRT|":>12}' if pol else "")
+          + "   GPU ms: pack upload kernel download unpack")
     for backend, precision in runs:
         # the first GPU call of a process opens the device and compiles the kernel outside the timing; run twice anyway
         reqs = [dict(base, backend=backend, precision=precision)] * (2 if backend == "gpu" else 1)
@@ -83,8 +96,10 @@ def main():
             print(f"{backend:8}{precision:10} error: {r['error']}")
             continue
         c = r["check"]
+        g = r.get("gpu_timing")
+        phases = "   " + " ".join(f'{g[k]:.1f}' for k in ("pack", "upload", "kernel", "download", "unpack")) if g else ""
         print(f'{backend:8}{precision:10}{r["n"]:>10}{r["ms"]:>10.1f}{r["rays_per_s"]:>12.3e}{c["max_dr_mm"]:>14.2e}{c["max_dopl_mm"]:>15.2e}{c["fates_differ"]:>8}'
-              + (f'{c["max_dprt"]:>12.2e}' if pol else ""))
+              + (f'{c["max_dprt"]:>12.2e}' if pol else "") + phases)
 
 
 if __name__ == "__main__":

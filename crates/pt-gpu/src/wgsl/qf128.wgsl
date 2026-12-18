@@ -2,6 +2,8 @@
 // quad-double algorithms on f32 words).
 alias R = vec4<f32>;
 const EPS: f32 = 1.2621775e-29;
+// words per value in the ray buffers
+const W: u32 = 4u;
 fn r_load(v: vec4<f32>) -> R { return v; }
 fn r_store(a: R) -> vec4<f32> { return a; }
 fn r_c(x: f32) -> R { return vec4<f32>(x, 0.0, 0.0, 0.0); }

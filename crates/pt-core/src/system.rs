@@ -36,6 +36,8 @@ pub struct PreparedSystem<'a> {
     pub gratings: Vec<Option<Result<crate::rcwa::Resolved, String>>>,
     /// RCWA solutions by (surface, kx₀, ky₀, λ/Λ) bit patterns.
     pub gcache: GCache,
+    /// The fast geometric tracer for ray aiming, built on first use (`None`: the system needs the full tracer).
+    pub aimer: std::sync::OnceLock<Option<crate::batch::Aimer>>,
 }
 
 impl System {
@@ -85,7 +87,7 @@ impl System {
             })
             .collect();
         let gratings = self.surfaces.iter().map(|s| s.grating.as_ref().map(|g| crate::rcwa::resolve(g, wavelength_um))).collect();
-        PreparedSystem { system: self, wavelength_um, n_ambient, n_after, coatings, crystals, gratings, gcache: Default::default() }
+        PreparedSystem { system: self, wavelength_um, n_ambient, n_after, coatings, crystals, gratings, gcache: Default::default(), aimer: Default::default() }
     }
 
     /// Trace one ray (prepares the system for the ray's wavelength).

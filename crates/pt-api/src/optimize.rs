@@ -701,7 +701,7 @@ pub(crate) fn residuals_many(t: &TraceReq, items: &[(Prescription, &Operands)], 
         if jobs.is_empty() {
             continue;
         }
-        let r = if want { crate::batch::trace_jobs_pol(mode, &jobs) } else { crate::batch::trace_jobs(mode, &jobs).map(|v| v.into_iter().map(|rs| rs.into_iter().map(|r| (r, None)).collect()).collect()) };
+        let r = if want { crate::batch::trace_jobs_pol(mode, &jobs) } else { crate::batch::trace_jobs(mode, &jobs).map(|v| v.into_iter().map(|rs| (rs, vec![])).collect()) };
         match r {
             Ok(v) => *(if want { &mut traced_pol } else { &mut traced_geo }) = v,
             Err(e) => return items.iter().map(|_| Err(e.clone())).collect(),
@@ -723,9 +723,9 @@ pub(crate) fn residuals_many(t: &TraceReq, items: &[(Prescription, &Operands)], 
         let mut pq: Vec<Option<[f64; 4]>> = vec![None; n];
         let mut sq: Vec<Option<f64>> = if ops.state_error.is_some() { vec![None; n] } else { vec![] };
         for (_, idx, _) in &job.parts {
-            let part = if job.pol { it_pol.next() } else { it_geo.next() };
-            for (i, (r, bp)) in idx.iter().zip(part.unwrap_or_default()) {
-                if let Some(bp) = bp.as_ref().filter(|b| b.hit && r.stop == pt_core::batch::Stop::Ok) {
+            let (rays, pols) = if job.pol { it_pol.next() } else { it_geo.next() }.unwrap_or_default();
+            for (j, (i, r)) in idx.iter().zip(rays).enumerate() {
+                if let Some(bp) = pols.get(j).filter(|b| b.hit && r.stop == pt_core::batch::Stop::Ok) {
                     let pe = PolEnd::from_batch(&r, bp);
                     let k0 = &job.su.rays[*i].ray.k;
                     pq[*i] = Some(ray_pol(&pe, k0, st));
@@ -973,6 +973,8 @@ pub fn run(req: &Value) -> Result<Value, String> {
     let evals = std::sync::atomic::AtomicUsize::new(0);
     // `backend`/`precision`: the merit traced by the batch tracer (CPU or GPU) instead of the full tracer
     let mode = crate::batch::mode(req)?;
+    let t_run = pt_core::clock::Instant::now();
+    crate::batch::reset_gpu_timing();
     // finite-difference step in the scaled variables: above the noise of the working precision
     let h_step = mode.map_or(1e-6, |m| m.precision.eps().sqrt().max(1e-6));
     // residuals of every configuration, concatenated, at many points at once; diagnostics per configuration
@@ -1339,6 +1341,11 @@ pub fn run(req: &Value) -> Result<Value, String> {
     if let Some(m) = mode {
         out["backend"] = json!(if m.gpu { "gpu" } else { "cpu" });
         out["precision"] = json!(m.precision.name());
+        if m.gpu {
+            // the GPU path's share of the run (ms)
+            out["gpu_timing"] = crate::batch::gpu_timing();
+            out["gpu_timing"]["run"] = json!(t_run.elapsed().as_secs_f64() * 1e3);
+        }
     }
     match algorithm {
         "dls" => out["lambda"] = json!(lambda),
