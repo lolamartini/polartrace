@@ -26,7 +26,8 @@ const check = (ok, what) => { if (!ok) fails.push(what); console.log((ok ? '  ok
 
 // ── static checks: everything the page points at exists ──
 const page = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
-const ui = fs.readFileSync(path.join(root, 'web', 'ui.js'), 'utf8');
+const uiDir = path.join(root, 'web', 'ui'); // the workbench UI, in parts (web/ui_source.py)
+const ui = fs.readdirSync(uiDir).filter((f) => f.endsWith('.js')).sort().map((f) => fs.readFileSync(path.join(uiDir, f), 'utf8')).join('');
 console.log('links and references');
 const ids = new Set([...page.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
 const anchors = new Set([...page.matchAll(/href="#([^"]+)"/g)].map((m) => m[1]).filter((a) => a !== 'playground-open'));

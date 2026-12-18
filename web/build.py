@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
 """Assemble the single-file app: web/dist/index.html.
 
-Inlines engine.js, ui.js and the stored conformance cases into app.html.
+Inlines engine.js, the UI (web/ui/*.js, joined by web/ui_source.py) and the stored conformance cases into app.html.
 If web/pt_api.wasm exists (see README, "WebAssembly engine"), it is embedded
 and the app uses the Rust engine instead of the JavaScript port.
 """
-import base64, pathlib, subprocess, shutil
+import base64, pathlib, subprocess, shutil, sys
 here = pathlib.Path(__file__).parent
+sys.path.insert(0, str(here))
+from ui_source import ui_source
+UI = ui_source()
 if shutil.which("node"):
-    for f in ("engine.js", "ui.js"):
-        subprocess.run(["node", "--check", str(here / f)], check=True)
+    subprocess.run(["node", "--check", str(here / "engine.js")], check=True)
+    # the UI parts are one script only when joined: compile the joined text (a syntax error names its line there)
+    subprocess.run(["node", "-e", "new (require('vm').Script)(require('fs').readFileSync(0, 'utf8'), { filename: 'web/ui (joined)' })"], input=UI.encode(), check=True)
 # function declarations in one scope silently shadow each other: refuse them
 import re, collections
-for f in ("engine.js", "ui.js"):
-    names = re.findall(r"^  (?:async )?function ([A-Za-z0-9_]+)", (here / f).read_text(), re.M)
+for f, text in (("engine.js", (here / "engine.js").read_text()), ("web/ui", UI)):
+    names = re.findall(r"^  (?:async )?function ([A-Za-z0-9_]+)", text, re.M)
     dup = [n for n, c in collections.Counter(names).items() if c > 1]
     assert not dup, f + ": function declared twice: " + ", ".join(dup)
 html = (here / "app.html").read_text()
@@ -60,7 +64,7 @@ wasm = here / "pt_api.wasm"
 parts = {
     "/*__FONTS__*/": fonts_css(),
     "/*__ENGINE__*/": (here / "engine.js").read_text(),
-    "/*__UI__*/": (here / "ui.js").read_text(),
+    "/*__UI__*/": UI,
     "/*__CASES__*/[]": (here / "conformance_cases.json").read_text(),
     "/*__RIIDB__*/null": riidb_json(),
     "/*__WASM__*/null": '"' + base64.b64encode(wasm.read_bytes()).decode() + '"' if wasm.exists() else "null",

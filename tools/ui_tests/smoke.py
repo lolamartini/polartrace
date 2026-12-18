@@ -3,7 +3,8 @@ ROOT = _os.path.abspath(_os.path.join(_os.path.dirname(__file__), '..', '..'))
 CHROME = _os.environ.get('CHROME', '/usr/bin/google-chrome')
 import asyncio, json, re, sys, urllib.parse
 from playwright.async_api import async_playwright
-src = open(ROOT + '/web/ui.js').read()
+sys.path.insert(0, ROOT + '/web'); from ui_source import ui_source
+src = ui_source()
 ex_block = src[src.index('const EXAMPLES'):]
 names = re.findall(r"^    '([^']+)': \{", ex_block, re.M)
 TABS = re.findall(r"\['(\w+)', '[^']+'\]", re.search(r"const TABS = \[(.*?)\];", src).group(1))

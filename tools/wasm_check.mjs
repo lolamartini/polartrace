@@ -14,7 +14,7 @@ function call(req) {
 }
 const v = call({ cmd: 'version' });
 if (v.engine !== 'rust') { console.error('unexpected version answer', v); process.exit(1); }
-// the on-device cases the Verify tab uses, compared by the same rule as the Verify tab (web/ui.js, relDiff)
+// the on-device cases the Verify tab uses, compared by the same rule as the Verify tab (web/ui/11-verify-script.js, relDiff)
 const cases = JSON.parse(readFileSync(new URL('../web/conformance_cases.json', import.meta.url)));
 function relDiff(a, b, st, path) {
   if (typeof a === 'number' && typeof b === 'number') { let d = Math.abs(a - b) / (1 + Math.abs(a)); if (/\.(d|fast)_(orient|ellip)_deg$|\.linear_axis_deg$/.test(path)) d *= 1e-2; if (!(d <= st.max)) st.max = d; return; }

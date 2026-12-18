@@ -1,0 +1,238 @@
+</style>
+</head>
+<body>
+
+<canvas id="bgfx" aria-hidden="true"></canvas>
+<header class="nav">
+  <div class="wrap">
+    <a class="logo" href="#top" aria-label="Polartrace home">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f2cd43"/><stop offset=".3" stop-color="#e7843a"/><stop offset=".5" stop-color="#c8395f"/><stop offset=".68" stop-color="#7144b8"/><stop offset=".84" stop-color="#2e6fd8"/><stop offset="1" stop-color="#22ad9c"/></linearGradient></defs><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width="1.5"/><ellipse cx="16" cy="16" rx="12.5" ry="5.6" transform="rotate(-32 16 16)" fill="none" stroke="url(#g)" stroke-width="2.6"/><path d="M16 16 L26.6 9.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="16" cy="16" r="1.9" fill="currentColor"/></svg>
+      Polartrace
+    </a>
+    <nav aria-label="Sections">
+      <a href="#top">Demos</a><a href="#workflow">Workflow</a><a href="#polarization">Polarization</a><a href="#parts">Parts</a><a href="#specs">Specs</a><a href="#depth">Deeper</a><a href="#gallery">Gallery</a><a href="#accuracy">Accuracy</a><a href="#contact">Contact</a>
+    </nav>
+    <span class="sp"></span>
+    <button class="btn go" type="button" data-open="" aria-label="Open the playground"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 2.6v10.8L13 8z"/></svg><span>Open the playground</span></button>
+  </div>
+  <i class="prog" aria-hidden="true"></i>
+</header>
+
+<main id="top">
+<nav class="rail" aria-label="Page sections"><ol><li><a href="#top" data-sec="top"><span>Demos</span></a></li><li><a href="#workbench" data-sec="workbench"><span>Workbench</span></a></li><li><a href="#workflow" data-sec="workflow"><span>Workflow</span></a></li><li><a href="#polarization" data-sec="polarization"><span>Polarization</span></a></li><li><a href="#tobench" data-sec="tobench"><span>Bench</span></a></li><li><a href="#parts" data-sec="parts"><span>Parts</span></a></li><li><a href="#specs" data-sec="specs"><span>Specs</span></a></li><li><a href="#depth" data-sec="depth"><span>Deeper</span></a></li><li><a href="#gallery" data-sec="gallery"><span>Gallery</span></a></li><li><a href="#accuracy" data-sec="accuracy"><span>Accuracy</span></a></li><li><a href="#playground" data-sec="playground"><span>Playground</span></a></li><li><a href="#tutorials" data-sec="tutorials"><span>Tutorials</span></a></li><li><a href="#contact" data-sec="contact"><span>Contact</span></a></li></ol></nav>
+<section class="hero" aria-labelledby="h1">
+  <div class="wrap htop">
+    <div>
+      <h1 id="h1">Lens design that keeps track of polarization.</h1>
+    </div>
+    <div>
+      <p class="lede">Polartrace traces real rays through lenses, coatings, crystals and gratings and carries the full polarization of every one, with the lens designer's tools on top: spots, MTF, optimisation and tolerancing.</p>
+      <div class="cta">
+        <button class="btn go" type="button" data-open=""><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the playground</button>
+        <a class="btn ghost" href="#workflow">See what it does</a><span class="note">Free, in your browser. Nothing to install or upload.</span>
+      </div>
+          </div>
+  </div>
+  <div class="car" id="demos" role="region" aria-roledescription="carousel" aria-label="Interactive demos">
+    <div class="wrap cbar"><p class="kicker">Try the physics</p><div class="dots" role="group" aria-label="Choose a demo"><button type="button" data-i="0" aria-label="Demo 1: Waveplate" aria-current="true"><span>Waveplate</span></button><button type="button" data-i="1" aria-label="Demo 2: Fresnel"><span>Fresnel</span></button><button type="button" data-i="2" aria-label="Demo 3: Coating"><span>Coating</span></button><button type="button" data-i="3" aria-label="Demo 4: Singlet"><span>Singlet</span></button><button type="button" data-i="4" aria-label="Demo 5: Diffraction"><span>Airy</span></button><button type="button" data-i="5" aria-label="Demo 6: Conoscope"><span>Conoscope</span></button><button type="button" data-i="6" aria-label="Demo 7: Lyot filter"><span>Lyot</span></button><button type="button" data-i="7" aria-label="Demo 8: Photoelasticity"><span>Stress</span></button><button type="button" data-i="8" aria-label="Demo 9: GRIN rod"><span>GRIN</span></button><button type="button" data-i="9" aria-label="Demo 10: Gratings"><span>Gratings</span></button><button type="button" data-i="10" aria-label="Demo 11: Nodal"><span>Nodal</span></button><button type="button" data-i="11" aria-label="Demo 12: Stray light"><span>Stray</span></button></div><span class="sp"></span><button class="arr" type="button" id="dprev" aria-label="Previous demo"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg></button><button class="arr" type="button" id="dnext" aria-label="Next demo"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></button></div>
+    <div class="track" id="track" tabindex="0" aria-label="Demos: use the left and right arrow keys to move between them">
+      <article class="slide" id="demo-wp" role="group" aria-roledescription="slide" aria-label="1 of 12: A polarizer and a waveplate">
+        <div class="viz"><canvas id="bench" role="img" aria-label="A polarizer and a waveplate, drawn live from the settings beside it"></canvas><button class="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg class="in" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg><svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/></svg></button></div>
+        <div class="side">
+          <div class="num"><span><b>01</b> / 12</span><button class="phys" type="button" data-phys="wp" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
+          <h3>A polarizer and a waveplate</h3>
+          <p>Unpolarized light, a polarizer, then a retarder: the field vector is drawn along the beam, with the output ellipse and its point on the Poincaré sphere. Press Sweep to turn the polarizer, the plate or both, and watch the output state trace its path over the sphere.</p>
+          <div class="ctl">
+            <span>Plate</span>
+            <div class="seg" id="wp-plate" role="group" aria-label="Waveplate">
+              <button type="button" data-d="90" aria-pressed="true">Quarter-wave</button><button type="button" data-d="180" aria-pressed="false">Half-wave</button><button type="button" data-d="v" aria-pressed="false">Variable</button>
+            </div>
+            <label for="th">Fast axis</label>
+            <div class="slider"><input id="th" type="range" min="0" max="180" step="0.5" value="45"><output id="tho">45.0°</output></div>
+            <label for="al">Polarizer</label>
+            <div class="slider"><input id="al" type="range" min="0" max="180" step="0.5" value="0"><output id="alo">0.0°</output></div>
+            <label for="de" id="del" hidden>Retardance</label>
+            <div class="slider" id="des" hidden><input id="de" type="range" min="0" max="360" step="1" value="120"><output id="deo">120°</output></div>
+            <span>Sweep</span>
+            <div class="sweep">
+              <button class="swb" id="sw" type="button" aria-pressed="false"><svg class="pl" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.4v11.2L13.4 8z"/></svg><svg class="pa" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3.5 2.5h3.2v11H3.5zM9.3 2.5h3.2v11H9.3z"/></svg><span>Sweep</span></button>
+              <div class="seg" id="swWhat" role="group" aria-label="What to sweep">
+                <button type="button" data-w="al" aria-pressed="true">Polarizer</button><button type="button" data-w="th" aria-pressed="false">Fast axis</button><button type="button" data-w="both" aria-pressed="false">Both</button>
+              </div>
+            </div>
+          </div>
+          <div class="ro" aria-live="polite"><div>Azimuth<b id="ro-a">—</b></div><div>Ellipticity<b id="ro-e">—</b></div><div>State<b id="ro-s">—</b></div></div>
+          <button class="live" type="button" data-open="" data-view="synth"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the retarder solver</button>
+        </div>
+      </article>
+      <article class="slide" id="demo-fr" role="group" aria-roledescription="slide" aria-label="2 of 12: Fresnel, Brewster and total reflection">
+        <div class="viz"><canvas id="fr-cv" role="img" aria-label="Fresnel, Brewster and total reflection, drawn live from the settings beside it"></canvas><button class="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg class="in" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg><svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/></svg></button></div>
+        <div class="side">
+          <div class="num"><span><b>02</b> / 12</span><button class="phys" type="button" data-phys="fr" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
+          <h3>Fresnel, Brewster and total reflection</h3>
+          <p>How much light an interface reflects depends on the angle and on the polarization. p light vanishes at Brewster’s angle; inside glass, past the critical angle, everything comes back with a phase step between s and p. Two of those steps make a Fresnel rhomb.</p>
+          <div class="ctl">
+            <span>Interface</span><div class="seg" id="fr-m" role="group" aria-label="Interface"><button type="button" data-v="ag" aria-pressed="true">Air → glass</button><button type="button" data-v="ga" aria-pressed="false">Glass → air</button><button type="button" data-v="al" aria-pressed="false">Air → aluminium</button></div>
+            <label for="fr-a">Angle</label><div class="slider"><input id="fr-a" type="range" min="0" max="89.5" step="0.1" value="54.6"><output id="fr-ao">54.6°</output></div>
+          </div>
+          <div class="ro" aria-live="polite"><div>R<sub>s</sub><b id="fr-rs">—</b></div><div>R<sub>p</sub><b id="fr-rp">—</b></div><div>Phase p − s<b id="fr-ph">—</b></div><div>Landmark<b id="fr-lm">—</b></div></div>
+          <button class="live" type="button" data-open="Fresnel rhomb: circular from two TIRs"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the Fresnel rhomb</button>
+        </div>
+      </article>
+      <article class="slide" id="demo-tf" role="group" aria-roledescription="slide" aria-label="3 of 12: An anti-reflection coating">
+        <div class="viz"><canvas id="tf-cv" role="img" aria-label="An anti-reflection coating, drawn live from the settings beside it"></canvas><button class="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg class="in" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg><svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/></svg></button></div>
+        <div class="side">
+          <div class="num"><span><b>03</b> / 12</span><button class="phys" type="button" data-phys="tf" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
+          <h3>An anti-reflection coating</h3>
+          <p>Films a quarter or half a wave thick on N-BK7. Interference cancels the reflection near the design wavelength, and the residual colours the surface. Tilt the light and the minimum moves to the blue, and s and p part ways.</p>
+          <div class="ctl">
+            <span>Stack</span><div class="seg" id="tf-d" role="group" aria-label="Coating"><button type="button" data-v="0" aria-pressed="false">Uncoated</button><button type="button" data-v="1" aria-pressed="false">MgF₂ ¼ wave</button><button type="button" data-v="3" aria-pressed="true">¼–½–¼ broadband</button></div>
+            <label for="tf-w">Design λ₀</label><div class="slider"><input id="tf-w" type="range" min="400" max="750" step="1" value="550"><output id="tf-wo">550 nm</output></div>
+            <label for="tf-a">Angle</label><div class="slider"><input id="tf-a" type="range" min="0" max="60" step="0.5" value="0"><output id="tf-ao">0.0°</output></div>
+          </div>
+          <div class="ro" aria-live="polite"><div>Mean R, 430–670 nm<b id="tf-av">—</b></div><div>Photopic R<sub>v</sub><b id="tf-rv">—</b></div><div>Minimum<b id="tf-mn">—</b></div><div>Reflected hue<b id="tf-hue">—</b></div></div>
+          <button class="live" type="button" data-open="Coating designer: broadband AR at 0–30°"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the coating designer</button>
+        </div>
+      </article>
+      <article class="slide" id="demo-sg" role="group" aria-roledescription="slide" aria-label="4 of 12: Spherical aberration of a singlet">
+        <div class="viz"><canvas id="sg-cv" role="img" aria-label="Spherical aberration of a singlet, drawn live from the settings beside it"></canvas><button class="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg class="in" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg><svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/></svg></button></div>
+        <div class="side">
+          <div class="num"><span><b>04</b> / 12</span><button class="phys" type="button" data-phys="sg" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
+          <h3>Spherical aberration of a singlet</h3>
+          <p>A 100 mm N-BK7 lens traced with real rays at 587.6 nm. The edge of the beam focuses short of the paraxial focus; open the aperture and the blur grows with its cube. Which way round the lens faces matters, and the bent “best form” does better still.</p>
+          <div class="ctl">
+            <span>Lens</span><div class="seg" id="sg-f" role="group" aria-label="Lens form"><button type="button" data-v="cf" aria-pressed="true">Convex first</button><button type="button" data-v="ff" aria-pressed="false">Flat first</button><button type="button" data-v="bf" aria-pressed="false">Best form</button><button type="button" data-v="bc" aria-pressed="false">Biconvex</button></div>
+            <label for="sg-h">Beam radius</label><div class="slider"><input id="sg-h" type="range" min="1" max="20" step="0.25" value="12"><output id="sg-ho">12.0 mm</output></div>
+          </div>
+          <div class="ro" aria-live="polite"><div>f-number<b id="sg-fn">—</b></div><div>Longitudinal aberration<b id="sg-lsa">—</b></div><div>RMS spot, best focus<b id="sg-rms">—</b></div><div>Airy radius<b id="sg-airy">—</b></div></div>
+          <button class="live" type="button" data-open="Uncoated asphere"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open an asphere that removes it</button>
+        </div>
+      </article>
+      <article class="slide" id="demo-df" role="group" aria-roledescription="slide" aria-label="5 of 12: Diffraction: the Airy pattern">
+        <div class="viz"><canvas id="df-cv" role="img" aria-label="Diffraction: the Airy pattern, drawn live from the settings beside it"></canvas><button class="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg class="in" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg><svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/></svg></button></div>
+        <div class="side">
+          <div class="num"><span><b>05</b> / 12</span><button class="phys" type="button" data-phys="df" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
+          <h3>Diffraction: the Airy pattern</h3>
+          <p>The image of a star through a perfect lens is not a point but the Airy pattern, set by the f-number and the wavelength. A central obstruction, as in a Cassegrain, moves light out of the core into the rings; defocus of a fraction of a wave lowers the peak long before the spot looks blurred.</p>
+          <div class="ctl">
+            <label for="df-e">Obstruction</label><div class="slider"><input id="df-e" type="range" min="0" max="0.7" step="0.01" value="0"><output id="df-eo">0.00</output></div>
+            <label for="df-w">Defocus</label><div class="slider"><input id="df-w" type="range" min="-1" max="1" step="0.01" value="0"><output id="df-wo">0.00 λ</output></div>
+            <span>Show</span><div class="seg" id="df-s" role="group" aria-label="Intensity scale"><button type="button" data-v="lin" aria-pressed="true">Linear</button><button type="button" data-v="log" aria-pressed="false">Log</button></div>
+          </div>
+          <div class="ro" aria-live="polite"><div>Strehl ratio<b id="df-st">—</b></div><div>Energy inside 1.22 λN<b id="df-ee">—</b></div><div>First dark ring<b id="df-z1">—</b></div><div>Peak vs a clear aperture<b id="df-pk">—</b></div></div>
+          <button class="live" type="button" data-open="Cassegrain telescope (aluminium mirrors)" data-tab="ana"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open a Cassegrain telescope</button>
+        </div>
+      </article>
+      <article class="slide" id="demo-cs" role="group" aria-roledescription="slide" aria-label="6 of 12: A conoscopic figure">
+        <div class="viz"><canvas id="cs-cv" role="img" aria-label="A conoscopic figure, drawn live from the settings beside it"></canvas><button class="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg class="in" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg><svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/></svg></button></div>
+        <div class="side">
+          <div class="num"><span><b>06</b> / 12</span><button class="phys" type="button" data-phys="cs" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
+          <h3>A conoscopic figure</h3>
+          <p>A uniaxial plate cut across its optic axis, in a converging cone between polarizers. Each direction through the plate sees its own retardance: rings of equal retardance, crossed by dark brushes where the light meets the plate as pure o or e. In white light the rings take the interference colours.</p>
+          <div class="ctl">
+            <span>Plate</span><div class="seg" id="cs-m" role="group" aria-label="Material"><button type="button" data-v="q" aria-pressed="true">Quartz</button><button type="button" data-v="c" aria-pressed="false">Calcite</button></div>
+            <label for="cs-d">Thickness</label><div class="slider"><input id="cs-d" type="range" min="0.5" max="25" step="0.1" value="4"><output id="cs-do">4.0 mm</output></div>
+            <span>Between</span><div class="seg" id="cs-p" role="group" aria-label="Polarizers"><button type="button" data-v="x" aria-pressed="true">Crossed</button><button type="button" data-v="par" aria-pressed="false">Parallel</button><button type="button" data-v="c" aria-pressed="false">Circular</button></div>
+            <span>Light</span><div class="seg" id="cs-l" role="group" aria-label="Light"><button type="button" data-v="w" aria-pressed="true">White</button><button type="button" data-v="g" aria-pressed="false">546 nm</button></div>
+            <label for="cs-n">Cone NA</label><div class="slider"><input id="cs-n" type="range" min="0.1" max="0.85" step="0.01" value="0.5"><output id="cs-no">0.50</output></div>
+          </div>
+          <div class="ro" aria-live="polite"><div>Δn = n<sub>e</sub> − n<sub>o</sub><b id="cs-dn">—</b></div><div>Retardance at the rim<b id="cs-rim">—</b></div></div>
+          <button class="live" type="button" data-open="Conoscopic figure: liquid-crystal C-plate"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the conoscope in the workbench</button>
+        </div>
+      </article>
+      <article class="slide" id="demo-ly" role="group" aria-roledescription="slide" aria-label="7 of 12: A Lyot birefringent filter">
+        <div class="viz"><canvas id="ly-cv" role="img" aria-label="A Lyot birefringent filter, drawn live from the settings beside it"></canvas><button class="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg class="in" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg><svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/></svg></button></div>
+        <div class="side">
+          <div class="num"><span><b>07</b> / 12</span><button class="phys" type="button" data-phys="ly" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
+          <h3>A Lyot birefringent filter</h3>
+          <p>Quartz plates between parallel polarizers, each twice as thick as the last, with their axes at 45°. Each stage transmits a comb of wavelengths; multiplied together, only the teeth they share survive, and the passband narrows by half with every stage.</p>
+          <div class="ctl">
+            <label for="ly-n">Stages</label><div class="slider"><input id="ly-n" type="range" min="1" max="5" step="1" value="3"><output id="ly-no">3</output></div>
+            <label for="ly-d">Thinnest plate</label><div class="slider"><input id="ly-d" type="range" min="0.05" max="1" step="0.005" value="0.3"><output id="ly-do">0.300 mm</output></div>
+          </div>
+          <div class="ro" aria-live="polite"><div>Passband (FWHM)<b id="ly-fw">—</b></div><div>Teeth across 400–700 nm<b id="ly-nt">—</b></div><div>Comb spacing near 550 nm<b id="ly-fsr">—</b></div><div>Transmitted colour<b id="ly-col">—</b></div></div>
+          <button class="live" type="button" data-open="Quartz quarter-wave plate"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open a quartz waveplate</button>
+        </div>
+      </article>
+      <article class="slide" id="demo-pe" role="group" aria-roledescription="slide" aria-label="8 of 12: Photoelastic fringes">
+        <div class="viz"><canvas id="pe-cv" role="img" aria-label="Photoelastic fringes, drawn live from the settings beside it"></canvas><button class="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg class="in" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg><svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/></svg></button></div>
+        <div class="side">
+          <div class="num"><span><b>08</b> / 12</span><button class="phys" type="button" data-phys="pe" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
+          <h3>Photoelastic fringes</h3>
+          <p>A polycarbonate disk squeezed across a diameter, between polarizers. Stress makes it birefringent, so each fringe is a contour of equal difference of principal stresses. In a plane polariscope dark isoclinics also show where the stress axes line up with the polarizer; a circular polariscope removes them.</p>
+          <div class="ctl">
+            <label for="pe-p">Load</label><div class="slider"><input id="pe-p" type="range" min="0" max="1200" step="5" value="300"><output id="pe-po">300 N</output></div>
+            <span>Polariscope</span><div class="seg" id="pe-c" role="group" aria-label="Polariscope"><button type="button" data-v="c" aria-pressed="true">Circular</button><button type="button" data-v="p" aria-pressed="false">Plane</button></div>
+            <label for="pe-a" id="pe-al" hidden>Polarizer</label><div class="slider" id="pe-as" hidden><input id="pe-a" type="range" min="0" max="90" step="0.5" value="0"><output id="pe-ao">0.0°</output></div>
+            <span>Light</span><div class="seg" id="pe-l" role="group" aria-label="Light"><button type="button" data-v="w" aria-pressed="true">White</button><button type="button" data-v="na" aria-pressed="false">589 nm</button></div>
+          </div>
+          <div class="ro" aria-live="polite"><div>Fringe order at the centre<b id="pe-n0">—</b></div><div>σ₁ − σ₂ at the centre<b id="pe-ds">—</b></div></div>
+          <button class="live" type="button" data-open="Stress birefringence: edge-clamped window"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open stress birefringence in the workbench</button>
+        </div>
+      </article>
+      <article class="slide" id="demo-gr" role="group" aria-roledescription="slide" aria-label="9 of 12: A gradient-index rod lens">
+        <div class="viz"><canvas id="gr-cv" role="img" aria-label="A gradient-index rod lens, drawn live from the settings beside it"></canvas><button class="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg class="in" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg><svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/></svg></button></div>
+        <div class="side">
+          <div class="num"><span><b>09</b> / 12</span><button class="phys" type="button" data-phys="gr" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
+          <h3>A gradient-index rod lens</h3>
+          <p>A glass rod whose index falls from the axis outward. Rays bend continuously inside it and follow sine waves of one period, the pitch. A quarter-pitch rod focuses a parallel beam on its own back face, with flat faces and no curved surface at all.</p>
+          <div class="ctl">
+            <span>Light in</span><div class="seg" id="gr-s" role="group" aria-label="Light in"><button type="button" data-v="par" aria-pressed="true">Parallel</button><button type="button" data-v="tilt" aria-pressed="false">Tilted 3°</button><button type="button" data-v="pt" aria-pressed="false">Point on face</button></div>
+            <label for="gr-l">Rod length</label><div class="slider"><input id="gr-l" type="range" min="0.05" max="1" step="0.01" value="0.25"><output id="gr-lo">0.25 P</output></div>
+            <label for="gr-g">Gradient g</label><div class="slider"><input id="gr-g" type="range" min="0.15" max="0.6" step="0.001" value="0.339"><output id="gr-go">0.339 /mm</output></div>
+          </div>
+          <div class="ro" aria-live="polite"><div>Pitch<b id="gr-p">—</b></div><div>Rod length<b id="gr-len">—</b></div><div>Focal length<b id="gr-f">—</b></div><div>Back focus<b id="gr-b">—</b></div><div>Numerical aperture<b id="gr-na">—</b></div></div>
+          <button class="live" type="button" data-open="GRIN rod lens: quarter pitch focuses on its back face"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the GRIN rod in the workbench</button>
+        </div>
+      </article>
+      <article class="slide" id="demo-bg" role="group" aria-roledescription="slide" aria-label="10 of 12: Blazed, sinusoidal and binary gratings">
+        <div class="viz"><canvas id="bg-cv" role="img" aria-label="Diffraction efficiency of a grating, drawn live from the settings beside it"></canvas><button class="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg class="in" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg><svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/></svg></button></div>
+        <div class="side">
+          <div class="num"><span><b>10</b> / 12</span><button class="phys" type="button" data-phys="bg" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
+          <h3>Blazed, sinusoidal and binary gratings</h3>
+          <p>The period of a grating decides where each order goes; the shape of its grooves decides how much light each gets. A sawtooth blazed for one wavelength sends nearly all of it into the first order. Symmetric grooves split it between +1 and −1.</p>
+          <div class="ctl">
+            <span>Grooves</span><div class="seg" id="bg-p" role="group" aria-label="Grooves"><button type="button" data-v="saw" aria-pressed="true">Sawtooth</button><button type="button" data-v="sin" aria-pressed="false">Sinusoidal</button><button type="button" data-v="bin" aria-pressed="false">Binary</button></div>
+            <label for="bg-b">Blaze λB</label><div class="slider"><input id="bg-b" type="range" min="300" max="1200" step="5" value="500"><output id="bg-bo">500 nm</output></div>
+            <label for="bg-d">Lines</label><div class="slider"><input id="bg-d" type="range" min="100" max="1800" step="10" value="600"><output id="bg-do">600 /mm</output></div>
+          </div>
+          <div class="ro" aria-live="polite"><div>Peak, order +1<b id="bg-pk">—</b></div><div>Order +1 above 50 %<b id="bg-50">—</b></div><div>Order 0 at λB<b id="bg-0">—</b></div><div>Period / λB<b id="bg-r">—</b></div></div>
+          <button class="live" type="button" data-open="Grating spectrometer (600 lines/mm, RCWA)" data-tab="grat"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open RCWA in the workbench</button>
+        </div>
+      </article>
+      <article class="slide" id="demo-na" role="group" aria-roledescription="slide" aria-label="11 of 12: Nodal aberrations of a misaligned telescope">
+        <div class="viz"><canvas id="na-cv" role="img" aria-label="Astigmatism and coma across the field of a telescope, drawn live from the settings beside it"></canvas><button class="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg class="in" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg><svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/></svg></button></div>
+        <div class="side">
+          <div class="num"><span><b>11</b> / 12</span><button class="phys" type="button" data-phys="na" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
+          <h3>Nodal aberrations of a misaligned telescope</h3>
+          <p>Decentre the secondary mirror of a two-mirror telescope and its aberrations stop being centred on the axis. Astigmatism’s single zero splits into two nodes that wander across the field, and coma becomes the same everywhere.</p>
+          <div class="ctl">
+            <label for="na-s">Decentre</label><div class="slider"><input id="na-s" type="range" min="0" max="0.6" step="0.01" value="0.25"><output id="na-so">0.25</output></div>
+            <label for="na-a">Direction</label><div class="slider"><input id="na-a" type="range" min="0" max="360" step="1" value="30"><output id="na-ao">30°</output></div>
+            <span>Show</span><div class="seg" id="na-w" role="group" aria-label="Show"><button type="button" data-v="astig" aria-pressed="true">Astigmatism</button><button type="button" data-v="coma" aria-pressed="false">Coma</button></div>
+          </div>
+          <div class="ro" aria-live="polite"><div>Astigmatism nodes<b id="na-n">—</b></div><div>Astigmatism on axis<b id="na-a0">—</b></div><div>Coma, everywhere<b id="na-c">—</b></div></div>
+          <button class="live" type="button" data-open="Tilted lens: nodal aberrations move off axis"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open a tilted lens in the workbench</button>
+        </div>
+      </article>
+      <article class="slide" id="demo-sc" role="group" aria-roledescription="slide" aria-label="12 of 12: Stray light in a real lens">
+        <div class="viz"><canvas id="sc-cv" role="img" aria-label="Rays scattering through a lens in its barrel, and the light they leave on the detector"></canvas><button class="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg class="in" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg><svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/></svg></button></div>
+        <div class="side">
+          <div class="num"><span><b>12</b> / 12</span><button class="phys" type="button" data-phys="sc" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
+          <h3>Stray light in a real lens</h3>
+          <p>Monte Carlo rays through a doublet in its barrel. A rough face scatters a little light and the walls pass it on. Move the source out of the field: the image leaves, the glow stays.</p>
+          <div class="ctl">
+            <span>Scatter at</span><div class="seg" id="sc-w" role="group" aria-label="Scatter at"><button type="button" data-v="front" aria-pressed="true">Front face</button><button type="button" data-v="back" aria-pressed="false">Back face</button><button type="button" data-v="none" aria-pressed="false">Nowhere</button></div>
+            <span>Surface</span><div class="seg" id="sc-m" role="group" aria-label="Surface"><button type="button" data-v="har" aria-pressed="true">Polished (Harvey)</button><button type="button" data-v="gau" aria-pressed="false">Hazy</button><button type="button" data-v="lam" aria-pressed="false">Dusty</button></div>
+            <label for="sc-t">Scattered</label><div class="slider"><input id="sc-t" type="range" min="0" max="20" step="0.1" value="2"><output id="sc-to">2.0 %</output></div>
+            <span>Barrel</span><div class="seg" id="sc-b" role="group" aria-label="Barrel"><button type="button" data-v="black" aria-pressed="true">Black</button><button type="button" data-v="metal" aria-pressed="false">Bare metal</button><button type="button" data-v="ideal" aria-pressed="false">Perfect absorber</button></div>
+            <label for="sc-a">Source angle</label><div class="slider"><input id="sc-a" type="range" min="-5" max="30" step="0.1" value="0"><output id="sc-ao">0.0°</output></div>
+          </div>
+          <div class="ro" aria-live="polite"><div>Stray share on the detector<b id="sc-s">—</b></div><div>Halo 1 mm from the image<b id="sc-h">—</b></div><div>Stray light via the walls<b id="sc-wl">—</b></div><div>Rays traced<b id="sc-n">—</b></div></div>
+          <button class="live" type="button" data-open="Stray light: scatter from a dusty doublet" data-tab="ghost"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the stray-light example</button>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+

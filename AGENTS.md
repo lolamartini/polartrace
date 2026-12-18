@@ -16,8 +16,8 @@ API:
 | command line `pt` (incl. `pt api`, one JSON request per line) | `crates/pt-cli` |
 | Python package (native via pyo3, or the `pt api` process) | `crates/pt-py`, `python/polartrace` |
 | agent layer: workspace + MCP server | `python/polartrace/agent` |
-| browser workbench, using a **JavaScript port** of the engine | `web/engine.js`, `web/ui.js`, `web/app.html` |
-| website (polartrace.studio) | `site/` |
+| browser workbench, using a **JavaScript port** of the engine | `web/engine.js`, `web/ui/*.js`, `web/app.html` |
+| website (polartrace.studio) | `site/` (page parts in `site/src/`) |
 
 ## Where things are
 
@@ -73,8 +73,11 @@ every deploy, and on pull requests that touch `site/` or `web/`.
 
 ## Context-saving tips for agents
 
-* Do not read `web/engine.js` or `web/ui.js` whole (about 10k lines each);
-  search them for the command or function name.
+* Do not read `web/engine.js` (about 11k lines) whole; search it for the command or
+  function name. The UI is one script kept in parts, `web/ui/NN-topic.js` (joined in
+  name order by `web/ui_source.py`; `00-core.js` opens the shared function scope and the
+  last part closes it), so find the part by its topic, then search inside it. The
+  website's page is kept the same way in `site/src/`.
 * `docs/agent-spec.md` (~150 lines) describes every command's fields; read it
   before opening `crates/pt-api` sources.
 * To try a request, run `echo '{"cmd":"version"}' | ./target/release/pt api`, or use Python:

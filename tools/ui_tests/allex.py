@@ -5,7 +5,8 @@ CHROME = _os.environ.get('CHROME', '/usr/bin/google-chrome')
 import asyncio, re, sys, urllib.parse
 from playwright.async_api import async_playwright
 U='file://' + ROOT + '/web/dist/index.html'
-src = open(ROOT + '/web/ui.js').read()
+sys.path.insert(0, ROOT + '/web'); from ui_source import ui_source
+src = ui_source()
 names = re.findall(r"^    '([^']+)': \{", src[src.index('const EXAMPLES'):], re.M)
 INIT = r"""window.__log=[]; document.addEventListener('DOMContentLoaded',()=>{ const t=document.getElementById('toast'); if(t) new MutationObserver(()=>{ if(t.textContent) window.__log.push(t.textContent); }).observe(t,{childList:true,subtree:true,characterData:true}); }); localStorage.setItem('polartrace.welcomed','1');"""
 BAD = re.compile(r"(bad [a-z_]+ request|a field is missing|internal error|Cannot read|is not a function|\bundefined\b|\bNaN\b|\[object Object\])")
