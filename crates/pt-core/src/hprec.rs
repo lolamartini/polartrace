@@ -41,6 +41,91 @@ pub trait Real: Copy + Send + Sync + Add<Output = Self> + Sub<Output = Self> + M
     fn abs(self) -> Self {
         if self.approx() < 0.0 { -self } else { self }
     }
+    /// Below this argument `exp` gives 0 (the type's smallest normal number is near).
+    const MIN_EXP: f64 = -87.0;
+    /// The double-double constant `hi + lo`, as closely as the type holds it.
+    #[inline]
+    fn from_dd(hi: f64, lo: f64) -> Self {
+        Self::from_f64(hi) + Self::from_f64(lo)
+    }
+    /// `(sin x, cos x)`, by [`sin_cos_series`] (the GPU kernels do the same).
+    fn sin_cos(self) -> (Self, Self) {
+        sin_cos_series(self)
+    }
+    /// `exp x`, by [`exp_series`] (the GPU kernels do the same).
+    fn exp(self) -> Self {
+        exp_series(self)
+    }
+}
+
+/// π/2 and ln 2 as double-doubles (hi + lo, within 2⁻¹⁰⁶ relative), and 2π.
+pub const PIO2: (f64, f64) = (std::f64::consts::FRAC_PI_2, 6.123233995736766e-17);
+pub const LN2: (f64, f64) = (std::f64::consts::LN_2, 2.3190468138462996e-17);
+pub const TWO_PI: (f64, f64) = (std::f64::consts::TAU, 2.4492935982947064e-16);
+
+/// `(sin x, cos x)` in any [`Real`]: x = kπ/2 + r with |r| ≤ π/4 (π/2 as a
+/// double-double, so the reduction is good to ~10⁻³² for the |x| ≲ 10³ the
+/// tracer meets), then the Taylor series of both until a term falls below
+/// 10⁻² of the unit roundoff, then the quadrant. Writing it out (rather than
+/// using a library `sin`) keeps the CPU and GPU results identical: a GPU's own
+/// `sin` is only specified to about 2⁻¹¹.
+pub fn sin_cos_series<R: Real>(x: R) -> (R, R) {
+    let f = R::from_f64;
+    let k = (x.approx() / std::f64::consts::FRAC_PI_2).round();
+    if !(k.abs() < 1.0e6) {
+        let nan = f(f64::NAN);
+        return (nan, nan);
+    }
+    let r = x - f(k) * R::from_dd(PIO2.0, PIO2.1);
+    let r2 = r * r;
+    let (mut s, mut c, mut ts, mut tc) = (r, f(1.0), r, f(1.0));
+    let tiny = R::EPS * 1e-2;
+    for n in 1..30u32 {
+        let m = 2.0 * n as f64;
+        tc = -(tc * r2) / f((m - 1.0) * m);
+        ts = -(ts * r2) / f(m * (m + 1.0));
+        c = c + tc;
+        s = s + ts;
+        // |cos term| ≥ |sin term| once |r| < 1
+        if tc.approx().abs() <= tiny {
+            break;
+        }
+    }
+    match (k as i64).rem_euclid(4) {
+        0 => (s, c),
+        1 => (c, -s),
+        2 => (-s, -c),
+        _ => (-c, s),
+    }
+}
+
+/// `exp x` in any [`Real`]: x = m ln 2 + r with |r| ≤ ln2/2 (ln 2 as a
+/// double-double), the Taylor series of e^r until a term falls below 10⁻² of
+/// the unit roundoff, times 2^m (exact). 0 below [`Real::MIN_EXP`], ∞ above its negative.
+pub fn exp_series<R: Real>(x: R) -> R {
+    let f = R::from_f64;
+    let a = x.approx();
+    if a < R::MIN_EXP {
+        return R::zero();
+    }
+    if a > -R::MIN_EXP {
+        return f(f64::INFINITY);
+    }
+    if a.is_nan() {
+        return f(f64::NAN);
+    }
+    let m = (a / std::f64::consts::LN_2).round();
+    let r = x - f(m) * R::from_dd(LN2.0, LN2.1);
+    let (mut s, mut t) = (f(1.0), f(1.0));
+    let tiny = R::EPS * 1e-2;
+    for n in 1..40u32 {
+        t = t * r / f(n as f64);
+        s = s + t;
+        if t.approx().abs() <= tiny {
+            break;
+        }
+    }
+    s * f(2f64.powi(m as i32))
 }
 
 impl Real for f64 {
@@ -61,6 +146,19 @@ impl Real for f64 {
     #[inline]
     fn sqrt(self) -> Self {
         f64::sqrt(self)
+    }
+    const MIN_EXP: f64 = -708.0;
+    #[inline]
+    fn from_dd(hi: f64, lo: f64) -> Self {
+        hi + lo
+    }
+    #[inline]
+    fn sin_cos(self) -> (Self, Self) {
+        f64::sin_cos(self)
+    }
+    #[inline]
+    fn exp(self) -> Self {
+        f64::exp(self)
     }
 }
 
@@ -262,6 +360,11 @@ impl Real for Df {
 
 impl Real for Dd {
     const NAME: &'static str = "dd";
+    const MIN_EXP: f64 = -708.0;
+    #[inline]
+    fn from_dd(hi: f64, lo: f64) -> Self {
+        Dd::new(hi, lo)
+    }
     const EPS: f64 = 1.232595164407831e-32; // 2^-106
     #[inline]
     fn from_f64(x: f64) -> Self {
@@ -574,6 +677,45 @@ mod tests {
     }
     fn e() -> Dd {
         dd_const(std::f64::consts::E, 1.4456468917292502e-16)
+    }
+
+    /// sin, cos and exp against 30-digit references (mpmath), in every type, to a few roundoffs
+    /// of the type (Df and f32 also carry the rounding of the input to the type).
+    #[test]
+    fn transcendentals_reach_each_precision() {
+        let sc = [
+            (1.0, (0.8414709848078965, 1.776845092935536e-18), (0.5403023058681398, -4.760954612604417e-17)),
+            (10.3, (-0.7676858097635825, 3.8211112420121337e-17), (-0.6408264175949933, -2.861632387251748e-17)),
+            (-7.9, (-0.998941341839772, -7.605181506201326e-18), (-0.04600212563953695, -3.3973339176484595e-19)),
+        ];
+        let ex = [(-1.0, (0.36787944117144233, -1.2428753672788363e-17)), (-50.5, (1.1698459177061964e-22, 2.683726991538036e-39)), (3.25, (25.790339917193062, -2.0220949927714329e-16))];
+        fn check<R: Real>(sc: &[(f64, (f64, f64), (f64, f64))], ex: &[(f64, (f64, f64))], input_exact: bool) {
+            // the input as the type holds it differs from x by up to u·|x|, which moves sin/cos by as much
+            for (x, s, c) in sc {
+                let (gs, gc) = R::from_f64(*x).sin_cos();
+                let tol = 64.0 * R::EPS * if input_exact { 1.0 } else { x.abs() / c.0.abs().min(s.0.abs()) };
+                assert!(rel(gs, Dd::new(s.0, s.1)) < tol, "{} sin({x}): {:e}", R::NAME, rel(gs, Dd::new(s.0, s.1)));
+                assert!(rel(gc, Dd::new(c.0, c.1)) < tol, "{} cos({x}): {:e}", R::NAME, rel(gc, Dd::new(c.0, c.1)));
+            }
+            for (x, e) in ex {
+                // the f32-based types lose the words that would fall below f32's smallest normal number
+                let floor = if R::MIN_EXP > -100.0 { 1e-37 / e.0 } else { 0.0 };
+                let tol = (64.0 * R::EPS * if input_exact { 1.0 } else { x.abs().max(1.0) }).max(floor);
+                let g = R::from_f64(*x).exp();
+                assert!(rel(g, Dd::new(e.0, e.1)) < tol, "{} exp({x}): {:e}", R::NAME, rel(g, Dd::new(e.0, e.1)));
+            }
+            assert_eq!(R::from_f64(-200.0).exp().approx(), if R::MIN_EXP < -200.0 { (-200f64).exp() } else { 0.0 });
+            let (s0, c0) = R::zero().sin_cos();
+            assert_eq!((s0.approx(), c0.approx()), (0.0, 1.0));
+        }
+        check::<Dd>(&sc, &ex, true);
+        check::<Qf>(&sc, &ex, true);
+        check::<f64>(&sc, &ex, true);
+        check::<Df>(&sc, &ex, false);
+        check::<f32>(&sc, &ex, false);
+        // the reduction itself: sin(kπ) for an exact multiple-of-π input is tiny at qf128
+        let x = Qf::from_dd(TWO_PI.0, TWO_PI.1) * Qf::from_f64(8.0);
+        assert!(x.sin_cos().0.approx().abs() < 1e-29, "{:e}", x.sin_cos().0.approx());
     }
 
     #[test]

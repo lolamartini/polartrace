@@ -42,21 +42,30 @@ pub struct BatchSurface {
     pub aperture: Aperture,
     pub reflect: bool,
     pub absorb: bool,
-    /// Real index after the surface.
+    /// Index after the surface (real part; `n_out_im` the extinction coefficient).
     pub n_out: f64,
+    pub n_out_im: f64,
+    /// Isotropic coating layers at the wavelength, from the incident (front) side: (n, κ, thickness nm).
+    pub layers: Vec<(f64, f64, f64)>,
 }
 
 /// A system the batch tracer can run, at one wavelength.
 #[derive(Clone, Debug)]
 pub struct BatchSystem {
     pub n_ambient: f64,
+    pub n_ambient_im: f64,
+    pub wavelength_um: f64,
     pub surfaces: Vec<BatchSurface>,
+    /// Why the polarization of the rays needs the full tracer, if it does
+    /// (anisotropic coatings, tapered coatings, stress birefringence).
+    pub pol_unsupported: Option<String>,
 }
 
 impl BatchSystem {
     /// Flatten a prepared system, or say why it needs the full tracer.
     pub fn new(p: &PreparedSystem) -> Result<BatchSystem, String> {
         let mut out = vec![];
+        let mut pol_unsupported = None;
         for (i, s) in p.system.surfaces.iter().enumerate() {
             if s.nonseq || s.behaviour == Behaviour::Pass {
                 continue;
@@ -89,6 +98,19 @@ impl BatchSystem {
                 Shape::Qcon { .. } => return Err(why("a Q-con asphere")),
                 Shape::Mesh { .. } => return Err(why("a mesh")),
             };
+            let co = &p.coatings[i];
+            let pol_why = if !co.isotropic {
+                Some("an anisotropic coating")
+            } else if s.coating_taper.is_some() {
+                Some("a tapered coating")
+            } else if s.stress.is_some() {
+                Some("stress birefringence")
+            } else {
+                None
+            };
+            if let (Some(w), None) = (pol_why, &pol_unsupported) {
+                pol_unsupported = Some(format!("surface {} ('{}'): {w} needs the full tracer for polarization", i, s.name));
+            }
             let m = &s.rotation;
             out.push(BatchSurface {
                 index: i,
@@ -102,9 +124,11 @@ impl BatchSystem {
                 reflect: s.mode == Mode::Reflect,
                 absorb: s.behaviour == Behaviour::Absorb,
                 n_out: p.n_after[i].re,
+                n_out_im: p.n_after[i].im,
+                layers: if co.isotropic { co.iso.iter().map(|l| (l.n.re, l.n.im, l.d_nm)).collect() } else { vec![] },
             });
         }
-        Ok(BatchSystem { n_ambient: p.n_ambient.re, surfaces: out })
+        Ok(BatchSystem { n_ambient: p.n_ambient.re, n_ambient_im: p.n_ambient.im, wavelength_um: p.wavelength_um, surfaces: out, pol_unsupported })
     }
 }
 
@@ -151,6 +175,137 @@ pub struct BatchRay {
     pub opl: (f64, f64),
 }
 
+/// The polarization of a traced ray (`trace_*_pol`), values as double-doubles:
+/// what the full tracer's last hit carries, for the figures computed from it
+/// (Jones matrix, retardance, diattenuation, transmission, output state).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BatchPol {
+    /// Cumulative polarization ray tracing matrix, row-major, each entry (re, im).
+    pub prt: [[(f64, f64); 2]; 9],
+    /// Cumulative parallel-transport matrix Q, row-major.
+    pub q: [(f64, f64); 9],
+    /// Cumulative flux factor (refraction cosines and bulk absorption).
+    pub flux: (f64, f64),
+    /// ŝ and p̂ of the first hit's incident basis, and of the last hit's exit basis.
+    pub s_in: [(f64, f64); 3],
+    pub p_in: [(f64, f64); 3],
+    pub s_out: [(f64, f64); 3],
+    pub p_out: [(f64, f64); 3],
+    /// Whether the ray met any surface (else the matrices are the identity).
+    pub hit: bool,
+}
+
+/// A complex number in `R`.
+#[derive(Clone, Copy)]
+struct Cx<R: Real> {
+    re: R,
+    im: R,
+}
+
+impl<R: Real> Cx<R> {
+    fn new(re: R, im: R) -> Self {
+        Cx { re, im }
+    }
+    fn real(re: R) -> Self {
+        Cx { re, im: R::zero() }
+    }
+    fn add(self, b: Self) -> Self {
+        Cx::new(self.re + b.re, self.im + b.im)
+    }
+    fn sub(self, b: Self) -> Self {
+        Cx::new(self.re - b.re, self.im - b.im)
+    }
+    fn mul(self, b: Self) -> Self {
+        Cx::new(self.re * b.re - self.im * b.im, self.re * b.im + self.im * b.re)
+    }
+    fn scale(self, s: R) -> Self {
+        Cx::new(self.re * s, self.im * s)
+    }
+    fn div(self, b: Self) -> Self {
+        let d = b.re * b.re + b.im * b.im;
+        Cx::new((self.re * b.re + self.im * b.im) / d, (self.im * b.re - self.re * b.im) / d)
+    }
+    fn neg(self) -> Self {
+        Cx::new(-self.re, -self.im)
+    }
+    fn conj(self) -> Self {
+        Cx::new(self.re, -self.im)
+    }
+    /// × i
+    fn i(self) -> Self {
+        Cx::new(-self.im, self.re)
+    }
+    /// Principal square root, then the branch of a forward (decaying) wave, then
+    /// the floor at 1e-12 (as `math::q_floor`).
+    fn q_floor(self) -> Self {
+        let f = R::from_f64;
+        let (a, b) = (self.re, self.im);
+        let m = (a * a + b * b).sqrt();
+        let mut s = if m.approx() == 0.0 {
+            Cx::real(R::zero())
+        } else if a.approx() >= 0.0 {
+            let re = ((m + a) * f(0.5)).sqrt();
+            Cx::new(re, b / (re * f(2.0)))
+        } else {
+            let im = ((m - a) * f(0.5)).sqrt();
+            let im = if b.approx() < 0.0 { -im } else { im };
+            Cx::new(b / (im * f(2.0)), im)
+        };
+        let (sr, si) = (s.re.approx(), s.im.approx());
+        let n = sr.hypot(si);
+        if si < 0.0 || (si.abs() <= 1e-14 * n.max(1e-300) && sr < 0.0) {
+            s = s.neg();
+        }
+        if n < 1e-12 {
+            Cx::real(f(1e-12))
+        } else {
+            s
+        }
+    }
+}
+
+/// Amplitude coefficients of an isotropic stack (as `thinfilm::isotropic::solve`):
+/// `[r_s, r_p, t_s, t_p]` in the PRT convention (`r_p = −ρ_p`, `t_p = τ_p cosθ₀/cosθ_sub`).
+fn iso_film<R: Real>(n_in: Cx<R>, layers: &[(Cx<R>, R)], reversed: bool, n_out: Cx<R>, k0: R, a2: R) -> [Cx<R>; 4] {
+    let f = R::from_f64;
+    let a2c = Cx::real(a2);
+    let q_in = n_in.mul(n_in).sub(a2c).q_floor();
+    let q_out = n_out.mul(n_out).sub(a2c).q_floor();
+    let one = Cx::real(f(1.0));
+    let mut rt = [one; 4];
+    for pol in 0..2 {
+        let eta = |n: Cx<R>, q: Cx<R>| if pol == 0 { q } else { n.mul(n).div(q) };
+        let eta0 = eta(n_in, q_in);
+        let (mut b, mut cc) = (one, eta(n_out, q_out));
+        let mut log_scale = R::zero();
+        // substrate vector times the layer matrices, back to front
+        let n = layers.len();
+        for j in 0..n {
+            let (ln, d) = if reversed { layers[j] } else { layers[n - 1 - j] };
+            let q = ln.mul(ln).sub(a2c).q_floor();
+            let e = eta(ln, q);
+            let delta = q.scale(k0 * d);
+            // cos δ and sin δ scaled by exp(−Im δ) to stay finite in thick absorbers
+            let (sn_r, cs_r) = delta.re.sin_cos();
+            let ea = Cx::new(cs_r, sn_r);
+            let damp = (f(-2.0) * delta.im).exp();
+            let cs = ea.scale(damp).add(ea.conj()).scale(f(0.5));
+            // (ea·damp − conj ea) / 2i = −i (ea·damp − conj ea) / 2
+            let sn = ea.scale(damp).sub(ea.conj()).i().neg().scale(f(0.5));
+            log_scale = log_scale + delta.im;
+            let nb = cs.mul(b).sub(sn.div(e).mul(cc).i());
+            let nc = e.mul(sn).mul(b).i().neg().add(cs.mul(cc));
+            b = nb;
+            cc = nc;
+        }
+        let den = eta0.mul(b).add(cc);
+        rt[pol] = eta0.mul(b).sub(cc).div(den);
+        rt[2 + pol] = eta0.scale(f(2.0)).div(den).scale((-log_scale).exp());
+    }
+    let cos_ratio = q_in.div(n_in).div(q_out.div(n_out));
+    [rt[0], rt[1].neg(), rt[2], rt[3].mul(cos_ratio)]
+}
+
 #[derive(Clone, Copy)]
 struct V<R: Real> {
     x: R,
@@ -177,6 +332,12 @@ impl<R: Real> V<R> {
     fn neg(self) -> Self {
         V::new(-self.x, -self.y, -self.z)
     }
+    fn cross(self, b: Self) -> Self {
+        V::new(self.y * b.z - self.z * b.y, self.z * b.x - self.x * b.z, self.x * b.y - self.y * b.x)
+    }
+    fn arr(self) -> [R; 3] {
+        [self.x, self.y, self.z]
+    }
     fn normalize(self) -> Self {
         let n = self.dot(self).sqrt();
         V::new(self.x / n, self.y / n, self.z / n)
@@ -194,6 +355,8 @@ struct SurfR<R: Real> {
     k: R,
     coeffs: Vec<R>,
     n_out: R,
+    n_out_c: Cx<R>,
+    layers: Vec<(Cx<R>, R)>,
 }
 
 impl<R: Real> SurfR<R> {
@@ -206,6 +369,8 @@ impl<R: Real> SurfR<R> {
             k: f(s.k),
             coeffs: s.coeffs.iter().map(|a| f(*a)).collect(),
             n_out: f(s.n_out),
+            n_out_c: Cx::new(f(s.n_out), f(s.n_out_im)),
+            layers: s.layers.iter().map(|l| (Cx::new(f(l.0), f(l.1)), f(l.2))).collect(),
         }
     }
     /// Local → global: `M v`.
@@ -345,15 +510,37 @@ fn intersect<R: Real>(bs: &BatchSurface, s: &SurfR<R>, o: V<R>, d: V<R>) -> Opti
     }
 }
 
-/// Trace one ray through the batch system.
-fn trace_one<R: Real>(sys: &BatchSystem, conv: &[SurfR<R>], ray: &Ray) -> BatchRay {
+/// The polarization carried along a ray in `R`.
+struct PolState<R: Real> {
+    prt: [Cx<R>; 9],
+    q: [R; 9],
+    flux: R,
+    first: Option<(V<R>, V<R>)>,
+    last: Option<(V<R>, V<R>)>,
+}
+
+/// `a · b` for 3×3 row-major matrices.
+fn mat3<T: Copy>(a: &[T; 9], b: &[T; 9], mul: impl Fn(T, T) -> T, add: impl Fn(T, T) -> T) -> [T; 9] {
+    std::array::from_fn(|ij| {
+        let (i, j) = (ij / 3, ij % 3);
+        add(add(mul(a[3 * i], b[j]), mul(a[3 * i + 1], b[3 + j])), mul(a[3 * i + 2], b[6 + j]))
+    })
+}
+
+/// Trace one ray through the batch system (with its polarization when `pol`).
+fn trace_one<R: Real>(sys: &BatchSystem, conv: &[SurfR<R>], ray: &Ray, pol: bool) -> (BatchRay, Option<BatchPol>) {
     let f = R::from_f64;
     let mut r = V::new(f(ray.r.x), f(ray.r.y), f(ray.r.z));
     let mut k = V::new(f(ray.k.x), f(ray.k.y), f(ray.k.z));
     let mut n_cur = f(sys.n_ambient);
+    let mut n_cur_c = Cx::new(f(sys.n_ambient), f(sys.n_ambient_im));
     let mut opl = R::zero();
     let mut stop = Stop::Ok;
     let mut at = 0;
+    // wavenumber in rad/nm (the film phase) and the Beer–Lambert factor 4π·1000/λ (per mm of path, per unit κ)
+    let k0 = R::from_dd(crate::hprec::TWO_PI.0, crate::hprec::TWO_PI.1) / (f(sys.wavelength_um) * f(1000.0));
+    let (one, zero) = (f(1.0), R::zero());
+    let mut ps = PolState { prt: std::array::from_fn(|i| Cx::real(if i % 4 == 0 { one } else { zero })), q: std::array::from_fn(|i| if i % 4 == 0 { one } else { zero }), flux: one, first: None, last: None };
     for (bs, s) in sys.surfaces.iter().zip(conv) {
         at = bs.index;
         let o_l = s.to_local(r.sub(s.origin));
@@ -371,7 +558,8 @@ fn trace_one<R: Real>(sys: &BatchSystem, conv: &[SurfR<R>], ray: &Ray) -> BatchR
             break;
         }
         let hit = s.origin.add(s.to_global(p_l));
-        let mut eta = s.to_global(n_l);
+        let n_g = s.to_global(n_l);
+        let mut eta = n_g;
         if eta.dot(k).approx() < 0.0 {
             eta = eta.neg();
         }
@@ -388,20 +576,73 @@ fn trace_one<R: Real>(sys: &BatchSystem, conv: &[SurfR<R>], ray: &Ray) -> BatchR
                 (k.scale(mu).add(eta.scale(disc.sqrt() - mu * ci)).normalize(), false)
             }
         };
+        if pol {
+            // bases (prt::Basis::incident / exiting)
+            let sx = k.cross(eta);
+            let s_v = if sx.dot(sx).sqrt().approx() < 1e-12 {
+                let a = if k.x.approx().abs() < 0.9 { V::new(one, zero, zero) } else { V::new(zero, one, zero) };
+                k.cross(a).normalize()
+            } else {
+                sx.normalize()
+            };
+            let (p_in, p_out) = (k.cross(s_v), k_out.cross(s_v));
+            // the coating in the tangent frame of the surface's own normal: reversed from the back
+            let cg = k.dot(n_g);
+            let a2 = n_cur_c.re * n_cur_c.re * (one - cg * cg);
+            let film = iso_film(n_cur_c, &s.layers, cg.approx() < 0.0, s.n_out_c, k0, a2);
+            let (j0, j1) = if reflecting { (film[0], film[1]) } else { (film[2], film[3]) };
+            // flux factor: cosines on refraction, bulk absorption over the segment
+            let mut flux = if reflecting {
+                one
+            } else if (n_cur * ci).approx() > 0.0 {
+                let co = k_out.dot(eta);
+                let co = if co.approx() < 0.0 { -co } else { co };
+                (s.n_out * co) / (n_cur * ci)
+            } else {
+                zero
+            };
+            if n_cur_c.im.approx() > 0.0 && t.approx() > 0.0 {
+                flux = flux * (-(f(2.0e6) * k0 * n_cur_c.im * t)).exp();
+            }
+            ps.flux = ps.flux * flux;
+            // P = s_out s_inᵀ j0 + p_out p_inᵀ j1 + k_out kᵀ;  Q the same with j = (1, ±1)
+            let (so, po, ko, si, pi, ki) = (s_v.arr(), p_out.arr(), k_out.arr(), s_v.arr(), p_in.arr(), k.arr());
+            let sg = if reflecting { -one } else { one };
+            let pm: [Cx<R>; 9] = std::array::from_fn(|ij| {
+                let (i, j) = (ij / 3, ij % 3);
+                j0.scale(so[i] * si[j]).add(j1.scale(po[i] * pi[j])).add(Cx::real(ko[i] * ki[j]))
+            });
+            let qm: [R; 9] = std::array::from_fn(|ij| {
+                let (i, j) = (ij / 3, ij % 3);
+                so[i] * si[j] + sg * po[i] * pi[j] + ko[i] * ki[j]
+            });
+            ps.prt = mat3(&pm, &ps.prt, |a, b| a.mul(b), |a, b| a.add(b));
+            ps.q = mat3(&qm, &ps.q, |a, b| a * b, |a, b| a + b);
+            ps.first.get_or_insert((s_v, p_in));
+            ps.last = Some((s_v, p_out));
+        }
         opl = opl + n_cur * t;
         if !reflecting {
             n_cur = s.n_out;
+            n_cur_c = s.n_out_c;
         }
         r = hit;
         k = k_out;
     }
-    BatchRay { stop, at, r: r.dd(), k: k.dd(), opl: opl.to_dd() }
+    let ray_out = BatchRay { stop, at, r: r.dd(), k: k.dd(), opl: opl.to_dd() };
+    let pol_out = pol.then(|| {
+        let z3 = [(0.0, 0.0); 3];
+        let (si, pi) = ps.first.map_or((z3, z3), |(a, b)| (a.dd(), b.dd()));
+        let (so, po) = ps.last.map_or((z3, z3), |(a, b)| (a.dd(), b.dd()));
+        BatchPol { prt: ps.prt.map(|c| [c.re.to_dd(), c.im.to_dd()]), q: ps.q.map(|x| x.to_dd()), flux: ps.flux.to_dd(), s_in: si, p_in: pi, s_out: so, p_out: po, hit: ps.first.is_some() }
+    });
+    (ray_out, pol_out)
 }
 
 /// Trace `rays` on the CPU in `R` (in parallel through [`crate::par`]).
 pub fn trace_in<R: Real>(sys: &BatchSystem, rays: &[Ray]) -> Vec<BatchRay> {
     let conv: Vec<SurfR<R>> = sys.surfaces.iter().map(SurfR::new).collect();
-    crate::par::map(rays, |r| trace_one(sys, &conv, r))
+    crate::par::map(rays, |r| trace_one(sys, &conv, r, false).0)
 }
 
 /// Trace several systems, each with its own rays, on the CPU at `precision`:
@@ -410,7 +651,7 @@ pub fn trace_cpu_many(jobs: &[(&BatchSystem, &[Ray])], precision: Precision) -> 
     fn go<R: Real>(jobs: &[(&BatchSystem, &[Ray])]) -> Vec<Vec<BatchRay>> {
         let conv: Vec<Vec<SurfR<R>>> = jobs.iter().map(|(s, _)| s.surfaces.iter().map(SurfR::new).collect()).collect();
         let flat: Vec<(usize, &Ray)> = jobs.iter().enumerate().flat_map(|(j, (_, rays))| rays.iter().map(move |r| (j, r))).collect();
-        let all = crate::par::map(&flat, |(j, r)| trace_one(jobs[*j].0, &conv[*j], r));
+        let all = crate::par::map(&flat, |(j, r)| trace_one(jobs[*j].0, &conv[*j], r, false).0);
         let mut it = all.into_iter();
         jobs.iter().map(|(_, rays)| it.by_ref().take(rays.len()).collect()).collect()
     }
@@ -421,6 +662,31 @@ pub fn trace_cpu_many(jobs: &[(&BatchSystem, &[Ray])], precision: Precision) -> 
         Precision::Qf128 => go::<Qf>(jobs),
         Precision::Dd => go::<Dd>(jobs),
     }
+}
+
+/// As [`trace_cpu_many`], with each ray's polarization. Fails if a system's
+/// polarization needs the full tracer ([`BatchSystem::pol_unsupported`]).
+pub fn trace_cpu_many_pol(jobs: &[(&BatchSystem, &[Ray])], precision: Precision) -> Result<Vec<Vec<(BatchRay, BatchPol)>>, String> {
+    if let Some(why) = jobs.iter().find_map(|j| j.0.pol_unsupported.clone()) {
+        return Err(why);
+    }
+    fn go<R: Real>(jobs: &[(&BatchSystem, &[Ray])]) -> Vec<Vec<(BatchRay, BatchPol)>> {
+        let conv: Vec<Vec<SurfR<R>>> = jobs.iter().map(|(s, _)| s.surfaces.iter().map(SurfR::new).collect()).collect();
+        let flat: Vec<(usize, &Ray)> = jobs.iter().enumerate().flat_map(|(j, (_, rays))| rays.iter().map(move |r| (j, r))).collect();
+        let all = crate::par::map(&flat, |(j, r)| {
+            let (a, b) = trace_one(jobs[*j].0, &conv[*j], r, true);
+            (a, b.expect("traced with polarization"))
+        });
+        let mut it = all.into_iter();
+        jobs.iter().map(|(_, rays)| it.by_ref().take(rays.len()).collect()).collect()
+    }
+    Ok(match precision {
+        Precision::F32 => go::<f32>(jobs),
+        Precision::Df64 => go::<Df>(jobs),
+        Precision::F64 => go::<f64>(jobs),
+        Precision::Qf128 => go::<Qf>(jobs),
+        Precision::Dd => go::<Dd>(jobs),
+    })
 }
 
 /// Trace `rays` on the CPU at `precision`.
@@ -526,6 +792,97 @@ mod tests {
                 worst = worst.max(d(g.opl, w.opl));
             }
             assert!(worst < tol, "{}: worst deviation {worst:e} mm ≥ {tol:e}", prec.name());
+        }
+    }
+
+    /// The doublet and singlet with coatings and absorbing glass, and a metal mirror.
+    fn coated_systems() -> Vec<crate::system::System> {
+        use crate::thinfilm::coating::{Coating, Medium, Thickness};
+        let q = |n: f64| (Medium::index(n), Thickness::Qwot { at_um: 0.55 });
+        let ar = Coating::new("ar").layer(q(1.38).0, q(1.38).1);
+        let hr = Coating::new("hr").repeat(5, |c| c.layer(q(2.1).0, q(2.1).1).layer(q(1.46).0, q(1.46).1));
+        let metal = Coating::new("m").layer(Medium::iso(Material::Constant { n: 0.96, k: 6.69 }), Thickness::Nm(30.0));
+        let glass = Material::Constant { n: 1.5168, k: 2.0e-6 };
+        let flint = Material::Constant { n: 1.6727, k: 0.0 };
+        let rows = vec![
+            Row::new(61.0, 6.0, glass.clone(), 12.5).coating(ar.clone()),
+            Row::new(-44.0, 2.5, flint, 12.5),
+            Row::new(-128.0, 5.0, Material::air(), 12.5).coating(hr),
+            Row::new(80.0, 4.0, glass, 12.0).conic(-0.6).coating(metal),
+            Row::new(f64::INFINITY, 80.0, Material::air(), 12.0).coating(ar),
+            Row::new(f64::INFINITY, 0.0, Material::air(), 40.0),
+        ];
+        let lens = from_prescription("lens", Material::air(), &rows);
+        let mut m = Row::new(-300.0, -120.0, Material::Constant { n: 0.96, k: 6.69 }, 20.0);
+        m.mirror = true;
+        let mirror = from_prescription("mirror", Material::air(), &[m, Row::new(f64::INFINITY, 0.0, Material::air(), 40.0)]);
+        vec![lens, mirror]
+    }
+
+    #[test]
+    fn polarization_matches_the_full_tracer() {
+        for sys in coated_systems() {
+            let p = sys.prepare(0.5876);
+            let b = BatchSystem::new(&p).unwrap();
+            assert!(b.pol_unsupported.is_none());
+            let rays = rays();
+            let got = trace_cpu_many_pol(&[(&b, &rays)], Precision::F64).unwrap().remove(0);
+            let reference = trace_cpu_many_pol(&[(&b, &rays)], Precision::Dd).unwrap().remove(0);
+            let mut n_ok = 0;
+            let (mut worst, mut worst_dd) = (0.0f64, 0.0f64);
+            for ((ray, (g, gp)), (_, dp)) in rays.iter().zip(&got).zip(&reference) {
+                let path = p.trace(ray);
+                if g.stop != Stop::Ok || !matches!(path.status, crate::ray::RayStatus::Ok) {
+                    continue;
+                }
+                n_ok += 1;
+                let h = path.hits.last().unwrap();
+                for i in 0..3 {
+                    for j in 0..3 {
+                        let w = h.prt_cum[(i, j)];
+                        let (re, im) = (gp.prt[3 * i + j][0].0, gp.prt[3 * i + j][1].0);
+                        worst = worst.max((re - w.re).abs()).max((im - w.im).abs());
+                        worst = worst.max((gp.q[3 * i + j].0 - h.q_cum[(i, j)]).abs());
+                        let d = |a: (f64, f64), b: (f64, f64)| ((a.0 - b.0) + (a.1 - b.1)).abs();
+                        worst_dd = worst_dd.max(d(gp.prt[3 * i + j][0], dp.prt[3 * i + j][0])).max(d(gp.prt[3 * i + j][1], dp.prt[3 * i + j][1]));
+                    }
+                }
+                worst = worst.max((gp.flux.0 - h.flux_factor_cum).abs() / h.flux_factor_cum.max(1e-300));
+                let b0 = &path.hits[0].basis_in;
+                for a in 0..3 {
+                    worst = worst.max((gp.s_in[a].0 - b0.s[a]).abs()).max((gp.p_in[a].0 - b0.p[a]).abs());
+                    worst = worst.max((gp.s_out[a].0 - h.basis_out.s[a]).abs()).max((gp.p_out[a].0 - h.basis_out.p[a]).abs());
+                }
+            }
+            assert!(n_ok > 50, "{}: {n_ok} rays through", sys.name);
+            assert!(worst < 1e-11, "{}: worst deviation from the full tracer {worst:e}", sys.name);
+            assert!(worst_dd < 1e-12, "{}: f64 against double-double {worst_dd:e}", sys.name);
+        }
+    }
+
+    #[test]
+    fn polarization_reaches_each_precision() {
+        for sys in coated_systems() {
+            let p = sys.prepare(0.5876);
+            let b = BatchSystem::new(&p).unwrap();
+            let rays = rays();
+            let reference = trace_cpu_many_pol(&[(&b, &rays)], Precision::Dd).unwrap().remove(0);
+            for (prec, tol) in [(Precision::F32, 1e-5), (Precision::Df64, 1e-12), (Precision::F64, 1e-14), (Precision::Qf128, 1e-26)] {
+                let got = trace_cpu_many_pol(&[(&b, &rays)], prec).unwrap().remove(0);
+                let mut worst = 0.0f64;
+                for ((g, gp), (w, wp)) in got.iter().zip(&reference) {
+                    assert_eq!(g.stop, w.stop);
+                    if g.stop != Stop::Ok {
+                        continue;
+                    }
+                    let d = |a: (f64, f64), b: (f64, f64)| ((a.0 - b.0) + (a.1 - b.1)).abs();
+                    for i in 0..9 {
+                        worst = worst.max(d(gp.prt[i][0], wp.prt[i][0])).max(d(gp.prt[i][1], wp.prt[i][1])).max(d(gp.q[i], wp.q[i]));
+                    }
+                    worst = worst.max(d(gp.flux, wp.flux));
+                }
+                assert!(worst < tol, "{} {}: worst {worst:e} ≥ {tol:e}", sys.name, prec.name());
+            }
         }
     }
 
