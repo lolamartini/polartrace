@@ -272,35 +272,40 @@ fn iso_film<R: Real>(n_in: Cx<R>, layers: &[(Cx<R>, R)], reversed: bool, n_out: 
     let q_in = n_in.mul(n_in).sub(a2c).q_floor();
     let q_out = n_out.mul(n_out).sub(a2c).q_floor();
     let one = Cx::real(f(1.0));
+    // s and p together (index 0, 1): the layer phases are the same for both
+    let eta = |pol: usize, n: Cx<R>, q: Cx<R>| if pol == 0 { q } else { n.mul(n).div(q) };
+    let eta0 = [eta(0, n_in, q_in), eta(1, n_in, q_in)];
+    let mut b = [one; 2];
+    let mut cc = [eta(0, n_out, q_out), eta(1, n_out, q_out)];
+    let mut log_scale = R::zero();
+    // substrate vector times the layer matrices, back to front
+    let n = layers.len();
+    for j in 0..n {
+        let (ln, d) = if reversed { layers[j] } else { layers[n - 1 - j] };
+        let q = ln.mul(ln).sub(a2c).q_floor();
+        let delta = q.scale(k0 * d);
+        // cos δ and sin δ scaled by exp(−Im δ) to stay finite in thick absorbers
+        let (sn_r, cs_r) = delta.re.sin_cos();
+        let ea = Cx::new(cs_r, sn_r);
+        let damp = (f(-2.0) * delta.im).exp();
+        let cs = ea.scale(damp).add(ea.conj()).scale(f(0.5));
+        // (ea·damp − conj ea) / 2i = −i (ea·damp − conj ea) / 2
+        let sn = ea.scale(damp).sub(ea.conj()).i().neg().scale(f(0.5));
+        log_scale = log_scale + delta.im;
+        for pol in 0..2 {
+            let e = eta(pol, ln, q);
+            let nb = cs.mul(b[pol]).sub(sn.div(e).mul(cc[pol]).i());
+            let nc = e.mul(sn).mul(b[pol]).i().neg().add(cs.mul(cc[pol]));
+            b[pol] = nb;
+            cc[pol] = nc;
+        }
+    }
+    let scale = (-log_scale).exp();
     let mut rt = [one; 4];
     for pol in 0..2 {
-        let eta = |n: Cx<R>, q: Cx<R>| if pol == 0 { q } else { n.mul(n).div(q) };
-        let eta0 = eta(n_in, q_in);
-        let (mut b, mut cc) = (one, eta(n_out, q_out));
-        let mut log_scale = R::zero();
-        // substrate vector times the layer matrices, back to front
-        let n = layers.len();
-        for j in 0..n {
-            let (ln, d) = if reversed { layers[j] } else { layers[n - 1 - j] };
-            let q = ln.mul(ln).sub(a2c).q_floor();
-            let e = eta(ln, q);
-            let delta = q.scale(k0 * d);
-            // cos δ and sin δ scaled by exp(−Im δ) to stay finite in thick absorbers
-            let (sn_r, cs_r) = delta.re.sin_cos();
-            let ea = Cx::new(cs_r, sn_r);
-            let damp = (f(-2.0) * delta.im).exp();
-            let cs = ea.scale(damp).add(ea.conj()).scale(f(0.5));
-            // (ea·damp − conj ea) / 2i = −i (ea·damp − conj ea) / 2
-            let sn = ea.scale(damp).sub(ea.conj()).i().neg().scale(f(0.5));
-            log_scale = log_scale + delta.im;
-            let nb = cs.mul(b).sub(sn.div(e).mul(cc).i());
-            let nc = e.mul(sn).mul(b).i().neg().add(cs.mul(cc));
-            b = nb;
-            cc = nc;
-        }
-        let den = eta0.mul(b).add(cc);
-        rt[pol] = eta0.mul(b).sub(cc).div(den);
-        rt[2 + pol] = eta0.scale(f(2.0)).div(den).scale((-log_scale).exp());
+        let den = eta0[pol].mul(b[pol]).add(cc[pol]);
+        rt[pol] = eta0[pol].mul(b[pol]).sub(cc[pol]).div(den);
+        rt[2 + pol] = eta0[pol].scale(f(2.0)).div(den).scale(scale);
     }
     let cos_ratio = q_in.div(n_in).div(q_out.div(n_out));
     [rt[0], rt[1].neg(), rt[2], rt[3].mul(cos_ratio)]

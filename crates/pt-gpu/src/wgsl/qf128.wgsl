@@ -8,6 +8,8 @@ fn r_c(x: f32) -> R { return vec4<f32>(x, 0.0, 0.0, 0.0); }
 fn r_hi(a: R) -> f32 { return a.x; }
 fn r_neg(a: R) -> R { return -a; }
 
+// Five overlapping terms → four words: bottom-up quick_two_sum, then top-down
+// two_sum (exact whatever the sizes, no branches). As hprec::Qf::renorm.
 fn qf_renorm(c0i: f32, c1i: f32, c2i: f32, c3i: f32, c4i: f32) -> R {
     var u = quick_two_sum(c3i, c4i);
     let c4 = u.y;
@@ -16,31 +18,13 @@ fn qf_renorm(c0i: f32, c1i: f32, c2i: f32, c3i: f32, c4i: f32) -> R {
     u = quick_two_sum(c1i, u.x);
     let c2 = u.y;
     u = quick_two_sum(c0i, u.x);
-    u = quick_two_sum(u.x, u.y);
-    var s0 = u.x;
-    var s1 = u.y;
-    var s2 = 0.0;
-    var s3 = 0.0;
-    if (s1 != 0.0) {
-        u = quick_two_sum(s1, c2); s1 = u.x; s2 = u.y;
-        if (s2 != 0.0) {
-            u = quick_two_sum(s2, c3); s2 = u.x; s3 = u.y;
-            if (s3 != 0.0) { s3 = s3 + c4; } else { u = quick_two_sum(s2, c4); s2 = u.x; s3 = u.y; }
-        } else {
-            u = quick_two_sum(s1, c3); s1 = u.x; s2 = u.y;
-            if (s2 != 0.0) { u = quick_two_sum(s2, c4); s2 = u.x; s3 = u.y; } else { u = quick_two_sum(s1, c4); s1 = u.x; s2 = u.y; }
-        }
-    } else {
-        u = quick_two_sum(s0, c2); s0 = u.x; s1 = u.y;
-        if (s1 != 0.0) {
-            u = quick_two_sum(s1, c3); s1 = u.x; s2 = u.y;
-            if (s2 != 0.0) { u = quick_two_sum(s2, c4); s2 = u.x; s3 = u.y; } else { u = quick_two_sum(s1, c4); s1 = u.x; s2 = u.y; }
-        } else {
-            u = quick_two_sum(s0, c3); s0 = u.x; s1 = u.y;
-            if (s1 != 0.0) { u = quick_two_sum(s1, c4); s1 = u.x; s2 = u.y; } else { u = quick_two_sum(s0, c4); s0 = u.x; s1 = u.y; }
-        }
-    }
-    return vec4<f32>(s0, s1, s2, s3);
+    var v = two_sum(u.x, u.y);
+    let s0 = v.x;
+    v = two_sum(v.y, c2);
+    let s1 = v.x;
+    v = two_sum(v.y, c3);
+    let s2 = v.x;
+    return vec4<f32>(s0, s1, s2, v.y + c4);
 }
 
 fn r_add(a: R, b: R) -> R {

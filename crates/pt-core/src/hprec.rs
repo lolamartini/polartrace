@@ -402,9 +402,14 @@ impl Qf {
         Qf([x, 0.0, 0.0, 0.0])
     }
 
-    /// Five overlapping terms → four non-overlapping words (QD `renorm`).
+    /// Five overlapping terms → four words: a bottom-up pass of `quick_two_sum`
+    /// (as QD's `renorm`), then a top-down pass of `two_sum`, which is exact
+    /// whatever the sizes and needs no branches. (QD's second pass branches on
+    /// zero words instead; on a GPU every such branch is a copy of the code at
+    /// each of the thousands of places the arithmetic is inlined.)
     pub fn renorm(c0: f32, c1: f32, c2: f32, c3: f32, c4: f32) -> Qf {
         use ef32::quick_two_sum as q;
+        use ef32::two_sum as t;
         if !c0.is_finite() {
             return Qf([c0, c1, c2, c3]);
         }
@@ -412,70 +417,10 @@ impl Qf {
         let (s, c3) = q(c2, s);
         let (s, c2) = q(c1, s);
         let (c0, c1) = q(c0, s);
-        let (mut s0, mut s1) = q(c0, c1);
-        let (mut s2, mut s3) = (0.0f32, 0.0f32);
-        if s1 != 0.0 {
-            let (a, b) = q(s1, c2);
-            s1 = a;
-            s2 = b;
-            if s2 != 0.0 {
-                let (a, b) = q(s2, c3);
-                s2 = a;
-                s3 = b;
-                if s3 != 0.0 {
-                    s3 += c4;
-                } else {
-                    let (a, b) = q(s2, c4);
-                    s2 = a;
-                    s3 = b;
-                }
-            } else {
-                let (a, b) = q(s1, c3);
-                s1 = a;
-                s2 = b;
-                if s2 != 0.0 {
-                    let (a, b) = q(s2, c4);
-                    s2 = a;
-                    s3 = b;
-                } else {
-                    let (a, b) = q(s1, c4);
-                    s1 = a;
-                    s2 = b;
-                }
-            }
-        } else {
-            let (a, b) = q(s0, c2);
-            s0 = a;
-            s1 = b;
-            if s1 != 0.0 {
-                let (a, b) = q(s1, c3);
-                s1 = a;
-                s2 = b;
-                if s2 != 0.0 {
-                    let (a, b) = q(s2, c4);
-                    s2 = a;
-                    s3 = b;
-                } else {
-                    let (a, b) = q(s1, c4);
-                    s1 = a;
-                    s2 = b;
-                }
-            } else {
-                let (a, b) = q(s0, c3);
-                s0 = a;
-                s1 = b;
-                if s1 != 0.0 {
-                    let (a, b) = q(s1, c4);
-                    s1 = a;
-                    s2 = b;
-                } else {
-                    let (a, b) = q(s0, c4);
-                    s0 = a;
-                    s1 = b;
-                }
-            }
-        }
-        Qf([s0, s1, s2, s3])
+        let (s0, e) = t(c0, c1);
+        let (s1, e) = t(e, c2);
+        let (s2, e) = t(e, c3);
+        Qf([s0, s1, s2, e + c4])
     }
 
     /// Product with one word (QD `qd_real * double`).
@@ -755,6 +700,43 @@ mod tests {
         check::<Df>(1e-13);
         check::<Qf>(1e-26);
         check::<Dd>(1e-30);
+    }
+
+    /// Random operands over 12 decades (qf128 has f32's exponent range: its
+    /// products and lowest words must stay above 10⁻³⁸), near-cancelling sums
+    /// among them, and chained expressions (so inputs carry all four words):
+    /// every qf128 result against double-double (2⁻¹⁰⁶).
+    #[test]
+    fn qf_stays_within_its_precision_on_random_operands() {
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        let mut rnd = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let (mut worst, mut worst_chain) = (0.0f64, 0.0f64);
+        for i in 0..200_000 {
+            let a = (rnd() - 0.5) * 10f64.powf(rnd() * 12.0 - 6.0);
+            let mut b = (rnd() - 0.5) * 10f64.powf(rnd() * 12.0 - 6.0);
+            if i % 4 == 0 {
+                // b ≈ −a to a few parts in 10¹⁰: the sum cancels
+                b = -a * (1.0 + (rnd() - 0.5) * 1e-10);
+            }
+            let (qa, qb, da, db) = (Qf::from_f64(a), Qf::from_f64(b), Dd::from_f64(a), Dd::from_f64(b));
+            for (q, d) in [(qa + qb, da + db), (qa - qb, da - db), (qa * qb, da * db), (qa / qb, da / db), (qa.abs().sqrt(), da.abs().sqrt())] {
+                worst = worst.max(rel(q, d));
+            }
+            // a·b/(a+b) + √|a|: every input of the later operations has four words
+            let c = Qf::from_f64(rnd() + 0.5);
+            let dc = Dd::from_f64(c.approx());
+            let q = (qa * qb + c) / (qa + c) + (qa * c).abs().sqrt();
+            let d = (da * db + dc) / (da + dc) + (da * dc).abs().sqrt();
+            worst_chain = worst_chain.max(rel(q, d));
+        }
+        // the "sloppy" addition's bound under cancellation (the same with QD's branching renormalization)
+        assert!(worst < 3e-26, "single operations: {worst:e}");
+        assert!(worst_chain < 1e-24, "chains: {worst_chain:e}");
     }
 
     #[test]

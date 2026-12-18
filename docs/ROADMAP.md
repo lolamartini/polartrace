@@ -27,9 +27,9 @@ this page lists only what does not yet.
 
 ## Performance
 * Extend the GPU batch tracer (`trace_batch`) beyond plane, conic and
-  even-asphere surfaces, and add coatings and polarization ray tracing to it.
-* Run spot, MTF and optimiser ray fans through the batch tracer, so they can
-  use the GPU and the extended precisions.
+  even-asphere surfaces, and to anisotropic and tapered coatings.
+* Run spot and MTF ray fans through the batch tracer, so they can use the GPU
+  and the extended precisions (the optimiser already can).
 * GPU tracing in the browser workbench (WebGPU). The Monte Carlo tracer
   already samples one scatter direction per hit; a run is limited to 2 million
   rays.

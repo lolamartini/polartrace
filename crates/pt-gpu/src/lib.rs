@@ -18,7 +18,7 @@
 //! backends tried and `WGPU_ADAPTER_NAME` (part of a name) picks an adapter.
 //! The default is a discrete GPU over an integrated one over a software one,
 //! and Vulkan over the other backends.
-use pt_core::batch::{edge_tolerance, BatchRay, BatchSystem, Kind, Stop, MAX_COEFFS};
+use pt_core::batch::{edge_tolerance, BatchPol, BatchRay, BatchSystem, Kind, Stop, MAX_COEFFS};
 use pt_core::hprec::{Df, Precision, Qf, Real};
 use pt_core::ray::Ray;
 use pt_core::surface::Aperture;
@@ -27,7 +27,9 @@ use std::sync::{Mutex, OnceLock};
 use wgpu::util::DeviceExt;
 
 /// Scalars per surface in the kernel's table (see `trace.wgsl`).
-const SS: usize = 29;
+const SS: usize = 30;
+/// Values per ray of the polarization output.
+const PW: usize = 41;
 /// Words of surface metadata.
 const MS: usize = 8;
 const WORKGROUP: u32 = 64;
@@ -51,7 +53,7 @@ struct Gpu {
     queue: wgpu::Queue,
     info: Info,
     max_wg: u32,
-    pipelines: Mutex<HashMap<&'static str, wgpu::ComputePipeline>>,
+    pipelines: Mutex<HashMap<(&'static str, bool), wgpu::ComputePipeline>>,
 }
 
 static GPU: OnceLock<Result<Gpu, String>> = OnceLock::new();
@@ -135,9 +137,27 @@ fn prelude(p: Precision) -> Result<&'static str, String> {
     })
 }
 
-/// The kernel source for a precision (prelude + shared code).
-pub fn shader_source(p: Precision) -> Result<String, String> {
-    Ok(format!("{}\n{}\n{}", prelude(p)?, include_str!("wgsl/eft.wgsl"), include_str!("wgsl/trace.wgsl")))
+/// The kernel source for a precision (prelude + shared code), tracing the polarization with `pol`.
+pub fn shader_source(p: Precision, pol: bool) -> Result<String, String> {
+    let trace = include_str!("wgsl/trace.wgsl");
+    if pol {
+        return Ok(format!("{}\n{}\n{}\n{}", prelude(p)?, include_str!("wgsl/eft.wgsl"), include_str!("wgsl/pol.wgsl"), trace));
+    }
+    // without the polarization lines (between `// POL{` and `// }POL`)
+    let mut geo = String::with_capacity(trace.len());
+    let mut skip = false;
+    for line in trace.lines() {
+        match line.trim() {
+            "// POL{" => skip = true,
+            "// }POL" => skip = false,
+            _ if !skip => {
+                geo.push_str(line);
+                geo.push('\n');
+            }
+            _ => {}
+        }
+    }
+    Ok(format!("{}\n{}\n{}", prelude(p)?, include_str!("wgsl/eft.wgsl"), geo))
 }
 
 /// WGSL → SPIR-V (naga, as wgpu itself would), then every float operation
@@ -246,20 +266,26 @@ fn make_pipeline(g: &Gpu, label: &str, src: &str, binds: &[Bind]) -> Result<wgpu
     Ok(pl)
 }
 
-fn pipeline(g: &Gpu, p: Precision) -> Result<wgpu::ComputePipeline, String> {
-    if let Some(pl) = g.pipelines.lock().unwrap().get(p.name()) {
+fn pipeline(g: &Gpu, p: Precision, pol: bool) -> Result<wgpu::ComputePipeline, String> {
+    if let Some(pl) = g.pipelines.lock().unwrap().get(&(p.name(), pol)) {
         return Ok(pl.clone());
     }
     use Bind::*;
-    let pl = make_pipeline(g, p.name(), &shader_source(p)?, &[Uniform, Read, Read, Read, Write, Write])?;
-    g.pipelines.lock().unwrap().insert(p.name(), pl.clone());
+    let label = if pol { format!("{} polarization", p.name()) } else { p.name().to_string() };
+    let pl = make_pipeline(g, &label, &shader_source(p, pol)?, &[Uniform, Read, Read, Read, Write, Write, Write])?;
+    g.pipelines.lock().unwrap().insert((p.name(), pol), pl.clone());
     Ok(pl)
 }
 
 /// Open the device and compile the kernel for `precision` (done by the first
 /// [`trace`] otherwise), so that a timed trace measures only the tracing.
 pub fn prepare(precision: Precision) -> Result<(), String> {
-    pipeline(gpu()?, precision).map(|_| ())
+    pipeline(gpu()?, precision, false).map(|_| ())
+}
+
+/// As [`prepare`], for the polarization kernel.
+pub fn prepare_pol(precision: Precision) -> Result<(), String> {
+    pipeline(gpu()?, precision, true).map(|_| ())
 }
 
 /// An f64 as the kernel's words: `f32` one word, `df64` two, `qf128` up to three (exact).
@@ -274,6 +300,18 @@ fn words(p: Precision, x: f64) -> [f32; 4] {
     }
 }
 
+/// A double-double as the kernel's words (as `R::from_dd` on the CPU).
+fn words_dd(p: Precision, (hi, lo): (f64, f64)) -> [f32; 4] {
+    match p {
+        Precision::Df64 => {
+            let d = Df::from_dd(hi, lo);
+            [d.hi, d.lo, 0.0, 0.0]
+        }
+        Precision::Qf128 => Qf::from_dd(hi, lo).0,
+        _ => [f32::from_dd(hi, lo), 0.0, 0.0, 0.0],
+    }
+}
+
 /// Words back to a double-double (exact).
 fn unwords(w: &[f32]) -> (f64, f64) {
     Qf([w[0], w[1], w[2], w[3]]).to_dd()
@@ -282,13 +320,16 @@ fn unwords(w: &[f32]) -> (f64, f64) {
 /// The systems as the kernel's two tables: a 4-word entry per system at the head of `meta`
 /// (first scalar, first meta word, number of surfaces), then each system's scalars and meta words.
 fn pack(systems: &[&BatchSystem], p: Precision) -> (Vec<[f32; 4]>, Vec<u32>) {
-    let mut sc = vec![];
+    use pt_core::hprec::{LN2, PIO2, TWO_PI};
+    let mut sc = vec![words_dd(p, PIO2), words_dd(p, LN2), words_dd(p, TWO_PI)];
     let mut meta = vec![0u32; 4 * systems.len()];
     for (j, sys) in systems.iter().enumerate() {
         meta[4 * j] = sc.len() as u32;
         meta[4 * j + 1] = meta.len() as u32;
         meta[4 * j + 2] = sys.surfaces.len() as u32;
-        sc.push(words(p, sys.n_ambient));
+        sc.extend([sys.n_ambient, sys.n_ambient_im, sys.wavelength_um].map(|x| words(p, x)));
+        // the coating layers go after the surfaces
+        let mut layer_at = sc.len() + SS * sys.surfaces.len();
         for s in &sys.surfaces {
             let mut v = vec![0.0f64; SS];
             v[..3].copy_from_slice(&s.origin);
@@ -310,6 +351,7 @@ fn pack(systems: &[&BatchSystem], p: Precision) -> (Vec<[f32; 4]>, Vec<u32>) {
             for (i, a) in s.coeffs.iter().take(MAX_COEFFS).enumerate() {
                 v[17 + i] = *a;
             }
+            v[29] = s.n_out_im;
             sc.extend(v.iter().map(|x| words(p, *x)));
             let kind = match s.kind {
                 Kind::Plane => 0,
@@ -318,15 +360,18 @@ fn pack(systems: &[&BatchSystem], p: Precision) -> (Vec<[f32; 4]>, Vec<u32>) {
             };
             let flags = s.reflect as u32 | (s.absorb as u32) << 1;
             let mut m = [0u32; MS];
-            m[..5].copy_from_slice(&[kind, s.coeffs.len() as u32, ak, flags, s.index as u32]);
+            m[..7].copy_from_slice(&[kind, s.coeffs.len() as u32, ak, flags, s.index as u32, layer_at as u32, s.layers.len() as u32]);
             meta.extend(m);
+            layer_at += 3 * s.layers.len();
+        }
+        for s in &sys.surfaces {
+            for (n, kappa, d) in &s.layers {
+                sc.extend([*n, *kappa, *d].map(|x| words(p, x)));
+            }
         }
     }
     if meta.is_empty() {
         meta.push(0); // a binding cannot be empty
-    }
-    if sc.is_empty() {
-        sc.push([0.0; 4]);
     }
     (sc, meta)
 }
@@ -347,8 +392,23 @@ pub fn trace(sys: &BatchSystem, rays: &[Ray], precision: Precision) -> Result<Ve
 /// Trace several systems, each with its own rays, in as few launches as the
 /// buffers allow (one for an optimiser's Jacobian: every perturbed system at once).
 pub fn trace_many(jobs: &[(&BatchSystem, &[Ray])], precision: Precision) -> Result<Vec<Vec<BatchRay>>, String> {
+    Ok(launch(jobs, precision, false)?.into_iter().map(|v| v.into_iter().map(|(r, _)| r).collect()).collect())
+}
+
+/// As [`trace_many`], with each ray's polarization. Fails if a system's
+/// polarization needs the full tracer ([`BatchSystem::pol_unsupported`]).
+pub fn trace_many_pol(jobs: &[(&BatchSystem, &[Ray])], precision: Precision) -> Result<Vec<Vec<(BatchRay, BatchPol)>>, String> {
+    if let Some(why) = jobs.iter().find_map(|j| j.0.pol_unsupported.clone()) {
+        return Err(why);
+    }
+    Ok(launch(jobs, precision, true)?.into_iter().map(|v| v.into_iter().map(|(r, p)| (r, p.expect("traced with polarization"))).collect()).collect())
+}
+
+type Traced = (BatchRay, Option<BatchPol>);
+
+fn launch(jobs: &[(&BatchSystem, &[Ray])], precision: Precision, pol: bool) -> Result<Vec<Vec<Traced>>, String> {
     let g = gpu()?;
-    let pl = pipeline(g, precision)?;
+    let pl = pipeline(g, precision, pol)?;
     let systems: Vec<&BatchSystem> = jobs.iter().map(|j| j.0).collect();
     let (sc, meta) = pack(&systems, precision);
     let dev = &g.device;
@@ -356,16 +416,18 @@ pub fn trace_many(jobs: &[(&BatchSystem, &[Ray])], precision: Precision) -> Resu
     let meta_buf = dev.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("meta"), contents: &u32s(&meta), usage: wgpu::BufferUsages::STORAGE });
     let flat: Vec<(u32, &Ray)> = jobs.iter().enumerate().flat_map(|(j, (_, rays))| rays.iter().map(move |r| (j as u32, r))).collect();
     // rays per launch: what the largest buffer holds
-    let chunk = ((g.info.max_buffer / (7 * 16)) as usize).clamp(1, 1 << 22);
+    let per_ray = if pol { PW * 16 } else { 7 * 16 } as u64;
+    let chunk = ((g.info.max_buffer / per_ray) as usize).clamp(1, 1 << 22);
     let mut all = Vec::with_capacity(flat.len());
     for part in flat.chunks(chunk) {
-        all.extend(run(g, &pl, &sc_buf, &meta_buf, systems.len(), part, precision)?);
+        all.extend(run(g, &pl, &sc_buf, &meta_buf, systems.len(), part, precision, pol)?);
     }
     let mut it = all.into_iter();
     Ok(jobs.iter().map(|(_, rays)| it.by_ref().take(rays.len()).collect()).collect())
 }
 
-fn run(g: &Gpu, pl: &wgpu::ComputePipeline, sc: &wgpu::Buffer, meta: &wgpu::Buffer, n_sys: usize, rays: &[(u32, &Ray)], p: Precision) -> Result<Vec<BatchRay>, String> {
+#[allow(clippy::too_many_arguments)]
+fn run(g: &Gpu, pl: &wgpu::ComputePipeline, sc: &wgpu::Buffer, meta: &wgpu::Buffer, n_sys: usize, rays: &[(u32, &Ray)], p: Precision, pol: bool) -> Result<Vec<Traced>, String> {
     let dev = &g.device;
     let n = rays.len();
     if n == 0 {
@@ -397,6 +459,10 @@ fn run(g: &Gpu, pl: &wgpu::ComputePipeline, sc: &wgpu::Buffer, meta: &wgpu::Buff
     let read = wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST;
     let rout_r = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("out read"), size: out_size, usage: read, mapped_at_creation: false });
     let sout_r = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("stops read"), size: st_size, usage: read, mapped_at_creation: false });
+    // the polarization (a placeholder without it: a binding cannot be empty)
+    let pol_size = if pol { (PW * 16 * n) as u64 } else { 16 };
+    let pout = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("polarization"), size: pol_size, usage, mapped_at_creation: false });
+    let pout_r = pol.then(|| dev.create_buffer(&wgpu::BufferDescriptor { label: Some("polarization read"), size: pol_size, usage: read, mapped_at_creation: false }));
     let bg = dev.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &pl.get_bind_group_layout(0),
@@ -407,6 +473,7 @@ fn run(g: &Gpu, pl: &wgpu::ComputePipeline, sc: &wgpu::Buffer, meta: &wgpu::Buff
             wgpu::BindGroupEntry { binding: 3, resource: rin_buf.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 4, resource: rout.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 5, resource: sout.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 6, resource: pout.as_entire_binding() },
         ],
     });
     let mut enc = dev.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
@@ -418,15 +485,37 @@ fn run(g: &Gpu, pl: &wgpu::ComputePipeline, sc: &wgpu::Buffer, meta: &wgpu::Buff
     }
     enc.copy_buffer_to_buffer(&rout, 0, &rout_r, 0, out_size);
     enc.copy_buffer_to_buffer(&sout, 0, &sout_r, 0, st_size);
+    if let Some(pr) = &pout_r {
+        enc.copy_buffer_to_buffer(&pout, 0, pr, 0, pol_size);
+    }
     g.queue.submit([enc.finish()]);
-    let vals = read_back(g, &rout_r)?;
+    let floats = |b: Vec<u8>| -> Vec<f32> { b.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect() };
+    let fl = floats(read_back(g, &rout_r)?);
     let stops = read_back(g, &sout_r)?;
-    let fl: Vec<f32> = vals.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+    let pf = match &pout_r {
+        Some(pr) => floats(read_back(g, pr)?),
+        None => vec![],
+    };
     let st: Vec<u32> = stops.chunks_exact(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
     Ok((0..n)
         .map(|i| {
             let w = |j: usize| unwords(&fl[(7 * i + j) * 4..(7 * i + j) * 4 + 4]);
-            BatchRay { stop: Stop::from_code(st[2 * i]), at: st[2 * i + 1] as usize, r: [w(0), w(1), w(2)], k: [w(3), w(4), w(5)], opl: w(6) }
+            let ray = BatchRay { stop: Stop::from_code(st[2 * i]), at: st[2 * i + 1] as usize, r: [w(0), w(1), w(2)], k: [w(3), w(4), w(5)], opl: w(6) };
+            let bp = pol.then(|| {
+                let w = |j: usize| unwords(&pf[(PW * i + j) * 4..(PW * i + j) * 4 + 4]);
+                let v3 = |a: usize| [w(a), w(a + 1), w(a + 2)];
+                BatchPol {
+                    prt: std::array::from_fn(|j| [w(2 * j), w(2 * j + 1)]),
+                    q: std::array::from_fn(|j| w(18 + j)),
+                    flux: w(27),
+                    s_in: v3(28),
+                    p_in: v3(31),
+                    s_out: v3(34),
+                    p_out: v3(37),
+                    hit: w(40).0 > 0.5,
+                }
+            });
+            (ray, bp)
         })
         .collect())
 }
@@ -550,11 +639,68 @@ mod tests {
         }
     }
 
+    /// The polarization (PRT, Q, flux, bases) on the GPU against the CPU in
+    /// double-double, through coatings, absorbing glass and a metal mirror.
+    #[test]
+    fn polarization_matches_cpu() {
+        use pt_core::thinfilm::coating::{Coating, Medium, Thickness};
+        if info().is_err() {
+            eprintln!("no GPU adapter: skipped");
+            return;
+        }
+        let q = |n: f64| (Medium::index(n), Thickness::Qwot { at_um: 0.55 });
+        let ar = Coating::new("ar").layer(q(1.38).0, q(1.38).1);
+        let hr = Coating::new("hr").repeat(5, |c| c.layer(q(2.1).0, q(2.1).1).layer(q(1.46).0, q(1.46).1));
+        let metal = Coating::new("m").layer(Medium::iso(Material::Constant { n: 0.96, k: 6.69 }), Thickness::Nm(30.0));
+        let glass = Material::Constant { n: 1.5168, k: 2.0e-6 };
+        let rows = vec![
+            Row::new(61.0, 6.0, glass.clone(), 12.5).coating(ar.clone()),
+            Row::new(-44.0, 2.5, Material::Constant { n: 1.6727, k: 0.0 }, 12.5),
+            Row::new(-128.0, 5.0, Material::air(), 12.5).coating(hr),
+            Row::new(80.0, 4.0, glass, 12.0).conic(-0.6).coating(metal),
+            Row::new(f64::INFINITY, 80.0, Material::air(), 12.0).coating(ar),
+            Row::new(f64::INFINITY, 0.0, Material::air(), 40.0),
+        ];
+        let lens = BatchSystem::new(&from_prescription("lens", Material::air(), &rows).prepare(0.5876)).unwrap();
+        let mut m = Row::new(-300.0, -120.0, Material::Constant { n: 0.96, k: 6.69 }, 20.0);
+        m.mirror = true;
+        let mirror = BatchSystem::new(&from_prescription("mirror", Material::air(), &[m, Row::new(f64::INFINITY, 0.0, Material::air(), 40.0)]).prepare(0.4861)).unwrap();
+        let rays = rays();
+        let jobs = [(&lens, rays.as_slice()), (&mirror, rays.as_slice())];
+        let reference = pt_core::batch::trace_cpu_many_pol(&jobs, Precision::Dd).unwrap();
+        for (prec, tol) in [(Precision::F32, 1e-5), (Precision::Df64, 1e-12), (Precision::Qf128, 1e-26)] {
+            let got = trace_many_pol(&jobs, prec).unwrap();
+            for (gs, ws) in got.iter().zip(&reference) {
+                let (mut worst, mut n_ok) = (0.0f64, 0);
+                for ((g, gp), (w, wp)) in gs.iter().zip(ws) {
+                    if g.stop != Stop::Ok || w.stop != Stop::Ok {
+                        continue;
+                    }
+                    n_ok += 1;
+                    assert_eq!(gp.hit, wp.hit);
+                    let d = |a: (f64, f64), b: (f64, f64)| ((a.0 - b.0) + (a.1 - b.1)).abs();
+                    for j in 0..9 {
+                        worst = worst.max(d(gp.prt[j][0], wp.prt[j][0])).max(d(gp.prt[j][1], wp.prt[j][1])).max(d(gp.q[j], wp.q[j]));
+                    }
+                    worst = worst.max(d(gp.flux, wp.flux));
+                    for a in 0..3 {
+                        for (x, y) in [(gp.s_in, wp.s_in), (gp.p_in, wp.p_in), (gp.s_out, wp.s_out), (gp.p_out, wp.p_out)] {
+                            worst = worst.max(d(x[a], y[a]));
+                        }
+                    }
+                }
+                eprintln!("{}: {n_ok} rays, worst polarization deviation from dd {worst:e}", prec.name());
+                assert!(n_ok > 300, "{}: {n_ok} rays through", prec.name());
+                assert!(worst < tol, "{}: worst {worst:e} ≥ {tol:e}", prec.name());
+            }
+        }
+    }
+
     /// Every float operation of the SPIR-V gets its decoration (no GPU needed).
     #[test]
     fn spirv_marks_float_ops() {
-        for p in PRECISIONS {
-            let spv = spirv_exact(&shader_source(p).unwrap()).unwrap();
+        for (p, pol) in PRECISIONS.iter().flat_map(|p| [(*p, false), (*p, true)]) {
+            let spv = spirv_exact(&shader_source(p, pol).unwrap()).unwrap();
             assert_eq!(spv[0], 0x0723_0203); // SPIR-V magic
             let (mut ops, mut marked) = (std::collections::HashSet::new(), std::collections::HashSet::new());
             let mut i = 5;
@@ -576,14 +722,14 @@ mod tests {
     /// Every kernel parses and validates (no GPU needed).
     #[test]
     fn kernels_validate() {
-        for p in PRECISIONS {
-            let src = shader_source(p).unwrap();
+        for (p, pol) in PRECISIONS.iter().flat_map(|p| [(*p, false), (*p, true)]) {
+            let src = shader_source(p, pol).unwrap();
             let module = naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{}: {}", p.name(), e.emit_to_string(&src)));
             naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
                 .validate(&module)
                 .unwrap_or_else(|e| panic!("{}: {e:?}", p.name()));
         }
-        assert!(shader_source(Precision::F64).is_err());
+        assert!(shader_source(Precision::F64, false).is_err());
     }
 }
 

@@ -109,7 +109,7 @@ fn criterion(p: &Prescription, rays: &[Vec<Ray>], focus: bool, st: (C, C)) -> [f
                 let l = rt * (path.end.r - ls.origin);
                 pts.push((l.x, l.y, rt * path.end.k));
                 if !path.hits.is_empty() {
-                    let q = crate::optimize::ray_pol(path, &r.k, st);
+                    let q = crate::optimize::ray_pol(&crate::optimize::PolEnd::from_path(path), &r.k, st);
                     if q[0].is_finite() {
                         s_r += q[0] * q[0];
                         n_r += 1;

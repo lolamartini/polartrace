@@ -2959,23 +2959,33 @@
     else if (v.param in ASPH_INDEX) { const i = ASPH_INDEX[v.param]; r.asphere = (r.asphere || []).slice(); while (r.asphere.length <= i) r.asphere.push(0); r.asphere[i] = value; }
   }
   const clonePresc = (p) => Object.assign({}, p, { rows: p.rows.map((r) => Object.assign({}, r)) });
+  // the end of a ray's polarization trace (optimize::PolEnd), from the full tracer (which must have hits) or the batch tracer
+  const polEndPath = (pth) => { const h = pth.hits[pth.hits.length - 1]; return { prt: h.prt_cum, q: h.q_cum, first: pth.hits[0].bi, last: h.bo, flux: h.flux_cum, kEnd: pth.end.k }; };
+  function polEndBatch(g) {
+    const b = g.pol, v = (a) => a.map((x) => x[0] + x[1]);
+    const basis = (sv, pv) => { const s_ = v(sv), p_ = v(pv); return { s: s_, p: p_, k: cross(s_, p_) }; };
+    const prt = [0, 1, 2].map((i) => [0, 1, 2].map((j) => { const c = b.prt[3 * i + j]; return [c[0][0] + c[0][1], c[1][0] + c[1][1]]; }));
+    const q = [0, 1, 2].map((i) => [0, 1, 2].map((j) => b.q[3 * i + j][0] + b.q[3 * i + j][1]));
+    return { prt, q, first: basis(b.s_in, b.p_in), last: basis(b.s_out, b.p_out), flux: b.flux[0] + b.flux[1], kEnd: v(g.k) };
+  }
+  const polEndJones = (pe) => jonesFromPrt(pe.prt, pe.first, pe.last);
   // polarization figures of one traced ray (mirrors optimize::ray_pol)
-  function rayPol(pth, k0, st) {
-    const h = pth.hits[pth.hits.length - 1], ret = cumRetardance(pth.hits[0], h) * deg, [x, y] = transverseBasis(k0);
-    const eIn = [0, 1, 2].map((i) => add(sc(st[0], x[i]), sc(st[1], y[i]))), e = cm3v(h.prt_cum, eIn);
+  function rayPol(pe, k0, st) {
+    const ret = retardance(jonesFromPrt(cm3mul(cm3(m3T(pe.q)), pe.prt), pe.first, pe.first)) * deg, [x, y] = transverseBasis(k0);
+    const eIn = [0, 1, 2].map((i) => add(sc(st[0], x[i]), sc(st[1], y[i]))), e = cm3v(pe.prt, eIn);
     let ov = [0, 0], ne = 0, ni = 0;
     for (let i = 0; i < 3; i++) {
       let zi = [0, 0];
-      for (let j = 0; j < 3; j++) zi = add(zi, sc(eIn[j], h.q_cum[i][j]));
+      for (let j = 0; j < 3; j++) zi = add(zi, sc(eIn[j], pe.q[i][j]));
       ov = add(ov, mul(conj(zi), e[i])); ne += abs2(e[i]); ni += abs2(zi);
     }
-    const leak = ne > 0 && ni > 0 ? Math.max(1 - abs2(ov) / (ne * ni), 0) : 0;
-    return [Number.isFinite(ret) ? ret : NaN, diattenuation(h.jones_cum), leak, pathT(pth)];
+    const leak = ne > 0 && ni > 0 ? Math.max(1 - abs2(ov) / (ne * ni), 0) : 0, j = polEndJones(pe);
+    return [Number.isFinite(ret) ? ret : NaN, diattenuation(j), leak, meanIntensity(j) * pe.flux];
   }
   // output-state error of one ray (mirrors optimize::ray_state_err)
-  function rayStateErr(pth, k0, st, t) {
-    const h = pth.hits[pth.hits.length - 1], [x, y] = transverseBasis(k0);
-    const eIn = [0, 1, 2].map((i) => add(sc(st[0], x[i]), sc(st[1], y[i]))), e = cm3v(h.prt_cum, eIn), [xo, yo] = transverseBasis(pth.end.k);
+  function rayStateErr(pe, k0, st, t) {
+    const [x, y] = transverseBasis(k0);
+    const eIn = [0, 1, 2].map((i) => add(sc(st[0], x[i]), sc(st[1], y[i]))), e = cm3v(pe.prt, eIn), [xo, yo] = transverseBasis(pe.kEnd);
     let ex = [0, 0], ey = [0, 0];
     for (let i = 0; i < 3; i++) { ex = add(ex, sc(e[i], xo[i])); ey = add(ey, sc(e[i], yo[i])); }
     const s0 = abs2(ex) + abs2(ey);
@@ -3069,8 +3079,8 @@
   // geo (mirrors optimize.rs): residuals from a geometric trace when no operand needs polarization
   const optNeedsPol = (ops) => !!(ops && (ops.retardance || ops.diattenuation || ops.leak || ops.transmission_min || ops.state_error));
   function optResiduals(req, p, ops, ignore, geo, ctx, mode) {
-    if (mode && optNeedsPol(ops)) throw new Error('polarization operands need the full tracer: leave out backend and precision');
-    geo = !!geo && !optNeedsPol(ops);
+    const need = optNeedsPol(ops), geoArg = !!geo;
+    geo = geoArg && !need;
     const q = clonePresc(p);
     if (ignore) q.rows.forEach((row, i) => { if (q.stop !== i) { row.aperture = 'None'; row.semi_diameter = null; } });
     const req2 = Object.assign({}, req, { prescription: q }), sys = buildSystem(q), rays = sourceRays(req2, sys, null, true);
@@ -3081,13 +3091,24 @@
       // the batch tracer at the request's precision (as optimize.rs residuals_many), one batch system per wavelength
       const wls = [];
       for (const b of rays) if (!wls.includes(b.wl)) wls.push(b.wl);
-      for (let i = 0; i < n; i++) { land.push(null); pq.push(null); }
-      for (const wl of wls) {
-        const bsys = batchSystem(at(wl)), idx = [];
+      for (let i = 0; i < n; i++) { land.push(null); pq.push(null); if (ops.state_error) sq.push(null); }
+      const bsyss = wls.map((wl) => batchSystem(at(wl)));
+      // polarization where the full tracer would trace it: always for polarization operands, else unless `geo`
+      // (the diagnostics), as far as the batch tracer can (else those stay NaN)
+      const unsupported = bsyss.map((b) => b.polUnsupported).find((x) => x);
+      if (need && unsupported) throw new Error(unsupported);
+      const pol = need || (!geoArg && !unsupported);
+      for (let w = 0; w < wls.length; w++) {
+        const bsys = bsyss[w], wl = wls[w], idx = [];
         rays.forEach((b, i) => { if (b.wl === wl) idx.push(i); });
-        const got = batchTrace(bsys, idx.map((i) => ({ r: rays[i].r, k: rays[i].k })), mode);
+        const got = batchTrace(bsys, idx.map((i) => ({ r: rays[i].r, k: rays[i].k })), mode, pol);
         idx.forEach((i, j) => {
           const g = got[j];
+          if (g.pol && g.pol.hit && g.stop === 'ok') {
+            const pe = polEndBatch(g);
+            pq[i] = rayPol(pe, rays[i].k, st);
+            if (ops.state_error) sq[i] = rayStateErr(pe, rays[i].k, st, ops.state_error.target);
+          }
           if (g.stop !== 'ok') return;
           // relative to the image vertex before rounding to f64
           land[i] = m3v(ls.rotT, [0, 1, 2].map((c) => (g.r[c][0] - ls.origin[c]) + g.r[c][1]));
@@ -3097,9 +3118,9 @@
     for (const b of mode ? [] : rays) {
       const pth = trace(at(b.wl), b.r, b.k, geo), ok = pathOk(pth) && pth.hits.length;
       land.push(ok ? m3v(ls.rotT, vsub(pth.end.r, ls.origin)) : null);
-      if (ops.state_error) sq.push(ok && !geo ? rayStateErr(pth, b.k, st, ops.state_error.target) : null);
-      if (!ok || geo) { pq.push(null); continue; }
-      pq.push(rayPol(pth, b.k, st));
+      const pe = ok && !geo ? polEndPath(pth) : null;
+      if (ops.state_error) sq.push(pe ? rayStateErr(pe, b.k, st, ops.state_error.target) : null);
+      pq.push(pe ? rayPol(pe, b.k, st) : null);
     }
     let nf = 0;
     for (const b of rays) nf = Math.max(nf, b.field + 1);
@@ -5444,7 +5465,7 @@
         const path = trace(cache.get(r.wl), r.r, r.k);
         if (pathOk(path)) {
           const l = m3v(ls.rotT, vsub(path.end.r, ls.origin)); pts.push([l[0], l[1], m3v(ls.rotT, path.end.k)]);
-          if (path.hits.length) { const q = rayPol(path, r.k, st); if (Number.isFinite(q[0])) { sR += q[0] * q[0]; nR++; } sD += q[1]; sL += q[2]; sT += q[3]; nOk++; }
+          if (path.hits.length) { const q = rayPol(polEndPath(path), r.k, st); if (Number.isFinite(q[0])) { sR += q[0] * q[0]; nR++; } sD += q[1]; sL += q[2]; sT += q[3]; nOk++; }
         }
       }
       if (!pts.length || 2 * pts.length < fr.length) return lost;
@@ -11507,20 +11528,12 @@
   }
   function qfOps() {
     const E = EF32, R = Math.fround, q = E.quickTwoSum;
+    // bottom-up quick_two_sum, then top-down two_sum: exact whatever the sizes, no branches (as Qf::renorm)
     const renorm = (c0, c1, c2, c3, c4) => {
       if (!Number.isFinite(c0)) return [c0, c1, c2, c3];
       let s; [s, c4] = q(c3, c4); [s, c3] = q(c2, s); [s, c2] = q(c1, s); [c0, c1] = q(c0, s);
-      let [s0, s1] = q(c0, c1), s2 = 0, s3 = 0;
-      if (s1 !== 0) {
-        [s1, s2] = q(s1, c2);
-        if (s2 !== 0) { [s2, s3] = q(s2, c3); if (s3 !== 0) s3 = R(s3 + c4); else [s2, s3] = q(s2, c4); }
-        else { [s1, s2] = q(s1, c3); if (s2 !== 0) [s2, s3] = q(s2, c4); else [s1, s2] = q(s1, c4); }
-      } else {
-        [s0, s1] = q(s0, c2);
-        if (s1 !== 0) { [s1, s2] = q(s1, c3); if (s2 !== 0) [s2, s3] = q(s2, c4); else [s1, s2] = q(s1, c4); }
-        else { [s0, s1] = q(s0, c3); if (s1 !== 0) [s1, s2] = q(s1, c4); else [s0, s1] = q(s0, c4); }
-      }
-      return [s0, s1, s2, s3];
+      const [s0, e0] = E.twoSum(c0, c1), [s1, e1] = E.twoSum(e0, c2), [s2, e2] = E.twoSum(e1, c3);
+      return [s0, s1, s2, R(e2 + c4)];
     };
     const mulWord = (a, b) => {
       const [p0, q0] = E.twoProd(a[0], b); let [p1, q1] = E.twoProd(a[1], b); let [p2, q2] = E.twoProd(a[2], b);
@@ -11586,6 +11599,56 @@
       dd: Object.assign({}, Dd, { name: 'dd', EPS: 1.232595164407831e-32, from: (x) => [x, 0], ap: (a) => a[0] + a[1], dd: (a) => [a[0], a[1]] }),
     };
   })();
+  // double-double constants π/2, ln 2, 2π (hprec::PIO2, LN2, TWO_PI)
+  const HP_PIO2 = [Math.PI / 2, 6.123233995736766e-17], HP_LN2 = [Math.LN2, 2.3190468138462996e-17], HP_TWO_PI = [2 * Math.PI, 2.4492935982947064e-16];
+  // f64::round: halves away from zero
+  const roundAway = (v) => Math.sign(v) * Math.round(Math.abs(v));
+  // constants, sine, cosine and exponential in each arithmetic (Real::from_dd, sin_cos, exp; hprec sin_cos_series, exp_series)
+  (() => {
+    const F = Math.fround, A = BATCH_ARITH;
+    A.f32.fromDd = (hi, lo) => F(F(hi) + F(lo));
+    A.f64.fromDd = (hi, lo) => hi + lo;
+    A.df64.fromDd = (hi, lo) => A.df64.add(A.df64.from(hi), A.df64.from(lo));
+    A.qf128.fromDd = (hi, lo) => A.qf128.add(A.qf128.from(hi), A.qf128.from(lo));
+    A.dd.fromDd = (hi, lo) => A.dd.mk(hi, lo);
+    for (const name of ['f32', 'df64', 'qf128', 'dd']) {
+      const X = A[name], f = X.from;
+      X.MIN_EXP = name === 'dd' ? -708 : -87;
+      X.sinCos = (x) => {
+        const k = roundAway(X.ap(x) / (Math.PI / 2));
+        if (!(Math.abs(k) < 1e6)) return [f(NaN), f(NaN)];
+        const r = X.sub(x, X.mul(f(k), X.fromDd(HP_PIO2[0], HP_PIO2[1]))), r2 = X.mul(r, r);
+        let sn = r, cs = f(1), ts = r, tc = f(1);
+        const tiny = X.EPS * 1e-2;
+        for (let n = 1; n < 30; n++) {
+          const m = 2 * n;
+          tc = X.div(X.neg(X.mul(tc, r2)), f((m - 1) * m));
+          ts = X.div(X.neg(X.mul(ts, r2)), f(m * (m + 1)));
+          cs = X.add(cs, tc); sn = X.add(sn, ts);
+          if (Math.abs(X.ap(tc)) <= tiny) break;
+        }
+        switch (((k % 4) + 4) % 4) {
+          case 0: return [sn, cs];
+          case 1: return [cs, X.neg(sn)];
+          case 2: return [X.neg(sn), X.neg(cs)];
+          default: return [X.neg(cs), sn];
+        }
+      };
+      X.exp = (x) => {
+        const a = X.ap(x);
+        if (a < X.MIN_EXP) return f(0);
+        if (a > -X.MIN_EXP) return f(Infinity);
+        if (Number.isNaN(a)) return f(NaN);
+        const m = roundAway(a / Math.LN2), r = X.sub(x, X.mul(f(m), X.fromDd(HP_LN2[0], HP_LN2[1])));
+        let sm = f(1), t = f(1);
+        for (let n = 1; n < 40; n++) { t = X.div(X.mul(t, r), f(n)); sm = X.add(sm, t); if (Math.abs(X.ap(t)) <= X.EPS * 1e-2) break; }
+        return X.mul(sm, f(2 ** m));
+      };
+    }
+    A.f64.MIN_EXP = -708;
+    A.f64.sinCos = (x) => [Math.sin(x), Math.cos(x)];
+    A.f64.exp = Math.exp;
+  })();
   function batchPrecision(s) {
     if (!Object.prototype.hasOwnProperty.call(BATCH_ARITH, s)) throw new Error("unknown precision '" + s + "' (f32, df64, f64, qf128, dd)");
     return BATCH_ARITH[s];
@@ -11593,6 +11656,7 @@
   /** Flatten a prepared system for the batch tracer, or say why it needs the full tracer (as BatchSystem::new). */
   function batchSystem(prep) {
     const out = [];
+    let polUnsupported = null;
     prep.sys.surfaces.forEach((s, i) => {
       if (s.nonseq || s.mode === 'pass') return;
       const why = (what) => new Error('surface ' + i + " ('" + s.name + "'): " + what + ' needs the full tracer (backend "cpu", precision "f64" in the other commands)');
@@ -11603,12 +11667,17 @@
       const named = { biconic: 'a biconic', poly: 'a polynomial freeform', zernike: 'a Zernike freeform', qcon: 'a Q-con asphere', mesh: 'a mesh' };
       if (named[s.kind]) throw why(named[s.kind]);
       if (s.kind === 'asphere' && s.asph.length > BATCH_MAX_COEFFS) throw why('more than ' + BATCH_MAX_COEFFS + ' asphere coefficients');
-      out.push({ index: i, origin: s.origin, rot: s.rot, kind: s.kind, c: s.c, k: s.k, coeffs: s.kind === 'asphere' ? s.asph : [], ap: s.ap, reflect: !!s.mirror, absorb: s.mode === 'absorb', nOut: prep.nAfter[i][0] });
+      const co = prep.coatings[i];
+      const polWhy = !co.isotropic ? 'an anisotropic coating' : s.coating_taper ? 'a tapered coating' : s.stress ? 'stress birefringence' : null;
+      if (polWhy && !polUnsupported) polUnsupported = 'surface ' + i + " ('" + s.name + "'): " + polWhy + ' needs the full tracer for polarization';
+      out.push({ index: i, origin: s.origin, rot: s.rot, kind: s.kind, c: s.c, k: s.k, coeffs: s.kind === 'asphere' ? s.asph : [], ap: s.ap, reflect: !!s.mirror, absorb: s.mode === 'absorb', nOut: prep.nAfter[i][0],
+        nOutIm: prep.nAfter[i][1], layers: co.isotropic ? co.iso.map((l) => [l.n[0], l.n[1], l.d]) : [] });
     });
-    return { nAmbient: prep.nAmbient[0], surfaces: out };
+    return { nAmbient: prep.nAmbient[0], nAmbientIm: prep.nAmbient[1], wl: prep.wl, surfaces: out, polUnsupported };
   }
-  /** Trace rays [{r, k}] through a batch system in arithmetic A (as batch::trace_one). */
-  function batchTrace(bsys, rays, A) {
+  /** Trace rays [{r, k}] through a batch system in arithmetic A (as batch::trace_one); with `pol` each ray also
+   * carries its polarization (as batch::BatchPol: prt, q, flux, s_in, p_in, s_out, p_out, hit). */
+  function batchTrace(bsys, rays, A, pol) {
     const f = A.from, one = f(1), two = f(2), zero = f(0), half = f(0.5), four = f(4);
     // aperture edges: 1e-9, or 256 roundoffs where the precision cannot place a ray that finely (batch::edge_tolerance)
     const edgeTol = Math.max(256 * A.EPS, 1e-9);
@@ -11618,7 +11687,62 @@
     const vdot = (a, b) => A.add(A.add(A.mul(a[0], b[0]), A.mul(a[1], b[1])), A.mul(a[2], b[2]));
     const vneg = (a) => [A.neg(a[0]), A.neg(a[1]), A.neg(a[2])];
     const vunit = (a) => { const n = A.sqrt(vdot(a, a)); return [A.div(a[0], n), A.div(a[1], n), A.div(a[2], n)]; };
-    const conv = bsys.surfaces.map((s) => ({ origin: s.origin.map(f), rot: s.rot.map((row) => row.map(f)), c: f(s.c), k: f(s.k), coeffs: s.coeffs.map(f), nOut: f(s.nOut) }));
+    const conv = bsys.surfaces.map((s) => ({ origin: s.origin.map(f), rot: s.rot.map((row) => row.map(f)), c: f(s.c), k: f(s.k), coeffs: s.coeffs.map(f), nOut: f(s.nOut),
+      nOutC: pol ? [f(s.nOut), f(s.nOutIm)] : null, layers: pol ? s.layers.map((l) => [[f(l[0]), f(l[1])], f(l[2])]) : null }));
+    // complex numbers [re, im] in A (batch::Cx)
+    const cadd = (a, b) => [A.add(a[0], b[0]), A.add(a[1], b[1])], csub = (a, b) => [A.sub(a[0], b[0]), A.sub(a[1], b[1])];
+    const cmul = (a, b) => [A.sub(A.mul(a[0], b[0]), A.mul(a[1], b[1])), A.add(A.mul(a[0], b[1]), A.mul(a[1], b[0]))];
+    const cscale = (a, x) => [A.mul(a[0], x), A.mul(a[1], x)], cneg = (a) => [A.neg(a[0]), A.neg(a[1])], cconj = (a) => [a[0], A.neg(a[1])];
+    const cI = (a) => [A.neg(a[1]), a[0]], creal = (x) => [x, zero];
+    const cdiv = (a, b) => {
+      const d = A.add(A.mul(b[0], b[0]), A.mul(b[1], b[1]));
+      return [A.div(A.add(A.mul(a[0], b[0]), A.mul(a[1], b[1])), d), A.div(A.sub(A.mul(a[1], b[0]), A.mul(a[0], b[1])), d)];
+    };
+    // principal square root, the forward branch, the floor at 1e-12 (Cx::q_floor)
+    const qFloorA = (z) => {
+      const [a, b] = z, m = A.sqrt(A.add(A.mul(a, a), A.mul(b, b)));
+      let sq;
+      if (A.ap(m) === 0) sq = creal(zero);
+      else if (A.ap(a) >= 0) { const re = A.sqrt(A.mul(A.add(m, a), half)); sq = [re, A.div(b, A.mul(re, two))]; }
+      else { let im = A.sqrt(A.mul(A.sub(m, a), half)); if (A.ap(b) < 0) im = A.neg(im); sq = [A.div(b, A.mul(im, two)), im]; }
+      const sr = A.ap(sq[0]), si = A.ap(sq[1]), n = Math.hypot(sr, si);
+      if (si < 0 || (Math.abs(si) <= 1e-14 * Math.max(n, 1e-300) && sr < 0)) sq = cneg(sq);
+      return n < 1e-12 ? creal(f(1e-12)) : sq;
+    };
+    // isotropic stack (batch::iso_film): [r_s, r_p, t_s, t_p], s and p together
+    const isoFilm = (nIn, layers, reversed, nOut, k0, a2) => {
+      const a2c = creal(a2), qIn = qFloorA(csub(cmul(nIn, nIn), a2c)), qOut = qFloorA(csub(cmul(nOut, nOut), a2c)), c1 = creal(one);
+      const eta = (p, n, q) => (p === 0 ? q : cdiv(cmul(n, n), q));
+      const eta0 = [eta(0, nIn, qIn), eta(1, nIn, qIn)], b = [c1, c1], cc = [eta(0, nOut, qOut), eta(1, nOut, qOut)];
+      let logScale = zero;
+      const n = layers.length;
+      for (let j = 0; j < n; j++) {
+        const [ln, d] = reversed ? layers[j] : layers[n - 1 - j];
+        const q = qFloorA(csub(cmul(ln, ln), a2c)), delta = cscale(q, A.mul(k0, d));
+        const [snR, csR] = A.sinCos(delta[0]), ea = [csR, snR], damp = A.exp(A.mul(f(-2), delta[1]));
+        const cs = cscale(cadd(cscale(ea, damp), cconj(ea)), half);
+        const sn = cscale(cneg(cI(csub(cscale(ea, damp), cconj(ea)))), half);
+        logScale = A.add(logScale, delta[1]);
+        for (let p = 0; p < 2; p++) {
+          const e = eta(p, ln, q);
+          const nb = csub(cmul(cs, b[p]), cI(cmul(cdiv(sn, e), cc[p])));
+          const nc = cadd(cneg(cI(cmul(cmul(e, sn), b[p]))), cmul(cs, cc[p]));
+          b[p] = nb; cc[p] = nc;
+        }
+      }
+      const scale = A.exp(A.neg(logScale)), rt = [];
+      for (let p = 0; p < 2; p++) {
+        const den = cadd(cmul(eta0[p], b[p]), cc[p]);
+        rt[p] = cdiv(csub(cmul(eta0[p], b[p]), cc[p]), den);
+        rt[2 + p] = cscale(cdiv(cscale(eta0[p], two), den), scale);
+      }
+      const cosRatio = cdiv(cdiv(qIn, nIn), cdiv(qOut, nOut));
+      return [rt[0], cneg(rt[1]), rt[2], cmul(rt[3], cosRatio)];
+    };
+    const vcross = (a, b) => [A.sub(A.mul(a[1], b[2]), A.mul(a[2], b[1])), A.sub(A.mul(a[2], b[0]), A.mul(a[0], b[2])), A.sub(A.mul(a[0], b[1]), A.mul(a[1], b[0]))];
+    const mat3 = (a, b, mul, addf) => { const o = []; for (let ij = 0; ij < 9; ij++) { const i = (ij / 3) | 0, j = ij % 3; o.push(addf(addf(mul(a[3 * i], b[j]), mul(a[3 * i + 1], b[3 + j])), mul(a[3 * i + 2], b[6 + j]))); } return o; };
+    // wavenumber in rad/nm
+    const k0 = pol ? A.div(A.fromDd(HP_TWO_PI[0], HP_TWO_PI[1]), A.mul(f(bsys.wl), f(1000))) : null;
     const toGlobal = (m, v) => [0, 1, 2].map((i) => A.add(A.add(A.mul(m[i][0], v[0]), A.mul(m[i][1], v[1])), A.mul(m[i][2], v[2])));
     const toLocal = (m, v) => [0, 1, 2].map((i) => A.add(A.add(A.mul(m[0][i], v[0]), A.mul(m[1][i], v[1])), A.mul(m[2][i], v[2])));
     function conicRootsR(c, k, o, d) {
@@ -11690,6 +11814,9 @@
     }
     return rays.map((ray) => {
       let r = ray.r.map(f), k = ray.k.map(f), nCur = f(bsys.nAmbient), opl = zero, stop = 'ok', at = 0;
+      let nCurC = pol ? [f(bsys.nAmbient), f(bsys.nAmbientIm)] : null, flux = one, first = null, last = null;
+      let prt = [], qm = [];
+      for (let j = 0; j < 9; j++) { prt.push(creal(j % 4 === 0 ? one : zero)); qm.push(j % 4 === 0 ? one : zero); }
       for (let j = 0; j < bsys.surfaces.length; j++) {
         const bs = bsys.surfaces[j], s = conv[j];
         at = bs.index;
@@ -11709,11 +11836,45 @@
           if (A.ap(disc) < 0) kOut = reflect();
           else { kOut = vunit(vadd(vsc(k, mu), vsc(eta, A.sub(A.sqrt(disc), A.mul(mu, ci))))); reflecting = false; }
         }
+        if (pol) {
+          // bases (prt::Basis::incident / exiting)
+          const sx = vcross(k, eta);
+          const sV = A.ap(A.sqrt(vdot(sx, sx))) < 1e-12 ? vunit(vcross(k, Math.abs(A.ap(k[0])) < 0.9 ? [one, zero, zero] : [zero, one, zero])) : vunit(sx);
+          const pIn = vcross(k, sV), pOut = vcross(kOut, sV);
+          // the coating in the tangent frame of the surface's own normal: reversed from the back
+          const cg = vdot(k, toGlobal(s.rot, nl)), a2 = A.mul(A.mul(nCurC[0], nCurC[0]), A.sub(one, A.mul(cg, cg)));
+          const film = isoFilm(nCurC, s.layers, A.ap(cg) < 0, s.nOutC, k0, a2);
+          const [j0, j1] = reflecting ? [film[0], film[1]] : [film[2], film[3]];
+          // flux factor: cosines on refraction, bulk absorption over the segment
+          let fl;
+          if (reflecting) fl = one;
+          else if (A.ap(A.mul(nCur, ci)) > 0) { let co = vdot(kOut, eta); if (A.ap(co) < 0) co = A.neg(co); fl = A.div(A.mul(s.nOut, co), A.mul(nCur, ci)); }
+          else fl = zero;
+          if (A.ap(nCurC[1]) > 0 && A.ap(t) > 0) fl = A.mul(fl, A.exp(A.neg(A.mul(A.mul(A.mul(f(2.0e6), k0), nCurC[1]), t))));
+          flux = A.mul(flux, fl);
+          // P = s_out s_inᵀ j0 + p_out p_inᵀ j1 + k_out kᵀ;  Q the same with j = (1, ±1)
+          const sg = reflecting ? A.neg(one) : one, pm = [], qq = [];
+          for (let ij = 0; ij < 9; ij++) {
+            const i = (ij / 3) | 0, j = ij % 3, ss = A.mul(sV[i], sV[j]), pp = A.mul(pOut[i], pIn[j]), kk = A.mul(kOut[i], k[j]);
+            pm.push(cadd(cadd(cscale(j0, ss), cscale(j1, pp)), creal(kk)));
+            qq.push(A.add(A.add(ss, A.mul(A.mul(sg, pOut[i]), pIn[j])), kk));
+          }
+          prt = mat3(pm, prt, cmul, cadd);
+          qm = mat3(qq, qm, A.mul, A.add);
+          if (!first) first = [sV, pIn];
+          last = [sV, pOut];
+        }
         opl = A.add(opl, A.mul(nCur, t));
-        if (!reflecting) nCur = s.nOut;
+        if (!reflecting) { nCur = s.nOut; if (pol) nCurC = s.nOutC; }
         r = pos; k = kOut;
       }
-      return { stop, at, r: r.map(A.dd), k: k.map(A.dd), opl: A.dd(opl) };
+      const out = { stop, at, r: r.map(A.dd), k: k.map(A.dd), opl: A.dd(opl) };
+      if (pol) {
+        const z3 = [[0, 0], [0, 0], [0, 0]];
+        out.pol = { prt: prt.map((c) => [A.dd(c[0]), A.dd(c[1])]), q: qm.map(A.dd), flux: A.dd(flux),
+          s_in: first ? first[0].map(A.dd) : z3, p_in: first ? first[1].map(A.dd) : z3, s_out: last ? last[0].map(A.dd) : z3, p_out: last ? last[1].map(A.dd) : z3, hit: !!first };
+      }
+      return out;
     });
   }
   function traceBatchCmd(req) {
@@ -11721,6 +11882,8 @@
     if (backend !== 'cpu' && backend !== 'gpu') throw new Error("unknown backend '" + backend + "' (cpu, gpu)");
     if (backend === 'gpu') throw new Error('this build of the engine has no GPU backend: the JavaScript engine traces on the CPU (backend "cpu")');
     const A = batchPrecision(typeof req.precision === 'string' ? req.precision : 'f64'), check = req.check === true;
+    // `polarization`: true or an input polarization (the figures are the system's, not the input's)
+    const polar = !(req.polarization === undefined || req.polarization === null || req.polarization === false);
     const sys = buildSystem(req.prescription), at = prepCache(sys);
     const srs = sourceRays(req, sys, null, false);
     if (srs.length > BATCH_MAX_RAYS) throw new Error(srs.length + ' rays: the most trace_batch takes is ' + BATCH_MAX_RAYS);
@@ -11732,12 +11895,13 @@
     let ms = 0, msRef = 0;
     for (const wl of wls) {
       const bsys = batchSystem(at(wl)), idx = [];
+      if (polar && bsys.polUnsupported) throw new Error(bsys.polUnsupported);
       srs.forEach((b, i) => { if (b.wl === wl) idx.push(i); });
       const rays = idx.map((i) => ({ r: srs[i].r, k: unit(srs[i].k) }));
-      const t0 = Date.now(), got = batchTrace(bsys, rays, A);
+      const t0 = Date.now(), got = batchTrace(bsys, rays, A, polar);
       ms += Date.now() - t0;
       idx.forEach((i, j) => { out[i] = got[j]; });
-      if (check) { const t1 = Date.now(), want = batchTrace(bsys, rays, BATCH_ARITH.dd); msRef += Date.now() - t1; idx.forEach((i, j) => { ref[i] = want[j]; }); }
+      if (check) { const t1 = Date.now(), want = batchTrace(bsys, rays, BATCH_ARITH.dd, polar); msRef += Date.now() - t1; idx.forEach((i, j) => { ref[i] = want[j]; }); }
     }
     const dd = (v) => v[0] + v[1], counts = { ok: 0, missed: 0, vignetted: 0, absorbed: 0 };
     for (const r of out) counts[r.stop]++;
@@ -11754,19 +11918,36 @@
       });
     }
     const res = { backend, precision: A.name, unit_roundoff: A.EPS, n: out.length, counts, spots, ms, rays_per_s: ms > 0 ? out.length / (ms / 1e3) : 0 };
+    // per ray: transmission (unpolarized), diattenuation, retardance (deg), Jones matrix (first hit's s,p → last hit's)
+    const figures = srs.map((b, i) => {
+      const g = out[i];
+      if (!g.pol || !g.pol.hit || g.stop !== 'ok') return null;
+      const pe = polEndBatch(g);
+      return [rayPol(pe, unit(b.k), [[1, 0], [0, 0]]), polEndJones(pe)];
+    });
+    if (polar) {
+      const ok = figures.filter((x) => x).map((x) => x[0]), n = Math.max(ok.length, 1), rets = ok.map((f) => f[0]).filter((x) => Number.isFinite(x));
+      res.polarization = { rays: ok.length, transmission_mean: ok.reduce((a, f) => a + f[3], 0) / n, diattenuation_mean: ok.reduce((a, f) => a + f[1], 0) / n,
+        retardance_rms_deg: Math.sqrt(rets.reduce((a, x) => a + x * x, 0) / Math.max(rets.length, 1)) };
+    }
     if (output === 'rays') {
       const more = A.name === 'qf128' || A.name === 'dd', lo = (v) => (v[0] - dd(v)) + v[1];
       res.rays = srs.map((b, i) => {
         const r = out[i], o = { status: r.stop, at: r.at, r: r.r.map(dd), k: r.k.map(dd), opl: dd(r.opl), field_index: b.field, wl: b.wl };
         if (more) { o.r_lo = r.r.map(lo); o.k_lo = r.k.map(lo); o.opl_lo = lo(r.opl); }
+        if (figures[i]) { const [fg, j] = figures[i]; o.transmission = fg[3]; o.diattenuation = fg[1]; o.retardance_deg = fg[0]; o.jones_cum = j; }
         return o;
       });
     }
     if (check) {
-      let dr = 0, dk = 0, dopl = 0, differ = 0, both = 0;
+      let dr = 0, dk = 0, dopl = 0, differ = 0, both = 0, dprt = 0, dflux = 0;
       const d = (a, b) => Math.abs((a[0] - b[0]) + (a[1] - b[1]));
       out.forEach((g, i) => {
         const w = ref[i];
+        if (g.pol && w.pol && g.stop === 'ok' && w.stop === 'ok') {
+          for (let j = 0; j < 9; j++) dprt = Math.max(dprt, d(g.pol.prt[j][0], w.pol.prt[j][0]), d(g.pol.prt[j][1], w.pol.prt[j][1]));
+          dflux = Math.max(dflux, d(g.pol.flux, w.pol.flux));
+        }
         if (g.stop !== w.stop) { differ++; return; }
         if (g.stop !== 'ok') return;
         both++;
@@ -11774,6 +11955,7 @@
         dopl = Math.max(dopl, d(g.opl, w.opl));
       });
       res.check = { reference: 'cpu dd', rays_compared: both, fates_differ: differ, max_dr_mm: dr, max_dk: dk, max_dopl_mm: dopl, ms_reference: msRef };
+      if (polar) { res.check.max_dprt = dprt; res.check.max_dflux = dflux; }
     }
     return res;
   }

@@ -485,7 +485,7 @@ class Workspace:
         conic, a4, a6, a8, tilt, decenter, zernike, qcon, poly, layer_nm, crystal_euler.
         ``operands``: e.g. ``{"spot_weight": 1, "efl": {"value": 100, "weight": 5000}}`` (see help("optimization")).
         ``backend="gpu"`` / ``precision="qf128"`` (in ``options``): trace the merit with the batch tracer, on the GPU
-        or the CPU, at f32, df64, f64, qf128 or dd (plane, conic and even-asphere rows; no polarization operands).
+        or the CPU, at f32, df64, f64, qf128 or dd (plane, conic and even-asphere rows; polarization operands through isotropic coatings).
         """
         if method not in ("local", "global"):
             raise WorkspaceError("method is 'local' or 'global'")

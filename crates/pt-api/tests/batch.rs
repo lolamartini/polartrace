@@ -151,11 +151,91 @@ fn optimizer_batch_gpu_matches_cpu() {
     assert!(r["error"].as_str().unwrap_or_default().contains("GPU backend has no 'f64'"), "{r}");
 }
 
+/// The triplet with a quarter-wave MgF₂ layer on every surface.
+fn coated(n: u64) -> Value {
+    let mut base = triplet(n);
+    let ar = json!({"name": "ar", "items": [{"Layer": {"medium": {"Iso": {"Constant": {"n": 1.38, "k": 0}}}, "thickness": {"Qwot": {"at_um": 0.55}}, "label": ""}}]});
+    let rows = base["prescription"]["rows"].as_array_mut().unwrap();
+    let last = rows.len() - 1;
+    for r in &mut rows[..last] {
+        r["coating"] = ar.clone();
+    }
+    base
+}
+
 #[test]
-fn optimizer_batch_refuses_polarization_and_unknowns() {
+fn trace_batch_polarization_matches_pupil() {
+    let base = coated(5);
+    let full = call(with(&base, json!({"cmd": "pupil"})));
+    let batch = call(with(&base, json!({"cmd": "trace_batch", "polarization": true, "output": "rays", "check": true})));
+    assert!(batch.get("error").is_none(), "{batch}");
+    let (a, b) = (full["points"].as_array().unwrap(), batch["rays"].as_array().unwrap());
+    assert_eq!(a.len(), b.len());
+    let mut compared = 0;
+    for (f, g) in a.iter().zip(b) {
+        if f["ok"] != true {
+            continue;
+        }
+        for key in ["transmission", "diattenuation", "retardance_deg"] {
+            let d = f[key].as_f64().unwrap() - g[key].as_f64().unwrap();
+            assert!(d.abs() < 1e-11, "{key} differs by {d}");
+        }
+        compared += 1;
+    }
+    assert!(compared > 50, "{compared} rays");
+    let pol = &batch["polarization"];
+    assert!(pol["transmission_mean"].as_f64().unwrap() > 0.9 && pol["diattenuation_mean"].as_f64().unwrap() > 0.0, "{pol}");
+    assert!(batch["check"]["max_dprt"].as_f64().unwrap() < 1e-13, "{}", batch["check"]);
+    // without `polarization` there are no polarization figures
+    let geo = call(with(&base, json!({"cmd": "trace_batch", "output": "rays"})));
+    assert!(geo.get("polarization").is_none() && geo["rays"][0].get("transmission").is_none());
+}
+
+#[test]
+fn trace_batch_polarization_on_gpu() {
+    if call(json!({"cmd": "gpu_info"}))["available"] != true {
+        eprintln!("no GPU adapter: skipped");
+        return;
+    }
+    let base = coated(5);
+    for (p, bound) in [("df64", 1e-12), ("qf128", 1e-25)] {
+        let r = call(with(&base, json!({"cmd": "trace_batch", "backend": "gpu", "precision": p, "polarization": true, "check": true, "output": "summary"})));
+        assert!(r.get("error").is_none(), "{p}: {r}");
+        assert!(r["check"]["max_dprt"].as_f64().unwrap() < bound, "{p}: {}", r["check"]);
+        assert!(r["check"]["max_dflux"].as_f64().unwrap() < bound, "{p}: {}", r["check"]);
+    }
+}
+
+#[test]
+fn optimizer_batch_takes_polarization_operands() {
+    let mut req = opt_request(&coated(5));
+    req["operands"] = json!({"efl": {"value": 50, "weight": 100}, "retardance": {"value": 0, "weight": 10}, "diattenuation": {"value": 0, "weight": 100}, "transmission_min": {"value": 0.99, "weight": 10}});
+    // two iterations: this merit is flat enough that one rounding apart grows by ~10³ per step
+    req["max_iter"] = json!(2);
+    let full = call(req.clone());
+    assert!(full.get("error").is_none(), "{full}");
+    let (m0, mf) = (full["merit_start"].as_f64().unwrap(), full["merit"].as_f64().unwrap());
+    for (p, rel0, rel) in [("f64", 1e-13, 1e-9), ("dd", 1e-12, 1e-9), ("qf128", 1e-12, 1e-9), ("df64", 1e-11, 1e-6)] {
+        let r = call(with(&req, json!({"backend": "cpu", "precision": p})));
+        assert!(r.get("error").is_none(), "{p}: {r}");
+        let s = r["merit_start"].as_f64().unwrap();
+        assert!(((s - m0) / m0).abs() < rel0, "{p}: start {s} vs full tracer {m0}");
+        let m = r["merit"].as_f64().unwrap();
+        assert!(m < s && ((m - mf) / mf).abs() < rel, "{p}: merit {m} vs full tracer {mf}");
+    }
+    for k in ["dia_mean", "t_mean", "ret_rms_deg"] {
+        assert!(full["start"][k].as_f64().unwrap() > 0.0, "{k}");
+    }
+    // a surface whose polarization the batch tracer cannot follow
+    let mut taper = req.clone();
+    taper["prescription"]["rows"][0]["coating_taper"] = json!({"power": 1.0, "a2": 0.0, "a4": 0.0});
+    let r = call(with(&taper, json!({"precision": "dd"})));
+    assert!(r["error"].as_str().unwrap_or_default().contains("needs the full tracer for polarization"), "{r}");
+}
+
+#[test]
+fn optimizer_batch_refuses_unknowns() {
     let req = opt_request(&triplet(3));
-    let r = call(with(&req, json!({"precision": "dd", "operands": {"retardance": {"value": 0, "weight": 1}}})));
-    assert!(r["error"].as_str().unwrap_or_default().contains("need the full tracer"), "{r}");
     let r = call(with(&req, json!({"backend": "quantum"})));
     assert!(r["error"].as_str().unwrap_or_default().contains("unknown backend"), "{r}");
     let r = call(with(&req, json!({"precision": "f8"})));
@@ -170,7 +250,6 @@ fn global_and_tolerance_take_the_batch_tracer() {
     let t = call(with(&base, json!({"cmd": "tolerance", "n": 3, "backend": "cpu", "precision": "df64",
         "compensators": [{"row": 5, "param": "thickness"}], "tolerances": {"radius_frac": 0.002, "thickness_mm": 0.02, "decenter_mm": 0, "tilt_deg": 0, "index": 0}})));
     assert!(t.get("error").is_none(), "{t}");
-    // a polarization operand would be refused: the compensator's merit is the spot only, so the run goes through
     let bad = call(with(&base, json!({"cmd": "tolerance", "n": 3, "backend": "tpu", "compensators": [{"row": 5, "param": "thickness"}], "tolerances": {"radius_frac": 0.002}})));
     assert!(bad.to_string().contains("unknown backend"), "{bad}");
 }

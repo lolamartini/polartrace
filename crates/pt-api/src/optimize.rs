@@ -488,29 +488,69 @@ pub struct Diag {
     pub notes: Vec<String>,
 }
 
-/// Polarization figures of one traced ray (which must have hits): retardance
+/// The end of a ray's polarization trace: cumulative PRT and Q matrices, the
+/// incident basis of its first hit and the exit basis of its last, flux factor
+/// and exit direction. From the full tracer or the batch tracer.
+pub(crate) struct PolEnd {
+    pub prt: CM3,
+    pub q: M3,
+    pub first: prt::Basis,
+    pub last: prt::Basis,
+    pub flux: f64,
+    pub k_end: V3,
+}
+
+impl PolEnd {
+    /// From a ray of the full tracer (which must have hits).
+    pub fn from_path(path: &pt_core::ray::RayPath) -> PolEnd {
+        let h = path.hits.last().unwrap();
+        PolEnd { prt: h.prt_cum, q: h.q_cum, first: path.hits[0].basis_in, last: h.basis_out, flux: h.flux_factor_cum, k_end: path.end.k }
+    }
+    /// From a ray of the batch tracer (which must have hits).
+    pub fn from_batch(r: &pt_core::batch::BatchRay, b: &pt_core::batch::BatchPol) -> PolEnd {
+        let v = |a: &[(f64, f64); 3]| V3::new(a[0].0 + a[0].1, a[1].0 + a[1].1, a[2].0 + a[2].1);
+        let basis = |s: &[(f64, f64); 3], p: &[(f64, f64); 3]| {
+            let (s, p) = (v(s), v(p));
+            prt::Basis { s, p, k: s.cross(&p) }
+        };
+        PolEnd {
+            prt: CM3::from_fn(|i, j| c(b.prt[3 * i + j][0].0 + b.prt[3 * i + j][0].1, b.prt[3 * i + j][1].0 + b.prt[3 * i + j][1].1)),
+            q: M3::from_fn(|i, j| b.q[3 * i + j].0 + b.q[3 * i + j].1),
+            first: basis(&b.s_in, &b.p_in),
+            last: basis(&b.s_out, &b.p_out),
+            flux: b.flux.0 + b.flux.1,
+            k_end: v(&r.k),
+        }
+    }
+    pub fn jones(&self) -> CM2 {
+        prt::jones_from_prt(&self.prt, &self.first, &self.last)
+    }
+}
+
+/// Polarization figures of one traced ray: retardance
 /// with the geometric rotation removed (deg, NaN where undefined),
 /// diattenuation, cross-polarized leak for input state `st` on the transverse
 /// basis of `k0`, and unpolarized transmission.
-pub(crate) fn ray_pol(path: &pt_core::ray::RayPath, k0: &V3, st: (C, C)) -> [f64; 4] {
-    let h = path.hits.last().unwrap();
-    let ret = cum_retardance(&path.hits[0], h).to_degrees();
+pub(crate) fn ray_pol(pe: &PolEnd, k0: &V3, st: (C, C)) -> [f64; 4] {
+    let m = cm(&pe.q.transpose()) * pe.prt;
+    let ret = pol::retardance(&prt::jones_from_prt(&m, &pe.first, &pe.first)).to_degrees();
     let (x, y) = transverse_basis(k0);
     let e_in = cv(&x) * st.0 + cv(&y) * st.1;
-    let e = h.prt_cum * e_in;
+    let e = pe.prt * e_in;
     let mut ov = c(0.0, 0.0);
     let (mut ne, mut ni) = (0.0, 0.0);
     for i in 0..3 {
         let mut zi = c(0.0, 0.0);
         for j in 0..3 {
-            zi += e_in[j] * h.q_cum[(i, j)];
+            zi += e_in[j] * pe.q[(i, j)];
         }
         ov += zi.conj() * e[i];
         ne += e[i].norm_sqr();
         ni += zi.norm_sqr();
     }
     let leak = if ne > 0.0 && ni > 0.0 { (1.0 - ov.norm_sqr() / (ne * ni)).max(0.0) } else { 0.0 };
-    [if ret.is_finite() { ret } else { f64::NAN }, pol::diattenuation(&h.jones_cum), leak, path.transmission_unpolarized()]
+    let j = pe.jones();
+    [if ret.is_finite() { ret } else { f64::NAN }, pol::diattenuation(&j), leak, pol::mean_intensity(&j) * pe.flux]
 }
 
 /// Residual vector and diagnostics for prescription `p` traced with the source
@@ -522,12 +562,11 @@ pub(crate) fn needs_polarization(ops: &Operands) -> bool {
 
 /// Angle (deg) on the Poincaré sphere between a ray's output state (input `st`
 /// on the transverse basis of `k0`, output on that of the exit direction) and `t`.
-pub(crate) fn ray_state_err(path: &pt_core::ray::RayPath, k0: &V3, st: (C, C), t: &[f64; 3]) -> f64 {
-    let h = path.hits.last().unwrap();
+pub(crate) fn ray_state_err(pe: &PolEnd, k0: &V3, st: (C, C), t: &[f64; 3]) -> f64 {
     let (x, y) = transverse_basis(k0);
     let e_in = cv(&x) * st.0 + cv(&y) * st.1;
-    let e = h.prt_cum * e_in;
-    let (xo, yo) = transverse_basis(&path.end.k);
+    let e = pe.prt * e_in;
+    let (xo, yo) = transverse_basis(&pe.k_end);
     let (mut ex, mut ey) = (c(0.0, 0.0), c(0.0, 0.0));
     for i in 0..3 {
         ex += e[i] * xo[i];
@@ -596,9 +635,10 @@ pub(crate) fn residuals(t: &TraceReq, p: &Prescription, ops: &Operands, ignore_a
         } else {
             None
         });
-        pq.push(if ok && !geo { Some(ray_pol(path, &sr.ray.k, st)) } else { None });
+        let pe = (ok && !geo).then(|| PolEnd::from_path(path));
+        pq.push(pe.as_ref().map(|pe| ray_pol(pe, &sr.ray.k, st)));
         if let Some(se) = &ops.state_error {
-            sq.push(if ok && !geo { Some(ray_state_err(path, &sr.ray.k, st, &se.target)) } else { None });
+            sq.push(pe.as_ref().map(|pe| ray_state_err(pe, &sr.ray.k, st, &se.target)));
         }
     }
     finish(t, p, &su, ops, &land, &pq, &sq, ctx)
@@ -624,11 +664,12 @@ pub(crate) fn residuals_many(t: &TraceReq, items: &[(Prescription, &Operands)], 
         su: Setup,
         /// Per wavelength: the batch system and the indices of its rays.
         parts: Vec<(pt_core::batch::BatchSystem, Vec<usize>, Vec<pt_core::ray::Ray>)>,
+        /// Traced with polarization.
+        pol: bool,
     }
+    // polarization where the full tracer would trace it: always for polarization operands, else
+    // unless `geo` (the diagnostics), as far as the batch tracer can (else those stay NaN)
     let built: Vec<Result<Job, String>> = pt_core::par::map(items, |(p, ops)| {
-        if needs_polarization(ops) {
-            return Err("polarization operands need the full tracer: leave out backend and precision".into());
-        }
         let su = setup(t, p, ignore_apertures)?;
         let mut wls: Vec<f64> = vec![];
         for r in &su.rays {
@@ -643,14 +684,31 @@ pub(crate) fn residuals_many(t: &TraceReq, items: &[(Prescription, &Operands)], 
             let rays = idx.iter().map(|i| su.rays[*i].ray).collect();
             parts.push((b, idx, rays));
         }
-        Ok(Job { su, parts })
+        let need = needs_polarization(ops);
+        if need {
+            if let Some(why) = parts.iter().find_map(|(b, _, _)| b.pol_unsupported.clone()) {
+                return Err(why);
+            }
+        }
+        let pol = need || (!geo && parts.iter().all(|(b, _, _)| b.pol_unsupported.is_none()));
+        Ok(Job { su, parts, pol })
     });
-    let jobs: Vec<(&pt_core::batch::BatchSystem, &[pt_core::ray::Ray])> = built.iter().flatten().flat_map(|j| j.parts.iter().map(|(b, _, r)| (b, r.as_slice()))).collect();
-    let traced = match crate::batch::trace_jobs(mode, &jobs) {
-        Ok(v) => v,
-        Err(e) => return items.iter().map(|_| Err(e.clone())).collect(),
-    };
-    let mut it = traced.into_iter();
+    // two calls at most: the systems traced with polarization, and those without
+    let mut traced_pol = vec![];
+    let mut traced_geo = vec![];
+    for want in [true, false] {
+        let jobs: Vec<(&pt_core::batch::BatchSystem, &[pt_core::ray::Ray])> = built.iter().flatten().filter(|j| j.pol == want).flat_map(|j| j.parts.iter().map(|(b, _, r)| (b, r.as_slice()))).collect();
+        if jobs.is_empty() {
+            continue;
+        }
+        let r = if want { crate::batch::trace_jobs_pol(mode, &jobs) } else { crate::batch::trace_jobs(mode, &jobs).map(|v| v.into_iter().map(|rs| rs.into_iter().map(|r| (r, None)).collect()).collect()) };
+        match r {
+            Ok(v) => *(if want { &mut traced_pol } else { &mut traced_geo }) = v,
+            Err(e) => return items.iter().map(|_| Err(e.clone())).collect(),
+        }
+    }
+    let (mut it_pol, mut it_geo) = (traced_pol.into_iter(), traced_geo.into_iter());
+    let st = state.unwrap_or((c(1.0, 0.0), c(0.0, 0.0)));
     let mut out = Vec::with_capacity(items.len());
     for ((p, ops), job) in items.iter().zip(built) {
         let job = match job {
@@ -662,8 +720,19 @@ pub(crate) fn residuals_many(t: &TraceReq, items: &[(Prescription, &Operands)], 
         };
         let (ls, n) = (&job.su.ls, job.su.rays.len());
         let mut land: Vec<Option<(f64, f64)>> = vec![None; n];
+        let mut pq: Vec<Option<[f64; 4]>> = vec![None; n];
+        let mut sq: Vec<Option<f64>> = if ops.state_error.is_some() { vec![None; n] } else { vec![] };
         for (_, idx, _) in &job.parts {
-            for (i, r) in idx.iter().zip(it.next().unwrap_or_default()) {
+            let part = if job.pol { it_pol.next() } else { it_geo.next() };
+            for (i, (r, bp)) in idx.iter().zip(part.unwrap_or_default()) {
+                if let Some(bp) = bp.as_ref().filter(|b| b.hit && r.stop == pt_core::batch::Stop::Ok) {
+                    let pe = PolEnd::from_batch(&r, bp);
+                    let k0 = &job.su.rays[*i].ray.k;
+                    pq[*i] = Some(ray_pol(&pe, k0, st));
+                    if let Some(se) = &ops.state_error {
+                        sq[*i] = Some(ray_state_err(&pe, k0, st, &se.target));
+                    }
+                }
                 if r.stop == pt_core::batch::Stop::Ok {
                     // relative to the image vertex before rounding to f64 (keeps the low words of a dd/qf128 position)
                     let d = V3::new((r.r[0].0 - ls.origin.x) + r.r[0].1, (r.r[1].0 - ls.origin.y) + r.r[1].1, (r.r[2].0 - ls.origin.z) + r.r[2].1);
@@ -672,7 +741,7 @@ pub(crate) fn residuals_many(t: &TraceReq, items: &[(Prescription, &Operands)], 
                 }
             }
         }
-        out.push(finish(t, p, &job.su, ops, &land, &vec![None; n], &[], ctx));
+        out.push(finish(t, p, &job.su, ops, &land, &pq, &sq, ctx));
     }
     out
 }
