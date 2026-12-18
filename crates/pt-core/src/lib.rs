@@ -26,11 +26,13 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::needless_range_loop, clippy::too_many_arguments, clippy::type_complexity)]
 
 pub mod analysis;
+pub mod batch;
 pub mod clock;
 pub mod crystal;
 pub mod depol;
 pub mod freeform;
 pub mod grin;
+pub mod hprec;
 pub mod material;
 pub mod par;
 pub mod math;

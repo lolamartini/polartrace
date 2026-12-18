@@ -1,8 +1,8 @@
 [workspace]
 resolver = "2"
-members = ["crates/pt-core", "crates/pt-cli", "crates/pt-api", "crates/pt-py"]
+members = ["crates/pt-core", "crates/pt-cli", "crates/pt-api", "crates/pt-py", "crates/pt-gpu"]
 # the Python module is built by maturin (see python/README.md)
-default-members = ["crates/pt-core", "crates/pt-cli", "crates/pt-api"]
+default-members = ["crates/pt-core", "crates/pt-cli", "crates/pt-api", "crates/pt-gpu"]
 
 [workspace.package]
 version = "0.37.0"

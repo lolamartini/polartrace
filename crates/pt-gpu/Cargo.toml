@@ -1,0 +1,15 @@
+[package]
+name = "pt-gpu"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "GPU backend (wgpu: Vulkan, Metal, Direct3D 12) for the batch tracer: f32, df64 and qf128 kernels"
+
+[dependencies]
+pt-core = { path = "../pt-core" }
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "vulkan", "metal", "dx12"] }
+pollster = "1"
+naga = { version = "31", features = ["wgsl-in", "spv-out"] }
+
+[dev-dependencies]
+nalgebra = "0.33"

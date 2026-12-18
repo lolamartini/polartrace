@@ -1,0 +1,628 @@
+//! GPU backend for the batch tracer ([`pt_core::batch`]), on wgpu: Vulkan,
+//! Metal or Direct3D 12, whichever the machine has.
+//!
+//! GPUs that are fast at `f32` are slow at `f64` (or lack it, like WebGPU), so
+//! the kernels do their arithmetic in `f32` words: `f32` (24 bits), `df64` (two
+//! words, ~48 bits) or `qf128` (four words, ~96 bits). The same arithmetic runs
+//! on the CPU in [`pt_core::hprec`], which is what these results are checked
+//! against.
+//!
+//! The multi-word algorithms need every operation rounded as written. On
+//! Vulkan the kernels are compiled here to SPIR-V with every float operation
+//! marked `NoContraction`, which forbids the driver from reassociating or
+//! fusing them ([`Info::exact`]). Other backends get the WGSL as is, with weaker
+//! guards in the source; check `qf128` there against the CPU before relying on
+//! its last digits.
+//!
+//! Environment: `WGPU_BACKEND` (e.g. `vulkan`, `dx12`, `metal`) limits the
+//! backends tried and `WGPU_ADAPTER_NAME` (part of a name) picks an adapter.
+//! The default is a discrete GPU over an integrated one over a software one,
+//! and Vulkan over the other backends.
+use pt_core::batch::{BatchRay, BatchSystem, Kind, Stop, MAX_COEFFS};
+use pt_core::hprec::{Df, Precision, Qf, Real};
+use pt_core::ray::Ray;
+use pt_core::surface::Aperture;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+use wgpu::util::DeviceExt;
+
+/// Scalars per surface in the kernel's table (see `trace.wgsl`).
+const SS: usize = 29;
+/// Words of surface metadata.
+const MS: usize = 8;
+const WORKGROUP: u32 = 64;
+/// Aperture edge tolerance, as `Aperture::contains`.
+const T: f64 = 1e-9;
+
+/// The adapter in use.
+#[derive(Clone, Debug)]
+pub struct Info {
+    pub name: String,
+    pub backend: String,
+    pub device_type: String,
+    pub driver: String,
+    /// Largest storage buffer the device allows (bytes).
+    pub max_buffer: u64,
+    /// Kernels run as SPIR-V with every float operation `NoContraction`, so the
+    /// multi-word arithmetic is rounded exactly as written (Vulkan).
+    pub exact: bool,
+}
+
+struct Gpu {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    info: Info,
+    max_wg: u32,
+    pipelines: Mutex<HashMap<&'static str, wgpu::ComputePipeline>>,
+}
+
+static GPU: OnceLock<Result<Gpu, String>> = OnceLock::new();
+
+fn gpu() -> Result<&'static Gpu, String> {
+    GPU.get_or_init(|| pollster::block_on(open())).as_ref().map_err(|e| e.clone())
+}
+
+/// Lower is preferred: device kind first, then Vulkan before the rest.
+fn rank(a: &wgpu::AdapterInfo) -> (u8, u8) {
+    let kind = match a.device_type {
+        wgpu::DeviceType::DiscreteGpu => 0,
+        wgpu::DeviceType::IntegratedGpu => 1,
+        wgpu::DeviceType::VirtualGpu => 2,
+        wgpu::DeviceType::Other => 3,
+        wgpu::DeviceType::Cpu => 4,
+    };
+    (kind, (a.backend != wgpu::Backend::Vulkan) as u8)
+}
+
+async fn open() -> Result<Gpu, String> {
+    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle_from_env();
+    // no OpenGL: not every GL has compute shaders
+    desc.backends &= !wgpu::Backends::GL;
+    let backends = desc.backends;
+    let instance = wgpu::Instance::new(desc);
+    let want = std::env::var("WGPU_ADAPTER_NAME").ok().map(|s| s.to_lowercase());
+    let adapter = instance
+        .enumerate_adapters(backends)
+        .await
+        .into_iter()
+        .filter(|a| want.as_ref().is_none_or(|w| a.get_info().name.to_lowercase().contains(w.as_str())))
+        .min_by_key(|a| rank(&a.get_info()))
+        .ok_or_else(|| match &want {
+            Some(w) => format!("no GPU adapter named like '{w}' (WGPU_ADAPTER_NAME)"),
+            None => "no GPU adapter found; a Vulkan, Metal or Direct3D 12 driver is needed".to_string(),
+        })?;
+    let ai = adapter.get_info();
+    let limits = adapter.limits();
+    let exact = ai.backend == wgpu::Backend::Vulkan && adapter.features().contains(wgpu::Features::PASSTHROUGH_SHADERS);
+    let (device, queue) = adapter
+        .request_device(&wgpu::DeviceDescriptor {
+            label: Some("polartrace"),
+            required_features: if exact { wgpu::Features::PASSTHROUGH_SHADERS } else { wgpu::Features::empty() },
+            required_limits: limits.clone(),
+            ..Default::default()
+        })
+        .await
+        .map_err(|e| format!("could not open the GPU '{}': {e}", ai.name))?;
+    let max_buffer = (limits.max_storage_buffer_binding_size as u64).min(limits.max_buffer_size);
+    Ok(Gpu {
+        device,
+        queue,
+        info: Info {
+            name: ai.name.clone(),
+            backend: format!("{:?}", ai.backend),
+            device_type: format!("{:?}", ai.device_type),
+            driver: format!("{} {}", ai.driver, ai.driver_info).trim().to_string(),
+            max_buffer,
+            exact,
+        },
+        max_wg: limits.max_compute_workgroups_per_dimension,
+        pipelines: Mutex::new(HashMap::new()),
+    })
+}
+
+/// The GPU this process uses, opening it on first call.
+pub fn info() -> Result<Info, String> {
+    gpu().map(|g| g.info.clone())
+}
+
+/// Precisions the GPU kernels offer.
+pub const PRECISIONS: [Precision; 3] = [Precision::F32, Precision::Df64, Precision::Qf128];
+
+fn prelude(p: Precision) -> Result<&'static str, String> {
+    Ok(match p {
+        Precision::F32 => include_str!("wgsl/f32.wgsl"),
+        Precision::Df64 => include_str!("wgsl/df64.wgsl"),
+        Precision::Qf128 => include_str!("wgsl/qf128.wgsl"),
+        other => return Err(format!("the GPU backend has no '{}' (it computes in f32 words: f32, df64, qf128); use backend \"cpu\"", other.name())),
+    })
+}
+
+/// The kernel source for a precision (prelude + shared code).
+pub fn shader_source(p: Precision) -> Result<String, String> {
+    Ok(format!("{}\n{}\n{}", prelude(p)?, include_str!("wgsl/eft.wgsl"), include_str!("wgsl/trace.wgsl")))
+}
+
+/// WGSL → SPIR-V (naga, as wgpu itself would), then every float operation
+/// marked `NoContraction`.
+pub fn spirv_exact(src: &str) -> Result<Vec<u32>, String> {
+    let module = naga::front::wgsl::parse_str(src).map_err(|e| e.emit_to_string(src))?;
+    let info = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
+        .validate(&module)
+        .map_err(|e| format!("{e:?}"))?;
+    let mut opts = naga::back::spv::Options::default();
+    opts.flags.remove(naga::back::spv::WriterFlags::DEBUG);
+    let po = naga::back::spv::PipelineOptions { shader_stage: naga::ShaderStage::Compute, entry_point: "main".into() };
+    let words = naga::back::spv::write_vec(&module, &info, &opts, Some(&po)).map_err(|e| e.to_string())?;
+    Ok(no_contraction(&words))
+}
+
+/// Add `OpDecorate %id NoContraction` for the result of every float negate,
+/// add, subtract, multiply, divide, remainder, vector×scalar and dot product.
+fn no_contraction(w: &[u32]) -> Vec<u32> {
+    // OpFNegate, OpFAdd, OpFSub, OpFMul, OpFDiv, OpFRem, OpFMod, OpVectorTimesScalar, OpDot
+    const FLOAT_OPS: [u32; 9] = [127, 129, 131, 133, 136, 140, 141, 142, 148];
+    // instructions that may precede the first type declaration: capabilities,
+    // extensions, imports, memory model, entry points, execution modes, debug, annotations
+    const PREAMBLE: [u32; 24] = [2, 3, 4, 5, 6, 7, 8, 10, 11, 14, 15, 16, 17, 71, 72, 73, 74, 75, 317, 330, 331, 332, 5632, 5633];
+    let mut ids = vec![];
+    let mut insert_at = None;
+    let mut i = 5;
+    while i < w.len() {
+        let (op, wc) = (w[i] & 0xffff, (w[i] >> 16) as usize);
+        if insert_at.is_none() && !PREAMBLE.contains(&op) {
+            insert_at = Some(i);
+        }
+        if FLOAT_OPS.contains(&op) {
+            ids.push(w[i + 2]);
+        }
+        i += wc.max(1);
+    }
+    let at = insert_at.unwrap_or(w.len());
+    let mut out = Vec::with_capacity(w.len() + 3 * ids.len());
+    out.extend_from_slice(&w[..at]);
+    for id in ids {
+        out.extend([(3 << 16) | 71, id, 42]); // OpDecorate %id NoContraction
+    }
+    out.extend_from_slice(&w[at..]);
+    out
+}
+
+/// Binding kinds of a kernel's bind group 0, in binding order.
+#[derive(Clone, Copy)]
+enum Bind {
+    Uniform,
+    Read,
+    Write,
+}
+
+/// A compute pipeline for `src` with entry `main` and the given bindings.
+fn make_pipeline(g: &Gpu, label: &str, src: &str, binds: &[Bind]) -> Result<wgpu::ComputePipeline, String> {
+    let dev = &g.device;
+    let entries: Vec<wgpu::BindGroupLayoutEntry> = binds
+        .iter()
+        .enumerate()
+        .map(|(i, b)| wgpu::BindGroupLayoutEntry {
+            binding: i as u32,
+            visibility: wgpu::ShaderStages::COMPUTE,
+            ty: wgpu::BindingType::Buffer {
+                ty: match b {
+                    Bind::Uniform => wgpu::BufferBindingType::Uniform,
+                    Bind::Read => wgpu::BufferBindingType::Storage { read_only: true },
+                    Bind::Write => wgpu::BufferBindingType::Storage { read_only: false },
+                },
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        })
+        .collect();
+    let scope = dev.push_error_scope(wgpu::ErrorFilter::Validation);
+    let bgl = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(label), entries: &entries });
+    let layout = dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(label), bind_group_layouts: &[Some(&bgl)], immediate_size: 0 });
+    let module = if g.info.exact {
+        let spv = spirv_exact(src).map_err(|e| format!("the {label} kernel did not compile: {e}"))?;
+        // SAFETY: the SPIR-V comes from naga's own validated translation of our
+        // WGSL; the only change is decorations, which do not alter the interface.
+        unsafe {
+            dev.create_shader_module_passthrough(wgpu::ShaderModuleDescriptorPassthrough {
+                label: Some(label),
+                entry_points: std::borrow::Cow::Owned(vec![wgpu::PassthroughShaderEntryPoint { name: "main".into(), workgroup_size: (WORKGROUP, 1, 1) }]),
+                spirv: Some(spv.into()),
+                ..Default::default()
+            })
+        }
+    } else {
+        dev.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::ShaderSource::Wgsl(src.into()) })
+    };
+    let pl = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some(label),
+        layout: Some(&layout),
+        module: &module,
+        entry_point: Some("main"),
+        compilation_options: Default::default(),
+        cache: None,
+    });
+    if let Some(e) = pollster::block_on(scope.pop()) {
+        return Err(format!("the {label} kernel did not compile: {e}"));
+    }
+    Ok(pl)
+}
+
+fn pipeline(g: &Gpu, p: Precision) -> Result<wgpu::ComputePipeline, String> {
+    if let Some(pl) = g.pipelines.lock().unwrap().get(p.name()) {
+        return Ok(pl.clone());
+    }
+    use Bind::*;
+    let pl = make_pipeline(g, p.name(), &shader_source(p)?, &[Uniform, Read, Read, Read, Write, Write])?;
+    g.pipelines.lock().unwrap().insert(p.name(), pl.clone());
+    Ok(pl)
+}
+
+/// An f64 as the kernel's words: `f32` one word, `df64` two, `qf128` up to three (exact).
+fn words(p: Precision, x: f64) -> [f32; 4] {
+    match p {
+        Precision::Df64 => {
+            let d = Df::from_f64(x);
+            [d.hi, d.lo, 0.0, 0.0]
+        }
+        Precision::Qf128 => Qf::from_f64(x).0,
+        _ => [x as f32, 0.0, 0.0, 0.0],
+    }
+}
+
+/// Words back to a double-double (exact).
+fn unwords(w: &[f32]) -> (f64, f64) {
+    Qf([w[0], w[1], w[2], w[3]]).to_dd()
+}
+
+/// The system as the kernel's two tables.
+fn pack(sys: &BatchSystem, p: Precision) -> (Vec<[f32; 4]>, Vec<u32>) {
+    let mut sc = vec![words(p, sys.n_ambient)];
+    let mut meta = vec![];
+    for s in &sys.surfaces {
+        let mut v = vec![0.0f64; SS];
+        v[..3].copy_from_slice(&s.origin);
+        v[3..12].copy_from_slice(&s.rot);
+        v[12] = s.c;
+        v[13] = s.k;
+        v[14] = s.n_out;
+        let (ak, a0, a1) = match s.aperture {
+            Aperture::None => (0, 0.0, 0.0),
+            Aperture::Circular { radius } => (1, radius * radius * (1.0 + T), 0.0),
+            Aperture::Annular { inner, outer } => (2, outer * outer * (1.0 + T), inner * inner * (1.0 - T)),
+            Aperture::Rectangular { half_x, half_y } => (3, half_x * (1.0 + T), half_y * (1.0 + T)),
+            Aperture::Elliptical { half_x, half_y } => (4, half_x, half_y),
+        };
+        v[15] = a0;
+        v[16] = a1;
+        for (i, a) in s.coeffs.iter().take(MAX_COEFFS).enumerate() {
+            v[17 + i] = *a;
+        }
+        sc.extend(v.iter().map(|x| words(p, *x)));
+        let kind = match s.kind {
+            Kind::Plane => 0,
+            Kind::Conic => 1,
+            Kind::EvenAsphere => 2,
+        };
+        let flags = s.reflect as u32 | (s.absorb as u32) << 1;
+        let mut m = [0u32; MS];
+        m[..5].copy_from_slice(&[kind, s.coeffs.len() as u32, ak, flags, s.index as u32]);
+        meta.extend(m);
+    }
+    if meta.is_empty() {
+        meta.push(0); // a binding cannot be empty
+    }
+    (sc, meta)
+}
+
+fn f32s(v: &[[f32; 4]]) -> Vec<u8> {
+    v.iter().flatten().flat_map(|x| x.to_le_bytes()).collect()
+}
+
+fn u32s(v: &[u32]) -> Vec<u8> {
+    v.iter().flat_map(|x| x.to_le_bytes()).collect()
+}
+
+/// Trace `rays` on the GPU at `precision` (`f32`, `df64` or `qf128`).
+pub fn trace(sys: &BatchSystem, rays: &[Ray], precision: Precision) -> Result<Vec<BatchRay>, String> {
+    let g = gpu()?;
+    let pl = pipeline(g, precision)?;
+    let (sc, meta) = pack(sys, precision);
+    let dev = &g.device;
+    let sc_buf = dev.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scalars"), contents: &f32s(&sc), usage: wgpu::BufferUsages::STORAGE });
+    let meta_buf = dev.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("meta"), contents: &u32s(&meta), usage: wgpu::BufferUsages::STORAGE });
+    // rays per dispatch: what the largest buffer holds
+    let chunk = ((g.info.max_buffer / (7 * 16)) as usize).clamp(1, 1 << 22);
+    let mut out = Vec::with_capacity(rays.len());
+    for part in rays.chunks(chunk) {
+        out.extend(run(g, &pl, &sc_buf, &meta_buf, sys.surfaces.len(), part, precision)?);
+    }
+    Ok(out)
+}
+
+fn run(g: &Gpu, pl: &wgpu::ComputePipeline, sc: &wgpu::Buffer, meta: &wgpu::Buffer, n_surf: usize, rays: &[Ray], p: Precision) -> Result<Vec<BatchRay>, String> {
+    let dev = &g.device;
+    let n = rays.len();
+    if n == 0 {
+        return Ok(vec![]);
+    }
+    let mut rin = Vec::with_capacity(6 * n);
+    for r in rays {
+        for x in [r.r.x, r.r.y, r.r.z, r.k.x, r.k.y, r.k.z] {
+            rin.push(words(p, x));
+        }
+    }
+    let groups = (n as u32).div_ceil(WORKGROUP);
+    let gx = groups.min(g.max_wg.max(1));
+    let gy = groups.div_ceil(gx);
+    let mut params = vec![];
+    for w in [n as u32, n_surf as u32, 1.0f32.to_bits(), gx * WORKGROUP] {
+        params.extend(w.to_le_bytes());
+    }
+    let pbuf = dev.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("params"), contents: &params, usage: wgpu::BufferUsages::UNIFORM });
+    let rin_buf = dev.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("rays"), contents: &f32s(&rin), usage: wgpu::BufferUsages::STORAGE });
+    let out_size = (7 * 16 * n) as u64;
+    let st_size = (8 * n) as u64;
+    let usage = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC;
+    let rout = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("out"), size: out_size, usage, mapped_at_creation: false });
+    let sout = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("stops"), size: st_size, usage, mapped_at_creation: false });
+    let read = wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST;
+    let rout_r = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("out read"), size: out_size, usage: read, mapped_at_creation: false });
+    let sout_r = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("stops read"), size: st_size, usage: read, mapped_at_creation: false });
+    let bg = dev.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None,
+        layout: &pl.get_bind_group_layout(0),
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: pbuf.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: sc.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 2, resource: meta.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 3, resource: rin_buf.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 4, resource: rout.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 5, resource: sout.as_entire_binding() },
+        ],
+    });
+    let mut enc = dev.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+    {
+        let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: None });
+        pass.set_pipeline(pl);
+        pass.set_bind_group(0, &bg, &[]);
+        pass.dispatch_workgroups(gx, gy, 1);
+    }
+    enc.copy_buffer_to_buffer(&rout, 0, &rout_r, 0, out_size);
+    enc.copy_buffer_to_buffer(&sout, 0, &sout_r, 0, st_size);
+    g.queue.submit([enc.finish()]);
+    let vals = read_back(g, &rout_r)?;
+    let stops = read_back(g, &sout_r)?;
+    let fl: Vec<f32> = vals.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+    let st: Vec<u32> = stops.chunks_exact(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+    Ok((0..n)
+        .map(|i| {
+            let w = |j: usize| unwords(&fl[(7 * i + j) * 4..(7 * i + j) * 4 + 4]);
+            BatchRay { stop: Stop::from_code(st[2 * i]), at: st[2 * i + 1] as usize, r: [w(0), w(1), w(2)], k: [w(3), w(4), w(5)], opl: w(6) }
+        })
+        .collect())
+}
+
+fn read_back(g: &Gpu, buf: &wgpu::Buffer) -> Result<Vec<u8>, String> {
+    let slice = buf.slice(..);
+    let (tx, rx) = std::sync::mpsc::channel();
+    slice.map_async(wgpu::MapMode::Read, move |r| {
+        let _ = tx.send(r);
+    });
+    g.device.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| format!("GPU wait failed: {e}"))?;
+    rx.recv().map_err(|e| e.to_string())?.map_err(|e| format!("GPU read-back failed: {e}"))?;
+    let data = slice.get_mapped_range().map_err(|e| format!("GPU read-back failed: {e}"))?.to_vec();
+    buf.unmap();
+    Ok(data)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pt_core::batch::trace_cpu;
+    use pt_core::material::Material;
+    use pt_core::surface::Shape;
+    use pt_core::system::{from_prescription, Row};
+    use pt_core::V3;
+
+    /// Doublet, tilted aspheric singlet, a fold mirror and a rectangular image.
+    fn system() -> pt_core::system::System {
+        let glass = Material::Constant { n: 1.5168, k: 0.0 };
+        let flint = Material::Constant { n: 1.6727, k: 0.0 };
+        let rows = vec![
+            Row::new(61.0, 6.0, glass.clone(), 12.5),
+            Row::new(-44.0, 2.5, flint, 12.5),
+            Row::new(-128.0, 5.0, Material::air(), 12.5),
+            Row::new(80.0, 4.0, glass, 12.0).conic(-0.6),
+            Row::new(f64::INFINITY, 80.0, Material::air(), 12.0),
+            Row::new(f64::INFINITY, 0.0, Material::air(), 40.0),
+        ];
+        let mut sys = from_prescription("t", Material::air(), &rows);
+        if let Shape::Conic { c, k } = sys.surfaces[3].shape.clone() {
+            sys.surfaces[3].shape = Shape::EvenAsphere { c, k, coeffs: vec![-2.0e-6, 3.0e-9, -1.0e-12] };
+        }
+        let a = 0.02f64;
+        sys.surfaces[3].rotation = nalgebra::Rotation3::from_axis_angle(&V3::x_axis(), a).into_inner();
+        sys.surfaces[5].aperture = Aperture::Rectangular { half_x: 3.0, half_y: 4.0 };
+        sys
+    }
+
+    fn rays() -> Vec<Ray> {
+        let mut v = vec![];
+        for i in -20..=20 {
+            for j in -20..=20 {
+                let (x, y) = (i as f64 * 0.6, j as f64 * 0.6);
+                v.push(Ray { r: V3::new(x, y, -10.0), k: V3::new(0.0, 0.03f64.sin(), 0.03f64.cos()), wavelength_um: 0.5876 });
+            }
+        }
+        v
+    }
+
+    /// The GPU kernels against the CPU arithmetic they copy. Skips when the
+    /// machine has no GPU (CI); runs on a software Vulkan (lavapipe) too.
+    #[test]
+    fn gpu_matches_cpu() {
+        let Ok(inf) = info() else {
+            eprintln!("no GPU adapter: skipped");
+            return;
+        };
+        eprintln!("GPU: {} ({}, {})", inf.name, inf.backend, inf.device_type);
+        let sys = system();
+        let p = sys.prepare(0.5876);
+        let b = BatchSystem::new(&p).unwrap();
+        let rays = rays();
+        let reference = trace_cpu(&b, &rays, Precision::Dd);
+        for (prec, tol) in [(Precision::F32, 1e-3), (Precision::Df64, 1e-10), (Precision::Qf128, 1e-24)] {
+            let got = trace(&b, &rays, prec).unwrap();
+            let mut worst = 0.0f64;
+            let mut n_ok = 0;
+            let mut differ = 0;
+            for (g, w) in got.iter().zip(&reference) {
+                if g.stop != w.stop {
+                    differ += 1;
+                    continue;
+                }
+                if g.stop != Stop::Ok {
+                    continue;
+                }
+                n_ok += 1;
+                let d = |a: (f64, f64), b: (f64, f64)| ((a.0 - b.0) + (a.1 - b.1)).abs();
+                for i in 0..3 {
+                    worst = worst.max(d(g.r[i], w.r[i])).max(d(g.k[i], w.k[i]));
+                }
+                worst = worst.max(d(g.opl, w.opl));
+            }
+            eprintln!("{}: {n_ok} rays, worst deviation from dd {worst:e} mm, {differ} with another fate", prec.name());
+            assert!(n_ok > 300 && differ <= 2, "{}: {n_ok} through, {differ} differ", prec.name());
+            assert!(worst < tol, "{}: worst deviation {worst:e} ≥ {tol:e}", prec.name());
+        }
+    }
+
+    /// Every float operation of the SPIR-V gets its decoration (no GPU needed).
+    #[test]
+    fn spirv_marks_float_ops() {
+        for p in PRECISIONS {
+            let spv = spirv_exact(&shader_source(p).unwrap()).unwrap();
+            assert_eq!(spv[0], 0x0723_0203); // SPIR-V magic
+            let (mut ops, mut marked) = (std::collections::HashSet::new(), std::collections::HashSet::new());
+            let mut i = 5;
+            while i < spv.len() {
+                let (op, wc) = (spv[i] & 0xffff, (spv[i] >> 16) as usize);
+                if [127, 129, 131, 133, 136, 140, 141, 142, 148].contains(&op) {
+                    ops.insert(spv[i + 2]);
+                }
+                if op == 71 && spv[i + 2] == 42 {
+                    marked.insert(spv[i + 1]);
+                }
+                i += wc;
+            }
+            assert!(ops.len() > 20, "{}: {} float operations", p.name(), ops.len());
+            assert_eq!(ops, marked, "{}", p.name());
+        }
+    }
+
+    /// Every kernel parses and validates (no GPU needed).
+    #[test]
+    fn kernels_validate() {
+        for p in PRECISIONS {
+            let src = shader_source(p).unwrap();
+            let module = naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{}: {}", p.name(), e.emit_to_string(&src)));
+            naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
+                .validate(&module)
+                .unwrap_or_else(|e| panic!("{}: {e:?}", p.name()));
+        }
+        assert!(shader_source(Precision::F64).is_err());
+    }
+}
+
+#[cfg(test)]
+mod ops {
+    use super::*;
+
+    /// Run `op(a, b)` for each pair on the GPU in precision `p`; the kernel
+    /// writes add, sub, mul, div, sqrt(a).
+    pub fn run_ops(p: Precision, pairs: &[(f64, f64)]) -> Option<Vec<[(f64, f64); 5]>> {
+        run_body(p, pairs, "    outp[5u * i] = r_store(r_add(a, b));\n    outp[5u * i + 1u] = r_store(r_sub(a, b));\n    outp[5u * i + 2u] = r_store(r_mul(a, b));\n    outp[5u * i + 3u] = r_store(r_div(a, b));\n    outp[5u * i + 4u] = r_store(r_sqrt(a));\n")
+    }
+
+    pub fn run_body(p: Precision, pairs: &[(f64, f64)], body: &str) -> Option<Vec<[(f64, f64); 5]>> {
+        let g = gpu().ok()?;
+        let src = format!(
+            "{}\n{}\n{}",
+            prelude(p).unwrap(),
+            include_str!("wgsl/eft.wgsl"),
+            r#"
+struct Params { n_rays: u32, n_surf: u32, one: f32, row: u32 }
+@group(0) @binding(0) var<uniform> U: Params;
+@group(0) @binding(1) var<storage, read> inp: array<vec4<f32>>;
+@group(0) @binding(2) var<storage, read_write> outp: array<vec4<f32>>;
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = gid.x;
+    if (i >= U.n_rays) { return; }
+    let a = r_load(inp[2u * i]);
+    let b = r_load(inp[2u * i + 1u]);
+BODY}
+"#
+        ).replace("BODY", body);
+        let dev = &g.device;
+        let pl = make_pipeline(g, "ops", &src, &[Bind::Uniform, Bind::Read, Bind::Write]).unwrap();
+        let n = pairs.len();
+        let inp: Vec<[f32; 4]> = pairs.iter().flat_map(|(a, b)| [words(p, *a), words(p, *b)]).collect();
+        let mut params = vec![];
+        for w in [n as u32, 0, 1.0f32.to_bits(), 0] {
+            params.extend(w.to_le_bytes());
+        }
+        let pbuf = dev.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: &params, usage: wgpu::BufferUsages::UNIFORM });
+        let ibuf = dev.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: &f32s(&inp), usage: wgpu::BufferUsages::STORAGE });
+        let size = (5 * 16 * n) as u64;
+        let obuf = dev.create_buffer(&wgpu::BufferDescriptor { label: None, size, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false });
+        let rbuf = dev.create_buffer(&wgpu::BufferDescriptor { label: None, size, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let bg = dev.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &pl.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: pbuf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: ibuf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: obuf.as_entire_binding() },
+            ],
+        });
+        let mut enc = dev.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+        {
+            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: None });
+            pass.set_pipeline(&pl);
+            pass.set_bind_group(0, &bg, &[]);
+            pass.dispatch_workgroups((n as u32).div_ceil(64), 1, 1);
+        }
+        enc.copy_buffer_to_buffer(&obuf, 0, &rbuf, 0, size);
+        g.queue.submit([enc.finish()]);
+        let bytes = read_back(g, &rbuf).unwrap();
+        let fl: Vec<f32> = bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+        Some((0..n).map(|i| std::array::from_fn(|j| unwords(&fl[(5 * i + j) * 4..(5 * i + j) * 4 + 4]))).collect())
+    }
+
+    /// Each operation of each GPU type against double-double. The first pair is
+    /// the one that showed Mesa reassociating qf128 arithmetic before the kernels
+    /// were marked `NoContraction`.
+    #[test]
+    fn gpu_arithmetic_matches_cpu() {
+        use pt_core::hprec::Dd;
+        let pairs = [(1.5707963267948966, 0.3183098520086247), (std::f64::consts::PI, std::f64::consts::E), (100.0 / 3.0, 7.0 / 9.0), (2.0, 3.0), (1.0e-3 / 7.0, 123.456), (61.0, -44.0)];
+        for p in PRECISIONS {
+            let Some(got) = run_ops(p, &pairs) else {
+                eprintln!("no GPU adapter: skipped");
+                return;
+            };
+            for ((a, b), g) in pairs.iter().zip(&got) {
+                let (a, b) = (Dd::from_f64(*a), Dd::from_f64(*b));
+                let want = [a + b, a - b, a * b, a / b, a.sqrt()];
+                for (j, (gw, w)) in g.iter().zip(want).enumerate() {
+                    let e = ((Dd { hi: gw.0, lo: gw.1 } - w).approx() / w.approx()).abs();
+                    // f32 division and square root on a GPU are not correctly rounded (WGSL allows 2.5 ulp)
+                    let bound = if p == Precision::F32 { 8.0 * p.eps() } else { 64.0 * p.eps() };
+                    assert!(e < bound, "{} op {j} on ({:e}, {:e}): relative error {e:e} ≥ {bound:e}", p.name(), a.hi, b.hi);
+                }
+            }
+        }
+    }
+}
