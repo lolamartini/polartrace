@@ -194,12 +194,16 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
     let steps: Vec<f64> = (0..comps.len()).map(|j| req["compensators"][j]["step"].as_f64().filter(|s| *s > 0.0).unwrap_or(0.0)).collect();
     let base_vals: Vec<f64> = comps.iter().map(|v| crate::optimize::get_var(&t.prescription, v)).collect::<Result<Vec<_>, _>>()?;
     let snap = |j: usize, x: f64| if steps[j] > 0.0 { base_vals[j] + ((x - base_vals[j]) / steps[j]).round() * steps[j] } else { x };
-    let compensate = |p: &Prescription| -> Result<(Prescription, Vec<f64>), String> {
+    // with `backend`/`precision` the nominal compensation must succeed: otherwise a request the batch
+    // tracer cannot run would quietly leave every build uncompensated
+    let batch = ["backend", "precision"].iter().any(|k| req.get(*k).is_some_and(|v| !v.is_null()));
+    let compensate = |p: &Prescription, strict: bool| -> Result<(Prescription, Vec<f64>), String> {
         if comps.is_empty() {
             return Ok((p.clone(), vec![]));
         }
         let mut r = json!({"cmd": "optimize", "prescription": serde_json::to_value(p).map_err(|e| e.to_string())?, "variables": req["compensators"], "max_iter": citer, "operands": {"spot_weight": 1.0}});
-        for k in ["wl", "wavelengths", "source", "polarization"] {
+        // backend/precision: the compensator's merit traced by the batch tracer (CPU or GPU)
+        for k in ["wl", "wavelengths", "source", "polarization", "backend", "precision"] {
             if let Some(v) = req.get(k) {
                 r[k] = v.clone();
             }
@@ -216,13 +220,14 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
                 }
                 Ok((q, vals))
             }
+            Err(e) if strict => Err(format!("compensator: {e}")),
             Err(_) => {
                 let vals = comps.iter().map(|v| crate::optimize::get_var(p, v)).collect::<Result<Vec<_>, _>>()?;
                 Ok((q, vals))
             }
         }
     };
-    let (pnom, cnom) = compensate(&t.prescription)?;
+    let (pnom, cnom) = compensate(&t.prescription, batch)?;
     let nom = criterion(&pnom, &rays, focus, st);
     if !nom[0].is_finite() {
         return Err("the nominal system loses every ray of a field".into());
@@ -280,10 +285,10 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
     let sens = pt_core::par::map(&perts, |q| -> Result<([f64; 5], [f64; 5]), String> {
         let mut pp = pnom.clone();
         apply(&mut pp, q, q.tol, if q.kind == "stress" { 45.0 } else { 0.0 });
-        let mp = criterion(&compensate(&pp)?.0, &rays, focus, st);
+        let mp = criterion(&compensate(&pp, false)?.0, &rays, focus, st);
         let mut pm = pnom.clone();
         apply(&mut pm, q, -q.tol, if q.kind == "stress" { 45.0 } else { 0.0 });
-        let mm = criterion(&compensate(&pm)?.0, &rays, focus, st);
+        let mm = criterion(&compensate(&pm, false)?.0, &rays, focus, st);
         Ok((mp, mm))
     });
     for (q, sr) in perts.iter().zip(sens) {
@@ -330,7 +335,7 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
             let ang = if q.kind == "stress" { 180.0 * rng.next() } else { 0.0 };
             apply(&mut pp, q, x, ang);
         }
-        let (pc, cv) = compensate(&pp)?;
+        let (pc, cv) = compensate(&pp, false)?;
         Ok((criterion(&pc, &rays, focus, st), cv))
     };
     for res in pt_core::par::map_range(trials, trial) {

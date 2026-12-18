@@ -309,6 +309,13 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
   // optimiser: a few iterations on the triplet (all six curvatures and the image distance, EFL target, track limit), and to convergence on a singlet
   const cv = [0, 1, 2, 3, 5, 6].map((row) => ({ row, param: 'curvature' })).concat([{ row: 6, param: 'thickness', min: 30, max: 60 }]);
   reqs.push({ cmd: 'optimize', prescription: cooke, wl: 0.5876, wavelengths: W3, source: aimC({ n: 5 }), variables: cv, operands: { spot_weight: 1, efl: { value: 50, weight: 20 }, track_max: { value: 70, weight: 5 } }, max_iter: 3 });
+  // the merit traced by the batch tracer at each CPU precision (the browser engine has no GPU: the error must match)
+  for (const precision of ['f32', 'df64', 'f64', 'qf128', 'dd']) reqs.push({ cmd: 'optimize', prescription: cooke, wl: 0.5876, wavelengths: W3, source: aimC({ n: 5 }), variables: cv, operands: { spot_weight: 1, efl: { value: 50, weight: 20 } }, max_iter: 3, backend: 'cpu', precision });
+  reqs.push({ cmd: 'optimize', prescription: cooke, wl: 0.5876, source: aimC({ n: 3 }), variables: cv, max_iter: 2, algorithm: 'trust_region', jacobian: 'central', precision: 'df64' });
+  reqs.push({ cmd: 'optimize', prescription: cooke, wl: 0.5876, source: aimC({ n: 3 }), variables: cv, operands: { retardance: { value: 0, weight: 1 } }, max_iter: 1, backend: 'cpu' });
+  reqs.push({ cmd: 'optimize', prescription: cooke, wl: 0.5876, source: aimC({ n: 3 }), variables: cv, max_iter: 1, backend: 'tpu' });
+  reqs.push({ cmd: 'tolerance', prescription: cooke, wl: 0.5876, source: aimC({ fields: [[0, 10]] }), n: 3, precision: 'df64', compensators: [{ row: 6, param: 'thickness' }], compensator_iter: 2, compensator_rays: 5, tolerances: { radius_frac: 0.002, thickness_mm: 0.02, decenter_mm: 0, tilt_deg: 0, index: 0 }, monte_carlo: { trials: 3, seed: 2 } });
+  reqs.push({ cmd: 'tolerance', prescription: cooke, wl: 0.5876, source: aimC({ fields: [[0, 10]] }), n: 3, backend: 'tpu', compensators: [{ row: 6, param: 'thickness' }], tolerances: { radius_frac: 0.002 } });
   const singlet = { name: 'singlet', ambient: C(1), rows: [row(100, 1, C(1.5), null), row(-100, 99, C(1), null), row(null, 0, C(1), null)] };
   reqs.push({ cmd: 'optimize', prescription: singlet, wl: 0.55, source: { kind: 'collimated', fields: [[0, 0]], radius: 2, n: 9 },
     variables: [{ row: 0, param: 'curvature' }, { row: 1, param: 'curvature' }, { row: 1, param: 'thickness' }, { row: 0, param: 'conic' }, { row: 1, param: 'a4' }], operands: { efl: { value: 100, weight: 100 } }, max_iter: 4 });

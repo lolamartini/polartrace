@@ -79,7 +79,7 @@ TOOLS = [
           "algorithm: 'dls' (damped least squares, default), 'trust_region' (dogleg: fewer evaluations, good with bounds), 'nelder_mead' (no derivatives: noisy or kinked merits); with method 'global' it polishes each start. "
           "variables: [{row, param, min?, max?, term?, layer?}], param: curvature thickness conic a4 a6 a8 tilt decenter zernike qcon poly layer_nm crystal_euler. "
           "operands: e.g. {spot_weight:1, efl:{value:100, weight:5000}, track_max:{value:120, weight:10}}; residuals are in µm for spots, mm for lengths, so weight ≈ (µm of spot you accept)/(tolerated error). "
-          "options: extra fields (jacobian:'central', starts, seed, strategy, population, generations, glass:{rows, candidates:[{name, material}], passes}, ignore_apertures…). See help('optimization').",
+          "options: extra fields (jacobian:'central', starts, seed, strategy, population, generations, glass:{rows, candidates:[{name, material}], passes}, ignore_apertures, backend:'gpu'|'cpu' and precision:'f32'|'df64'|'f64'|'qf128'|'dd' to trace the merit with the batch tracer: plane/conic/asphere rows, no polarization operands…). See help('optimization').",
           {"name": NAME, "variables": {"type": "array", "items": {"type": "object"}}, "operands": {"type": "object"},
            "max_iter": {"type": "integer"}, "method": {"type": "string", "enum": ["local", "global"]}, "apply": {"type": "boolean"},
            "algorithm": {"type": "string", "enum": ["dls", "trust_region", "nelder_mead"]},

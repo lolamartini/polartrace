@@ -484,6 +484,8 @@ class Workspace:
         ``variables``: ``[{row, param, min?, max?, term?, layer?}]``, param one of curvature, thickness,
         conic, a4, a6, a8, tilt, decenter, zernike, qcon, poly, layer_nm, crystal_euler.
         ``operands``: e.g. ``{"spot_weight": 1, "efl": {"value": 100, "weight": 5000}}`` (see help("optimization")).
+        ``backend="gpu"`` / ``precision="qf128"`` (in ``options``): trace the merit with the batch tracer, on the GPU
+        or the CPU, at f32, df64, f64, qf128 or dd (plane, conic and even-asphere rows; no polarization operands).
         """
         if method not in ("local", "global"):
             raise WorkspaceError("method is 'local' or 'global'")
@@ -505,6 +507,7 @@ class Workspace:
         out: Dict[str, Any] = {"design": name, "method": method, "merit_start": _num(o.get("merit_start")), "merit": _num(o.get("merit")),
                                "converged": o.get("converged"), "iterations": o.get("iterations"),
                                "algorithm": o.get("algorithm"), "evaluations": o.get("evaluations"),
+                               **{k: o[k] for k in ("backend", "precision") if o.get(k)},
                                "variables": [{k: _num(v[k]) if isinstance(v[k], float) else v[k] for k in v} for v in o.get("variables", [])]}
         for k in ("start", "now"):
             if isinstance(o.get(k), dict):

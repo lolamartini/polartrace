@@ -12,7 +12,7 @@ const MAX_LISTED: usize = 100_000;
 /// The GPU backend, when this build has it.
 #[cfg(feature = "gpu")]
 mod dev {
-    pub use pt_gpu::{info, prepare, trace, PRECISIONS};
+    pub use pt_gpu::{info, prepare, trace, trace_many, PRECISIONS};
 }
 #[cfg(not(feature = "gpu"))]
 mod dev {
@@ -37,6 +37,44 @@ mod dev {
     }
     pub fn trace(_: &BatchSystem, _: &[Ray], _: Precision) -> Result<Vec<BatchRay>, String> {
         Err(NONE.into())
+    }
+    pub fn trace_many(_: &[(&BatchSystem, &[Ray])], _: Precision) -> Result<Vec<Vec<BatchRay>>, String> {
+        Err(NONE.into())
+    }
+}
+
+/// `backend` and `precision` of a request (`optimize`, …) that may trace with the batch
+/// tracer: `None` when it names neither (the full tracer). The GPU's default is df64, the CPU's f64.
+pub(crate) fn mode(req: &Value) -> Result<Option<crate::optimize::BatchMode>, String> {
+    let backend = req.get("backend").filter(|v| !v.is_null());
+    let precision = req.get("precision").filter(|v| !v.is_null());
+    if backend.is_none() && precision.is_none() {
+        return Ok(None);
+    }
+    let backend = match backend {
+        None => "cpu",
+        Some(v) => v.as_str().ok_or("backend must be \"cpu\" or \"gpu\"")?,
+    };
+    if !matches!(backend, "cpu" | "gpu") {
+        return Err(format!("unknown backend '{backend}' (cpu, gpu)"));
+    }
+    let gpu = backend == "gpu";
+    let precision = match precision {
+        None => if gpu { Precision::Df64 } else { Precision::F64 },
+        Some(v) => Precision::parse(v.as_str().ok_or("precision must be a string")?)?,
+    };
+    if gpu {
+        dev::prepare(precision)?;
+    }
+    Ok(Some(crate::optimize::BatchMode { gpu, precision }))
+}
+
+/// Trace several batch systems with their rays on the mode's backend.
+pub(crate) fn trace_jobs(mode: crate::optimize::BatchMode, jobs: &[(&BatchSystem, &[pt_core::ray::Ray])]) -> Result<Vec<Vec<BatchRay>>, String> {
+    if mode.gpu {
+        dev::trace_many(jobs, mode.precision)
+    } else {
+        Ok(pt_core::batch::trace_cpu_many(jobs, mode.precision))
     }
 }
 

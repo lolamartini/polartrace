@@ -859,8 +859,8 @@
     return row.semi_diameter && Number.isFinite(row.semi_diameter) && row.semi_diameter > 0 ? { Circular: { radius: row.semi_diameter } } : 'None';
   }
   // edges inclusive with a 1e-9 relative tolerance (see Aperture::contains)
-  function apContains(ap, x, y) {
-    const T = 1e-9;
+  function apContains(ap, x, y, tol) {
+    const T = tol === undefined ? 1e-9 : tol;
     if (!ap || ap === 'None') return true;
     if (ap.Circular) return x * x + y * y <= ap.Circular.radius * ap.Circular.radius * (1 + T);
     if (ap.Annular) { const r2 = x * x + y * y; return r2 <= ap.Annular.outer * ap.Annular.outer * (1 + T) && r2 >= ap.Annular.inner * ap.Annular.inner * (1 - T); }
@@ -3068,7 +3068,8 @@
   }
   // geo (mirrors optimize.rs): residuals from a geometric trace when no operand needs polarization
   const optNeedsPol = (ops) => !!(ops && (ops.retardance || ops.diattenuation || ops.leak || ops.transmission_min || ops.state_error));
-  function optResiduals(req, p, ops, ignore, geo, ctx) {
+  function optResiduals(req, p, ops, ignore, geo, ctx, mode) {
+    if (mode && optNeedsPol(ops)) throw new Error('polarization operands need the full tracer: leave out backend and precision');
     geo = !!geo && !optNeedsPol(ops);
     const q = clonePresc(p);
     if (ignore) q.rows.forEach((row, i) => { if (q.stop !== i) { row.aperture = 'None'; row.semi_diameter = null; } });
@@ -3076,7 +3077,24 @@
     const ls = imageSurf(sys);
     if (!ls) throw new Error('empty system');
     const at = prepCache(sys), n = rays.length, land = [], pq = [], sq = [], st = inputState(req) || [[1, 0], [0, 0]];
-    for (const b of rays) {
+    if (mode) {
+      // the batch tracer at the request's precision (as optimize.rs residuals_many), one batch system per wavelength
+      const wls = [];
+      for (const b of rays) if (!wls.includes(b.wl)) wls.push(b.wl);
+      for (let i = 0; i < n; i++) { land.push(null); pq.push(null); }
+      for (const wl of wls) {
+        const bsys = batchSystem(at(wl)), idx = [];
+        rays.forEach((b, i) => { if (b.wl === wl) idx.push(i); });
+        const got = batchTrace(bsys, idx.map((i) => ({ r: rays[i].r, k: rays[i].k })), mode);
+        idx.forEach((i, j) => {
+          const g = got[j];
+          if (g.stop !== 'ok') return;
+          // relative to the image vertex before rounding to f64
+          land[i] = m3v(ls.rotT, [0, 1, 2].map((c) => (g.r[c][0] - ls.origin[c]) + g.r[c][1]));
+        });
+      }
+    }
+    for (const b of mode ? [] : rays) {
       const pth = trace(at(b.wl), b.r, b.k, geo), ok = pathOk(pth) && pth.hits.length;
       land.push(ok ? m3v(ls.rotT, vsub(pth.end.r, ls.origin)) : null);
       if (ops.state_error) sq.push(ok && !geo ? rayStateErr(pth, b.k, st, ops.state_error.target) : null);
@@ -3189,13 +3207,24 @@
     const jacIn = typeof req.jacobian === 'string' ? req.jacobian : 'forward';
     if (jacIn !== 'forward' && jacIn !== 'central') throw new Error("unknown jacobian '" + jacIn + "' (forward, central)");
     const central = jacIn === 'central';
+    // backend/precision: the merit traced by the batch tracer (this engine has no GPU)
+    let mode = null;
+    if ((req.backend !== undefined && req.backend !== null) || (req.precision !== undefined && req.precision !== null)) {
+      const be = req.backend === undefined || req.backend === null ? 'cpu' : req.backend;
+      if (typeof be !== 'string') throw new Error('backend must be "cpu" or "gpu"');
+      if (be !== 'cpu' && be !== 'gpu') throw new Error("unknown backend '" + be + "' (cpu, gpu)");
+      if (be === 'gpu') throw new Error('this build of the engine has no GPU backend (build pt-api with the `gpu` feature; the browser engine has none)');
+      if (req.precision !== undefined && req.precision !== null && typeof req.precision !== 'string') throw new Error('precision must be a string');
+      mode = batchPrecision(typeof req.precision === 'string' ? req.precision : 'f64');
+    }
+    const hStep = mode ? Math.max(Math.sqrt(mode.EPS), 1e-6) : 1e-6;
     let evals = 0;
     const evalAt = (uu, geo) => {
       evals++;
       const r = [], diags = [];
       configs.forEach((c, k) => {
         let q;
-        try { q = optResiduals(req, apply(uu, k), c.ops, ignore, geo, ctx); } catch (e) { throw nc > 1 ? new Error('configuration ' + (k + 1) + ': ' + e.message) : e; }
+        try { q = optResiduals(req, apply(uu, k), c.ops, ignore, geo, ctx, mode); } catch (e) { throw nc > 1 ? new Error('configuration ' + (k + 1) + ': ' + e.message) : e; }
         if (c.weight === 1) for (const x of q.r) r.push(x); else { const w = Math.sqrt(Math.max(c.weight, 0)); for (const x of q.r) r.push(x * w); }
         diags.push(q.diag); q.diag.__notes = q.notes;
       });
@@ -3210,7 +3239,7 @@
     let radius = typeof req.radius === 'number' && req.radius > 0 ? req.radius : 1;
     const evalGeo = (uu) => evalAt(uu, true).r;
     const jacobian = (uu, rr) => {
-      const h = 1e-6, jac = [];
+      const h = hStep, jac = [];
       for (let j = 0; j < nv; j++) {
         if (central && uu[j] - h >= lo[j] && uu[j] + h <= hi[j]) {
           const up = uu.slice(), um = uu.slice(); up[j] = uu[j] + h; um[j] = uu[j] - h;
@@ -3330,6 +3359,7 @@
     // steps were traced geometrically when no operand needs polarization: diagnostics from one full trace at the end
     if (moved) cur = evalAt(u, false);
     const out = { variables: vars.map((v, j) => Object.assign({ row: v.row, param: v.param, value: u[j] * scales[j] }, typeof v.layer === 'number' ? { layer: v.layer } : {}, typeof v.term === 'number' ? { term: v.term } : {}, Number.isInteger(v.config) ? { config: v.config } : {})), merit_start: mStart, merit: m, history, iterations, converged, start: dStart, now: stripNotes(cur.diag), algorithm, evaluations: evals };
+    if (mode) { out.backend = 'cpu'; out.precision = mode.name; }
     if (algorithm === 'dls') out.lambda = lambda; else if (algorithm === 'trust_region') out.radius = radius;
     if (warnings.length) out.warnings = warnings;
     if (multi) { out.configs = dsStart.map((d, k) => ({ start: d, now: stripNotes(cur.diags[k]) })); out.active = active; }
@@ -5447,16 +5477,18 @@
     // assembly shims (0.27): see tolerance.rs
     const steps = comps.map((v) => (typeof v.step === 'number' && v.step > 0 ? v.step : 0)), baseVals = comps.map((v) => getVar(req.prescription, v));
     const snap = (j, x) => (steps[j] > 0 ? baseVals[j] + Math.round((x - baseVals[j]) / steps[j]) * steps[j] : x);
-    const compensate = (p) => {
+    // with backend/precision the nominal compensation must succeed (see tolerance.rs)
+    const batch = ['backend', 'precision'].some((k) => req[k] !== undefined && req[k] !== null);
+    const compensate = (p, strict) => {
       if (!comps.length) return [p, []];
       const r = { cmd: 'optimize', prescription: p, variables: comps, max_iter: citer, operands: { spot_weight: 1 } };
-      for (const k of ['wl', 'wavelengths', 'source', 'polarization']) if (req[k] !== undefined) r[k] = req[k];
+      for (const k of ['wl', 'wavelengths', 'source', 'polarization', 'backend', 'precision']) if (req[k] !== undefined) r[k] = req[k];
       r.source = Object.assign({}, r.source || {}, { n: typeof req.compensator_rays === 'number' ? Math.trunc(req.compensator_rays) : 7, pattern: 'grid' });
       const q = JSON.parse(JSON.stringify(p));
       try { const out = optimize(r), vals = out.variables.map((v, j) => snap(j, v.value)); comps.forEach((v, j) => setVar(q, v, vals[j])); return [q, vals]; }
-      catch (e) { return [q, comps.map((v) => getVar(p, v))]; }
+      catch (e) { if (strict) throw new Error('compensator: ' + e.message); return [q, comps.map((v) => getVar(p, v))]; }
     };
-    const [pnom, cnom] = compensate(req.prescription);
+    const [pnom, cnom] = compensate(req.prescription, batch);
     const clone = () => JSON.parse(JSON.stringify(pnom));
     const nom = tolCriterion(pnom, rays, focus, st);
     if (!Number.isFinite(nom[0])) throw new Error('the nominal system loses every ray of a field');
@@ -11578,6 +11610,8 @@
   /** Trace rays [{r, k}] through a batch system in arithmetic A (as batch::trace_one). */
   function batchTrace(bsys, rays, A) {
     const f = A.from, one = f(1), two = f(2), zero = f(0), half = f(0.5), four = f(4);
+    // aperture edges: 1e-9, or 256 roundoffs where the precision cannot place a ray that finely (batch::edge_tolerance)
+    const edgeTol = Math.max(256 * A.EPS, 1e-9);
     const vadd = (a, b) => [A.add(a[0], b[0]), A.add(a[1], b[1]), A.add(a[2], b[2])];
     const vsub = (a, b) => [A.sub(a[0], b[0]), A.sub(a[1], b[1]), A.sub(a[2], b[2])];
     const vsc = (a, s) => [A.mul(a[0], s), A.mul(a[1], s), A.mul(a[2], s)];
@@ -11662,7 +11696,7 @@
         const h = hit(bs, s, toLocal(s.rot, vsub(r, s.origin)), toLocal(s.rot, k));
         if (!h) { stop = 'missed'; break; }
         const [t, pl, nl] = h;
-        if (!apContains(bs.ap, A.ap(pl[0]), A.ap(pl[1]))) { stop = 'vignetted'; break; }
+        if (!apContains(bs.ap, A.ap(pl[0]), A.ap(pl[1]), edgeTol)) { stop = 'vignetted'; break; }
         if (bs.absorb) { stop = 'absorbed'; break; }
         const pos = vadd(s.origin, toGlobal(s.rot, pl));
         let eta = toGlobal(s.rot, nl);

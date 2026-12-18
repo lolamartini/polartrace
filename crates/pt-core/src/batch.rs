@@ -220,6 +220,13 @@ impl<R: Real> SurfR<R> {
     }
 }
 
+/// Relative tolerance of the aperture edges at unit roundoff `eps`: the full
+/// tracer's 1e-9, or 256 roundoffs where the precision cannot place a ray that
+/// finely (f32: 1.5e-5), so a ray aimed at an edge is not decided by rounding.
+pub fn edge_tolerance(eps: f64) -> f64 {
+    (256.0 * eps).max(1e-9)
+}
+
 /// Floor for divisors that must not reach zero (stays inside the f32 range).
 const TINY: f64 = 1e-30;
 
@@ -355,7 +362,7 @@ fn trace_one<R: Real>(sys: &BatchSystem, conv: &[SurfR<R>], ray: &Ray) -> BatchR
             stop = Stop::Missed;
             break;
         };
-        if !bs.aperture.contains(p_l.x.approx(), p_l.y.approx()) {
+        if !bs.aperture.contains_within(p_l.x.approx(), p_l.y.approx(), edge_tolerance(R::EPS)) {
             stop = Stop::Vignetted;
             break;
         }
@@ -395,6 +402,25 @@ fn trace_one<R: Real>(sys: &BatchSystem, conv: &[SurfR<R>], ray: &Ray) -> BatchR
 pub fn trace_in<R: Real>(sys: &BatchSystem, rays: &[Ray]) -> Vec<BatchRay> {
     let conv: Vec<SurfR<R>> = sys.surfaces.iter().map(SurfR::new).collect();
     crate::par::map(rays, |r| trace_one(sys, &conv, r))
+}
+
+/// Trace several systems, each with its own rays, on the CPU at `precision`:
+/// one parallel loop over every ray of every system.
+pub fn trace_cpu_many(jobs: &[(&BatchSystem, &[Ray])], precision: Precision) -> Vec<Vec<BatchRay>> {
+    fn go<R: Real>(jobs: &[(&BatchSystem, &[Ray])]) -> Vec<Vec<BatchRay>> {
+        let conv: Vec<Vec<SurfR<R>>> = jobs.iter().map(|(s, _)| s.surfaces.iter().map(SurfR::new).collect()).collect();
+        let flat: Vec<(usize, &Ray)> = jobs.iter().enumerate().flat_map(|(j, (_, rays))| rays.iter().map(move |r| (j, r))).collect();
+        let all = crate::par::map(&flat, |(j, r)| trace_one(jobs[*j].0, &conv[*j], r));
+        let mut it = all.into_iter();
+        jobs.iter().map(|(_, rays)| it.by_ref().take(rays.len()).collect()).collect()
+    }
+    match precision {
+        Precision::F32 => go::<f32>(jobs),
+        Precision::Df64 => go::<Df>(jobs),
+        Precision::F64 => go::<f64>(jobs),
+        Precision::Qf128 => go::<Qf>(jobs),
+        Precision::Dd => go::<Dd>(jobs),
+    }
 }
 
 /// Trace `rays` on the CPU at `precision`.

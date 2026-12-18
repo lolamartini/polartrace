@@ -18,7 +18,7 @@
 //! backends tried and `WGPU_ADAPTER_NAME` (part of a name) picks an adapter.
 //! The default is a discrete GPU over an integrated one over a software one,
 //! and Vulkan over the other backends.
-use pt_core::batch::{BatchRay, BatchSystem, Kind, Stop, MAX_COEFFS};
+use pt_core::batch::{edge_tolerance, BatchRay, BatchSystem, Kind, Stop, MAX_COEFFS};
 use pt_core::hprec::{Df, Precision, Qf, Real};
 use pt_core::ray::Ray;
 use pt_core::surface::Aperture;
@@ -31,8 +31,6 @@ const SS: usize = 29;
 /// Words of surface metadata.
 const MS: usize = 8;
 const WORKGROUP: u32 = 64;
-/// Aperture edge tolerance, as `Aperture::contains`.
-const T: f64 = 1e-9;
 
 /// The adapter in use.
 #[derive(Clone, Debug)]
@@ -281,42 +279,54 @@ fn unwords(w: &[f32]) -> (f64, f64) {
     Qf([w[0], w[1], w[2], w[3]]).to_dd()
 }
 
-/// The system as the kernel's two tables.
-fn pack(sys: &BatchSystem, p: Precision) -> (Vec<[f32; 4]>, Vec<u32>) {
-    let mut sc = vec![words(p, sys.n_ambient)];
-    let mut meta = vec![];
-    for s in &sys.surfaces {
-        let mut v = vec![0.0f64; SS];
-        v[..3].copy_from_slice(&s.origin);
-        v[3..12].copy_from_slice(&s.rot);
-        v[12] = s.c;
-        v[13] = s.k;
-        v[14] = s.n_out;
-        let (ak, a0, a1) = match s.aperture {
-            Aperture::None => (0, 0.0, 0.0),
-            Aperture::Circular { radius } => (1, radius * radius * (1.0 + T), 0.0),
-            Aperture::Annular { inner, outer } => (2, outer * outer * (1.0 + T), inner * inner * (1.0 - T)),
-            Aperture::Rectangular { half_x, half_y } => (3, half_x * (1.0 + T), half_y * (1.0 + T)),
-            Aperture::Elliptical { half_x, half_y } => (4, half_x, half_y),
-        };
-        v[15] = a0;
-        v[16] = a1;
-        for (i, a) in s.coeffs.iter().take(MAX_COEFFS).enumerate() {
-            v[17 + i] = *a;
+/// The systems as the kernel's two tables: a 4-word entry per system at the head of `meta`
+/// (first scalar, first meta word, number of surfaces), then each system's scalars and meta words.
+fn pack(systems: &[&BatchSystem], p: Precision) -> (Vec<[f32; 4]>, Vec<u32>) {
+    let mut sc = vec![];
+    let mut meta = vec![0u32; 4 * systems.len()];
+    for (j, sys) in systems.iter().enumerate() {
+        meta[4 * j] = sc.len() as u32;
+        meta[4 * j + 1] = meta.len() as u32;
+        meta[4 * j + 2] = sys.surfaces.len() as u32;
+        sc.push(words(p, sys.n_ambient));
+        for s in &sys.surfaces {
+            let mut v = vec![0.0f64; SS];
+            v[..3].copy_from_slice(&s.origin);
+            v[3..12].copy_from_slice(&s.rot);
+            v[12] = s.c;
+            v[13] = s.k;
+            v[14] = s.n_out;
+            let t = edge_tolerance(p.eps());
+            let (ak, a0, a1) = match s.aperture {
+                Aperture::None => (0, 0.0, 0.0),
+                Aperture::Circular { radius } => (1, radius * radius * (1.0 + t), 0.0),
+                Aperture::Annular { inner, outer } => (2, outer * outer * (1.0 + t), inner * inner * (1.0 - t)),
+                Aperture::Rectangular { half_x, half_y } => (3, half_x * (1.0 + t), half_y * (1.0 + t)),
+                // (x/hx)² + (y/hy)² ≤ 1 + t, as (x/hx′)² + (y/hy′)² ≤ 1 with h′ = h√(1 + t)
+                Aperture::Elliptical { half_x, half_y } => (4, half_x * (1.0 + t).sqrt(), half_y * (1.0 + t).sqrt()),
+            };
+            v[15] = a0;
+            v[16] = a1;
+            for (i, a) in s.coeffs.iter().take(MAX_COEFFS).enumerate() {
+                v[17 + i] = *a;
+            }
+            sc.extend(v.iter().map(|x| words(p, *x)));
+            let kind = match s.kind {
+                Kind::Plane => 0,
+                Kind::Conic => 1,
+                Kind::EvenAsphere => 2,
+            };
+            let flags = s.reflect as u32 | (s.absorb as u32) << 1;
+            let mut m = [0u32; MS];
+            m[..5].copy_from_slice(&[kind, s.coeffs.len() as u32, ak, flags, s.index as u32]);
+            meta.extend(m);
         }
-        sc.extend(v.iter().map(|x| words(p, *x)));
-        let kind = match s.kind {
-            Kind::Plane => 0,
-            Kind::Conic => 1,
-            Kind::EvenAsphere => 2,
-        };
-        let flags = s.reflect as u32 | (s.absorb as u32) << 1;
-        let mut m = [0u32; MS];
-        m[..5].copy_from_slice(&[kind, s.coeffs.len() as u32, ak, flags, s.index as u32]);
-        meta.extend(m);
     }
     if meta.is_empty() {
         meta.push(0); // a binding cannot be empty
+    }
+    if sc.is_empty() {
+        sc.push([0.0; 4]);
     }
     (sc, meta)
 }
@@ -331,38 +341,49 @@ fn u32s(v: &[u32]) -> Vec<u8> {
 
 /// Trace `rays` on the GPU at `precision` (`f32`, `df64` or `qf128`).
 pub fn trace(sys: &BatchSystem, rays: &[Ray], precision: Precision) -> Result<Vec<BatchRay>, String> {
+    Ok(trace_many(&[(sys, rays)], precision)?.pop().unwrap_or_default())
+}
+
+/// Trace several systems, each with its own rays, in as few launches as the
+/// buffers allow (one for an optimiser's Jacobian: every perturbed system at once).
+pub fn trace_many(jobs: &[(&BatchSystem, &[Ray])], precision: Precision) -> Result<Vec<Vec<BatchRay>>, String> {
     let g = gpu()?;
     let pl = pipeline(g, precision)?;
-    let (sc, meta) = pack(sys, precision);
+    let systems: Vec<&BatchSystem> = jobs.iter().map(|j| j.0).collect();
+    let (sc, meta) = pack(&systems, precision);
     let dev = &g.device;
     let sc_buf = dev.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scalars"), contents: &f32s(&sc), usage: wgpu::BufferUsages::STORAGE });
     let meta_buf = dev.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("meta"), contents: &u32s(&meta), usage: wgpu::BufferUsages::STORAGE });
-    // rays per dispatch: what the largest buffer holds
+    let flat: Vec<(u32, &Ray)> = jobs.iter().enumerate().flat_map(|(j, (_, rays))| rays.iter().map(move |r| (j as u32, r))).collect();
+    // rays per launch: what the largest buffer holds
     let chunk = ((g.info.max_buffer / (7 * 16)) as usize).clamp(1, 1 << 22);
-    let mut out = Vec::with_capacity(rays.len());
-    for part in rays.chunks(chunk) {
-        out.extend(run(g, &pl, &sc_buf, &meta_buf, sys.surfaces.len(), part, precision)?);
+    let mut all = Vec::with_capacity(flat.len());
+    for part in flat.chunks(chunk) {
+        all.extend(run(g, &pl, &sc_buf, &meta_buf, systems.len(), part, precision)?);
     }
-    Ok(out)
+    let mut it = all.into_iter();
+    Ok(jobs.iter().map(|(_, rays)| it.by_ref().take(rays.len()).collect()).collect())
 }
 
-fn run(g: &Gpu, pl: &wgpu::ComputePipeline, sc: &wgpu::Buffer, meta: &wgpu::Buffer, n_surf: usize, rays: &[Ray], p: Precision) -> Result<Vec<BatchRay>, String> {
+fn run(g: &Gpu, pl: &wgpu::ComputePipeline, sc: &wgpu::Buffer, meta: &wgpu::Buffer, n_sys: usize, rays: &[(u32, &Ray)], p: Precision) -> Result<Vec<BatchRay>, String> {
     let dev = &g.device;
     let n = rays.len();
     if n == 0 {
         return Ok(vec![]);
     }
     let mut rin = Vec::with_capacity(6 * n);
-    for r in rays {
+    let mut ids = Vec::with_capacity(2 * n);
+    for (j, r) in rays {
         for x in [r.r.x, r.r.y, r.r.z, r.k.x, r.k.y, r.k.z] {
             rin.push(words(p, x));
         }
+        ids.extend([*j, 0]);
     }
     let groups = (n as u32).div_ceil(WORKGROUP);
     let gx = groups.min(g.max_wg.max(1));
     let gy = groups.div_ceil(gx);
     let mut params = vec![];
-    for w in [n as u32, n_surf as u32, 1.0f32.to_bits(), gx * WORKGROUP] {
+    for w in [n as u32, n_sys as u32, 1.0f32.to_bits(), gx * WORKGROUP] {
         params.extend(w.to_le_bytes());
     }
     let pbuf = dev.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("params"), contents: &params, usage: wgpu::BufferUsages::UNIFORM });
@@ -371,7 +392,8 @@ fn run(g: &Gpu, pl: &wgpu::ComputePipeline, sc: &wgpu::Buffer, meta: &wgpu::Buff
     let st_size = (8 * n) as u64;
     let usage = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC;
     let rout = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("out"), size: out_size, usage, mapped_at_creation: false });
-    let sout = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("stops"), size: st_size, usage, mapped_at_creation: false });
+    // in: each ray's system; out: its stop code and surface
+    let sout = dev.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("stops"), contents: &u32s(&ids), usage });
     let read = wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST;
     let rout_r = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("out read"), size: out_size, usage: read, mapped_at_creation: false });
     let sout_r = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("stops read"), size: st_size, usage: read, mapped_at_creation: false });
@@ -504,6 +526,30 @@ mod tests {
         }
     }
 
+    /// Several systems (different surface counts, one with no rays) in one launch give
+    /// exactly what each gives alone.
+    #[test]
+    fn many_systems_in_one_launch() {
+        if info().is_err() {
+            eprintln!("no GPU adapter: skipped");
+            return;
+        }
+        let a = BatchSystem::new(&system().prepare(0.5876)).unwrap();
+        let mut short = system();
+        short.surfaces.remove(3);
+        short.surfaces.remove(3);
+        let b = BatchSystem::new(&short.prepare(0.4861)).unwrap();
+        let (ra, rb) = (rays(), rays()[100..400].to_vec());
+        for prec in PRECISIONS {
+            let both = trace_many(&[(&a, &ra), (&b, &[]), (&b, &rb), (&a, &ra[..7])], prec).unwrap();
+            assert_eq!(both.iter().map(|v| v.len()).collect::<Vec<_>>(), vec![ra.len(), 0, rb.len(), 7]);
+            assert_eq!(both[0], trace(&a, &ra, prec).unwrap(), "{}", prec.name());
+            assert_eq!(both[2], trace(&b, &rb, prec).unwrap(), "{}", prec.name());
+            assert_eq!(both[3][..], both[0][..7]);
+            assert!(both[2].iter().all(|r| r.at < 4 || r.stop != Stop::Ok));
+        }
+    }
+
     /// Every float operation of the SPIR-V gets its decoration (no GPU needed).
     #[test]
     fn spirv_marks_float_ops() {
@@ -558,7 +604,7 @@ mod ops {
             prelude(p).unwrap(),
             include_str!("wgsl/eft.wgsl"),
             r#"
-struct Params { n_rays: u32, n_surf: u32, one: f32, row: u32 }
+struct Params { n_rays: u32, n_sys: u32, one: f32, row: u32 }
 @group(0) @binding(0) var<uniform> U: Params;
 @group(0) @binding(1) var<storage, read> inp: array<vec4<f32>>;
 @group(0) @binding(2) var<storage, read_write> outp: array<vec4<f32>>;

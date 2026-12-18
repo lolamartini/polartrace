@@ -49,7 +49,12 @@ impl Aperture {
     /// relative tolerance of 1e-9, so a ray aimed exactly at the rim of the
     /// stop is not lost to rounding.
     pub fn contains(&self, x: f64, y: f64) -> bool {
-        const T: f64 = 1e-9;
+        self.contains_within(x, y, 1e-9)
+    }
+    /// As [`Aperture::contains`], with relative edge tolerance `t`.
+    pub fn contains_within(&self, x: f64, y: f64, t: f64) -> bool {
+        #[allow(non_snake_case)]
+        let T = t;
         match *self {
             Aperture::None => true,
             Aperture::Circular { radius } => x * x + y * y <= radius * radius * (1.0 + T),

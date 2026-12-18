@@ -546,8 +546,18 @@ pub(crate) fn ray_state_err(path: &pt_core::ray::RayPath, k0: &V3, st: (C, C), t
 
 /// Residuals and diagnostics. With `geo` (only when the operands do not need polarization) the rays are
 /// traced geometrically: the same residuals, faster, but no polarization diagnostics (NaN).
-pub(crate) fn residuals(t: &TraceReq, p: &Prescription, ops: &Operands, ignore_apertures: bool, state: Option<(C, C)>, geo: bool, ctx: &Value) -> Result<(Vec<f64>, Diag), String> {
-    let geo = geo && !needs_polarization(ops);
+/// A system and its rays, ready to trace for the merit.
+pub(crate) struct Setup {
+    t2: TraceReq,
+    sys: System,
+    rays: Vec<SrcRay>,
+    /// The image surface.
+    ls: pt_core::surface::Surface,
+}
+
+/// Build the system the merit is traced through (apertures dropped except the
+/// stop when `ignore_apertures`) and launch its rays.
+pub(crate) fn setup(t: &TraceReq, p: &Prescription, ignore_apertures: bool) -> Result<Setup, String> {
     let mut q = p.clone();
     if ignore_apertures {
         for (i, row) in q.rows.iter_mut().enumerate() {
@@ -562,7 +572,15 @@ pub(crate) fn residuals(t: &TraceReq, p: &Prescription, ops: &Operands, ignore_a
     let sys = t2.prescription.build();
     let rays = t2.rays(&sys, None, true, None)?;
     let ls = sys.image().ok_or("empty system")?.clone();
-    let mut cache = PrepCache::new(&sys);
+    Ok(Setup { t2, sys, rays, ls })
+}
+
+/// Residuals and diagnostics (see the module documentation), traced with the full tracer.
+pub(crate) fn residuals(t: &TraceReq, p: &Prescription, ops: &Operands, ignore_apertures: bool, state: Option<(C, C)>, geo: bool, ctx: &Value) -> Result<(Vec<f64>, Diag), String> {
+    let geo = geo && !needs_polarization(ops);
+    let su = setup(t, p, ignore_apertures)?;
+    let (sys, rays, ls) = (&su.sys, &su.rays, &su.ls);
+    let mut cache = PrepCache::new(sys);
     let n = rays.len();
     let mut land: Vec<Option<(f64, f64)>> = Vec::with_capacity(n);
     // per ray: retardance (deg), diattenuation, leak, unpolarized transmission
@@ -583,9 +601,90 @@ pub(crate) fn residuals(t: &TraceReq, p: &Prescription, ops: &Operands, ignore_a
             sq.push(if ok && !geo { Some(ray_state_err(path, &sr.ray.k, st, &se.target)) } else { None });
         }
     }
+    finish(t, p, &su, ops, &land, &pq, &sq, ctx)
+}
+
+/// The batch tracer the merit is traced with (`backend`, `precision`), if the request names one.
+#[derive(Clone, Copy)]
+pub(crate) struct BatchMode {
+    pub gpu: bool,
+    pub precision: pt_core::hprec::Precision,
+}
+
+/// Residuals of many systems (each a prescription and its operands), traced
+/// together: with the full tracer one after another (in parallel), with a batch
+/// tracer in one call, so a GPU gets every system of a Jacobian in one launch.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn residuals_many(t: &TraceReq, items: &[(Prescription, &Operands)], ignore_apertures: bool, state: Option<(C, C)>, geo: bool, ctx: &Value, mode: Option<BatchMode>) -> Vec<Result<(Vec<f64>, Diag), String>> {
+    let Some(mode) = mode else {
+        return pt_core::par::map(items, |(p, ops)| residuals(t, p, ops, ignore_apertures, state, geo, ctx));
+    };
+    // build every system and its batch form (one per wavelength), then trace them all at once
+    struct Job {
+        su: Setup,
+        /// Per wavelength: the batch system and the indices of its rays.
+        parts: Vec<(pt_core::batch::BatchSystem, Vec<usize>, Vec<pt_core::ray::Ray>)>,
+    }
+    let built: Vec<Result<Job, String>> = pt_core::par::map(items, |(p, ops)| {
+        if needs_polarization(ops) {
+            return Err("polarization operands need the full tracer: leave out backend and precision".into());
+        }
+        let su = setup(t, p, ignore_apertures)?;
+        let mut wls: Vec<f64> = vec![];
+        for r in &su.rays {
+            if !wls.contains(&r.ray.wavelength_um) {
+                wls.push(r.ray.wavelength_um);
+            }
+        }
+        let mut parts = vec![];
+        for wl in wls {
+            let b = pt_core::batch::BatchSystem::new(&su.sys.prepare(wl))?;
+            let idx: Vec<usize> = (0..su.rays.len()).filter(|i| su.rays[*i].ray.wavelength_um == wl).collect();
+            let rays = idx.iter().map(|i| su.rays[*i].ray).collect();
+            parts.push((b, idx, rays));
+        }
+        Ok(Job { su, parts })
+    });
+    let jobs: Vec<(&pt_core::batch::BatchSystem, &[pt_core::ray::Ray])> = built.iter().flatten().flat_map(|j| j.parts.iter().map(|(b, _, r)| (b, r.as_slice()))).collect();
+    let traced = match crate::batch::trace_jobs(mode, &jobs) {
+        Ok(v) => v,
+        Err(e) => return items.iter().map(|_| Err(e.clone())).collect(),
+    };
+    let mut it = traced.into_iter();
+    let mut out = Vec::with_capacity(items.len());
+    for ((p, ops), job) in items.iter().zip(built) {
+        let job = match job {
+            Ok(j) => j,
+            Err(e) => {
+                out.push(Err(e));
+                continue;
+            }
+        };
+        let (ls, n) = (&job.su.ls, job.su.rays.len());
+        let mut land: Vec<Option<(f64, f64)>> = vec![None; n];
+        for (_, idx, _) in &job.parts {
+            for (i, r) in idx.iter().zip(it.next().unwrap_or_default()) {
+                if r.stop == pt_core::batch::Stop::Ok {
+                    // relative to the image vertex before rounding to f64 (keeps the low words of a dd/qf128 position)
+                    let d = V3::new((r.r[0].0 - ls.origin.x) + r.r[0].1, (r.r[1].0 - ls.origin.y) + r.r[1].1, (r.r[2].0 - ls.origin.z) + r.r[2].1);
+                    let l = ls.rotation.transpose() * d;
+                    land[*i] = Some((l.x, l.y));
+                }
+            }
+        }
+        out.push(finish(t, p, &job.su, ops, &land, &vec![None; n], &[], ctx));
+    }
+    out
+}
+
+/// The residuals from where the rays landed (and their polarization figures, when traced).
+#[allow(clippy::too_many_arguments)]
+fn finish(t: &TraceReq, p: &Prescription, su: &Setup, ops: &Operands, land: &[Option<(f64, f64)>], pq: &[Option<[f64; 4]>], sq: &[Option<f64>], ctx: &Value) -> Result<(Vec<f64>, Diag), String> {
+    let (sys, rays, t2) = (&su.sys, &su.rays, &su.t2);
+    let n = rays.len();
     let nf = rays.iter().map(|r| r.field + 1).max().unwrap_or(0);
     let mut cen = vec![(0.0f64, 0.0f64, 0usize); nf];
-    for (sr, l) in rays.iter().zip(&land) {
+    for (sr, l) in rays.iter().zip(land) {
         if let Some((x, y)) = l {
             let c = &mut cen[sr.field];
             c.0 += x;
@@ -602,7 +701,7 @@ pub(crate) fn residuals(t: &TraceReq, p: &Prescription, ops: &Operands, ignore_a
     let scale = ops.spot_weight * 1000.0 / (n.max(1) as f64).sqrt();
     let mut r = Vec::with_capacity(2 * n + 2);
     let (mut ss, mut ok, mut failed) = (0.0, 0usize, 0usize);
-    for (sr, l) in rays.iter().zip(&land) {
+    for (sr, l) in rays.iter().zip(land) {
         match l {
             Some((x, y)) => {
                 let (dx, dy) = (x - cen[sr.field].0, y - cen[sr.field].1);
@@ -618,7 +717,7 @@ pub(crate) fn residuals(t: &TraceReq, p: &Prescription, ops: &Operands, ignore_a
             }
         }
     }
-    let efl = analysis::first_order(&sys, t.wl).map(|f| f.efl).filter(|e| e.is_finite());
+    let efl = analysis::first_order(sys, t.wl).map(|f| f.efl).filter(|e| e.is_finite());
     if let Some(tg) = ops.efl {
         r.push(match efl {
             Some(e) => (e - tg.value) * tg.weight,
@@ -634,7 +733,7 @@ pub(crate) fn residuals(t: &TraceReq, p: &Prescription, ops: &Operands, ignore_a
     let pol_ops: [(Option<Target>, usize); 4] = [(ops.retardance, 0), (ops.diattenuation, 1), (ops.leak, 2), (ops.transmission_min, 3)];
     for (tg, k) in pol_ops {
         let Some(tg) = tg else { continue };
-        for q in &pq {
+        for q in pq {
             r.push(match q {
                 Some(q) => {
                     let x = q[k];
@@ -651,7 +750,7 @@ pub(crate) fn residuals(t: &TraceReq, p: &Prescription, ops: &Operands, ignore_a
     }
     let (mut s_se, mut n_se) = (0.0, 0usize);
     if let Some(se) = &ops.state_error {
-        for q in &sq {
+        for q in sq {
             r.push(match q {
                 Some(a) if a.is_finite() => {
                     s_se += a;
@@ -803,24 +902,50 @@ pub fn run(req: &Value) -> Result<Value, String> {
         j => return Err(format!("unknown jacobian '{j}' (forward, central)")),
     };
     let evals = std::sync::atomic::AtomicUsize::new(0);
-    // residuals of every configuration, concatenated; diagnostics per configuration
+    // `backend`/`precision`: the merit traced by the batch tracer (CPU or GPU) instead of the full tracer
+    let mode = crate::batch::mode(req)?;
+    // finite-difference step in the scaled variables: above the noise of the working precision
+    let h_step = mode.map_or(1e-6, |m| m.precision.eps().sqrt().max(1e-6));
+    // residuals of every configuration, concatenated, at many points at once; diagnostics per configuration
     // `geo`: Jacobian columns need only the residuals; traced geometrically when no operand needs polarization
-    let eval_all_g = |u: &[f64], geo: bool| -> Result<(Vec<f64>, Vec<Diag>), String> {
-        evals.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let mut r = vec![];
-        let mut ds = vec![];
-        for (k, c) in configs.iter().enumerate() {
-            let (rk, dk) = residuals(&t, &apply(u, k), c.operands.as_ref().unwrap_or(&ops), ignore, state, geo, &ctx).map_err(|e| if nc > 1 { format!("configuration {}: {e}", k + 1) } else { e })?;
-            if c.weight == 1.0 {
-                r.extend(rk);
-            } else {
-                let w = c.weight.max(0.0).sqrt();
-                r.extend(rk.into_iter().map(|x| x * w));
+    let eval_points = |us: &[Vec<f64>], geo: bool| -> Vec<Result<(Vec<f64>, Vec<Diag>), String>> {
+        evals.fetch_add(us.len(), std::sync::atomic::Ordering::Relaxed);
+        let mut items: Vec<(Prescription, &Operands)> = Vec::with_capacity(us.len() * nc);
+        for u in us {
+            for (k, c) in configs.iter().enumerate() {
+                items.push((apply(u, k), c.operands.as_ref().unwrap_or(&ops)));
             }
-            ds.push(dk);
         }
-        Ok((r, ds))
+        let mut it = residuals_many(&t, &items, ignore, state, geo, &ctx, mode).into_iter();
+        us.iter()
+            .map(|_| {
+                let (mut r, mut ds, mut err) = (vec![], vec![], None);
+                for (k, c) in configs.iter().enumerate() {
+                    match it.next().expect("one result per configuration") {
+                        Ok((rk, dk)) => {
+                            if c.weight == 1.0 {
+                                r.extend(rk);
+                            } else {
+                                let w = c.weight.max(0.0).sqrt();
+                                r.extend(rk.into_iter().map(|x| x * w));
+                            }
+                            ds.push(dk);
+                        }
+                        Err(e) => {
+                            if err.is_none() {
+                                err = Some(if nc > 1 { format!("configuration {}: {e}", k + 1) } else { e });
+                            }
+                        }
+                    }
+                }
+                match err {
+                    Some(e) => Err(e),
+                    None => Ok((r, ds)),
+                }
+            })
+            .collect()
     };
+    let eval_all_g = |u: &[f64], geo: bool| -> Result<(Vec<f64>, Vec<Diag>), String> { eval_points(&[u.to_vec()], geo).pop().expect("one point") };
     let eval_all = |u: &[f64]| eval_all_g(u, false);
     let eval = |u: &[f64]| eval_all(u).map(|(r, ds)| (r, ds[active].clone(), ds));
     let eval_geo = |u: &[f64]| eval_all_g(u, true).map(|(r, _)| r);
@@ -845,23 +970,39 @@ pub fn run(req: &Value) -> Result<Value, String> {
     // (independent: parallel when worth it). Forward differences (backward at an upper
     // bound), or central differences (one-sided at either bound).
     let jacobian = |u: &[f64], r: &[f64]| -> Result<Vec<Vec<f64>>, String> {
-        let h = 1e-6;
-        let cols = pt_core::par::map_range(nv, |j| -> Result<Vec<f64>, String> {
+        let h = h_step;
+        // every point of every column, evaluated together (one GPU launch with a batch tracer)
+        let mut pts: Vec<Vec<f64>> = Vec::with_capacity(2 * nv);
+        let mut plan: Vec<(bool, usize)> = Vec::with_capacity(nv);
+        for j in 0..nv {
             if central && u[j] - h >= lo[j] && u[j] + h <= hi[j] {
                 let (mut up, mut um) = (u.to_vec(), u.to_vec());
                 up[j] = u[j] + h;
                 um[j] = u[j] - h;
-                let (rp, rm) = (eval_geo(&up)?, eval_geo(&um)?);
-                let du = up[j] - um[j];
-                return Ok(rp.iter().zip(&rm).map(|(a, b)| (a - b) / du).collect());
+                plan.push((true, pts.len()));
+                pts.push(up);
+                pts.push(um);
+            } else {
+                let mut u2 = u.to_vec();
+                u2[j] = if u[j] + h > hi[j] { u[j] - h } else { u[j] + h };
+                plan.push((false, pts.len()));
+                pts.push(u2);
             }
-            let mut u2 = u.to_vec();
-            u2[j] = if u[j] + h > hi[j] { u[j] - h } else { u[j] + h };
-            let r2 = eval_geo(&u2)?;
-            let du = u2[j] - u[j];
-            Ok(r2.iter().zip(r).map(|(a, b)| (a - b) / du).collect())
-        });
-        cols.into_iter().collect::<Result<Vec<_>, _>>()
+        }
+        let rs: Vec<Vec<f64>> = eval_points(&pts, true).into_iter().map(|x| x.map(|(r, _)| r)).collect::<Result<_, _>>()?;
+        Ok(plan
+            .iter()
+            .enumerate()
+            .map(|(j, &(cen, i))| {
+                if cen {
+                    let du = pts[i][j] - pts[i + 1][j];
+                    rs[i].iter().zip(&rs[i + 1]).map(|(a, b)| (a - b) / du).collect()
+                } else {
+                    let du = pts[i][j] - u[j];
+                    rs[i].iter().zip(r).map(|(a, b)| (a - b) / du).collect()
+                }
+            })
+            .collect())
     };
     let normal = |jac: &[Vec<f64>], r: &[f64]| -> (Vec<Vec<f64>>, Vec<f64>) {
         let mut a = vec![vec![0.0; nv]; nv];
@@ -1126,6 +1267,10 @@ pub fn run(req: &Value) -> Result<Value, String> {
     let mut out = json!({"variables": values, "merit_start": m_start, "merit": m, "history": history,
         "iterations": iterations, "converged": converged, "start": dj(&diag_start), "now": dj(&diag), "algorithm": algorithm,
         "evaluations": evals.load(std::sync::atomic::Ordering::Relaxed)});
+    if let Some(m) = mode {
+        out["backend"] = json!(if m.gpu { "gpu" } else { "cpu" });
+        out["precision"] = json!(m.precision.name());
+    }
     match algorithm {
         "dls" => out["lambda"] = json!(lambda),
         "trust_region" => out["radius"] = json!(radius),

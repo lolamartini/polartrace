@@ -4,21 +4,22 @@
 
 struct Params {
     n_rays: u32,
-    n_surf: u32,
+    n_sys: u32,
     one: f32,
     row: u32,
 }
 
 @group(0) @binding(0) var<uniform> U: Params;
-// scalars, one value per vec4 (as its words): [0] the ambient index, then SS per surface
+// scalars, one value per vec4 (as its words): per system the ambient index, then SS per surface
 @group(0) @binding(1) var<storage, read> sc: array<vec4<f32>>;
-// per surface MS words: kind, number of coefficients, aperture kind, flags (1 reflect, 2 absorb), surface index
+// first 4 words per system: its first scalar, its first meta word, its number of surfaces;
+// then per surface MS words: kind, number of coefficients, aperture kind, flags (1 reflect, 2 absorb), surface index
 @group(0) @binding(2) var<storage, read> smeta: array<u32>;
 // rays: position, direction (6 values each)
 @group(0) @binding(3) var<storage, read> rin: array<vec4<f32>>;
 // out: position, direction, optical path (7 values each)
 @group(0) @binding(4) var<storage, read_write> rout: array<vec4<f32>>;
-// out: stop code, surface index
+// in: the ray's system; out: stop code, surface index
 @group(0) @binding(5) var<storage, read_write> sout: array<u32>;
 
 // surface record: 0–2 origin, 3–11 rotation (row-major), 12 c, 13 k, 14 n after,
@@ -212,10 +213,10 @@ fn inside(b: u32, ak: u32, p: V) -> bool {
             let ay = select(p.y, r_neg(p.y), r_hi(p.y) < 0.0);
             return r_hi(r_sub(ax, a0)) <= 0.0 && r_hi(r_sub(ay, a1)) <= 0.0;
         }
-        case 4u: { // elliptical: (x/hx)² + (y/hy)² ≤ 1 + T
+        case 4u: { // elliptical: (x/hx)² + (y/hy)² ≤ 1 + T, the host's half-axes scaled by √(1+T)
             let u = r_div(p.x, a0);
             let w = r_div(p.y, a1);
-            return r_hi(r_sub(r_add(r_mul(u, u), r_mul(w, w)), r_add(r_c(1.0), r_c(1e-9)))) <= 0.0;
+            return r_hi(r_sub(r_add(r_mul(u, u), r_mul(w, w)), r_c(1.0))) <= 0.0;
         }
         default: {
             return true;
@@ -234,13 +235,17 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let one = r_c(1.0);
     var r = V(r_load(rin[6u * i]), r_load(rin[6u * i + 1u]), r_load(rin[6u * i + 2u]));
     var k = V(r_load(rin[6u * i + 3u]), r_load(rin[6u * i + 4u]), r_load(rin[6u * i + 5u]));
-    var n_cur = ld(0u);
+    let sid = sout[2u * i];
+    let sb = smeta[4u * sid];
+    let mb = smeta[4u * sid + 1u];
+    let ns = smeta[4u * sid + 2u];
+    var n_cur = ld(sb);
     var opl = r_c(0.0);
     var stop = 0u;
     var at = 0u;
-    for (var s = 0u; s < U.n_surf; s++) {
-        let b = 1u + s * SS;
-        let m = s * MS;
+    for (var s = 0u; s < ns; s++) {
+        let b = sb + 1u + s * SS;
+        let m = mb + s * MS;
         let kind = smeta[m];
         let nc = smeta[m + 1u];
         let ak = smeta[m + 2u];

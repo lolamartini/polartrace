@@ -3,12 +3,14 @@
     cargo build --release -p pt-cli
     python3 tools/bench_batch.py            # 256 × 256 pupil grid per field (about 150k rays)
     python3 tools/bench_batch.py 1024       # about 2.4M rays
+    python3 tools/bench_batch.py --optimize 48   # the optimiser (8 variables, 15 iterations), 48 × 48 rays per field
 
 Set WGPU_ADAPTER_NAME to part of an adapter's name to pick one GPU among several.
 """
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 PT = Path(__file__).resolve().parent.parent / "target" / "release" / ("pt.exe" if sys.platform == "win32" else "pt")
@@ -20,13 +22,42 @@ def call(reqs):
     return [json.loads(line) for line in out.stdout.splitlines()]
 
 
+def optimize(d, n, info):
+    """Time one optimisation with the full tracer and with the batch tracer on each backend and precision."""
+    variables = [{"row": i, "param": "curvature"} for i in range(6)] + [{"row": 1, "param": "thickness", "min": 0.5}, {"row": 3, "param": "thickness", "min": 0.5}]
+    base = {"cmd": "optimize", "prescription": d["prescription"], "wl": d["wl"], "wavelengths": d["wavelengths"],
+            "source": dict(d["source"], n=n, pattern="grid"), "variables": variables,
+            "operands": {"efl": {"value": 50, "weight": 100}}, "max_iter": 15}
+    runs = [("full tracer", {}), ("cpu f64", {"backend": "cpu"}), ("cpu dd", {"backend": "cpu", "precision": "dd"}),
+            ("cpu qf128", {"backend": "cpu", "precision": "qf128"})]
+    if info.get("available"):
+        runs += [("gpu " + p, {"backend": "gpu", "precision": p}) for p in info["precisions"]]
+    print(f'{"merit traced by":16}{"merit":>18}{"iterations":>11}{"evaluations":>12}{"s":>9}')
+    for label, extra in runs:
+        # time a warm-up (process start, GPU device, kernel compile, one merit) and subtract it
+        warm = dict(base, max_iter=0, **extra)
+        t0 = time.time()
+        call([warm])
+        t1 = time.time()
+        r = call([warm, dict(base, **extra)])[-1]
+        dt = (time.time() - t1) - (t1 - t0)
+        if "error" in r:
+            print(f"{label:16} error: {r['error']}")
+            continue
+        print(f'{label:16}{r["merit"]:>18.10g}{r["iterations"]:>11}{r["evaluations"]:>12}{dt:>9.2f}')
+
+
 def main():
-    n = int(sys.argv[1]) if len(sys.argv) > 1 else 256
+    args = [a for a in sys.argv[1:] if a != "--optimize"]
+    n = int(args[0]) if args else (48 if "--optimize" in sys.argv else 256)
     d = call([{"cmd": "design_start", "kind": "triplet", "efl": 50, "fno": 4, "field_deg": 20}])[0]
     base = {"cmd": "trace_batch", "prescription": d["prescription"], "wl": d["wl"], "wavelengths": d["wavelengths"],
             "source": dict(d["source"], n=n, pattern="grid"), "check": True, "output": "summary"}
     info = call([{"cmd": "gpu_info"}])[0]
     print("GPU:", f'{info["name"]} ({info["backend"]}, exact float ops: {info["exact"]})' if info.get("available") else info.get("reason"))
+    if "--optimize" in sys.argv:
+        optimize(d, n, info)
+        return
     runs = [("cpu", p) for p in ("f32", "df64", "f64", "qf128", "dd")]
     if info.get("available"):
         runs += [("gpu", p) for p in info["precisions"]]

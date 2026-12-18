@@ -60,11 +60,9 @@ fn every_cpu_precision_is_checked_against_dd() {
         assert_eq!(r["precision"], p);
         assert!(r.get("rays").is_none());
         let c = &r["check"];
-        // f32 resolves a position to ~1e-7 relative, coarser than the 1e-9 aperture-edge tolerance:
-        // rays aimed at the very edge of the stop (this grid has some) may change fate. Never at the others.
-        if p != "f32" {
-            assert_eq!(c["fates_differ"], 0, "{p}");
-        }
+        // this grid aims rays at the very edge of the stop: f32's wider edge tolerance (256 roundoffs)
+        // keeps them from being decided by rounding, so every precision agrees with dd on every fate
+        assert_eq!(c["fates_differ"], 0, "{p}");
         let dr = c["max_dr_mm"].as_f64().unwrap();
         assert!(dr <= bound, "{p}: max |Δr| {dr} mm > {bound}");
         assert!(!r["spots"].as_array().unwrap().is_empty());
@@ -108,4 +106,71 @@ fn unsupported_surfaces_are_refused() {
 fn gpu_info_answers() {
     let r = call(json!({"cmd": "gpu_info"}));
     assert!(r["available"].is_boolean(), "{r}");
+}
+
+// ── the optimiser with the batch tracer (`backend`, `precision`) ──
+
+fn opt_request(base: &Value) -> Value {
+    let vars: Vec<Value> = (0..6).map(|row| json!({"row": row, "param": "curvature"})).chain([json!({"row": 1, "param": "thickness", "min": 0.5})]).collect();
+    with(base, json!({"cmd": "optimize", "variables": vars, "operands": {"efl": {"value": 50, "weight": 100}}, "max_iter": 6}))
+}
+
+#[test]
+fn optimizer_batch_cpu_matches_full_tracer() {
+    let req = opt_request(&triplet(7));
+    let full = call(req.clone());
+    assert!(full.get("error").is_none(), "{full}");
+    assert!(full.get("precision").is_none());
+    let mf = full["merit"].as_f64().unwrap();
+    for (p, rel) in [("f64", 1e-9), ("dd", 1e-9), ("qf128", 1e-9), ("df64", 1e-6), ("f32", 0.1)] {
+        let r = call(with(&req, json!({"backend": "cpu", "precision": p})));
+        assert!(r.get("error").is_none(), "{p}: {r}");
+        assert_eq!(r["precision"], p);
+        assert_eq!(r["backend"], "cpu");
+        let m = r["merit"].as_f64().unwrap();
+        assert!(m < r["merit_start"].as_f64().unwrap());
+        assert!(((m - mf) / mf).abs() < rel, "{p}: merit {m} vs full tracer {mf}");
+    }
+}
+
+#[test]
+fn optimizer_batch_gpu_matches_cpu() {
+    if call(json!({"cmd": "gpu_info"}))["available"] != true {
+        eprintln!("no GPU adapter: skipped");
+        return;
+    }
+    let req = opt_request(&triplet(5));
+    for p in ["f32", "df64"] {
+        let cpu = call(with(&req, json!({"backend": "cpu", "precision": p})));
+        let gpu = call(with(&req, json!({"backend": "gpu", "precision": p})));
+        assert!(gpu.get("error").is_none(), "{gpu}");
+        let (a, b) = (cpu["merit"].as_f64().unwrap(), gpu["merit"].as_f64().unwrap());
+        assert!(((a - b) / a).abs() < 1e-6, "{p}: cpu {a} gpu {b}");
+    }
+    let r = call(with(&req, json!({"backend": "gpu", "precision": "f64"})));
+    assert!(r["error"].as_str().unwrap_or_default().contains("GPU backend has no 'f64'"), "{r}");
+}
+
+#[test]
+fn optimizer_batch_refuses_polarization_and_unknowns() {
+    let req = opt_request(&triplet(3));
+    let r = call(with(&req, json!({"precision": "dd", "operands": {"retardance": {"value": 0, "weight": 1}}})));
+    assert!(r["error"].as_str().unwrap_or_default().contains("need the full tracer"), "{r}");
+    let r = call(with(&req, json!({"backend": "quantum"})));
+    assert!(r["error"].as_str().unwrap_or_default().contains("unknown backend"), "{r}");
+    let r = call(with(&req, json!({"precision": "f8"})));
+    assert!(r["error"].as_str().unwrap_or_default().contains("unknown precision"), "{r}");
+}
+
+#[test]
+fn global_and_tolerance_take_the_batch_tracer() {
+    let base = triplet(5);
+    let g = call(with(&opt_request(&base), json!({"cmd": "global_optimize", "backend": "cpu", "precision": "dd", "max_iter": 3, "trials": 2, "seed": 1})));
+    assert!(g.get("error").is_none(), "{g}");
+    let t = call(with(&base, json!({"cmd": "tolerance", "n": 3, "backend": "cpu", "precision": "df64",
+        "compensators": [{"row": 5, "param": "thickness"}], "tolerances": {"radius_frac": 0.002, "thickness_mm": 0.02, "decenter_mm": 0, "tilt_deg": 0, "index": 0}})));
+    assert!(t.get("error").is_none(), "{t}");
+    // a polarization operand would be refused: the compensator's merit is the spot only, so the run goes through
+    let bad = call(with(&base, json!({"cmd": "tolerance", "n": 3, "backend": "tpu", "compensators": [{"row": 5, "param": "thickness"}], "tolerances": {"radius_frac": 0.002}})));
+    assert!(bad.to_string().contains("unknown backend"), "{bad}");
 }
