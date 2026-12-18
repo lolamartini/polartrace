@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
     paths: ["site/**", "web/**", "docs/**", ".github/workflows/site.yml"]
+  pull_request:
+    paths: ["site/**", "web/**", ".github/workflows/site.yml"]
   workflow_dispatch:
 
 permissions:
@@ -12,7 +14,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
+  group: pages-${{ github.event_name == 'pull_request' && github.ref || 'deploy' }}
   cancel-in-progress: true
 
 jobs:
@@ -25,8 +27,20 @@ jobs:
           python-version: "3.12"
       - name: Build site
         run: python3 site/build.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # Browser checks of the built site (site/check.mjs): a page error, a demo that draws nothing, a first
+      # screen that does not fit, a broken link or a playground that does not open stops the deploy.
+      - name: Check the site in a browser
+        run: |
+          npm install --no-save --no-package-lock playwright@1.66.1
+          npx playwright install --with-deps chromium
+          node site/check.mjs
       - uses: actions/configure-pages@v5
+        if: github.event_name != 'pull_request'
       - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request'
         with:
           path: site/dist
 
@@ -34,6 +48,7 @@ jobs:
   # (asking right after the upload sometimes finds nothing), with one retry.
   deploy:
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment:
       name: github-pages

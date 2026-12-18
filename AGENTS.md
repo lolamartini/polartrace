@@ -43,10 +43,12 @@ node web/conformance.mjs                           # JS port must match Rust (ne
 cp target/release/lib_native.so python/polartrace/_native.abi3.so && (cd python && python -m pytest -q)
 python3 web/build.py                               # workbench → web/dist/index.html
 python3 site/build.py                              # website → site/dist
+node site/check.mjs                                # browser checks of site/dist (needs Playwright)
 ```
 
 CI (`.github/workflows/ci.yml`) runs all of these, plus clippy with `-D warnings` and the
-WebAssembly build (`tools/wasm_check.mjs`).
+WebAssembly build (`tools/wasm_check.mjs`). The website workflow (`site.yml`) runs the browser checks before
+every deploy, and on pull requests that touch `site/` or `web/`.
 
 ## Rules that keep the project consistent
 

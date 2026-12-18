@@ -2603,6 +2603,9 @@ body.pg-open { overflow: hidden; }
     if (view) q.push('view=' + view);
     return 'app.html' + (q.length ? '#' + q.join('&') : '');
   }
+  // a hover or focus on any button that opens the playground starts fetching it, so it opens almost at once
+  { let pf = false; const warm = (e) => { if (pf || !(e.target.closest && e.target.closest('[data-open], a[href="#playground-open"]'))) return; pf = true; const l = document.createElement('link'); l.rel = 'prefetch'; l.href = 'app.html'; document.head.append(l); };
+    document.addEventListener('pointerover', warm, { passive: true }); document.addEventListener('focusin', warm); }
   function openPlayground(ex, tab, view) {
     if (full) { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); leave(); } // the playground opens over the page, not behind the full-screen demos
     try { if (!localStorage.getItem('polartrace.theme')) localStorage.setItem('polartrace.theme', 'dark'); } catch (e) { /* storage unavailable */ }

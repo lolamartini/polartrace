@@ -328,8 +328,18 @@
       const el = document.getElementById('pt-riidb');
       if (el && el.textContent.trim() !== 'null') g.PT_RIIDB = JSON.parse(el.textContent);
     }
+    if (!(g.PT_RIIDB && g.PT_RIIDB[which]) && g.PT_RIIDB_URL && typeof XMLHttpRequest !== 'undefined') {
+      // the website serves the database as separate files: the page fetches them in the background; if a
+      // material is needed before that finishes, read the file synchronously here (binary via the x-user-defined charset)
+      const x = new XMLHttpRequest();
+      x.open('GET', g.PT_RIIDB_URL + 'riidb-' + which + '.bin', false); x.overrideMimeType('text/plain; charset=x-user-defined'); x.send();
+      if (x.status !== 200 && x.status !== 0) throw new Error('could not load the refractiveindex.info database (HTTP ' + x.status + ')');
+      const t = x.responseText, u = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) u[i] = t.charCodeAt(i) & 0xff;
+      g.PT_RIIDB = Object.assign(g.PT_RIIDB || {}, { [which]: u });
+    }
     if (g.PT_RIIDB && g.PT_RIIDB[which]) {
       const s = g.PT_RIIDB[which];
+      if (s instanceof Uint8Array) return s;
       if (typeof atob === 'function') { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
       return new Uint8Array(Buffer.from(s, 'base64'));
     }

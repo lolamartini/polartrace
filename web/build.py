@@ -52,6 +52,10 @@ def fonts_css():
     return "\n".join(out)
 
 
+import sys
+# --split DIR: the website build. The material database and the stored conformance cases go to DIR as
+# separate files, fetched by the page only when needed, so the app itself downloads quickly.
+split = pathlib.Path(sys.argv[sys.argv.index("--split") + 1]) if "--split" in sys.argv else None
 wasm = here / "pt_api.wasm"
 parts = {
     "/*__FONTS__*/": fonts_css(),
@@ -60,10 +64,20 @@ parts = {
     "/*__CASES__*/[]": (here / "conformance_cases.json").read_text(),
     "/*__RIIDB__*/null": riidb_json(),
     "/*__WASM__*/null": '"' + base64.b64encode(wasm.read_bytes()).decode() + '"' if wasm.exists() else "null",
+    "/*__RIIDB_URL__*/null": "null",
+    "/*__CASES_URL__*/null": "null",
 }
+if split:
+    split.mkdir(parents=True, exist_ok=True)
+    for w in ("index", "num"):
+        shutil.copy2(here.parent / "data" / ("riidb-" + w + ".bin"), split / ("riidb-" + w + ".bin"))
+    shutil.copy2(here / "conformance_cases.json", split / "conformance_cases.json")
+    parts.update({"/*__CASES__*/[]": "[]", "/*__RIIDB__*/null": "null",
+                  "/*__RIIDB_URL__*/null": '"' + split.name + '/"', "/*__CASES_URL__*/null": '"' + split.name + '/conformance_cases.json"'})
 for k, v in parts.items():
     assert k in html, k
     html = html.replace(k, v.replace("</script", "<\\/script"))
-(here / "dist").mkdir(exist_ok=True)
-(here / "dist" / "index.html").write_text(html)
-print("wrote", here / "dist" / "index.html", len(html) // 1024, "KiB", "(wasm embedded)" if wasm.exists() else "(JavaScript engine)")
+out = (split.parent / "app.html") if split else (here / "dist" / "index.html")
+out.parent.mkdir(exist_ok=True)
+out.write_text(html)
+print("wrote", out, len(html) // 1024, "KiB", "(wasm embedded)" if wasm.exists() else "(JavaScript engine)")

@@ -2319,8 +2319,14 @@
   // engine source for a worker: the material database (base64, decoded lazily inside the worker) + the engine
   function workerSource() {
     const db = document.getElementById('pt-riidb'), t = db ? db.textContent.trim() : 'null';
-    return (t && t !== 'null' ? 'self.PT_RIIDB = ' + t + ';\n' : '') + document.getElementById('pt-engine').textContent;
+    return (t && t !== 'null' ? 'self.PT_RIIDB = ' + t + ';\n' : '') + (self.PT_RIIDB_URL ? 'self.PT_RIIDB_URL = ' + JSON.stringify(self.PT_RIIDB_URL) + ';\n' : '') + document.getElementById('pt-engine').textContent;
   }
+  // the website build keeps the material database out of the page so the app opens quickly: fetch it once the app is idle
+  if (self.PT_RIIDB_URL) setTimeout(() => {
+    for (const w of ['index', 'num']) if (!(self.PT_RIIDB && self.PT_RIIDB[w])) fetch(self.PT_RIIDB_URL + 'riidb-' + w + '.bin').then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => {
+      if (b && !(self.PT_RIIDB && self.PT_RIIDB[w])) self.PT_RIIDB = Object.assign(self.PT_RIIDB || {}, { [w]: new Uint8Array(b) });
+    }).catch(() => {});
+  }, 4000);
 
   // the header's interference line runs while background work is pending (after a short grace, so quick runs do not flicker)
   const busy = { n: 0, t: 0 };
@@ -5404,8 +5410,13 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
     if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') { if (a !== b) st.bad = path; return; }
     for (const k of Object.keys(a)) { if (!(k in b)) { st.bad = path + '.' + k; continue; } relDiff(a[k], b[k], st, path + '.' + k); }
   }
-  function runVerify() {
+  async function runVerify() {
     $('#verStatus').textContent = 'running…';
+    if (!(self.PT_CASES && self.PT_CASES.length) && self.PT_CASES_URL) { // the website build loads the stored cases only when asked
+      $('#verStatus').textContent = 'loading the stored cases…';
+      try { self.PT_CASES = await (await fetch(self.PT_CASES_URL)).json(); } catch (e) { $('#verStatus').textContent = 'could not load the stored cases: ' + e.message; return; }
+      $('#verStatus').textContent = 'running…';
+    }
     setTimeout(() => {
       const t0 = performance.now(), cases = self.PT_CASES || []; let pass = 0, worst = 0;
       const items = cases.map((cse) => {
@@ -7151,6 +7162,8 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
     menuKeys(m); openLayer(m, btn, 'right'); m.querySelector('.mi').focus();
   }
   const TAB_NAME = () => Object.fromEntries(TABS.map(([id, l]) => [id, l]));
+  // a path for newcomers through the examples, each adding one idea to the last
+  const START_HERE = ['Coated doublet', 'Cooke triplet, three fields', 'Parabolic mirror', 'Quartz quarter-wave plate', 'Wollaston prism', 'Fold mirror: tune the overcoat to cancel retardance', 'Coating designer: broadband AR at 0–30°'];
   function exampleGroups() {
     const g = {};
     for (const [nm, ex] of Object.entries(EXAMPLES)) { const t = (ex.show && ex.show.tab) || 'lens'; (g[t] = g[t] || []).push(nm); }
@@ -7176,6 +7189,9 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
     const body = h('div', { class: 'gbody' });
     const render = () => {
       const t = q.value.trim().toLowerCase(), out = [];
+      const card = (nm) => h('button', { class: 'card' + (state.name === nm ? ' cur' : ''), type: 'button', title: (EXAMPLES[nm].show && EXAMPLES[nm].show.tip) || nm, onclick: () => loadExampleUI(nm) }, h('b', null, nm), h('span', null, exampleTip(nm)));
+      const first = START_HERE.filter((nm) => EXAMPLES[nm]);
+      if (!t && first.length) out.push(h('div', { class: 'gh' }, 'Start here: simplest first'), h('div', { class: 'gg start-here' }, first.map(card)));
       for (const [tab, list] of exampleGroups()) {
         const hits = list.filter((nm) => !t || (nm + ' ' + exampleTip(nm) + ' ' + names[tab]).toLowerCase().includes(t));
         if (!hits.length) continue;
@@ -7237,6 +7253,7 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
     cmds.push({ t: 'Engine and parallel runs', k: 'Settings', icon: 'gear', run: () => showParallelDialog() });
     cmds.push({ t: 'Reset panel widths', k: 'Layout', icon: 'tab', run: () => { splitReset(); toast('Panel widths reset'); } });
     cmds.push({ t: 'Welcome and getting started', k: 'Help', icon: 'help', run: () => showWelcome() });
+    cmds.push({ t: 'Take the two-minute tour', k: 'Help', icon: 'help', run: () => { if (state.name !== 'Coated doublet') loadExample('Coated doublet', false); setTimeout(startTour, 60); } });
     for (const nm of Object.keys(EXAMPLES)) cmds.push({ t: nm, k: 'Example', icon: 'ex', sub: exampleTip(nm), run: () => loadExampleUI(nm) });
     return cmds;
   }
@@ -9843,11 +9860,63 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
     el.replaceChildren(h('span', null, label), ' ', h('button', { class: 'sbstop', type: 'button', id: 'sb-stop', title: 'Stop the background runs (' + (hkKeyOf('stop') || 'Esc') + ')', onclick: cancelWork }, 'Stop'));
   }
 
-  // ── welcome: three ways in, and the keys worth knowing ──
+
+  // ── a two-minute tour: the real controls, one at a time, on the doublet everyone starts with ──
+  const TOUR = [
+    { tab: 'lens', sel: '#tab-lens .view', t: 'This is your lens', p: 'A cemented doublet with an anti-reflection coating. Each line is a real ray, traced through every surface with its full polarization. Drag to turn the view; tap a ray to see what happened to it at each surface.' },
+    { tab: 'lens', sel: '#tab-lens > .col:last-child', t: 'Every surface, editable', p: 'Radii, thicknesses, glasses and coatings live here. Change a number and the trace updates at once; in a number field, the ↑ ↓ keys nudge the last digit. Undo is always one keystroke away.' },
+    { tab: 'spots', sel: '#tab-spots .panel', t: 'How sharp is it?', p: 'The spot diagram: where the rays land in the image, field by field. The circle is the Airy disk; spots inside it mean the lens is as sharp as diffraction allows.' },
+    { tab: 'pol', sel: '#tab-pol .panel', t: 'What other tools leave out', p: 'Polarization across the pupil: how much each part of the beam is retarded, rotated or dimmed by the glass and its coatings. This is what decides contrast in polarizing systems, and why Polartrace exists.' },
+    { tab: 'pol', sel: '#tabs', t: 'Everything else is a tab away', p: 'Tabs are grouped by job: Build the system, Analyse it, Improve it. Optimize and Tolerance are under Improve.' },
+    { tab: 'lens', sel: '#exBtn', t: 'Now explore', p: 'Examples opens dozens of ready systems; the “Start here” row is the gentlest path. ' + MOD + ' K jumps to any tab, view or example by name.' },
+  ];
+  function startTour() {
+    let i = 0;
+    const ring = h('div', { class: 'tour-ring', 'aria-hidden': 'true' });
+    const card = h('div', { class: 'tour-card', role: 'dialog', 'aria-modal': 'false', 'aria-live': 'polite' });
+    const end = () => { ring.remove(); card.remove(); removeEventListener('resize', place); document.removeEventListener('keydown', key, true); showTab('lens'); };
+    function place() {
+      const s = TOUR[i], el = $(s.sel); if (!el) return;
+      const r = el.getBoundingClientRect(), pad = 6;
+      Object.assign(ring.style, { left: r.left - pad + 'px', top: r.top - pad + 'px', width: r.width + 2 * pad + 'px', height: r.height + 2 * pad + 'px' });
+      const cw = Math.min(360, innerWidth - 24), ch = card.offsetHeight || 200;
+      let x = r.right + 16, y = r.top;                                   // beside the target if there is room,
+      if (x + cw > innerWidth - 12) x = r.left - cw - 16;
+      if (x < 12) { x = Math.max(12, Math.min(innerWidth - cw - 12, r.left)); y = r.bottom + 14; if (y + ch > innerHeight - 12) y = Math.max(12, r.top - ch - 14); } // else below or above it,
+      if (y + ch > innerHeight - 12) y = innerHeight - ch - 12;          // and never off the screen
+      if (r.height > innerHeight * 0.6 && r.width > innerWidth * 0.6) { x = innerWidth - cw - 28; y = innerHeight - ch - 28; } // a target filling the screen: a corner
+      Object.assign(card.style, { left: Math.max(12, x) + 'px', top: Math.max(12, y) + 'px', width: cw + 'px' });
+    }
+    function show() {
+      const s = TOUR[i];
+      if (s.tab && active !== s.tab) showTab(s.tab);
+      const el = $(s.sel); // on a small screen the target may be scrolled away: bring its top into view
+      if (el) { const r = el.getBoundingClientRect(); if (r.top < 0 || r.top > innerHeight * 0.5) el.scrollIntoView({ block: 'start', behavior: 'instant' }); }
+      card.replaceChildren(
+        h('div', { class: 'tour-n' }, (i + 1) + ' of ' + TOUR.length),
+        h('h3', null, s.t), h('p', null, s.p),
+        h('div', { class: 'tour-acts' },
+          h('button', { class: 'btn sm', type: 'button', onclick: end }, i === TOUR.length - 1 ? 'Close' : 'Skip the tour'),
+          h('span', { style: 'flex:1' }),
+          i > 0 ? h('button', { class: 'btn sm', type: 'button', onclick: () => { i--; show(); } }, 'Back') : null,
+          i < TOUR.length - 1 ? h('button', { class: 'btn sm pri', type: 'button', onclick: () => { i++; show(); } }, 'Next') : h('button', { class: 'btn sm pri', type: 'button', onclick: () => { end(); openGallery(); } }, 'Open the examples')));
+      requestAnimationFrame(() => { place(); requestAnimationFrame(place); const b = card.querySelector('.pri'); if (b) b.focus(); });
+    }
+    function key(e) {
+      if (e.key === 'Escape') { e.stopPropagation(); end(); }
+      else if (e.key === 'ArrowRight' && i < TOUR.length - 1) { i++; show(); }
+      else if (e.key === 'ArrowLeft' && i > 0) { i--; show(); }
+    }
+    document.body.append(ring, card); addEventListener('resize', place); document.addEventListener('keydown', key, true);
+    show();
+  }
+  // ── welcome: a tour, three ways in, and the keys worth knowing ──
   function showWelcome() {
     const start = (icon, title, text, fn) => h('button', { class: 'start', type: 'button', onclick: () => { document.querySelector('.modal') && document.querySelector('.modal').remove(); fn(); } }, svgIcon(icon), h('b', null, title), h('span', null, text));
     showDialog('Welcome to Polartrace', [h('div', { class: 'welcome' },
       h('p', { class: 'lede' }, 'Polarization ray tracing and lens design in one page: lenses, coatings, crystals, gratings and scatter, with spots, MTF, tolerancing and optimisation. Everything runs here; nothing is uploaded.'),
+      h('button', { class: 'tourgo', type: 'button', onclick: () => { document.querySelector('.modal') && document.querySelector('.modal').remove(); if (state.name !== 'Coated doublet') loadExample('Coated doublet', false); setTimeout(startTour, 60); } },
+        h('b', null, 'New here? Take the two-minute tour'), h('span', null, 'Six stops on a real lens: the layout, the editor, sharpness, polarization, and where everything else lives.')),
       h('div', { class: 'starts' },
         start('ex', 'Open an example', 'Forty-odd systems, from a doublet to a Wollaston prism, each opening on the view that shows it best.', () => openGallery()),
         start('cmd', 'Start from a specification', 'Give a focal length, f-number and field; the assistant builds a singlet, achromat, triplet or mirror.', () => showAssistant()),

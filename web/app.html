@@ -344,6 +344,18 @@ label.f input[inputmode="text"] { font-family: var(--body); }
 /* ── welcome ── */
 .welcome { display: flex; flex-direction: column; gap: 16px; }
 .welcome .lede { font-size: 15px; color: var(--ink2); max-width: 60ch; margin: 0; }
+.welcome .tourgo { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.welcome .tourgo b { font-size: 15px; color: var(--ink); }
+.welcome .tourgo span { font-size: 13px; color: var(--ink2); }
+.welcome .tourgo:hover, .welcome .tourgo:focus-visible { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.tour-ring { position: fixed; z-index: 9998; border-radius: 12px; box-shadow: 0 0 0 2px var(--accent), 0 0 0 9999px rgba(6, 9, 14, .55); pointer-events: none; transition: left .3s, top .3s, width .3s, height .3s; }
+.tour-card { position: fixed; z-index: 9999; background: var(--surf); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px 14px; box-shadow: 0 18px 50px rgba(0, 0, 0, .35); transition: left .3s, top .3s; }
+.tour-card h3 { margin: 4px 0 6px; font-size: 17px; }
+.tour-card p { margin: 0 0 14px; font-size: 14px; line-height: 1.5; color: var(--ink2); }
+.tour-n { font: 500 12px var(--mono); color: var(--mute); }
+.tour-acts { display: flex; gap: 8px; align-items: center; }
+.gal .start-here .card { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+@media (prefers-reduced-motion: reduce) { .tour-ring, .tour-card { transition: none; } }
 .welcome .starts { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
 .welcome .start { all: unset; box-sizing: border-box; cursor: pointer; border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 6px; transition: border-color .12s, background .12s; }
 .welcome .start:hover, .welcome .start:focus-visible { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 5%, var(--surf)); }
@@ -556,7 +568,8 @@ ul.elchecks li.warn{color:var(--w4)} ul.elchecks li.bad{color:var(--bad)} ul.elc
 <div id="toast" role="status" aria-live="polite"></div>
 <script id="pt-riidb" type="application/json">/*__RIIDB__*/null</script>
 <script id="pt-engine">/*__ENGINE__*/</script>
-<script>window.PT_CASES = /*__CASES__*/[];window.PT_WASM_B64 = /*__WASM__*/null;</script>
+<script>window.PT_CASES = /*__CASES__*/[];window.PT_WASM_B64 = /*__WASM__*/null;window.PT_RIIDB_URL = /*__RIIDB_URL__*/null;window.PT_CASES_URL = /*__CASES_URL__*/null;
+if (window.PT_RIIDB_URL) window.PT_RIIDB_URL = new URL(window.PT_RIIDB_URL, location.href).href;</script>
 <script>/*__UI__*/</script>
 </body>
 </html>
