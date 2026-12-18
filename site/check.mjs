@@ -62,13 +62,20 @@ async function open(opts) {
 
 try {
   // ── desktop: the first screen, every demo, every explainer ──
-  for (const [w, h] of [[1440, 900], [1985, 925]]) {
+  for (const [w, h] of [[1280, 720], [1440, 900], [1985, 925]]) {
     console.log('desktop ' + w + '×' + h);
     const p = await open({ viewport: { width: w, height: h } });
     await p.goto(base); await p.waitForTimeout(1200);
+    // measure with the page's own fonts, not a fallback that is still standing in for them
+    const fonts = await p.evaluate(async () => { await document.fonts.ready; return document.fonts.check('500 13.5px Plex') && document.fonts.check('500 13px "Plex Mono"'); });
+    check(fonts, 'the page fonts (IBM Plex) load');
+    await p.waitForTimeout(300);
     const first = await p.evaluate(() => {
       const s = document.querySelector('.slide').getBoundingClientRect(), dots = [...document.querySelectorAll('.dots button')];
-      return { bottom: s.bottom, rows: new Set(dots.map((d) => Math.round(d.getBoundingClientRect().top))).size, n: dots.length, slides: document.querySelectorAll('.slide').length };
+      // lines of the bar: buttons of different heights share a line when their centres are within a few pixels
+      const cs = dots.map((d) => { const r = d.getBoundingClientRect(); return r.top + r.height / 2; }).sort((a, b) => a - b);
+      const rows = 1 + cs.slice(1).filter((c, k) => c - cs[k] > 8).length;
+      return { bottom: s.bottom, rows, n: dots.length, slides: document.querySelectorAll('.slide').length };
     });
     check(first.bottom <= h + 1, 'the first demo fits on the first screen (bottom ' + Math.round(first.bottom) + ' px of ' + h + ')');
     check(first.rows === 1, 'the demo bar is one line (' + first.rows + ' lines)');
