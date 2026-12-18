@@ -6064,9 +6064,11 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
         ck('Housing (barrel, spacers, retainers)', 'housing', 'cad-hs'),
         ck('Ray bundle (0.2 mm tubes)', 'rays', 'cad-rays', !mesh), ck('Aperture-stop plate', 'stop', 'cad-stop', !mesh), ck('Detector plate', 'detector', 'cad-det', !mesh)),
       h('p', { class: 'hint' }, np + ' optical part' + (np === 1 ? '' : 's') + '. ' + (mesh ? 'Round lenses and mirrors carry the edges set in the Elements tab (chamfers, bores, flats); prisms, cubes and tilted parts are built from their surfaces, with a square outline where the aperture is rectangular. Every part is a closed solid named after its surfaces, so CAD programs and slicers see separate bodies. Binary STL is the smallest; 3MF also carries the part names and units; Per part (local) puts each part\u2019s first vertex at the origin.' : 'STEP writes exact solids: spheres, planes and cylinders exactly, aspheres as B-spline profiles, and prisms, cubes, tilted and freeform faces as plane or B-spline faces' + (prisms ? ' (' + prisms + ' part' + (prisms === 1 ? '' : 's') + ' here)' : '') + '. Rays and plates are mesh only.')),
-      h('div', { class: 'acts' }, h('button', { class: 'btn pri', type: 'button', id: 'cad-go', onclick: () => { keep(); const d = document.getElementById('cad-dlg'); if (d) d.remove(); exportCad(cadUi); } }, 'Export'))], 'cad-dlg');
+      h('div', { class: 'acts' }, h('button', { class: 'btn pri', type: 'button', id: 'cad-go', onclick: () => { keep(); const d = document.getElementById('cad-dlg'); if (d) d.remove(); exportCad(cadUi); } }, 'Export')),
+      h('p', { class: 'hint' }, 'Opened an export in your CAD program or in Zemax? ', h('a', { href: EXPORT_REPORT, target: '_blank', rel: 'noopener' }, 'Tell us how it went'), ': these files are checked here and with Open CASCADE, not yet in commercial software.')], 'cad-dlg');
   }
   // ── Zemax export and the release package ──
+  const EXPORT_REPORT = 'https://github.com/lolamartini/polartrace/issues/new?template=export-report.yml';
   function zmxReq() {
     const r = traceReq('export_zmx'); r.material_names = state.rows.map((x) => (x.mirror ? null : x.material)); return r;
   }
@@ -6076,7 +6078,7 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
     let name = fileStem() + '.zmx';
     if (r.coating_file) { name = fileStem() + '_zemax.zip'; download(name, 'application/zip', zipFiles([[r.file_name, r.text], [r.coating_file_name, r.coating_file]])); }
     else download(name, 'text/plain', r.text);
-    toast(r.surfaces + ' surfaces written to ' + name + (r.warnings.length ? '. ' + r.warnings.length + ' note' + (r.warnings.length === 1 ? '' : 's') + ': ' + r.warnings.join('; ') : ''), r.warnings.length ? 12000 : undefined);
+    toast(r.surfaces + ' surfaces written to ' + name + (r.warnings.length ? '. ' + r.warnings.length + ' note' + (r.warnings.length === 1 ? '' : 's') + ': ' + r.warnings.join('; ') : '') + '. If you open it in OpticStudio, a short report of how it went helps: ' + MOD + ' K, then “Report how an export opened”.', 12000);
   }
   const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
   /** a zip archive with stored (uncompressed) entries: [[name, string | Uint8Array], …] */
@@ -7253,6 +7255,7 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
     cmds.push({ t: 'Engine and parallel runs', k: 'Settings', icon: 'gear', run: () => showParallelDialog() });
     cmds.push({ t: 'Reset panel widths', k: 'Layout', icon: 'tab', run: () => { splitReset(); toast('Panel widths reset'); } });
     cmds.push({ t: 'Welcome and getting started', k: 'Help', icon: 'help', run: () => showWelcome() });
+    cmds.push({ t: 'Report how an export opened elsewhere', k: 'Help', icon: 'help', run: () => window.open(EXPORT_REPORT, '_blank', 'noopener') });
     cmds.push({ t: 'Take the two-minute tour', k: 'Help', icon: 'help', run: () => { if (state.name !== 'Coated doublet') loadExample('Coated doublet', false); setTimeout(startTour, 60); } });
     for (const nm of Object.keys(EXAMPLES)) cmds.push({ t: nm, k: 'Example', icon: 'ex', sub: exampleTip(nm), run: () => loadExampleUI(nm) });
     return cmds;

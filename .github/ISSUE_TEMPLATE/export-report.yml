@@ -1,0 +1,41 @@
+name: How an export opened elsewhere
+description: You opened a Polartrace export (Zemax .zmx, STEP, STL, 3MF or OBJ) in another program. Tell us how it went, good or bad.
+title: "Export: <format> in <program>"
+labels: ["export-report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. Polartrace checks its exports by reading them back itself and with Open CASCADE, but not in
+        OpticStudio or commercial CAD. A report that "it just worked" is as useful as one that found a problem.
+  - type: dropdown
+    id: format
+    attributes:
+      label: Format
+      options: [Zemax .zmx (with its coating file), STEP, STL, 3MF, OBJ, Release package]
+    validations:
+      required: true
+  - type: input
+    id: program
+    attributes:
+      label: Program and version
+      placeholder: "e.g. OpticStudio 2024 R1, SolidWorks 2023, FreeCAD 1.0, Fusion"
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: How did it go?
+      options: [Opened and matched, Opened with small differences, Opened with errors or wrong geometry, Did not open]
+    validations:
+      required: true
+  - type: textarea
+    id: design
+    attributes:
+      label: The design
+      description: An example name (e.g. "Cooke triplet, three fields"), or attach the design file (File → Save) or the exported file.
+  - type: textarea
+    id: details
+    attributes:
+      label: What you saw
+      description: For Zemax, compare EFL, BFL or a spot size with Polartrace's. For CAD, say whether the parts were solids, in the right place and size. Screenshots help.

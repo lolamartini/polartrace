@@ -375,6 +375,11 @@ ol.tut a .go { font-size: 13.5px; font-weight: 600; color: var(--blue); margin-t
 .vids figcaption b { display: block; font-size: 15.5px; font-weight: 600; }
 .vids figcaption span { display: block; font-size: 13.5px; color: var(--mute); line-height: 1.45; margin-top: 2px; }
 @media (max-width: 980px) { .vids { grid-template-columns: minmax(0, 1fr); } }
+.ask { margin-top: 22px; padding: 18px 20px; border: 1px dashed #3a4c66; border-radius: 14px; }
+.ask b { display: block; font-size: 16px; margin-bottom: 6px; }
+.ask p { margin: 0 0 10px; color: var(--ink2); font-size: 15px; line-height: 1.55; }
+.ask a { color: var(--blue2); font-weight: 600; text-decoration: none; }
+.ask a:hover { text-decoration: underline; }
 .contact { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .cc { display: flex; align-items: center; gap: 16px; padding: 20px 22px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; color: var(--ink); text-decoration: none; transition: border-color .2s, transform .2s; }
 a.cc:hover, .cc:focus-within { border-color: #3a4c66; transform: translateY(-2px); }
@@ -1119,6 +1124,11 @@ body.pg-open { overflow: hidden; }
       <div class="engines">
         <div><b>477 / 477</b><span>physics validation cases pass, in 68 groups</span></div>
         <div><b>651 / 651</b><span>requests give the same numbers in the Rust engine and the in-browser JavaScript engine, worst deviation 7 × 10⁻⁹</span></div>
+      </div>
+      <div class="ask">
+        <b>Help check the exports</b>
+        <p>Zemax, STEP, STL, 3MF and OBJ files are read back by Polartrace and by Open CASCADE on every build, but not yet in OpticStudio, SolidWorks or Fusion. If you have one of them, open an export and say how it went; “it just worked” counts.</p>
+        <a href="https://github.com/lolamartini/polartrace/issues/new?template=export-report.yml" target="_blank" rel="noopener">Report how an export opened ↗</a>
       </div>
     </div>
     <table class="ref">
