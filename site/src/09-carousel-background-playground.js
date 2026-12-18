@@ -1,3 +1,85 @@
+  // the carousel: native scroll-snap does the swiping; arrows, dots, keys and mouse drag drive it too
+  const track = $('#track'), slides = [...track.querySelectorAll('.slide')], dots = [...document.querySelectorAll('.dots button')];
+  let cur = 0;
+  const goTo = (i) => { i = Math.max(0, Math.min(slides.length - 1, i)); const s = slides[i]; track.scrollTo({ left: s.offsetLeft - (track.clientWidth - s.clientWidth) / 2, behavior: reduce ? 'auto' : 'smooth' }); };
+  function setCur(i) {
+    cur = i; slides.forEach((s, k) => { s.classList.toggle('on', k === i); s.setAttribute('aria-hidden', k === i ? 'false' : 'true'); s.inert = k !== i; });
+    dots.forEach((b, k) => b.setAttribute('aria-current', k === i ? 'true' : 'false'));
+    $('#dprev').disabled = i === 0; $('#dnext').disabled = i === slides.length - 1;
+    fitDots();
+  }
+  // the demo bar stays on one line whatever the fonts measure on this machine: try it roomy, then snug
+  // (tighter spacing), then tight (only the current demo keeps its label)
+  const dotBar = document.querySelector('.dots');
+  function fitDots() {
+    if (!dotBar) return;
+    const lines = () => { const c = dots.map((b) => { const r = b.getBoundingClientRect(); return r.top + r.height / 2; }); return Math.max(...c) - Math.min(...c) > 8; };
+    dotBar.classList.remove('snug', 'tight');
+    if (dotBar.offsetParent === null) return; // hidden (phones show dots only): nothing to fit
+    if (lines()) { dotBar.classList.add('snug'); if (lines()) dotBar.classList.add('tight'); }
+  }
+  new ResizeObserver(() => fitDots()).observe(dotBar.parentElement);
+  if (document.fonts) document.fonts.ready.then(fitDots);
+  const nearest = () => { const c = track.scrollLeft + track.clientWidth / 2; let best = 0, bd = 1e9; slides.forEach((s, k) => { const dd = Math.abs(s.offsetLeft + s.clientWidth / 2 - c); if (dd < bd) { bd = dd; best = k; } }); return best; };
+  let full = false, hold = 0; // hold: ignore the scroll events a change of layout makes
+  const now = () => performance.now();
+  track.addEventListener('scroll', () => { if (now() < hold) return; const i = nearest(); if (i !== cur) setCur(i); }, { passive: true });
+  const jump = (k) => { const sb = track.style.scrollBehavior; track.style.scrollBehavior = 'auto'; const s = slides[k]; track.scrollLeft = s.offsetLeft - (track.clientWidth - s.clientWidth) / 2; track.style.scrollBehavior = sb; setCur(k); };
+  $('#dprev').addEventListener('click', () => goTo(cur - 1)); $('#dnext').addEventListener('click', () => goTo(cur + 1));
+  dots.forEach((b) => b.addEventListener('click', () => goTo(+b.dataset.i)));
+  track.addEventListener('keydown', (e) => { if (e.target !== track) return; if (e.key === 'ArrowRight') { e.preventDefault(); goTo(cur + 1); } if (e.key === 'ArrowLeft') { e.preventDefault(); goTo(cur - 1); } });
+  track.addEventListener('click', (e) => { // neighbours are inert, so a click on one lands on the track: bring that one in
+    if (e.target !== track) return;
+    const k = slides.findIndex((s) => { const r = s.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right; });
+    if (k >= 0 && k !== cur) goTo(k);
+  });
+  { // drag with a mouse (touch and trackpads scroll natively)
+    let x0 = 0, s0 = 0, drag = false, moved = false;
+    track.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse' || e.button !== 0 || e.target.closest('input,button,select,a,.ctl')) return; x0 = e.clientX; s0 = track.scrollLeft; drag = true; moved = false; });
+    addEventListener('pointermove', (e) => { if (!drag) return; const dx = e.clientX - x0; if (!moved && Math.abs(dx) > 5) { moved = true; track.classList.add('drag'); } if (moved) track.scrollLeft = s0 - dx; });
+    addEventListener('pointerup', (e) => { if (!drag) return; drag = false; if (!moved) return; track.classList.remove('drag'); const dx = e.clientX - x0; const i = nearest(); goTo(Math.abs(dx) > 60 && i === cur ? cur + (dx < 0 ? 1 : -1) : i); track.addEventListener('click', (ev) => ev.stopPropagation(), { capture: true, once: true }); });
+  }
+  setCur(0);
+  // full screen: the whole carousel, so its bar, arrows, keys and swipes still move between demos.
+  // The browser's own full screen where it has one for elements, else the carousel fills the window.
+  const car = $('#demos'), fsBtns = [...document.querySelectorAll('.slide .fs')];
+  const refresh = () => dispatchEvent(new Event('resize'));
+  const mark = (on) => fsBtns.forEach((b) => { b.setAttribute('aria-pressed', String(on)); b.setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen'); });
+  function relayout() { hold = now() + 500; const k = cur; jump(k); requestAnimationFrame(() => { jump(k); refresh(); }); }
+  function leave() {
+    if (!full) return;
+    full = false; car.classList.remove('full'); document.body.classList.remove('fs-lock'); mark(false);
+    relayout(); fsBtns[cur].focus({ preventScroll: true });
+  }
+  function enter() {
+    full = true; car.classList.add('full'); document.body.classList.add('fs-lock'); mark(true);
+    if (car.requestFullscreen && document.fullscreenEnabled) car.requestFullscreen().catch(() => {});
+    relayout(); fsBtns[cur].focus({ preventScroll: true });
+  }
+  fsBtns.forEach((b) => b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!full) enter();
+    else if (document.fullscreenElement) document.exitFullscreen().catch(leave);
+    else leave();
+  }));
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) leave(); else relayout(); });
+  addEventListener('keydown', (e) => {
+    if (!full) return;
+    if (e.key === 'Escape' && !document.fullscreenElement) { leave(); return; }
+    if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !e.target.closest('input,select,textarea') && e.target !== track) { e.preventDefault(); goTo(cur + (e.key === 'ArrowRight' ? 1 : -1)); }
+  });
+  // draw each demo when it first comes near the screen, and again on resize
+  const io = new IntersectionObserver((es) => es.forEach((e) => { const dm = demos.find((x) => x.cv === e.target); if (e.isIntersecting && !dm.shown) { dm.shown = true; dm.dirty = false; dm.draw(); } }), { rootMargin: '200px' });
+  demos.forEach((dm) => io.observe(dm.cv));
+  let rz = 0; addEventListener('resize', () => { hold = now() + 400; clearTimeout(rz); rz = setTimeout(() => { demos.forEach((dm) => { if (dm.shown) dm.draw(); }); if (slides[cur]) jump(cur); }, 120); });
+  // the rail: light up the section in view, and keep it in step while jumping
+  { const links = [...document.querySelectorAll('.rail a')], secs = links.map((a) => document.getElementById(a.dataset.sec)).filter(Boolean);
+    const mark = (id) => links.forEach((a) => a.setAttribute('aria-current', String(a.dataset.sec === id)));
+    const pick = () => { const y = innerHeight * 0.4; let id = secs[0].id; secs.forEach((s) => { if (s.getBoundingClientRect().top <= y) id = s.id; }); mark(id); };
+    let raf = 0; addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; pick(); }); }, { passive: true });
+    pick(); }
+
+
   // ───── the background: faint rays drifting across the page, bent by faint lenses (and by the pointer) ─────
   (() => {
     const cv = document.getElementById('bgfx'); if (!cv || reduce) { if (cv) cv.remove(); return; }

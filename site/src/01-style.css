@@ -246,6 +246,8 @@ body.fs-lock { overflow: hidden; }
 .dots { display: flex; gap: 2px; align-items: center; flex-wrap: wrap; }
 .dots button { border: 0; background: transparent; color: var(--dmute); font: 500 13.5px var(--sans); padding: 6px 7px; border-radius: 999px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .dots button:hover { color: var(--dink); }
+.dots.snug { gap: 0; } .dots.snug button { padding: 6px 5px; gap: 5px; font-size: 13px; }
+.dots.tight button:not([aria-current="true"]) span { display: none; }
 .dots button::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #3a4656; transition: background .2s, width .2s; }
 .dots button[aria-current="true"] { color: var(--dink); background: #151d29; }
 .dots button[aria-current="true"]::before { background: var(--iri); width: 22px; border-radius: 4px; }

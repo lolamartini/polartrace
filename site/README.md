@@ -16,7 +16,7 @@ readable file sizes):
 | `05-bench.js` | the polarizer-and-waveplate demo |
 | `06-demos-optics.js`, `07-demos-more.js` | the other demos |
 | `08-physics.js` | the "The physics" explainers |
-| `09-background-playground.js` | the background, the carousel, full screen, the playground overlay |
+| `09-carousel-background-playground.js` | the carousel, full screen, the section rail, the background, the playground overlay |
 
 `app.html` is not stored here. It is the build of `web/`, so the site always ships the
 current workbench. The website's copy leaves the material database and the stored test
