@@ -597,6 +597,12 @@ pub(crate) struct Setup {
 /// Build the system the merit is traced through (apertures dropped except the
 /// stop when `ignore_apertures`) and launch its rays.
 pub(crate) fn setup(t: &TraceReq, p: &Prescription, ignore_apertures: bool) -> Result<Setup, String> {
+    let (t2, sys) = setup_system(t, p, ignore_apertures);
+    setup_rays(t2, sys)
+}
+
+/// The request and system `setup` traces (apertures removed but the stop's, as asked).
+fn setup_system(t: &TraceReq, p: &Prescription, ignore_apertures: bool) -> (TraceReq, pt_core::system::System) {
     let mut q = p.clone();
     if ignore_apertures {
         for (i, row) in q.rows.iter_mut().enumerate() {
@@ -609,6 +615,10 @@ pub(crate) fn setup(t: &TraceReq, p: &Prescription, ignore_apertures: bool) -> R
     let mut t2 = t.clone();
     t2.prescription = q;
     let sys = t2.prescription.build();
+    (t2, sys)
+}
+
+fn setup_rays(t2: TraceReq, sys: pt_core::system::System) -> Result<Setup, String> {
     let rays = t2.rays(&sys, None, true, None)?;
     let ls = sys.image().ok_or("empty system")?.clone();
     Ok(Setup { t2, sys, rays, ls })
@@ -649,6 +659,8 @@ pub(crate) fn residuals(t: &TraceReq, p: &Prescription, ops: &Operands, ignore_a
 pub(crate) struct BatchMode {
     pub gpu: bool,
     pub precision: pt_core::hprec::Precision,
+    /// Aim the rays at the stop on the GPU too (`gpu_aim`, default true with the GPU).
+    pub aim: bool,
 }
 
 /// Residuals of many systems (each a prescription and its operands), traced
@@ -669,8 +681,22 @@ pub(crate) fn residuals_many(t: &TraceReq, items: &[(Prescription, &Operands)], 
     }
     // polarization where the full tracer would trace it: always for polarization operands, else
     // unless `geo` (the diagnostics), as far as the batch tracer can (else those stay NaN)
-    let built: Vec<Result<Job, String>> = pt_core::par::map(items, |(p, ops)| {
-        let su = setup(t, p, ignore_apertures)?;
+    // on the GPU, every candidate's rays are aimed at the stop together first (one launch per Newton round)
+    let mut t_gpu;
+    let t = if mode.gpu && mode.aim {
+        t_gpu = t.clone();
+        t_gpu.aim_gpu = true;
+        &t_gpu
+    } else {
+        t
+    };
+    let systems: Vec<(TraceReq, pt_core::system::System)> = pt_core::par::map(items, |(p, _)| setup_system(t, p, ignore_apertures));
+    if mode.gpu && mode.aim {
+        crate::prefetch_aims(&systems.iter().map(|(t2, sys)| (t2, sys)).collect::<Vec<_>>(), true, None);
+    }
+    let built: Vec<Result<Job, String>> = pt_core::par::map_range(items.len(), |k| {
+        let ops = items[k].1;
+        let su = setup_rays(systems[k].0.clone(), systems[k].1.clone())?;
         let mut wls: Vec<f64> = vec![];
         for r in &su.rays {
             if !wls.contains(&r.ray.wavelength_um) {

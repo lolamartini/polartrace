@@ -253,3 +253,41 @@ fn global_and_tolerance_take_the_batch_tracer() {
     let bad = call(with(&base, json!({"cmd": "tolerance", "n": 3, "backend": "tpu", "compensators": [{"row": 5, "param": "thickness"}], "tolerances": {"radius_frac": 0.002}})));
     assert!(bad.to_string().contains("unknown backend"), "{bad}");
 }
+
+#[test]
+fn rays_aimed_on_the_gpu_land_where_cpu_aimed_rays_do() {
+    if call(json!({"cmd": "gpu_info"}))["available"] != true {
+        eprintln!("no GPU adapter: skipped");
+        return;
+    }
+    let base = with(&triplet(9), json!({"cmd": "trace_batch", "output": "rays", "backend": "gpu", "precision": "df64"}));
+    let on_gpu = call(base.clone());
+    let on_cpu = call(with(&base, json!({"gpu_aim": false})));
+    assert!(on_gpu.get("error").is_none(), "{on_gpu}");
+    let (a, b) = (on_gpu["rays"].as_array().unwrap(), on_cpu["rays"].as_array().unwrap());
+    assert_eq!(a.len(), b.len());
+    let mut ok = 0;
+    for (x, y) in a.iter().zip(b) {
+        assert_eq!(x["status"], y["status"]);
+        if x["status"] == "ok" {
+            for i in 0..3 {
+                let d = (x["r"][i].as_f64().unwrap() - y["r"][i].as_f64().unwrap()).abs();
+                // the aim asks for 1e-10 mm at the stop; df64 places a ray to about 1e-12 mm
+                assert!(d < 1e-9, "{d} mm");
+            }
+            ok += 1;
+        }
+    }
+    assert!(ok > 100);
+    // the optimiser: the same merit with the rays aimed on the GPU or the CPU
+    let req = with(&opt_request(&triplet(5)), json!({"backend": "gpu", "precision": "df64"}));
+    let (g, c) = (call(req.clone()), call(with(&req, json!({"gpu_aim": false}))));
+    // before any step the merits agree closely; after the steps to df64's level (the Jacobian's
+    // finite differences see the aims' last digits, as in optimizer_batch_gpu_matches_cpu)
+    let (sg, sc) = (g["merit_start"].as_f64().unwrap(), c["merit_start"].as_f64().unwrap());
+    assert!(((sg - sc) / sc).abs() < 1e-10, "start: gpu aim {sg} vs cpu aim {sc}");
+    let (mg, mc) = (g["merit"].as_f64().unwrap(), c["merit"].as_f64().unwrap());
+    assert!(((mg - mc) / mc).abs() < 1e-6, "gpu aim {mg} vs cpu aim {mc}");
+    let bad = call(with(&req, json!({"gpu_aim": "yes"})));
+    assert!(bad["error"].as_str().unwrap_or_default().contains("gpu_aim"), "{bad}");
+}

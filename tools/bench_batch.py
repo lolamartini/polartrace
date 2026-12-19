@@ -61,14 +61,17 @@ def optimize(d, n, info, pol):
             ("cpu qf128", {"backend": "cpu", "precision": "qf128"})]
     if info.get("available"):
         runs += [("gpu " + p, {"backend": "gpu", "precision": p}) for p in info["precisions"]]
-    print(f'{"merit traced by":16}{"merit":>18}{"iterations":>11}{"evaluations":>12}{"s":>9}')
+        # the same with the rays aimed at the stop on the CPU
+        runs += [("gpu " + p + " cpu aim", {"backend": "gpu", "precision": p, "gpu_aim": False}) for p in ("df64", "qf128")]
+    print(f'{"merit traced by":22}{"merit":>18}{"iterations":>11}{"evaluations":>12}{"s":>9}')
     for label, extra in runs:
-        # a warm-up (GPU device, kernel compile, one merit) first, untimed
-        r, dt = timed(dict(base, max_iter=0, **extra), dict(base, **extra))
+        # a warm-up (GPU device, kernel compiles, one merit at a smaller grid so no aim is reused) first, untimed
+        warm = dict(base, max_iter=0, source=dict(base["source"], n=max(2, n // 2)), **extra)
+        r, dt = timed(warm, dict(base, **extra))
         if "error" in r:
             print(f"{label:16} error: {r['error']}")
             continue
-        print(f'{label:16}{r["merit"]:>18.10g}{r["iterations"]:>11}{r["evaluations"]:>12}{dt:>9.2f}')
+        print(f'{label:22}{r["merit"]:>18.10g}{r["iterations"]:>11}{r["evaluations"]:>12}{dt:>9.2f}')
 
 
 def main():
@@ -83,22 +86,26 @@ def main():
     if "--optimize" in sys.argv:
         optimize(d, n, info, pol)
         return
-    runs = [("cpu", p) for p in ("f32", "df64", "f64", "qf128", "dd")]
+    print("aim ms: generating the rays and aiming them at the stop (gpu: on the GPU in df64; * on the CPU)")
+    runs = [("cpu", p, True) for p in ("f32", "df64", "f64", "qf128", "dd")]
     if info.get("available"):
-        runs += [("gpu", p) for p in info["precisions"]]
-    print(f'{"backend":8}{"precision":10}{"rays":>10}{"ms":>10}{"rays/s":>12}{"max |Δr| mm":>14}{"max |Δopl| mm":>15}{"fates≠":>8}' + (f'{"max |ΔPRT|":>12}' if pol else "")
+        runs += [("gpu", p, True) for p in info["precisions"]]
+        # the rays aimed at the stop on the CPU instead
+        runs += [("gpu", "df64", False)]
+    print(f'{"backend":8}{"precision":10}{"rays":>10}{"ms":>10}{"rays/s":>12}{"aim ms":>9}{"max |Δr| mm":>14}{"max |Δopl| mm":>15}{"fates≠":>8}' + (f'{"max |ΔPRT|":>12}' if pol else "")
           + "   GPU ms: pack upload kernel download unpack")
-    for backend, precision in runs:
-        # the first GPU call of a process opens the device and compiles the kernel outside the timing; run twice anyway
-        reqs = [dict(base, backend=backend, precision=precision)] * (2 if backend == "gpu" else 1)
-        r = call(reqs)[-1]
+    for backend, precision, gpu_aim in runs:
+        # a smaller request first (device, kernel compiles), so the timed one aims afresh
+        req = dict(base, backend=backend, precision=precision, gpu_aim=gpu_aim)
+        r, _ = timed(dict(req, source=dict(base["source"], n=8)), req)
+        label = precision if gpu_aim or backend == "cpu" else precision + "*"
         if "error" in r:
-            print(f"{backend:8}{precision:10} error: {r['error']}")
+            print(f"{backend:8}{label:10} error: {r['error']}")
             continue
         c = r["check"]
         g = r.get("gpu_timing")
         phases = "   " + " ".join(f'{g[k]:.1f}' for k in ("pack", "upload", "kernel", "download", "unpack")) if g else ""
-        print(f'{backend:8}{precision:10}{r["n"]:>10}{r["ms"]:>10.1f}{r["rays_per_s"]:>12.3e}{c["max_dr_mm"]:>14.2e}{c["max_dopl_mm"]:>15.2e}{c["fates_differ"]:>8}'
+        print(f'{backend:8}{label:10}{r["n"]:>10}{r["ms"]:>10.1f}{r["rays_per_s"]:>12.3e}{r["ms_rays"]:>9.0f}{c["max_dr_mm"]:>14.2e}{c["max_dopl_mm"]:>15.2e}{c["fates_differ"]:>8}'
               + (f'{c["max_dprt"]:>12.2e}' if pol else "") + phases)
 
 

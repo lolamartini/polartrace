@@ -62,6 +62,35 @@ mod dev {
     }
 }
 
+/// Aim on the GPU: every Newton round of every problem in one df64 launch (df64 places a ray
+/// to about 10⁻¹³ mm, well inside the 10⁻¹⁰ mm the aim asks for; f32 cannot). Problems the
+/// batch tracer cannot take are traced on the CPU; `None` without a GPU.
+pub(crate) fn aim_problems_gpu(problems: &[pt_core::analysis::AimProblem]) -> Option<Vec<Vec<((f64, f64), bool)>>> {
+    use pt_core::analysis::{aim_problems, ends_cpu};
+    if dev::prepare(Precision::Df64).is_err() {
+        return None;
+    }
+    let aimers: Vec<Option<&pt_core::batch::Aimer>> = problems.iter().map(|p| p.prep.aimer.get_or_init(|| pt_core::batch::Aimer::new(p.prep)).as_ref()).collect();
+    let failed = std::sync::atomic::AtomicBool::new(false);
+    let tracer = |req: &[Vec<Ray>]| -> Vec<Vec<Option<V3>>> {
+        let on_gpu: Vec<usize> = (0..req.len()).filter(|i| aimers[*i].is_some() && !req[*i].is_empty()).collect();
+        let mut out: Vec<Option<Vec<Option<V3>>>> = vec![None; req.len()];
+        if !failed.load(std::sync::atomic::Ordering::Relaxed) && !on_gpu.is_empty() {
+            let jobs: Vec<(&BatchSystem, &[Ray])> = on_gpu.iter().map(|i| (aimers[*i].map(|a| a.system()).expect("filtered"), req[*i].as_slice())).collect();
+            match dev::trace_many(&jobs, Precision::Df64) {
+                Ok(traced) => {
+                    for (i, rays) in on_gpu.iter().zip(traced) {
+                        out[*i] = Some(rays.iter().map(|b| (b.stop == Stop::Ok).then(|| V3::new(dd(b.r[0]), dd(b.r[1]), dd(b.r[2])))).collect());
+                    }
+                }
+                Err(_) => failed.store(true, std::sync::atomic::Ordering::Relaxed),
+            }
+        }
+        out.into_iter().enumerate().map(|(i, o)| o.unwrap_or_else(|| ends_cpu(problems[i].prep, &req[i]))).collect()
+    };
+    Some(aim_problems(problems, &tracer))
+}
+
 pub(crate) fn reset_gpu_timing() {
     dev::reset_timing();
 }
@@ -95,7 +124,16 @@ pub(crate) fn mode(req: &Value) -> Result<Option<crate::optimize::BatchMode>, St
     if gpu {
         dev::prepare(precision)?;
     }
-    Ok(Some(crate::optimize::BatchMode { gpu, precision }))
+    let aim = gpu && gpu_aim(req)?;
+    Ok(Some(crate::optimize::BatchMode { gpu, precision, aim }))
+}
+
+/// `gpu_aim` (default true): with the GPU, aim the rays at the stop there too.
+fn gpu_aim(req: &Value) -> Result<bool, String> {
+    match req.get("gpu_aim") {
+        None | Some(Value::Null) => Ok(true),
+        Some(v) => v.as_bool().ok_or_else(|| "gpu_aim must be true or false".to_string()),
+    }
 }
 
 /// Trace several batch systems with their rays on the mode's backend.
@@ -140,7 +178,7 @@ fn residual(v: (f64, f64)) -> f64 {
 
 pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
     let de = |e: serde_json::Error| format!("bad trace_batch request: {e}");
-    let t: TraceReq = serde_json::from_value(req.clone()).map_err(de)?;
+    let mut t: TraceReq = serde_json::from_value(req.clone()).map_err(de)?;
     let backend = req.get("backend").and_then(|v| v.as_str()).unwrap_or("cpu");
     if !matches!(backend, "cpu" | "gpu") {
         return Err(format!("unknown backend '{backend}' (cpu, gpu)"));
@@ -150,7 +188,11 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
     // `polarization`: true or an input polarization (the figures are the system's, not the input's)
     let polar = !matches!(req["polarization"], Value::Null | Value::Bool(false));
     let sys = t.prescription.build();
+    // on the GPU the rays are aimed at the stop there too (df64)
+    t.aim_gpu = backend == "gpu" && gpu_aim(req)?;
+    let t_rays = pt_core::clock::Instant::now();
     let srs = t.rays(&sys, None, false, None)?;
+    let ms_rays = t_rays.elapsed().as_secs_f64() * 1e3;
     if srs.len() > MAX_RAYS {
         return Err(format!("{} rays: the most trace_batch takes is {MAX_RAYS}", srs.len()));
     }
@@ -251,6 +293,7 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
         "counts": {"ok": counts[0], "missed": counts[1], "vignetted": counts[2], "absorbed": counts[3]},
         "spots": spots,
         "ms": ms,
+        "ms_rays": ms_rays,
         "rays_per_s": if ms > 0.0 { out.len() as f64 / (ms / 1e3) } else { 0.0 },
     });
     if backend == "gpu" {

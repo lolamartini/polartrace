@@ -464,3 +464,26 @@ fn fast_aiming_tracer_follows_the_full_tracer() {
     }
     assert!(both > 100);
 }
+
+#[test]
+fn aiming_many_problems_at_once_gives_each_its_own_answer() {
+    use pt_core::analysis::{aim_many, aim_problems, aiming_system, ends_cpu, AimProblem, Launch};
+    let sys = cooke_triplet().build();
+    let aim_sys = aiming_system(&sys, 4);
+    let preps: Vec<_> = [0.4861, 0.6563].iter().map(|w| aim_sys.prepare(*w)).collect();
+    let targets: Vec<(f64, f64)> = (0..25).map(|i| (4.6 * ((i % 5) as f64 / 4.0 - 0.5), 4.6 * ((i / 5) as f64 / 4.0 - 0.5))).chain([(0.0, 70.0)]).collect();
+    let few = &targets[..7];
+    let launches = [0.0f64, 9.0, 18.0].map(|deg| Launch::Collimated { dir: V3::new(0.0, deg.to_radians().tan(), 1.0).normalize(), back: 20.0 });
+    let mut probs = vec![];
+    for l in &launches {
+        for (k, p) in preps.iter().enumerate() {
+            // problems of different sizes
+            probs.push(AimProblem { prep: p, launch: *l, targets: if k == 0 { &targets } else { few }, wl: p.wavelength_um });
+        }
+    }
+    let all = aim_problems(&probs, &|req| probs.iter().zip(req).map(|(p, r)| ends_cpu(p.prep, r)).collect());
+    for (p, got) in probs.iter().zip(&all) {
+        let alone = aim_many(p.prep, &p.launch, p.targets, p.wl, &|r| ends_cpu(p.prep, r));
+        assert_eq!(*got, alone);
+    }
+}

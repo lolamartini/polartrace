@@ -211,6 +211,79 @@ struct TraceReq {
     n: usize,
     #[serde(default)]
     source: Option<SourceSpec>,
+    /// Aim at the stop on the GPU (df64), set by a request with `backend: "gpu"`.
+    #[serde(skip)]
+    aim_gpu: bool,
+}
+
+/// What aiming the rays of a request at the stop needs: the system up to the
+/// stop, the launches, wavelengths and stop targets, and the cache key.
+struct AimInputs {
+    aim_sys: System,
+    launches: Vec<Launch>,
+    wls: Vec<f64>,
+    targets: Vec<(f64, f64)>,
+}
+
+impl AimInputs {
+    /// Everything the aim depends on (exact: equal keys give equal aims), with the tracer's kind.
+    fn key(&self, preps: &[pt_core::system::PreparedSystem], gpu: bool) -> String {
+        format!("{}|{}|{:?}|{:?}|{:?}|{:?}", if gpu { "gpu df64" } else { "cpu" }, serde_json::to_string(&self.aim_sys).unwrap_or_default(),
+            preps.iter().map(|p| (p.n_ambient, &p.n_after)).collect::<Vec<_>>(), self.launches, self.wls, self.targets)
+    }
+    fn problems<'p, 'a>(&'p self, preps: &'p [pt_core::system::PreparedSystem<'a>]) -> Vec<analysis::AimProblem<'p, 'a>> {
+        let mut v = vec![];
+        for launch in &self.launches {
+            for (wi, wl) in self.wls.iter().enumerate() {
+                v.push(analysis::AimProblem { prep: &preps[wi], launch: *launch, targets: &self.targets, wl: *wl });
+            }
+        }
+        v
+    }
+}
+
+/// Solve aiming problems: on the CPU (exactly `aim`'s steps, f64), or on the GPU in df64,
+/// one launch per Newton round for every problem (falling back to the CPU).
+fn solve_aims(problems: &[analysis::AimProblem], gpu: bool) -> Vec<Vec<((f64, f64), bool)>> {
+    if gpu {
+        if let Some(v) = batch::aim_problems_gpu(problems) {
+            return v;
+        }
+    }
+    analysis::aim_problems(problems, &|req: &[Vec<Ray>]| problems.iter().zip(req).map(|(p, r)| analysis::ends_cpu(p.prep, r)).collect())
+}
+
+/// Aim every request of `reqs` (each with its system) not yet in the aim cache, all together:
+/// an optimiser's candidates share each GPU launch. Their `rays(sys, _, force_grid, n_override)` then find the aims in the cache.
+fn prefetch_aims(reqs: &[(&TraceReq, &System)], force_grid: bool, n_override: Option<usize>) {
+    let mut inputs = vec![];
+    for (t, sys) in reqs {
+        if let Ok(Some(inp)) = t.aim_inputs(sys, force_grid, n_override) {
+            inputs.push((inp, t.aim_gpu));
+        }
+    }
+    let preps: Vec<Vec<pt_core::system::PreparedSystem>> = inputs.iter().map(|(i, _)| i.wls.iter().map(|w| i.aim_sys.prepare(*w)).collect()).collect();
+    let mut todo = vec![];
+    let mut seen = std::collections::HashSet::new();
+    for (k, (inp, gpu)) in inputs.iter().enumerate() {
+        let key = inp.key(&preps[k], *gpu);
+        if aim_cache_get(&key).is_none() && seen.insert(key.clone()) {
+            todo.push((k, key, *gpu));
+        }
+    }
+    for gpu in [true, false] {
+        let mine: Vec<&(usize, String, bool)> = todo.iter().filter(|t| t.2 == gpu).collect();
+        if mine.is_empty() {
+            continue;
+        }
+        let probs: Vec<Vec<analysis::AimProblem>> = mine.iter().map(|(k, _, _)| inputs[*k].0.problems(&preps[*k])).collect();
+        let flat: Vec<analysis::AimProblem> = probs.into_iter().flatten().collect();
+        let mut solved = solve_aims(&flat, gpu).into_iter();
+        for (k, key, _) in mine {
+            let n = inputs[*k].0.launches.len() * inputs[*k].0.wls.len();
+            aim_cache_put(key.clone(), std::sync::Arc::new(solved.by_ref().take(n).collect()));
+        }
+    }
 }
 
 /// Where rays come from.
@@ -378,35 +451,25 @@ impl TraceReq {
                     }
                 }
             }
-            Some(stop) => {
-                let (ax, ay) = analysis::stop_extent(sys, stop, radius);
-                let aim_sys = analysis::aiming_system(sys, stop);
-                let wls = self.wavelengths();
-                let preps: Vec<_> = wls.iter().map(|w| aim_sys.prepare(*w)).collect();
-                let targets: Vec<(f64, f64)> = pupil_points(&pattern, 1.0, n).into_iter().map(|(px, py)| (px * ax, py * ay)).collect();
+            Some(_) => {
+                let inp = self.aim_inputs(sys, force_grid, n_override)?.ok_or("no stop to aim at")?;
+                let preps: Vec<_> = inp.wls.iter().map(|w| inp.aim_sys.prepare(*w)).collect();
                 // the aim depends only on the system up to the stop, its indices, the launches and the targets
                 // (an optimiser's candidates that change something after the stop share it)
-                let key = format!("{}|{:?}|{:?}|{:?}|{:?}", serde_json::to_string(&aim_sys).unwrap_or_default(),
-                    preps.iter().map(|p| (p.n_ambient, &p.n_after)).collect::<Vec<_>>(), launches.iter().map(|l| l.0).collect::<Vec<_>>(), wls, targets);
+                let key = inp.key(&preps, self.aim_gpu);
                 let aimed = match aim_cache_get(&key) {
                     Some(a) => a,
                     None => {
-                        let mut all = vec![];
-                        for (launch, _) in &launches {
-                            for (wi, wl) in wls.iter().enumerate() {
-                                // every target at once (the same steps as aiming one by one)
-                                let tracer = |rays: &[Ray]| analysis::ends_cpu(&preps[wi], rays);
-                                all.push(analysis::aim_many(&preps[wi], launch, &targets, *wl, &tracer));
-                            }
-                        }
-                        let all = std::sync::Arc::new(all);
+                        // every target of every field and wavelength at once (the same steps as aiming one by one)
+                        let all = std::sync::Arc::new(solve_aims(&inp.problems(&preps), self.aim_gpu));
                         aim_cache_put(key, all.clone());
                         all
                     }
                 };
+                let (wls, targets) = (&inp.wls, &inp.targets);
                 let mut groups = aimed.iter();
                 for (fi, (launch, _)) in launches.iter().enumerate() {
-                    for wl in &wls {
+                    for wl in wls {
                         let Some(group) = groups.next() else { break };
                         for (target, ((x, y), ok)) in targets.iter().zip(group) {
                             out.push(SrcRay { ray: launch.ray(*x, *y, *wl), pupil: *target, state, field: fi, aimed: Some(*ok) });
@@ -416,6 +479,23 @@ impl TraceReq {
             }
         }
         Ok(out)
+    }
+    /// What aiming this request's rays at the stop needs (`None` without aiming).
+    fn aim_inputs(&self, sys: &System, force_grid: bool, n_override: Option<usize>) -> Result<Option<AimInputs>, String> {
+        if self.kind() == "list" || !matches!(self.kind(), "point" | "collimated") {
+            return Ok(None);
+        }
+        let Some(stop) = self.aim_stop()? else { return Ok(None) };
+        let src = self.source.as_ref();
+        let pattern = if force_grid { "grid".to_string() } else { src.and_then(|s| s.pattern.clone()).unwrap_or_else(|| self.pattern.clone()) };
+        let n = n_override.or_else(|| src.and_then(|s| s.n)).unwrap_or(self.n);
+        let (ax, ay) = analysis::stop_extent(sys, stop, self.radius());
+        Ok(Some(AimInputs {
+            aim_sys: analysis::aiming_system(sys, stop),
+            launches: self.launches()?.into_iter().map(|l| l.0).collect(),
+            wls: self.wavelengths(),
+            targets: pupil_points(&pattern, 1.0, n).into_iter().map(|(px, py)| (px * ax, py * ay)).collect(),
+        }))
     }
     /// The chief ray of field `fi` at wavelength `wl`: aimed at the stop centre,
     /// or through the centre of the first vertex plane when not aiming.
@@ -449,7 +529,8 @@ fn aim_cache_get(key: &str) -> Option<Aimed> {
 
 fn aim_cache_put(key: String, v: Aimed) {
     let mut c = aim_cache().lock().unwrap_or_else(|e| e.into_inner());
-    if c.len() >= 32 {
+    // an optimiser's Jacobian puts one entry per candidate
+    if c.len() >= 256 {
         c.pop_front();
     }
     c.push_back((key, v));

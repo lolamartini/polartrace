@@ -1023,7 +1023,7 @@ rust.push(JSON.parse(execFileSync(new URL('../target/release/pt', import.meta.ur
 
 function diff(a, b, path, st) {
   if (typeof a === 'number' && typeof b === 'number') {
-    if (/^trace_batch\.(ms|rays_per_s|check\.ms_reference)$/.test(path)) return; // timings
+    if (/^trace_batch\.(ms|ms_rays|rays_per_s|check\.ms_reference)$/.test(path)) return; // timings
     let d = Math.abs(a - b) / (1 + Math.abs(a));
     // axis angles of a small diattenuation or retardance are ill-conditioned (round-off ÷ magnitude): compared at 1e-6°
     if (/\.(d|fast)_(orient|ellip)_deg$|\.linear_axis_deg$/.test(path)) d *= 1e-2;

@@ -11885,7 +11885,9 @@
     // `polarization`: true or an input polarization (the figures are the system's, not the input's)
     const polar = !(req.polarization === undefined || req.polarization === null || req.polarization === false);
     const sys = buildSystem(req.prescription), at = prepCache(sys);
+    const tRays = Date.now();
     const srs = sourceRays(req, sys, null, false);
+    const msRays = Date.now() - tRays;
     if (srs.length > BATCH_MAX_RAYS) throw new Error(srs.length + ' rays: the most trace_batch takes is ' + BATCH_MAX_RAYS);
     const output = typeof req.output === 'string' ? req.output : srs.length > BATCH_MAX_LISTED ? 'summary' : 'rays';
     if (output !== 'rays' && output !== 'summary') throw new Error("unknown output '" + output + "' (rays, summary)");
@@ -11917,7 +11919,7 @@
         spots.push({ field_index: fi, wl, wl_index: wi, rays: n, centroid: [cx, cy], rms });
       });
     }
-    const res = { backend, precision: A.name, unit_roundoff: A.EPS, n: out.length, counts, spots, ms, rays_per_s: ms > 0 ? out.length / (ms / 1e3) : 0 };
+    const res = { backend, precision: A.name, unit_roundoff: A.EPS, n: out.length, counts, spots, ms, ms_rays: msRays, rays_per_s: ms > 0 ? out.length / (ms / 1e3) : 0 };
     // per ray: transmission (unpolarized), diattenuation, retardance (deg), Jones matrix (first hit's s,p → last hit's)
     const figures = srs.map((b, i) => {
       const g = out[i];

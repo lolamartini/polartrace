@@ -665,6 +665,11 @@ impl Aimer {
         Some(Aimer { sys, conv })
     }
 
+    /// The batch system (for tracing many rays at once, on the CPU or the GPU).
+    pub fn system(&self) -> &BatchSystem {
+        &self.sys
+    }
+
     /// Where `ray` leaves the last surface (global frame), if it passes every surface.
     pub fn end(&self, ray: &Ray) -> Option<crate::V3> {
         let (b, _) = trace_one(&self.sys, &self.conv, ray, false);
