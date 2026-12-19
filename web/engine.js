@@ -11482,7 +11482,7 @@
   // Each arithmetic is { name, EPS, from, add, sub, mul, div, neg, sqrt, ap (≈ value as a number), dd ([hi, lo]) }.
   // f32 rounds every operation with Math.fround: a correctly rounded f64 result rounded again to f32 is the
   // correctly rounded f32 result for + − × ÷ √, so this is IEEE single arithmetic, as Rust's f32.
-  const BATCH_MAX_RAYS = 20000000, BATCH_MAX_LISTED = 100000, BATCH_TINY = 1e-30, BATCH_MAX_COEFFS = 12;
+  const BATCH_MAX_RAYS = 20000000, BATCH_MAX_LISTED = 100000, BATCH_TINY = 1e-30, BATCH_MAX_COEFFS = 12, BATCH_MAX_DEGREE = 20, BATCH_MAX_QCON = 30;
   function eftOps(R, splitter) {
     const twoSum = (a, b) => { const s = R(a + b), bb = R(s - a); return [s, R(R(a - R(s - bb)) + R(b - bb))]; };
     const quickTwoSum = (a, b) => { const s = R(a + b); return [s, R(b - R(s - a))]; };
@@ -11653,6 +11653,47 @@
     if (!Object.prototype.hasOwnProperty.call(BATCH_ARITH, s)) throw new Error("unknown precision '" + s + "' (f32, df64, f64, qf128, dd)");
     return BATCH_ARITH[s];
   }
+  /** The Zernike sum as a polynomial in x and y: [[i, j, [hi, lo]], …] sorted by (i, j), or null above degree 20
+   * (as freeform::zernike_monomials: integer polynomials, scaled in double-double). */
+  function zernikeMonomials(coeffs, norm, standard) {
+    const D = BATCH_ARITH.dd, fact = (k) => { let a = 1n; for (let b = 2n; b <= BigInt(k); b++) a *= b; return a; };
+    const binom = (n, k) => fact(n) / (fact(k) * fact(n - k));
+    const ddInt = (v) => { const hi = Number(v); return D.fromDd(hi, Number(v - BigInt(hi))); };
+    const acc = new Map();
+    for (let k = 0; k < coeffs.length; k++) {
+      const a = coeffs[k];
+      if (a === 0) continue;
+      let nm;
+      if (standard) nm = ffNoll(k + 1); else if (k < 37) nm = FF_FRINGE[k]; else continue;
+      const [n, m, sn] = nm;
+      if (n > BATCH_MAX_DEGREE) return null;
+      const poly = new Map();
+      for (let s2 = 0; s2 <= (n - m) / 2; s2++) {
+        const c = (s2 % 2 === 0 ? 1n : -1n) * fact(n - s2) / (fact(s2) * fact((n + m) / 2 - s2) * fact((n - m) / 2 - s2));
+        const q = (n - m) / 2 - s2;
+        for (let t = 0; t <= q; t++) {
+          const rq = binom(q, t);
+          for (let l = 0; l <= m; l++) {
+            const real = l % 2 === 0;
+            if (m > 0 && real === !!sn) continue;
+            const sign = Math.floor(l / 2) % 2 === 0 ? 1n : -1n;
+            const key = (2 * t + m - l) * 64 + 2 * (q - t) + l;
+            poly.set(key, (poly.get(key) || 0n) + c * rq * binom(m, l) * sign);
+          }
+        }
+      }
+      const nrm = standard ? D.sqrt(D.from(m === 0 ? n + 1 : 2 * (n + 1))) : D.from(1);
+      const scale = D.mul(D.from(a), nrm);
+      for (const key of [...poly.keys()].sort((x, y) => x - y)) {
+        const v = poly.get(key);
+        if (v === 0n) continue;
+        let term = D.mul(scale, ddInt(v));
+        for (let e = 0; e < Math.floor(key / 64) + key % 64; e++) term = D.div(term, D.from(norm));
+        acc.set(key, D.add(acc.has(key) ? acc.get(key) : D.from(0), term));
+      }
+    }
+    return [...acc.keys()].sort((x, y) => x - y).map((key) => [Math.floor(key / 64), key % 64, acc.get(key).slice()]).filter((t) => t[2][0] !== 0);
+  }
   /** Flatten a prepared system for the batch tracer, or say why it needs the full tracer (as BatchSystem::new). */
   function batchSystem(prep) {
     const out = [];
@@ -11664,13 +11705,29 @@
       if (s.crystal) throw why('a crystal');
       if (s.grin) throw why('a gradient-index medium');
       if (s.deform) throw why('a deformation');
-      const named = { biconic: 'a biconic', poly: 'a polynomial freeform', zernike: 'a Zernike freeform', qcon: 'a Q-con asphere', mesh: 'a mesh' };
-      if (named[s.kind]) throw why(named[s.kind]);
+      if (s.kind === 'mesh') throw why('a mesh');
       if (s.kind === 'asphere' && s.asph.length > BATCH_MAX_COEFFS) throw why('more than ' + BATCH_MAX_COEFFS + ' asphere coefficients');
+      // shape: kind, c, k (in x for a biconic), c2, k2 (biconic y), coeffs (asphere or Q-con), norm (Q-con), terms [i, j, [hi, lo]]
+      const shape = { kind: s.kind, c: s.c, k: s.k, c2: 0, k2: 0, coeffs: s.kind === 'asphere' ? s.asph : [], norm: 1, terms: [] };
+      if (s.kind === 'biconic') Object.assign(shape, { c: s.cx, k: s.kx, c2: s.c, k2: s.k });
+      else if (s.kind === 'poly') {
+        shape.terms = s.terms.map((tm) => {
+          const i = tm[0] | 0, j = tm[1] | 0;
+          if (!(i >= 0 && i <= BATCH_MAX_DEGREE && j >= 0 && j <= BATCH_MAX_DEGREE)) throw why('a polynomial power outside 0…' + BATCH_MAX_DEGREE);
+          return [i, j, [tm[2], 0]];
+        });
+      } else if (s.kind === 'zernike') {
+        const tv = zernikeMonomials(s.ffc, s.ffNorm, s.ffStd);
+        if (!tv) throw why('a Zernike term above order ' + BATCH_MAX_DEGREE);
+        Object.assign(shape, { kind: 'poly', terms: tv });
+      } else if (s.kind === 'qcon') {
+        if (s.ffc.length > BATCH_MAX_QCON) throw why('more than ' + BATCH_MAX_QCON + ' Q-con coefficients');
+        Object.assign(shape, { coeffs: s.ffc, norm: s.ffNorm });
+      }
       const co = prep.coatings[i];
       const polWhy = !co.isotropic ? 'an anisotropic coating' : s.coating_taper ? 'a tapered coating' : s.stress ? 'stress birefringence' : null;
       if (polWhy && !polUnsupported) polUnsupported = 'surface ' + i + " ('" + s.name + "'): " + polWhy + ' needs the full tracer for polarization';
-      out.push({ index: i, origin: s.origin, rot: s.rot, kind: s.kind, c: s.c, k: s.k, coeffs: s.kind === 'asphere' ? s.asph : [], ap: s.ap, reflect: !!s.mirror, absorb: s.mode === 'absorb', nOut: prep.nAfter[i][0],
+      out.push({ index: i, origin: s.origin, rot: s.rot, ...shape, maxDeg: shape.terms.reduce((a, t) => Math.max(a, t[0], t[1]), 0), ap: s.ap, reflect: !!s.mirror, absorb: s.mode === 'absorb', nOut: prep.nAfter[i][0],
         nOutIm: prep.nAfter[i][1], layers: co.isotropic ? co.iso.map((l) => [l.n[0], l.n[1], l.d]) : [] });
     });
     return { nAmbient: prep.nAmbient[0], nAmbientIm: prep.nAmbient[1], wl: prep.wl, surfaces: out, polUnsupported };
@@ -11687,7 +11744,8 @@
     const vdot = (a, b) => A.add(A.add(A.mul(a[0], b[0]), A.mul(a[1], b[1])), A.mul(a[2], b[2]));
     const vneg = (a) => [A.neg(a[0]), A.neg(a[1]), A.neg(a[2])];
     const vunit = (a) => { const n = A.sqrt(vdot(a, a)); return [A.div(a[0], n), A.div(a[1], n), A.div(a[2], n)]; };
-    const conv = bsys.surfaces.map((s) => ({ origin: s.origin.map(f), rot: s.rot.map((row) => row.map(f)), c: f(s.c), k: f(s.k), coeffs: s.coeffs.map(f), nOut: f(s.nOut),
+    const conv = bsys.surfaces.map((s) => ({ origin: s.origin.map(f), rot: s.rot.map((row) => row.map(f)), c: f(s.c), k: f(s.k), c2: f(s.c2), k2: f(s.k2), coeffs: s.coeffs.map(f),
+      norm2: A.mul(f(s.norm), f(s.norm)), dcoeffs: s.coeffs.slice(1).map((a, m) => A.mul(f(a), f(m + 6))), terms: s.terms.map(([i, j, a]) => [i, j, A.fromDd(a[0], a[1])]), maxDeg: s.maxDeg, nOut: f(s.nOut),
       nOutC: pol ? [f(s.nOut), f(s.nOutIm)] : null, layers: pol ? s.layers.map((l) => [[f(l[0]), f(l[1])], f(l[2])]) : null }));
     // complex numbers [re, im] in A (batch::Cx)
     const cadd = (a, b) => [A.add(a[0], b[0]), A.add(a[1], b[1])], csub = (a, b) => [A.sub(a[0], b[0]), A.sub(a[1], b[1])];
@@ -11779,17 +11837,65 @@
       s.coeffs.forEach((a, i) => { dd = A.add(dd, A.mul(A.mul(a, f(i + 2)), pw)); pw = A.mul(pw, r2); z = A.add(z, A.mul(a, pw)); });
       return [z, A.mul(A.mul(two, x), dd), A.mul(A.mul(two, y), dd)];
     }
-    function newton(s, o, d, t0) {
+    // conic base plus Σ a·xⁱyʲ, the powers by repeated products (batch::poly_sag)
+    function polySag(s, x, y) {
+      const cs = conicSag(s.c, s.k, A.add(A.mul(x, x), A.mul(y, y)));
+      if (!cs) return null;
+      let z = cs[0], zx = A.mul(A.mul(two, x), cs[1]), zy = A.mul(A.mul(two, y), cs[1]);
+      const px = [one], py = [one];
+      for (let n = 1; n <= s.maxDeg; n++) { px.push(A.mul(px[n - 1], x)); py.push(A.mul(py[n - 1], y)); }
+      for (const [i, j, a] of s.terms) {
+        z = A.add(z, A.mul(A.mul(a, px[i]), py[j]));
+        if (i > 0) zx = A.add(zx, A.mul(A.mul(A.mul(a, f(i)), px[i - 1]), py[j]));
+        if (j > 0) zy = A.add(zy, A.mul(A.mul(A.mul(a, f(j)), px[i]), py[j - 1]));
+      }
+      return [z, zx, zy];
+    }
+    // batch::biconic_sag
+    function biconicSag(s, x, y) {
+      const cx = s.c, kx = s.k, cy = s.c2, ky = s.k2;
+      const gx = A.mul(A.mul(A.add(one, kx), cx), cx), gy = A.mul(A.mul(A.add(one, ky), cy), cy);
+      const q = A.sub(one, A.add(A.mul(A.mul(gx, x), x), A.mul(A.mul(gy, y), y)));
+      if (A.ap(q) < 0) return null;
+      const sq = A.sqrt(q), sqm = A.ap(sq) > BATCH_TINY ? sq : f(BATCH_TINY);
+      const num = A.add(A.mul(A.mul(cx, x), x), A.mul(A.mul(cy, y), y)), den = A.add(one, sq), den2 = A.mul(den, den);
+      return [A.div(num, den), A.div(A.add(A.mul(A.mul(A.mul(two, cx), x), den), A.mul(num, A.div(A.mul(gx, x), sqm))), den2),
+        A.div(A.add(A.mul(A.mul(A.mul(two, cy), y), den), A.mul(num, A.div(A.mul(gy, y), sqm))), den2)];
+    }
+    // Σ wₘ Pₘ^(a,b)(t) (batch::jacobi_sum)
+    function jacobiSum(w, a, b, t) {
+      if (!w.length) return zero;
+      let p0 = one, p1 = A.add(f(a + 1), A.mul(f((a + b + 2) / 2), A.sub(t, one))), sum = w[0];
+      if (w.length > 1) sum = A.add(sum, A.mul(w[1], p1));
+      for (let k = 2; k < w.length; k++) {
+        const c = 2 * k + a + b, a1 = 2 * k * (k + a + b) * (c - 2), a3 = 2 * (k + a - 1) * (k + b - 1) * c;
+        const p2 = A.div(A.sub(A.mul(A.mul(f(c - 1), A.add(A.mul(f(c * (c - 2)), t), f(a * a - b * b))), p1), A.mul(f(a3), p0)), f(a1));
+        p0 = p1; p1 = p2;
+        sum = A.add(sum, A.mul(w[k], p2));
+      }
+      return sum;
+    }
+    // batch::qcon_sag
+    function qconSag(s, x, y) {
+      const r2 = A.add(A.mul(x, x), A.mul(y, y)), cs = conicSag(s.c, s.k, r2);
+      if (!cs) return null;
+      const uu = A.div(r2, s.norm2), t = A.sub(A.mul(two, uu), one);
+      const sm = jacobiSum(s.coeffs, 0, 4, t), ds = jacobiSum(s.dcoeffs, 1, 5, t), u4 = A.mul(uu, uu);
+      const dd = A.add(cs[1], A.div(A.add(A.mul(A.mul(two, uu), sm), A.mul(u4, ds)), s.norm2));
+      return [A.add(cs[0], A.mul(u4, sm)), A.mul(A.mul(two, x), dd), A.mul(A.mul(two, y), dd)];
+    }
+    const shapeSag = (kind, s, x, y) => (kind === 'poly' ? polySag(s, x, y) : kind === 'biconic' ? biconicSag(s, x, y) : kind === 'qcon' ? qconSag(s, x, y) : asphereSag(s, x, y));
+    function newton(kind, s, o, d, t0) {
       let t = t0;
       for (let it = 0; it < 60; it++) {
-        const p = vadd(o, vsc(d, t)), sg = asphereSag(s, p[0], p[1]);
+        const p = vadd(o, vsc(d, t)), sg = shapeSag(kind, s, p[0], p[1]);
         if (!sg) return null;
         const fv = A.sub(p[2], sg[0]), fp = A.sub(A.sub(d[2], A.mul(sg[1], d[0])), A.mul(sg[2], d[1]));
         if (Math.abs(A.ap(fp)) < 1e-14) return null;
         const dt = A.div(fv, fp);
         t = A.sub(t, dt);
         if (Math.abs(A.ap(dt)) <= 256 * A.EPS * (1 + Math.abs(A.ap(t)))) {
-          const q = vadd(o, vsc(d, t)), g = asphereSag(s, q[0], q[1]);
+          const q = vadd(o, vsc(d, t)), g = shapeSag(kind, s, q[0], q[1]);
           if (!g) return null;
           return [t, q, vunit([A.neg(g[1]), A.neg(g[2]), one])];
         }
@@ -11808,9 +11914,17 @@
         const p = vadd(o, vsc(d, t));
         return [t, p, vunit([A.neg(A.mul(s.c, p[0])), A.neg(A.mul(s.c, p[1])), A.sub(one, A.mul(A.mul(s.c, A.add(one, s.k)), p[2]))])];
       }
+      if (bs.kind === 'biconic') {
+        if (Math.abs(A.ap(d[2])) < 1e-14) return null;
+        return newton(bs.kind, s, o, d, A.neg(A.div(o[2], d[2])));
+      }
       let t0 = conicTR(s.c, s.k, o, d);
-      if (t0 === null) t0 = A.neg(A.div(o[2], d[2]));
-      return newton(s, o, d, t0);
+      if (t0 === null) {
+        // polynomial and Q-con need a ray that crosses the vertex plane
+        if (bs.kind !== 'asphere' && !(Math.abs(A.ap(d[2])) > 1e-14)) return null;
+        t0 = A.neg(A.div(o[2], d[2]));
+      }
+      return newton(bs.kind, s, o, d, t0);
     }
     return rays.map((ray) => {
       let r = ray.r.map(f), k = ray.k.map(f), nCur = f(bsys.nAmbient), opl = zero, stop = 'ok', at = 0;

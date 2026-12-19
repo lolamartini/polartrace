@@ -119,3 +119,71 @@ pub fn qcon_sag(coeffs: &[f64], norm: f64, x: f64, y: f64) -> (f64, f64, f64) {
     }
     (z, dzdr * x / r, dzdr * y / r)
 }
+
+/// Highest total degree [`zernike_monomials`] expands.
+pub const MAX_MONOMIAL_DEGREE: u32 = 20;
+
+fn fact_i(k: u32) -> i128 {
+    (1..=k as i128).product()
+}
+
+fn binom_i(n: u32, k: u32) -> i128 {
+    fact_i(n) / (fact_i(k) * fact_i(n - k))
+}
+
+/// The Zernike sum Σ aⱼ Zⱼ(x/norm, y/norm) as a polynomial in x and y:
+/// `(i, j, coefficient of xⁱ yʲ)`, the coefficients as double-doubles (hi, lo).
+/// Exact up to the double-double rounding: ρ^m cos mθ and ρ^m sin mθ are the real
+/// and imaginary parts of (u + iv)^m, and R_n^m(ρ)/ρ^m is a polynomial in u² + v²,
+/// both with integer coefficients. `None` above degree [`MAX_MONOMIAL_DEGREE`].
+pub fn zernike_monomials(coeffs: &[f64], norm: f64, standard: bool) -> Option<Vec<(u32, u32, (f64, f64))>> {
+    use crate::hprec::{Dd, Real};
+    use std::collections::BTreeMap;
+    let mut acc: BTreeMap<(u32, u32), Dd> = BTreeMap::new();
+    let dd_int = |v: i128| {
+        let hi = v as f64;
+        Dd::from_dd(hi, (v - hi as i128) as f64)
+    };
+    for (k, a) in coeffs.iter().enumerate() {
+        if *a == 0.0 {
+            continue;
+        }
+        let (n, m, sn) = if standard { noll(k + 1) } else if k < 37 { FRINGE[k] } else { continue };
+        if n > MAX_MONOMIAL_DEGREE {
+            return None;
+        }
+        // integer polynomial in (u, v) of Zⱼ without its normalisation
+        let mut poly: BTreeMap<(u32, u32), i128> = BTreeMap::new();
+        for s in 0..=((n - m) / 2) {
+            let c = (if s % 2 == 0 { 1 } else { -1 }) * fact_i(n - s) / (fact_i(s) * fact_i((n + m) / 2 - s) * fact_i((n - m) / 2 - s));
+            let q = (n - m) / 2 - s;
+            // (u² + v²)^q · [Re or Im of (u + iv)^m]
+            for t in 0..=q {
+                let rq = binom_i(q, t);
+                for l in 0..=m {
+                    let real = l % 2 == 0;
+                    if m > 0 && real == sn {
+                        continue;
+                    }
+                    let sign = if (l / 2) % 2 == 0 { 1 } else { -1 };
+                    let e = (2 * t + m - l, 2 * (q - t) + l);
+                    *poly.entry(e).or_insert(0) += c * rq * binom_i(m, l) * sign;
+                }
+            }
+        }
+        let nrm = if standard { Dd::from_f64(if m == 0 { (n + 1) as f64 } else { 2.0 * (n + 1) as f64 }).sqrt() } else { Dd::from_f64(1.0) };
+        let scale = Dd::from_f64(*a) * nrm;
+        for ((i, j), v) in poly {
+            if v == 0 {
+                continue;
+            }
+            let mut term = scale * dd_int(v);
+            for _ in 0..(i + j) {
+                term = term / Dd::from_f64(norm);
+            }
+            let e = acc.entry((i, j)).or_insert(Dd::zero());
+            *e = *e + term;
+        }
+    }
+    Some(acc.into_iter().map(|((i, j), v)| (i, j, v.to_dd())).filter(|t| t.2 .0 != 0.0).collect())
+}

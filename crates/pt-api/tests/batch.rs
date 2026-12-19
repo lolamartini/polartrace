@@ -94,9 +94,7 @@ fn bad_requests_are_refused() {
 fn unsupported_surfaces_are_refused() {
     let mut base = triplet(3);
     let row = &mut base["prescription"]["rows"][1];
-    row["kind"] = json!("biconic");
-    row["radius_x"] = json!(-500.0);
-    row["conic_x"] = json!(0.0);
+    row["grin"] = json!({"nr2": -0.01, "step_mm": 0.2});
     let r = call(with(&base, json!({"cmd": "trace_batch"})));
     let e = r["error"].as_str().unwrap_or_default();
     assert!(e.contains("full tracer"), "{r}");

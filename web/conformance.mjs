@@ -632,6 +632,14 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
     reqs.push({ cmd: 'optimize', prescription: ffl(zF, qC), wl: 0.55, source: { kind: 'collimated', fields: [[0, 0], [0, 2]], radius: 8, n: 5 },
       variables: [{ row: 0, param: 'zernike', term: 3 }, { row: 0, param: 'zernike', term: 8 }, { row: 1, param: 'qcon', term: 0 }, { row: 1, param: 'curvature' }], operands: { efl: { value: 75, weight: 5 } }, max_iter: 3 });
     reqs.push({ cmd: 'optimize', prescription: ffl(xy), wl: 0.55, source: { kind: 'collimated', fields: [[0, 0]], radius: 8, n: 5 }, variables: [{ row: 0, param: 'poly', term: 0 }, { row: 0, param: 'poly', term: 1 }], max_iter: 2 });
+    // the batch tracer through every freeform shape, at every precision
+    for (const precision of ['f32', 'df64', 'f64', 'qf128', 'dd']) {
+      reqs.push({ cmd: 'trace_batch', prescription: ffl(zF, qC), wl: 0.55, source: { kind: 'collimated', fields: [[0, 0], [1, 2]], radius: 8, pattern: 'grid', n: 5 }, precision, check: precision === 'df64', output: 'rays' });
+      reqs.push({ cmd: 'trace_batch', prescription: ffl(zS, xy), wl: 0.55, beam_radius: 8, pattern: 'grid', n: 5, precision, polarization: precision !== 'dd', output: 'rays' });
+    }
+    for (const p of [cyl, freeform]) reqs.push({ cmd: 'trace_batch', prescription: p, wl: 0.55, beam_radius: 4, pattern: 'grid', n: 5, precision: 'qf128', polarization: true, output: 'rays' });
+    reqs.push({ cmd: 'optimize', prescription: ffl(zF, qC), wl: 0.55, source: { kind: 'collimated', fields: [[0, 0], [0, 2]], radius: 8, n: 5 },
+      variables: [{ row: 0, param: 'zernike', term: 3 }, { row: 1, param: 'qcon', term: 0 }, { row: 1, param: 'curvature' }], operands: { efl: { value: 75, weight: 5 } }, max_iter: 1, backend: 'cpu', precision: 'df64' });
     const ffz = 'VERS 1\nUNIT CM\nSURF 0\n  TYPE STANDARD\n  DISZ INFINITY\nSURF 1\n  STOP\n  TYPE SZERNSAG\n  CURV 0.1\n  DISZ 0.5\n  GLAS N-BK7 0 0 1.5168 64.17\n  XDAT 1 11 0 0\n  XDAT 2 1.2 0 0\n  XDAT 6 0.001\n  XDAT 13 -0.0002\nSURF 2\n  TYPE XPOLYNOM\n  CURV -0.0125\n  DISZ 4\n  XDAT 1 9 0 0\n  XDAT 2 1 0 0\n  XDAT 5 0.002\n  XDAT 7 -0.001\n  XDAT 11 0.0003\nSURF 3\n  TYPE FZERNSAG\n  PARM 2 0.001\n  XDAT 1 4 0 0\nSURF 4\n  TYPE STANDARD\n';
     reqs.push({ cmd: 'import_zmx', text: ffz });
   }

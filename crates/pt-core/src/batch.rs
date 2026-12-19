@@ -1,7 +1,8 @@
 //! Batch geometric tracer at a chosen floating-point precision.
 //!
 //! The same ray paths as [`crate::system::PreparedSystem::trace_geometric`] for
-//! the common subset of systems (planes, conics and even aspheres in any pose,
+//! the common subset of systems (planes, conics, even aspheres, biconics, XY
+//! polynomial and Zernike freeforms and Q-con aspheres in any pose,
 //! apertures, mirrors, total internal reflection, absorbing and pass-through
 //! surfaces, real isotropic media), with every operation done in a [`Real`]
 //! type: `f32`, `df64`, `f64`, `qf128` or `dd` (see [`crate::hprec`]). Rays
@@ -18,6 +19,10 @@ use crate::system::PreparedSystem;
 
 /// Most even-asphere coefficients (a4 … a26) the batch tracer takes.
 pub const MAX_COEFFS: usize = 12;
+/// Highest power of x or y in a polynomial (and expanded Zernike) surface.
+pub const MAX_DEGREE: usize = crate::freeform::MAX_MONOMIAL_DEGREE as usize;
+/// Most Q-con coefficients the batch tracer takes.
+pub const MAX_QCON: usize = 30;
 
 /// Surface shapes the batch tracer handles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,6 +30,10 @@ pub enum Kind {
     Plane = 0,
     Conic = 1,
     EvenAsphere = 2,
+    /// Conic base plus Σ a·xⁱyʲ: XY polynomials, and Zernike freeforms expanded into monomials.
+    Poly = 3,
+    Biconic = 4,
+    Qcon = 5,
 }
 
 /// One surface, flattened to numbers.
@@ -36,9 +45,20 @@ pub struct BatchSurface {
     /// Rotation, row-major (its columns are the local axes in global coordinates).
     pub rot: [f64; 9],
     pub kind: Kind,
+    /// Curvature and conic constant (in x for a biconic).
     pub c: f64,
     pub k: f64,
+    /// A biconic's curvature and conic constant in y.
+    pub c2: f64,
+    pub k2: f64,
+    /// Even-asphere coefficients (a4, a6, …) or Q-con coefficients (a0, a1, …).
     pub coeffs: Vec<f64>,
+    /// A Q-con surface's normalisation radius.
+    pub norm: f64,
+    /// Polynomial terms `(i, j, a)` for a·xⁱyʲ, `a` a double-double (hi, lo).
+    pub terms: Vec<(u32, u32, (f64, f64))>,
+    /// Highest power of x or y in `terms`.
+    pub max_deg: u32,
     pub aperture: Aperture,
     pub reflect: bool,
     pub absorb: bool,
@@ -83,21 +103,42 @@ impl BatchSystem {
             if s.deform.is_some() {
                 return Err(why("a deformation"));
             }
-            let (kind, c, k, coeffs) = match &s.shape {
-                Shape::Plane => (Kind::Plane, 0.0, 0.0, vec![]),
-                Shape::Conic { c, k } => (Kind::Conic, *c, *k, vec![]),
+            let mut shape = Flat { kind: Kind::Plane, c: 0.0, k: 0.0, c2: 0.0, k2: 0.0, coeffs: vec![], norm: 1.0, terms: vec![] };
+            match &s.shape {
+                Shape::Plane => {}
+                Shape::Conic { c, k } => shape = Flat { kind: Kind::Conic, c: *c, k: *k, ..shape },
                 Shape::EvenAsphere { c, k, coeffs } => {
                     if coeffs.len() > MAX_COEFFS {
                         return Err(why(&format!("more than {MAX_COEFFS} asphere coefficients")));
                     }
-                    (Kind::EvenAsphere, *c, *k, coeffs.clone())
+                    shape = Flat { kind: Kind::EvenAsphere, c: *c, k: *k, coeffs: coeffs.clone(), ..shape }
                 }
-                Shape::Biconic { .. } => return Err(why("a biconic")),
-                Shape::Polynomial { .. } => return Err(why("a polynomial freeform")),
-                Shape::Zernike { .. } => return Err(why("a Zernike freeform")),
-                Shape::Qcon { .. } => return Err(why("a Q-con asphere")),
+                Shape::Biconic { cx, cy, kx, ky } => shape = Flat { kind: Kind::Biconic, c: *cx, k: *kx, c2: *cy, k2: *ky, ..shape },
+                Shape::Polynomial { c, k, terms } => {
+                    let mut tv = vec![];
+                    for t in terms {
+                        let (i, j) = (t[0] as i32, t[1] as i32);
+                        if !(0..=MAX_DEGREE as i32).contains(&i) || !(0..=MAX_DEGREE as i32).contains(&j) {
+                            return Err(why(&format!("a polynomial power outside 0…{MAX_DEGREE}")));
+                        }
+                        tv.push((i as u32, j as u32, (t[2], 0.0)));
+                    }
+                    shape = Flat { kind: Kind::Poly, c: *c, k: *k, terms: tv, ..shape }
+                }
+                Shape::Zernike { c, k, norm, coeffs, standard } => {
+                    let tv = crate::freeform::zernike_monomials(coeffs, *norm, *standard).ok_or_else(|| why(&format!("a Zernike term above order {MAX_DEGREE}")))?;
+                    shape = Flat { kind: Kind::Poly, c: *c, k: *k, terms: tv, ..shape }
+                }
+                Shape::Qcon { c, k, norm, coeffs } => {
+                    if coeffs.len() > MAX_QCON {
+                        return Err(why(&format!("more than {MAX_QCON} Q-con coefficients")));
+                    }
+                    shape = Flat { kind: Kind::Qcon, c: *c, k: *k, coeffs: coeffs.clone(), norm: *norm, ..shape }
+                }
                 Shape::Mesh { .. } => return Err(why("a mesh")),
-            };
+            }
+            let Flat { kind, c, k, c2, k2, coeffs, norm, terms } = shape;
+            let max_deg = terms.iter().map(|t| t.0.max(t.1)).max().unwrap_or(0);
             let co = &p.coatings[i];
             let pol_why = if !co.isotropic {
                 Some("an anisotropic coating")
@@ -119,7 +160,12 @@ impl BatchSystem {
                 kind,
                 c,
                 k,
+                c2,
+                k2,
                 coeffs,
+                norm,
+                terms,
+                max_deg,
                 aperture: s.aperture,
                 reflect: s.mode == Mode::Reflect,
                 absorb: s.behaviour == Behaviour::Absorb,
@@ -130,6 +176,18 @@ impl BatchSystem {
         }
         Ok(BatchSystem { n_ambient: p.n_ambient.re, n_ambient_im: p.n_ambient.im, wavelength_um: p.wavelength_um, surfaces: out, pol_unsupported })
     }
+}
+
+/// A surface shape as the batch tracer's numbers.
+struct Flat {
+    kind: Kind,
+    c: f64,
+    k: f64,
+    c2: f64,
+    k2: f64,
+    coeffs: Vec<f64>,
+    norm: f64,
+    terms: Vec<(u32, u32, (f64, f64))>,
 }
 
 /// Where a ray stopped.
@@ -358,7 +416,14 @@ struct SurfR<R: Real> {
     rot: [R; 9],
     c: R,
     k: R,
+    c2: R,
+    k2: R,
     coeffs: Vec<R>,
+    /// Q-con: norm², and the weights of S′ = Σ aₘ₊₁ (m + 6) Pₘ^(1,5).
+    norm2: R,
+    dcoeffs: Vec<R>,
+    terms: Vec<(usize, usize, R)>,
+    max_deg: usize,
     n_out: R,
     n_out_c: Cx<R>,
     layers: Vec<(Cx<R>, R)>,
@@ -372,7 +437,13 @@ impl<R: Real> SurfR<R> {
             rot: s.rot.map(f),
             c: f(s.c),
             k: f(s.k),
+            c2: f(s.c2),
+            k2: f(s.k2),
             coeffs: s.coeffs.iter().map(|a| f(*a)).collect(),
+            norm2: f(s.norm) * f(s.norm),
+            dcoeffs: s.coeffs.iter().enumerate().skip(1).map(|(m, a)| f(*a) * f(m as f64 + 5.0)).collect(),
+            terms: s.terms.iter().map(|&(i, j, (hi, lo))| (i as usize, j as usize, R::from_dd(hi, lo))).collect(),
+            max_deg: s.max_deg as usize,
             n_out: f(s.n_out),
             n_out_c: Cx::new(f(s.n_out), f(s.n_out_im)),
             layers: s.layers.iter().map(|l| (Cx::new(f(l.0), f(l.1)), f(l.2))).collect(),
@@ -468,13 +539,112 @@ fn asphere_sag<R: Real>(s: &SurfR<R>, x: R, y: R) -> Option<(R, R, R)> {
     Some((z, two * x * dd, two * y * dd))
 }
 
+/// Polynomial sag Σ a·xⁱyʲ on a conic base, and its slopes; the powers by
+/// repeated products, the terms in their order (the GPU kernel does the same).
+fn poly_sag<R: Real>(s: &SurfR<R>, x: R, y: R) -> Option<(R, R, R)> {
+    let two = R::from_f64(2.0);
+    let one = R::from_f64(1.0);
+    let (z0, dz0) = conic_sag(s.c, s.k, x * x + y * y)?;
+    let (mut z, mut zx, mut zy) = (z0, two * x * dz0, two * y * dz0);
+    let mut px = [one; MAX_DEGREE + 1];
+    let mut py = [one; MAX_DEGREE + 1];
+    for n in 1..=s.max_deg {
+        px[n] = px[n - 1] * x;
+        py[n] = py[n - 1] * y;
+    }
+    for &(i, j, a) in &s.terms {
+        z = z + a * px[i] * py[j];
+        if i > 0 {
+            zx = zx + a * R::from_f64(i as f64) * px[i - 1] * py[j];
+        }
+        if j > 0 {
+            zy = zy + a * R::from_f64(j as f64) * px[i] * py[j - 1];
+        }
+    }
+    Some((z, zx, zy))
+}
+
+/// Biconic sag and slopes (as the full tracer's).
+fn biconic_sag<R: Real>(s: &SurfR<R>, x: R, y: R) -> Option<(R, R, R)> {
+    let one = R::from_f64(1.0);
+    let two = R::from_f64(2.0);
+    let (cx, kx, cy, ky) = (s.c, s.k, s.c2, s.k2);
+    let gx = (one + kx) * cx * cx;
+    let gy = (one + ky) * cy * cy;
+    let q = one - (gx * x * x + gy * y * y);
+    if q.approx() < 0.0 {
+        return None;
+    }
+    let sq = q.sqrt();
+    let sqm = if sq.approx() > TINY { sq } else { R::from_f64(TINY) };
+    let num = cx * x * x + cy * y * y;
+    let den = one + sq;
+    let den2 = den * den;
+    // d(den)/dx = −(1+kx) cx² x / √q
+    let zx = (two * cx * x * den + num * (gx * x / sqm)) / den2;
+    let zy = (two * cy * y * den + num * (gy * y / sqm)) / den2;
+    Some((num / den, zx, zy))
+}
+
+/// Σ wₘ Pₘ^(a,b)(t) by the three-term recurrence (as `freeform::jacobi`).
+fn jacobi_sum<R: Real>(w: &[R], a: f64, b: f64, t: R) -> R {
+    let f = R::from_f64;
+    let one = f(1.0);
+    if w.is_empty() {
+        return R::zero();
+    }
+    let mut p0 = one;
+    let mut p1 = f(a + 1.0) + f((a + b + 2.0) / 2.0) * (t - one);
+    let mut sum = w[0];
+    if w.len() > 1 {
+        sum = sum + w[1] * p1;
+    }
+    for (k, wk) in w.iter().enumerate().skip(2) {
+        let k = k as f64;
+        let c = 2.0 * k + a + b;
+        let a1 = 2.0 * k * (k + a + b) * (c - 2.0);
+        let a3 = 2.0 * (k + a - 1.0) * (k + b - 1.0) * c;
+        let p2 = (f(c - 1.0) * (f(c * (c - 2.0)) * t + f(a * a - b * b)) * p1 - f(a3) * p0) / f(a1);
+        p0 = p1;
+        p1 = p2;
+        sum = sum + *wk * p2;
+    }
+    sum
+}
+
+/// Q-con sag u⁴ Σ aₘ Qₘ(u²) on a conic base, and its slopes, through
+/// dz/d(r²) = (2u² S + u⁴ S′)/norm² (no division by r at the centre).
+fn qcon_sag<R: Real>(s: &SurfR<R>, x: R, y: R) -> Option<(R, R, R)> {
+    let one = R::from_f64(1.0);
+    let two = R::from_f64(2.0);
+    let r2 = x * x + y * y;
+    let (z0, dz0) = conic_sag(s.c, s.k, r2)?;
+    let uu = r2 / s.norm2;
+    let t = two * uu - one;
+    let sm = jacobi_sum(&s.coeffs, 0.0, 4.0, t);
+    let ds = jacobi_sum(&s.dcoeffs, 1.0, 5.0, t);
+    let u4 = uu * uu;
+    let dd = dz0 + (two * uu * sm + u4 * ds) / s.norm2;
+    Some((z0 + u4 * sm, two * x * dd, two * y * dd))
+}
+
+/// The sag of a Newton-solved shape.
+fn shape_sag<R: Real>(kind: Kind, s: &SurfR<R>, x: R, y: R) -> Option<(R, R, R)> {
+    match kind {
+        Kind::Poly => poly_sag(s, x, y),
+        Kind::Biconic => biconic_sag(s, x, y),
+        Kind::Qcon => qcon_sag(s, x, y),
+        _ => asphere_sag(s, x, y),
+    }
+}
+
 /// Newton on `z = sag(x, y)` along the ray. Stops when the step is below a few
 /// hundred roundoffs of the type.
-fn newton_asphere<R: Real>(s: &SurfR<R>, o: V<R>, d: V<R>, t0: R) -> Option<(R, V<R>, V<R>)> {
+fn newton<R: Real>(kind: Kind, s: &SurfR<R>, o: V<R>, d: V<R>, t0: R) -> Option<(R, V<R>, V<R>)> {
     let mut t = t0;
     for _ in 0..60 {
         let p = o.add(d.scale(t));
-        let (z, zx, zy) = asphere_sag(s, p.x, p.y)?;
+        let (z, zx, zy) = shape_sag(kind, s, p.x, p.y)?;
         let f = p.z - z;
         let fp = d.z - zx * d.x - zy * d.y;
         if fp.approx().abs() < 1e-14 {
@@ -484,7 +654,7 @@ fn newton_asphere<R: Real>(s: &SurfR<R>, o: V<R>, d: V<R>, t0: R) -> Option<(R, 
         t = t - dt;
         if dt.approx().abs() <= 256.0 * R::EPS * (1.0 + t.approx().abs()) {
             let p = o.add(d.scale(t));
-            let (_, zx, zy) = asphere_sag(s, p.x, p.y)?;
+            let (_, zx, zy) = shape_sag(kind, s, p.x, p.y)?;
             return Some((t, p, V::new(-zx, -zy, R::from_f64(1.0)).normalize()));
         }
     }
@@ -510,7 +680,22 @@ fn intersect<R: Real>(bs: &BatchSurface, s: &SurfR<R>, o: V<R>, d: V<R>) -> Opti
         }
         Kind::EvenAsphere => {
             let t0 = conic_t(s.c, s.k, o, d).unwrap_or_else(|| -(o.z / d.z));
-            newton_asphere(s, o, d, t0)
+            newton(bs.kind, s, o, d, t0)
+        }
+        // from the conic crossing, else the vertex plane (as the full tracer)
+        Kind::Poly | Kind::Qcon => {
+            let t0 = match conic_t(s.c, s.k, o, d) {
+                Some(t) => t,
+                None if d.z.approx().abs() > 1e-14 => -(o.z / d.z),
+                None => return None,
+            };
+            newton(bs.kind, s, o, d, t0)
+        }
+        Kind::Biconic => {
+            if d.z.approx().abs() < 1e-14 {
+                return None;
+            }
+            newton(bs.kind, s, o, d, -(o.z / d.z))
         }
     }
 }
@@ -832,6 +1017,111 @@ mod tests {
         }
     }
 
+    /// The doublet with its last lens made each freeform shape in turn.
+    pub(crate) fn freeform_systems() -> Vec<(&'static str, crate::system::System)> {
+        let (c, k) = (1.0 / 80.0, -0.6);
+        let fringe: Vec<f64> = (0..37).map(|j| if j == 0 { 0.0 } else { 0.004 * (-1f64).powi(j) / (1.0 + j as f64) }).collect();
+        let standard: Vec<f64> = (0..28).map(|j| if j < 3 { 0.0 } else { 0.003 * (j as f64 * 0.7).sin() }).collect();
+        let shapes = [
+            ("biconic", Shape::Biconic { cx: c, cy: 1.0 / 95.0, kx: k, ky: 0.3 }),
+            (
+                "polynomial",
+                Shape::Polynomial {
+                    c,
+                    k,
+                    terms: vec![[2.0, 0.0, 1e-4], [0.0, 2.0, -8e-5], [1.0, 1.0, 5e-5], [3.0, 0.0, 2e-6], [1.0, 2.0, -1e-6], [4.0, 0.0, 3e-8], [2.0, 2.0, -2e-8], [0.0, 4.0, 1e-8]],
+                },
+            ),
+            ("zernike fringe", Shape::Zernike { c, k, norm: 12.0, coeffs: fringe, standard: false }),
+            ("zernike standard", Shape::Zernike { c, k, norm: 12.5, coeffs: standard, standard: true }),
+            ("qcon", Shape::Qcon { c, k, norm: 12.0, coeffs: vec![0.01, -0.005, 0.002, 0.001, -0.0005, 0.0002] }),
+        ];
+        shapes
+            .into_iter()
+            .map(|(name, shape)| {
+                let mut sys = system();
+                sys.surfaces[3].shape = shape;
+                (name, sys)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn freeforms_match_the_full_tracer_and_double_double() {
+        let rays = rays();
+        for (name, sys) in freeform_systems() {
+            let p = sys.prepare(0.5876);
+            let b = BatchSystem::new(&p).unwrap();
+            let got = trace_cpu(&b, &rays, Precision::F64);
+            let mut n_ok = 0;
+            for (ray, g) in rays.iter().zip(&got) {
+                let path = p.trace_geometric(ray);
+                let want = match path.status {
+                    crate::ray::RayStatus::Ok => Stop::Ok,
+                    crate::ray::RayStatus::Missed { .. } => Stop::Missed,
+                    crate::ray::RayStatus::Vignetted { .. } => Stop::Vignetted,
+                    _ => Stop::Absorbed,
+                };
+                assert_eq!(g.stop, want, "{name}");
+                if want == Stop::Ok {
+                    n_ok += 1;
+                    let h = path.hits.last().unwrap();
+                    for a in 0..3 {
+                        assert!((g.r[a].0 - h.r[a]).abs() < 1e-10, "{name}: {:?} vs {:?}", g.r, h.r);
+                        assert!((g.k[a].0 - h.k_out[a]).abs() < 1e-12, "{name}");
+                    }
+                    assert!((g.opl.0 - h.opl_cum).abs() < 1e-10, "{name}");
+                }
+            }
+            assert!(n_ok > 50, "{name}: {n_ok} rays through");
+            let reference = trace_cpu(&b, &rays, Precision::Dd);
+            for (prec, tol) in [(Precision::F32, 3e-4), (Precision::Df64, 1e-10), (Precision::F64, 1e-12), (Precision::Qf128, 1e-24)] {
+                let got = trace_cpu(&b, &rays, prec);
+                let mut worst = 0.0f64;
+                for (g, w) in got.iter().zip(&reference) {
+                    assert_eq!(g.stop, w.stop, "{name} {}", prec.name());
+                    if g.stop != Stop::Ok {
+                        continue;
+                    }
+                    let d = |a: (f64, f64), b: (f64, f64)| ((a.0 - b.0) + (a.1 - b.1)).abs();
+                    for i in 0..3 {
+                        worst = worst.max(d(g.r[i], w.r[i]));
+                    }
+                    worst = worst.max(d(g.opl, w.opl));
+                }
+                eprintln!("{name} {}: {worst:e}", prec.name());
+                assert!(worst < tol, "{name} {}: worst deviation {worst:e} mm ≥ {tol:e}", prec.name());
+            }
+        }
+    }
+
+    #[test]
+    fn zernike_monomials_reproduce_the_zernike_sag() {
+        for standard in [false, true] {
+            let coeffs: Vec<f64> = (0..if standard { 66 } else { 37 }).map(|j| 0.01 * ((j as f64) * 1.3).cos()).collect();
+            let terms = crate::freeform::zernike_monomials(&coeffs, 7.0, standard).unwrap();
+            for &(x, y) in &[(0.0, 0.0), (1.5, -2.0), (-4.9, 3.3), (6.9, 0.4), (-0.2, -6.95)] {
+                let want = crate::freeform::zernike_sag(&coeffs, 7.0, standard, x, y);
+                let (mut z, mut zx, mut zy) = (0.0, 0.0, 0.0);
+                for &(i, j, (a, lo)) in &terms {
+                    let a = a + lo;
+                    z += a * x.powi(i as i32) * y.powi(j as i32);
+                    if i > 0 {
+                        zx += a * i as f64 * x.powi(i as i32 - 1) * y.powi(j as i32);
+                    }
+                    if j > 0 {
+                        zy += a * j as f64 * x.powi(i as i32) * y.powi(j as i32 - 1);
+                    }
+                }
+                assert!((z - want.0).abs() < 1e-11 && (zx - want.1).abs() < 1e-11 && (zy - want.2).abs() < 1e-11, "{standard} at ({x}, {y}): {:?} vs {:?}", (z, zx, zy), want);
+            }
+        }
+        // above order 20 the expansion is refused
+        let mut c = vec![0.0; 300];
+        c[299] = 1.0;
+        assert!(crate::freeform::zernike_monomials(&c, 1.0, true).is_none());
+    }
+
     /// The doublet and singlet with coatings and absorbing glass, and a metal mirror.
     fn coated_systems() -> Vec<crate::system::System> {
         use crate::thinfilm::coating::{Coating, Medium, Thickness};
@@ -926,8 +1216,11 @@ mod tests {
     #[test]
     fn refuses_what_it_cannot_trace() {
         let mut sys = system();
-        sys.surfaces[1].shape = Shape::Biconic { cx: 0.01, cy: 0.02, kx: 0.0, ky: 0.0 };
+        sys.surfaces[1].shape = Shape::Polynomial { c: 0.01, k: 0.0, terms: vec![[21.0, 0.0, 1e-30]] };
         let p = sys.prepare(0.55);
-        assert!(BatchSystem::new(&p).unwrap_err().contains("biconic"));
+        assert!(BatchSystem::new(&p).unwrap_err().contains("polynomial power"));
+        sys.surfaces[1].shape = Shape::Qcon { c: 0.01, k: 0.0, norm: 10.0, coeffs: vec![0.0; MAX_QCON + 1] };
+        let p = sys.prepare(0.55);
+        assert!(BatchSystem::new(&p).unwrap_err().contains("Q-con"));
     }
 }

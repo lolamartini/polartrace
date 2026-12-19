@@ -18,8 +18,9 @@ struct Params {
 // index (real, imaginary) and the wavelength (µm), then SS per surface, then its coating layers
 @group(0) @binding(1) var<storage, read> sc: array<vec4<f32>>;
 // first 4 words per system: its first scalar, its first meta word, its number of surfaces;
-// then per surface MS words: kind, number of coefficients, aperture kind, flags (1 reflect, 2 absorb), surface index,
-// first scalar of its coating layers (n, κ, d nm each, from the front), number of layers
+// then per surface MS words: kind, number of coefficients (or polynomial terms), aperture kind, flags (1 reflect,
+// 2 absorb), surface index, first scalar of its coating layers (n, κ, d nm each, from the front), number of layers,
+// first scalar of its terms (polynomial: i, j, a each; Q-con: the coefficients), highest power of x or y
 @group(0) @binding(2) var<storage, read> smeta: array<u32>;
 // rays: position, direction (6 values each, W words a value)
 @group(0) @binding(3) var<storage, read> rin: array<f32>;
@@ -33,9 +34,11 @@ struct Params {
 const PW: u32 = 41u;
 
 // surface record: 0–2 origin, 3–11 rotation (row-major), 12 c, 13 k, 14 n after,
-// 15–16 aperture bounds, 17–28 asphere coefficients, 29 imaginary part of the index after
+// 15–16 aperture bounds, 17–28 asphere coefficients (biconic: 17 c and 18 k in y; Q-con: 17 the
+// normalisation radius), 29 imaginary part of the index after
 const SS: u32 = 30u;
-const MS: u32 = 8u;
+const MS: u32 = 10u;
+const MAX_DEGREE: u32 = 20u;
 const TINY: f32 = 1e-30;
 
 struct V {
@@ -181,9 +184,151 @@ fn asphere_sag(b: u32, nc: u32, x: R, y: R) -> Sag {
     return out;
 }
 
-fn intersect(b: u32, kind: u32, nc: u32, o: V, d: V) -> Hit {
+// conic sag, and d(sag)/d(r²) in zx
+fn conic_sag(c: R, k: R, r2: R) -> Sag {
+    var out: Sag;
+    out.ok = false;
+    let one = r_c(1.0);
+    let s = r_sub(one, r_mul(r_mul(r_mul(r_add(one, k), c), c), r2));
+    if (r_hi(s) < 0.0) { return out; }
+    let sq = r_sqrt(s);
+    var sqm = sq;
+    if (!(r_hi(sq) > TINY)) { sqm = r_c(TINY); }
+    out.ok = true;
+    out.z = r_div(r_mul(c, r2), r_add(one, sq));
+    out.zx = r_div(c, r_mul(r_c(2.0), sqm));
+    return out;
+}
+
+// conic base plus Σ a·xⁱyʲ (terms at scalar ta: i, j, a), the powers by repeated products
+fn poly_sag(b: u32, ta: u32, nt: u32, deg: u32, x: R, y: R) -> Sag {
+    var out: Sag;
+    out.ok = false;
+    let two = r_c(2.0);
+    let cs = conic_sag(ld(b + 12u), ld(b + 13u), r_add(r_mul(x, x), r_mul(y, y)));
+    if (!cs.ok) { return out; }
+    var z = cs.z;
+    var zx = r_mul(r_mul(two, x), cs.zx);
+    var zy = r_mul(r_mul(two, y), cs.zx);
+    var px: array<R, 21>;
+    var py: array<R, 21>;
+    px[0] = r_c(1.0);
+    py[0] = r_c(1.0);
+    let dg = min(deg, MAX_DEGREE);
+    for (var n = 1u; n <= dg; n++) {
+        px[n] = r_mul(px[n - 1u], x);
+        py[n] = r_mul(py[n - 1u], y);
+    }
+    for (var q = 0u; q < nt; q++) {
+        let i = min(u32(r_hi(ld(ta + 3u * q))), dg);
+        let j = min(u32(r_hi(ld(ta + 3u * q + 1u))), dg);
+        let a = ld(ta + 3u * q + 2u);
+        z = r_add(z, r_mul(r_mul(a, px[i]), py[j]));
+        if (i > 0u) { zx = r_add(zx, r_mul(r_mul(r_mul(a, r_c(f32(i))), px[i - 1u]), py[j])); }
+        if (j > 0u) { zy = r_add(zy, r_mul(r_mul(r_mul(a, r_c(f32(j))), px[i]), py[j - 1u])); }
+    }
+    out.ok = true;
+    out.z = z;
+    out.zx = zx;
+    out.zy = zy;
+    return out;
+}
+
+fn biconic_sag(b: u32, x: R, y: R) -> Sag {
+    var out: Sag;
+    out.ok = false;
+    let one = r_c(1.0);
+    let two = r_c(2.0);
+    let cx = ld(b + 12u);
+    let kx = ld(b + 13u);
+    let cy = ld(b + 17u);
+    let ky = ld(b + 18u);
+    let gx = r_mul(r_mul(r_add(one, kx), cx), cx);
+    let gy = r_mul(r_mul(r_add(one, ky), cy), cy);
+    let q = r_sub(one, r_add(r_mul(r_mul(gx, x), x), r_mul(r_mul(gy, y), y)));
+    if (r_hi(q) < 0.0) { return out; }
+    let sq = r_sqrt(q);
+    var sqm = sq;
+    if (!(r_hi(sq) > TINY)) { sqm = r_c(TINY); }
+    let num = r_add(r_mul(r_mul(cx, x), x), r_mul(r_mul(cy, y), y));
+    let den = r_add(one, sq);
+    let den2 = r_mul(den, den);
+    out.ok = true;
+    out.z = r_div(num, den);
+    out.zx = r_div(r_add(r_mul(r_mul(r_mul(two, cx), x), den), r_mul(num, r_div(r_mul(gx, x), sqm))), den2);
+    out.zy = r_div(r_add(r_mul(r_mul(r_mul(two, cy), y), den), r_mul(num, r_div(r_mul(gy, y), sqm))), den2);
+    return out;
+}
+
+// weight n of the Q-con sums: aₙ for S, aₙ₊₁ (n + 6) for S′
+fn qw(ta: u32, deriv: bool, n: u32) -> R {
+    if (deriv) { return r_mul(ld(ta + n + 1u), r_c(f32(n + 6u))); }
+    return ld(ta + n);
+}
+
+// Σ wₙ Pₙ^(a,b)(t): (a, b) = (0, 4) for S, (1, 5) for S′
+fn jacobi_sum(ta: u32, len: u32, deriv: bool, t: R) -> R {
+    if (len == 0u) { return r_c(0.0); }
+    let a = select(0.0, 1.0, deriv);
+    let b = select(4.0, 5.0, deriv);
+    let one = r_c(1.0);
+    var p0 = one;
+    var p1 = r_add(r_c(a + 1.0), r_mul(r_c((a + b + 2.0) / 2.0), r_sub(t, one)));
+    var sum = qw(ta, deriv, 0u);
+    if (len > 1u) { sum = r_add(sum, r_mul(qw(ta, deriv, 1u), p1)); }
+    for (var kk = 2u; kk < len; kk++) {
+        let k = f32(kk);
+        let c = 2.0 * k + a + b;
+        let a1 = 2.0 * k * (k + a + b) * (c - 2.0);
+        let a3 = 2.0 * (k + a - 1.0) * (k + b - 1.0) * c;
+        let p2 = r_div(r_sub(r_mul(r_mul(r_c(c - 1.0), r_add(r_mul(r_c(c * (c - 2.0)), t), r_c(a * a - b * b))), p1), r_mul(r_c(a3), p0)), r_c(a1));
+        p0 = p1;
+        p1 = p2;
+        sum = r_add(sum, r_mul(qw(ta, deriv, kk), p2));
+    }
+    return sum;
+}
+
+// conic base plus u⁴ Σ aₘ Qₘ(u²), slopes through dz/d(r²) = (2u² S + u⁴ S′)/norm²
+fn qcon_sag(b: u32, ta: u32, nc: u32, x: R, y: R) -> Sag {
+    var out: Sag;
+    out.ok = false;
+    let one = r_c(1.0);
+    let two = r_c(2.0);
+    let r2 = r_add(r_mul(x, x), r_mul(y, y));
+    let cs = conic_sag(ld(b + 12u), ld(b + 13u), r2);
+    if (!cs.ok) { return out; }
+    let nrm = ld(b + 17u);
+    let norm2 = r_mul(nrm, nrm);
+    let uu = r_div(r2, norm2);
+    let t = r_sub(r_mul(two, uu), one);
+    let sm = jacobi_sum(ta, nc, false, t);
+    let ds = jacobi_sum(ta, max(nc, 1u) - 1u, true, t);
+    let u4 = r_mul(uu, uu);
+    let dd = r_add(cs.zx, r_div(r_add(r_mul(r_mul(two, uu), sm), r_mul(u4, ds)), norm2));
+    out.ok = true;
+    out.z = r_add(cs.z, r_mul(u4, sm));
+    out.zx = r_mul(r_mul(two, x), dd);
+    out.zy = r_mul(r_mul(two, y), dd);
+    return out;
+}
+
+// the sag of a Newton-solved shape (kind 2 even asphere, 3 polynomial, 4 biconic, 5 Q-con)
+fn shape_sag(b: u32, m: u32, x: R, y: R) -> Sag {
+    let kind = smeta[m];
+    let nc = smeta[m + 1u];
+    switch kind {
+        case 3u: { return poly_sag(b, smeta[m + 7u], nc, smeta[m + 8u], x, y); }
+        case 4u: { return biconic_sag(b, x, y); }
+        case 5u: { return qcon_sag(b, smeta[m + 7u], nc, x, y); }
+        default: { return asphere_sag(b, nc, x, y); }
+    }
+}
+
+fn intersect(b: u32, m: u32, o: V, d: V) -> Hit {
     var h: Hit;
     h.ok = false;
+    let kind = smeta[m];
     let one = r_c(1.0);
     let zero = r_c(0.0);
     if (kind == 0u) {
@@ -193,20 +338,30 @@ fn intersect(b: u32, kind: u32, nc: u32, o: V, d: V) -> Hit {
     }
     let c = ld(b + 12u);
     let k = ld(b + 13u);
-    let ct = conic_t(c, k, o, d);
-    if (kind == 1u) {
-        if (!ct.ok) { return h; }
-        let p = v_add(o, v_scale(d, ct.t));
-        let n = v_norm(V(r_neg(r_mul(c, p.x)), r_neg(r_mul(c, p.y)), r_sub(one, r_mul(r_mul(c, r_add(one, k)), p.z))));
-        return Hit(true, ct.t, p, n);
+    var t: R;
+    if (kind == 4u) {
+        // biconic: Newton from the vertex plane
+        if (abs(r_hi(d.z)) < 1e-14) { return h; }
+        t = r_neg(r_div(o.z, d.z));
+    } else {
+        let ct = conic_t(c, k, o, d);
+        if (kind == 1u) {
+            if (!ct.ok) { return h; }
+            let p = v_add(o, v_scale(d, ct.t));
+            let n = v_norm(V(r_neg(r_mul(c, p.x)), r_neg(r_mul(c, p.y)), r_sub(one, r_mul(r_mul(c, r_add(one, k)), p.z))));
+            return Hit(true, ct.t, p, n);
+        }
+        // Newton from the conic crossing, else the vertex plane
+        t = ct.t;
+        if (!ct.ok) {
+            if (kind != 2u && !(abs(r_hi(d.z)) > 1e-14)) { return h; }
+            t = r_neg(r_div(o.z, d.z));
+        }
     }
-    // even asphere: Newton from the conic crossing (or the vertex plane)
-    var t = ct.t;
-    if (!ct.ok) { t = r_neg(r_div(o.z, d.z)); }
     let lim = u32(U.one) * 60u;
     for (var it = 0u; it < lim; it++) {
         let p = v_add(o, v_scale(d, t));
-        let sg = asphere_sag(b, nc, p.x, p.y);
+        let sg = shape_sag(b, m, p.x, p.y);
         if (!sg.ok) { return h; }
         let f = r_sub(p.z, sg.z);
         let fp = r_sub(r_sub(d.z, r_mul(sg.zx, d.x)), r_mul(sg.zy, d.y));
@@ -215,7 +370,7 @@ fn intersect(b: u32, kind: u32, nc: u32, o: V, d: V) -> Hit {
         t = r_sub(t, dt);
         if (abs(r_hi(dt)) <= 256.0 * EPS * (1.0 + abs(r_hi(t)))) {
             let q = v_add(o, v_scale(d, t));
-            let s2 = asphere_sag(b, nc, q.x, q.y);
+            let s2 = shape_sag(b, m, q.x, q.y);
             if (!s2.ok) { return h; }
             return Hit(true, t, q, v_norm(V(r_neg(s2.zx), r_neg(s2.zy), one)));
         }
@@ -292,13 +447,11 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     for (var s = 0u; s < ns; s++) {
         let b = sb + 3u + s * SS;
         let m = mb + s * MS;
-        let kind = smeta[m];
-        let nc = smeta[m + 1u];
         let ak = smeta[m + 2u];
         let flags = smeta[m + 3u];
         at = smeta[m + 4u];
         let org = V(ld(b), ld(b + 1u), ld(b + 2u));
-        let h = intersect(b, kind, nc, to_local(b, v_sub(r, org)), to_local(b, k));
+        let h = intersect(b, m, to_local(b, v_sub(r, org)), to_local(b, k));
         if (!h.ok) { stop = 1u; break; }
         if (!inside(b, ak, h.p)) { stop = 2u; break; }
         if ((flags & 2u) != 0u) { stop = 3u; break; }

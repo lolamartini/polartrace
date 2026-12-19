@@ -32,7 +32,7 @@ const SS: usize = 30;
 /// Values per ray of the polarization output.
 const PW: usize = 41;
 /// Words of surface metadata.
-const MS: usize = 8;
+const MS: usize = 10;
 const WORKGROUP: u32 = 64;
 
 /// The adapter in use.
@@ -367,8 +367,9 @@ fn pack(systems: &[&BatchSystem], p: Precision) -> (Vec<[f32; 4]>, Vec<u32>) {
         meta[4 * j + 1] = meta.len() as u32;
         meta[4 * j + 2] = sys.surfaces.len() as u32;
         sc.extend([sys.n_ambient, sys.n_ambient_im, sys.wavelength_um].map(|x| words(p, x)));
-        // the coating layers go after the surfaces
+        // the coating layers go after the surfaces, the polynomial terms and Q-con coefficients after them
         let mut layer_at = sc.len() + SS * sys.surfaces.len();
+        let mut term_at = layer_at + sys.surfaces.iter().map(|s| 3 * s.layers.len()).sum::<usize>();
         for s in &sys.surfaces {
             let mut v = vec![0.0f64; SS];
             v[..3].copy_from_slice(&s.origin);
@@ -387,25 +388,47 @@ fn pack(systems: &[&BatchSystem], p: Precision) -> (Vec<[f32; 4]>, Vec<u32>) {
             };
             v[15] = a0;
             v[16] = a1;
-            for (i, a) in s.coeffs.iter().take(MAX_COEFFS).enumerate() {
-                v[17 + i] = *a;
+            match s.kind {
+                Kind::EvenAsphere => {
+                    for (i, a) in s.coeffs.iter().take(MAX_COEFFS).enumerate() {
+                        v[17 + i] = *a;
+                    }
+                }
+                Kind::Biconic => {
+                    v[17] = s.c2;
+                    v[18] = s.k2;
+                }
+                Kind::Qcon => v[17] = s.norm,
+                _ => {}
             }
             v[29] = s.n_out_im;
             sc.extend(v.iter().map(|x| words(p, *x)));
-            let kind = match s.kind {
-                Kind::Plane => 0,
-                Kind::Conic => 1,
-                Kind::EvenAsphere => 2,
+            let kind = s.kind as u32;
+            let (n_terms, term_words) = match s.kind {
+                Kind::Poly => (s.terms.len(), 3 * s.terms.len()),
+                _ => (s.coeffs.len(), if s.kind == Kind::Qcon { s.coeffs.len() } else { 0 }),
             };
             let flags = s.reflect as u32 | (s.absorb as u32) << 1;
             let mut m = [0u32; MS];
-            m[..7].copy_from_slice(&[kind, s.coeffs.len() as u32, ak, flags, s.index as u32, layer_at as u32, s.layers.len() as u32]);
+            m[..9].copy_from_slice(&[kind, n_terms as u32, ak, flags, s.index as u32, layer_at as u32, s.layers.len() as u32, term_at as u32, s.max_deg]);
             meta.extend(m);
             layer_at += 3 * s.layers.len();
+            term_at += term_words;
         }
         for s in &sys.surfaces {
             for (n, kappa, d) in &s.layers {
                 sc.extend([*n, *kappa, *d].map(|x| words(p, x)));
+            }
+        }
+        for s in &sys.surfaces {
+            match s.kind {
+                Kind::Poly => {
+                    for &(i, j, a) in &s.terms {
+                        sc.extend([words(p, i as f64), words(p, j as f64), words_dd(p, a)]);
+                    }
+                }
+                Kind::Qcon => sc.extend(s.coeffs.iter().map(|a| words(p, *a))),
+                _ => {}
             }
         }
     }
@@ -797,6 +820,61 @@ mod tests {
             eprintln!("{}: {n_ok} rays, worst deviation from dd {worst:e} mm, {differ} with another fate", prec.name());
             assert!(n_ok > 300 && differ <= 2, "{}: {n_ok} through, {differ} differ", prec.name());
             assert!(worst < tol, "{}: worst deviation {worst:e} ≥ {tol:e}", prec.name());
+        }
+    }
+
+    /// Biconic, XY polynomial, Zernike and Q-con surfaces, all in one launch, against
+    /// the CPU in double-double.
+    #[test]
+    fn freeforms_match_cpu() {
+        if info().is_err() {
+            eprintln!("no GPU adapter: skipped");
+            return;
+        }
+        let (c, k) = (1.0 / 80.0, -0.6);
+        let fringe: Vec<f64> = (0..37).map(|j| if j == 0 { 0.0 } else { 0.004 * (-1f64).powi(j) / (1.0 + j as f64) }).collect();
+        let shapes = [
+            Shape::Biconic { cx: c, cy: 1.0 / 95.0, kx: k, ky: 0.3 },
+            Shape::Polynomial { c, k, terms: vec![[2.0, 0.0, 1e-4], [0.0, 2.0, -8e-5], [1.0, 1.0, 5e-5], [3.0, 0.0, 2e-6], [1.0, 2.0, -1e-6], [4.0, 0.0, 3e-8], [0.0, 4.0, 1e-8]] },
+            Shape::Zernike { c, k, norm: 12.0, coeffs: fringe, standard: false },
+            Shape::Zernike { c, k, norm: 12.5, coeffs: (0..28).map(|j| if j < 3 { 0.0 } else { 0.003 * (j as f64 * 0.7).sin() }).collect(), standard: true },
+            Shape::Qcon { c, k, norm: 12.0, coeffs: vec![0.01, -0.005, 0.002, 0.001, -0.0005, 0.0002] },
+        ];
+        let systems: Vec<BatchSystem> = shapes
+            .into_iter()
+            .map(|shape| {
+                let mut sys = system();
+                sys.surfaces[3].shape = shape;
+                BatchSystem::new(&sys.prepare(0.5876)).unwrap()
+            })
+            .collect();
+        let rays = rays();
+        let jobs: Vec<(&BatchSystem, &[Ray])> = systems.iter().map(|b| (b, &rays[..])).collect();
+        for (prec, tol) in [(Precision::F32, 1e-3), (Precision::Df64, 1e-10), (Precision::Qf128, 1e-24)] {
+            let got = trace_many(&jobs, prec).unwrap();
+            for (n, (b, g)) in systems.iter().zip(&got).enumerate() {
+                let reference = trace_cpu(b, &rays, Precision::Dd);
+                let mut worst = 0.0f64;
+                let (mut n_ok, mut differ) = (0, 0);
+                for (g, w) in g.iter().zip(&reference) {
+                    if g.stop != w.stop {
+                        differ += 1;
+                        continue;
+                    }
+                    if g.stop != Stop::Ok {
+                        continue;
+                    }
+                    n_ok += 1;
+                    let d = |a: (f64, f64), b: (f64, f64)| ((a.0 - b.0) + (a.1 - b.1)).abs();
+                    for i in 0..3 {
+                        worst = worst.max(d(g.r[i], w.r[i])).max(d(g.k[i], w.k[i]));
+                    }
+                    worst = worst.max(d(g.opl, w.opl));
+                }
+                eprintln!("shape {n} {}: {n_ok} rays, worst {worst:e} mm, {differ} with another fate", prec.name());
+                assert!(n_ok > 300 && differ <= 2, "shape {n} {}: {n_ok} through, {differ} differ", prec.name());
+                assert!(worst < tol, "shape {n} {}: worst deviation {worst:e} ≥ {tol:e}", prec.name());
+            }
         }
     }
 

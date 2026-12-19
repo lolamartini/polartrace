@@ -26,8 +26,8 @@ this page lists only what does not yet.
 * Read merit functions.
 
 ## Performance
-* Extend the GPU batch tracer (`trace_batch`) beyond plane, conic and
-  even-asphere surfaces, and to anisotropic and tapered coatings.
+* Extend the GPU batch tracer (`trace_batch`) to meshes, gratings and
+  gradient-index media, and to anisotropic and tapered coatings.
 * Run spot and MTF ray fans through the batch tracer, so they can use the GPU
   and the extended precisions (the optimiser already can).
 * GPU tracing in the browser workbench (WebGPU). The Monte Carlo tracer
