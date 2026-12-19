@@ -300,6 +300,9 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
   for (const precision of ['f32', 'df64', 'f64', 'qf128', 'dd']) reqs.push({ cmd: 'trace_batch', prescription: cooke, wl: 0.5876, wavelengths: W3, source: aimC({ pattern: 'grid' }), precision, check: precision === 'df64', output: 'rays' });
   for (const p of [asphere, cass, tir, fold, wedge]) reqs.push({ cmd: 'trace_batch', prescription: p, wl: 0.55, beam_radius: 3, pattern: 'grid', n: 5, precision: 'qf128', output: 'rays' });
   reqs.push({ cmd: 'trace_batch', prescription: cooke, wl: 0.5876, source: aimC(), output: 'summary' });
+  // spot diagrams through the batch tracer
+  for (const precision of ['f32', 'dd']) reqs.push({ cmd: 'spots', prescription: cooke, wl: 0.5876, wavelengths: W3, source: aimC({ n: 5 }), precision });
+  reqs.push({ cmd: 'spots', prescription: cooke, wl: 0.5876, source: aimC({ n: 3 }), backend: 'cpu', surface: 2 });
   // with the polarization: coatings (isotropic, absorbing), a metal-backed HR fold, total internal reflection
   for (const precision of ['f32', 'df64', 'f64', 'qf128', 'dd']) reqs.push({ cmd: 'trace_batch', prescription: doublet, wl: 0.55, beam_radius: 5, pattern: 'grid', n: 5, precision, polarization: true, check: precision === 'f32', output: 'rays' });
   for (const p of [fold, tir]) reqs.push({ cmd: 'trace_batch', prescription: p, wl: 0.55, beam_radius: 3, pattern: 'grid', n: 5, precision: 'qf128', polarization: { jones: [[1, 0], [0, 0]] }, output: 'rays' });

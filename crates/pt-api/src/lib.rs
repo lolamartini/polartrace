@@ -579,6 +579,38 @@ fn state_json(st: Option<(C, C)>) -> Value {
     }
 }
 
+/// Where rays land on the image surface `ls` through the batch tracer: local position
+/// (taken relative to the vertex before rounding to f64), global direction and the index
+/// after the image; None for a ray stopped on the way.
+fn batch_ends(mode: optimize::BatchMode, sys: &System, rays: &[Ray], ls: &pt_core::surface::Surface) -> Result<Vec<Option<(V3, V3, f64)>>, String> {
+    let mut wls: Vec<f64> = vec![];
+    for r in rays {
+        if !wls.contains(&r.wavelength_um) {
+            wls.push(r.wavelength_um);
+        }
+    }
+    let bs = wls.iter().map(|wl| pt_core::batch::BatchSystem::new(&sys.prepare(*wl))).collect::<Result<Vec<_>, _>>()?;
+    let groups: Vec<(Vec<usize>, Vec<Ray>)> = wls.iter().map(|wl| {
+        let idx: Vec<usize> = (0..rays.len()).filter(|i| rays[*i].wavelength_um == *wl).collect();
+        let rs = idx.iter().map(|i| rays[*i]).collect();
+        (idx, rs)
+    }).collect();
+    let jobs: Vec<(&pt_core::batch::BatchSystem, &[Ray])> = bs.iter().zip(&groups).map(|(b, g)| (b, g.1.as_slice())).collect();
+    let traced = batch::trace_jobs(mode, &jobs)?;
+    let rt = ls.rotation.transpose();
+    let mut out = vec![None; rays.len()];
+    for ((b, (idx, _)), got) in bs.iter().zip(&groups).zip(traced) {
+        let n_img = b.surfaces.last().map(|s| s.n_out).unwrap_or(1.0);
+        for (i, r) in idx.iter().zip(got) {
+            if r.stop == pt_core::batch::Stop::Ok {
+                let d = V3::new((r.r[0].0 - ls.origin.x) + r.r[0].1, (r.r[1].0 - ls.origin.y) + r.r[1].1, (r.r[2].0 - ls.origin.z) + r.r[2].1);
+                out[*i] = Some((rt * d, V3::new(r.k[0].0 + r.k[0].1, r.k[1].0 + r.k[1].1, r.k[2].0 + r.k[2].1), n_img));
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// The optional `surface` of a request (a prescription row), or None for the image.
 fn surface_arg(req: &Value, sys: &System) -> Result<Option<usize>, String> {
     match req.get("surface") {
@@ -1438,12 +1470,19 @@ fn handle_req(req: &Value) -> Result<Value, String> {
                 "epd": ep.map(|e| json!(e.diameter)).unwrap_or(Value::Null), "ep_z": ep.map(|e| json!(e.z)).unwrap_or(Value::Null)}))
         }
         "spots" => {
-            let t: TraceReq = serde_json::from_value(req.clone()).map_err(de)?;
+            let mut t: TraceReq = serde_json::from_value(req.clone()).map_err(de)?;
+            let mode = batch::mode(&req)?;
+            if let Some(m) = mode {
+                t.aim_gpu = m.aim;
+            }
             let sys = t.prescription.build();
             let wls = t.wavelengths();
             let rays = t.rays(&sys, input_state(&req), true, None)?;
             let mut cache = PrepCache::new(&sys);
             let ks = surface_arg(&req, &sys)?;
+            if mode.is_some() && ks.is_some() {
+                return Err("spots with backend/precision: on the image only (leave out `surface`)".into());
+            }
             let geo = geometric(&req);
             let ls = match ks { Some(k) => sys.surfaces[k].clone(), None => sys.image().ok_or("empty system")?.clone() };
             let to_local = |p: V3| ls.rotation.transpose() * (p - ls.origin);
@@ -1451,20 +1490,23 @@ fn handle_req(req: &Value) -> Result<Value, String> {
             let nf = launches.len().max(1);
             let mut fields_out = vec![];
             let mut all_focus = analysis::FocusSums::default();
-            let traced = cache.trace_many(&rays.iter().map(|s| s.ray).collect::<Vec<_>>(), geo);
+            // each ray's landing (local position, direction, index after the surface), by the full tracer or
+            // (backend/precision) the batch tracer, the position taken relative to the image before rounding
+            let ends: Vec<Option<(V3, V3, f64)>> = match mode {
+                None => cache.trace_many(&rays.iter().map(|s| s.ray).collect::<Vec<_>>(), geo).iter().map(|path| hit_at(path, ks).map(|i| (to_local(path.hits[i].r), path.hits[i].k_out, path.hits[i].n_out.re))).collect(),
+                Some(m) => batch_ends(m, &sys, &rays.iter().map(|s| s.ray).collect::<Vec<_>>(), &ls)?,
+            };
             for fi in 0..nf {
                 let mut pts: Vec<(f64, f64, usize, V3)> = vec![];
                 let mut focus_pts: Vec<(f64, f64, V3)> = vec![];
                 let mut launched = 0usize;
                 let mut n_img = 1.0;
-                for (sr, path) in rays.iter().zip(&traced).filter(|(r, _)| r.field == fi) {
+                for (sr, end) in rays.iter().zip(&ends).filter(|(r, _)| r.field == fi) {
                     launched += 1;
-                    if let Some(i) = hit_at(path, ks) {
-                        let h = &path.hits[i];
-                        let l = to_local(h.r);
-                        n_img = h.n_out.re;
-                        pts.push((l.x, l.y, wls.iter().position(|w| *w == sr.ray.wavelength_um).unwrap_or(0), h.k_out));
-                        focus_pts.push((l.x, l.y, ls.rotation.transpose() * h.k_out));
+                    if let Some((l, k_out, n_out)) = end {
+                        n_img = *n_out;
+                        pts.push((l.x, l.y, wls.iter().position(|w| *w == sr.ray.wavelength_um).unwrap_or(0), *k_out));
+                        focus_pts.push((l.x, l.y, ls.rotation.transpose() * k_out));
                     }
                 }
                 let chief = match t.chief(&sys, fi, wls[0])? {

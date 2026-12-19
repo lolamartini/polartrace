@@ -328,3 +328,26 @@ fn tolerance_figures_through_the_batch_tracer_match_the_full_tracer() {
         }
     }
 }
+
+/// Spot diagrams through the batch tracer (CPU and GPU) match the full tracer's.
+#[test]
+fn spots_through_the_batch_tracer_match_the_full_tracer() {
+    let base = with(&triplet(9), json!({"cmd": "spots"}));
+    let full = call(base.clone());
+    assert!(full.get("error").is_none(), "{full}");
+    let mut runs = vec![("cpu f64", call(with(&base, json!({"backend": "cpu"}))), 1e-12), ("cpu qf128", call(with(&base, json!({"precision": "qf128"}))), 1e-12)];
+    if call(json!({"cmd": "gpu_info"}))["available"] == true {
+        runs.push(("gpu df64", call(with(&base, json!({"backend": "gpu"}))), 1e-10));
+    }
+    for (name, r, tol) in runs {
+        assert!(r.get("error").is_none(), "{name}: {r}");
+        for (a, b) in r["fields"].as_array().unwrap().iter().zip(full["fields"].as_array().unwrap()) {
+            assert_eq!(a["through"], b["through"], "{name}");
+            let (x, y) = (a["rms"].as_f64().unwrap(), b["rms"].as_f64().unwrap());
+            assert!((x - y).abs() < tol, "{name}: rms {x} vs {y}");
+        }
+        assert!((r["rms_at_best"].as_f64().unwrap() - full["rms_at_best"].as_f64().unwrap()).abs() < tol, "{name}");
+    }
+    let bad = call(with(&base, json!({"backend": "cpu", "surface": 2})));
+    assert!(bad["error"].as_str().unwrap_or_default().contains("image only"), "{bad}");
+}

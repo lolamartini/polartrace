@@ -10958,18 +10958,37 @@
       return { stop: st, stop_extent: e, epd: ep ? ep.diameter : null, ep_z: ep ? ep.z : null };
     },
     spots(req) {
+      const mode = batchModeOf(req);
       const sys = buildSystem(req.prescription), wls = wavelengths(req), rays = sourceRays(req, sys, inputState(req), true), at = prepCache(sys);
       const ks = surfaceArg(req, sys), ls = ks === null ? imageSurf(sys) : sys.surfaces[ks], geo = !!(req.track && req.track.polarization === false);
+      if (mode && ks !== null) throw new Error('spots with backend/precision: on the image only (leave out `surface`)');
       if (!ls) throw new Error('empty system');
+      // backend/precision: where each ray lands through the batch tracer (local position relative to the image before
+      // rounding, direction, index after the image), as lib.rs batch_ends
+      let ends = null;
+      if (mode) {
+        ends = rays.map(() => null);
+        const bwls = [];
+        for (const b of rays) if (!bwls.includes(b.wl)) bwls.push(b.wl);
+        for (const wl of bwls) {
+          const bsys = batchSystem(at(wl)), idx = [], nImg = bsys.surfaces.length ? bsys.surfaces[bsys.surfaces.length - 1].nOut : 1;
+          rays.forEach((b, i) => { if (b.wl === wl) idx.push(i); });
+          batchTrace(bsys, idx.map((i) => ({ r: rays[i].r, k: rays[i].k })), mode, false).forEach((g, j) => {
+            if (g.stop === 'ok') ends[idx[j]] = [m3v(ls.rotT, [0, 1, 2].map((c) => (g.r[c][0] - ls.origin[c]) + g.r[c][1])), g.k.map((c) => c[0] + c[1]), nImg];
+          });
+        }
+      }
       const toLocal = (p) => m3v(ls.rotT, vsub(p, ls.origin)), lch = launches(req), nf = Math.max(lch.length, 1), fields = [], all = { a: 0, b: 0, c: 0, n: 0, terms: [] };
       for (let fi = 0; fi < nf; fi++) {
         const pts = [], fpts = []; let launched = 0, nImg = 1;
-        for (const b of rays) {
-          if (b.field !== fi) continue;
+        rays.forEach((b, bi) => {
+          if (b.field !== fi) return;
           launched++;
-          const p = trace(at(b.wl), b.r, b.k, geo), h = hitAt(p, ks);
-          if (h) { const l = toLocal(h.r); nImg = h.n_out[0]; const wi = wls.indexOf(b.wl); pts.push([l[0], l[1], wi < 0 ? 0 : wi, h.k_out]); fpts.push([l[0], l[1], m3v(ls.rotT, h.k_out)]); }
-        }
+          let e = null;
+          if (ends) e = ends[bi];
+          else { const p = trace(at(b.wl), b.r, b.k, geo), h = hitAt(p, ks); if (h) e = [toLocal(h.r), h.k_out, h.n_out[0]]; }
+          if (e) { const [l, kOut] = e; nImg = e[2]; const wi = wls.indexOf(b.wl); pts.push([l[0], l[1], wi < 0 ? 0 : wi, kOut]); fpts.push([l[0], l[1], m3v(ls.rotT, kOut)]); }
+        });
         let chief = null;
         const cr = chiefRay(req, sys, fi, wls[0]);
         if (cr) { const p = trace(at(wls[0]), cr.r, cr.k, geo), h = hitAt(p, ks); if (h) chief = [toLocal(h.r), h.k_out]; }

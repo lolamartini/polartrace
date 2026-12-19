@@ -8,6 +8,7 @@
     python3 tools/bench_batch.py --optimize --pol 32   # the optimiser with retardance, diattenuation and transmission
     python3 tools/bench_batch.py --tolerance 500       # tolerancing: the sensitivity table and 500 Monte Carlo trials
     python3 tools/bench_batch.py --tolerance --pol 500 # the same, with the polarization figures through AR coatings
+    python3 tools/bench_batch.py --spots 256           # the spots command, 256 × 256 rays per field
 
 Set WGPU_ADAPTER_NAME to part of an adapter's name to pick one GPU among several.
 """
@@ -95,8 +96,23 @@ def tolerance(d, trials, info, pol):
         print(f'{label:14}{r["nominal"]:>16.10g}{r["monte_carlo"]["p90"]:>16.10g}{r["monte_carlo"]["lost"]:>6}{dt:>9.2f}')
 
 
+def spots(d, n, info):
+    """Time the spots command with the full tracer and with the batch tracer."""
+    base = {"cmd": "spots", "prescription": d["prescription"], "wl": d["wl"], "wavelengths": d["wavelengths"], "source": dict(d["source"], n=n, pattern="grid")}
+    runs = [("full tracer", {}), ("cpu f64", {"backend": "cpu"}), ("cpu qf128", {"backend": "cpu", "precision": "qf128"})]
+    if info.get("available"):
+        runs += [("gpu " + p, {"backend": "gpu", "precision": p}) for p in info["precisions"]]
+    print(f'{"traced by":14}{"rms_at_best mm":>22}{"s":>9}')
+    for label, extra in runs:
+        r, dt = timed(dict(base, source=dict(base["source"], n=8), **extra), dict(base, **extra))
+        if "error" in r:
+            print(f"{label:14} error: {r['error']}")
+            continue
+        print(f'{label:14}{r["rms_at_best"]:>22.15g}{dt:>9.2f}')
+
+
 def main():
-    args = [a for a in sys.argv[1:] if a not in ("--optimize", "--pol", "--tolerance")]
+    args = [a for a in sys.argv[1:] if a not in ("--optimize", "--pol", "--tolerance", "--spots")]
     pol = "--pol" in sys.argv
     n = int(args[0]) if args else (48 if "--optimize" in sys.argv else 256)
     d = call([{"cmd": "design_start", "kind": "triplet", "efl": 50, "fno": 4, "field_deg": 20}])[0]
@@ -106,6 +122,9 @@ def main():
     print("GPU:", f'{info["name"]} ({info["backend"]}, exact float ops: {info["exact"]})' if info.get("available") else info.get("reason"))
     if "--optimize" in sys.argv:
         optimize(d, n, info, pol)
+        return
+    if "--spots" in sys.argv:
+        spots(d, n, info)
         return
     if "--tolerance" in sys.argv:
         tolerance(d, int(args[0]) if args else 500, info, pol)
