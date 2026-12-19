@@ -733,26 +733,33 @@ pub(crate) fn residuals_many(t: &TraceReq, items: &[(Prescription, &Operands)], 
             Err(e) => return items.iter().map(|_| Err(e.clone())).collect(),
         }
     }
+    // hand each system its traced parts (in call order), then finish the systems in parallel
     let (mut it_pol, mut it_geo) = (traced_pol.into_iter(), traced_geo.into_iter());
+    type Traced = Vec<(Vec<pt_core::batch::BatchRay>, Vec<pt_core::batch::BatchPol>)>;
+    let jobs: Vec<Result<(Job, Traced), String>> = built
+        .into_iter()
+        .map(|job| {
+            job.map(|j| {
+                let parts: Traced = j.parts.iter().map(|_| if j.pol { it_pol.next() } else { it_geo.next() }.unwrap_or_default()).collect();
+                (j, parts)
+            })
+        })
+        .collect();
     let st = state.unwrap_or((c(1.0, 0.0), c(0.0, 0.0)));
-    let mut out = Vec::with_capacity(items.len());
-    for ((p, ops), job) in items.iter().zip(built) {
-        let job = match job {
+    pt_core::par::map_range(items.len(), |k| {
+        let (p, ops) = (&items[k].0, items[k].1);
+        let (job, parts) = match &jobs[k] {
             Ok(j) => j,
-            Err(e) => {
-                out.push(Err(e));
-                continue;
-            }
+            Err(e) => return Err(e.clone()),
         };
         let (ls, n) = (&job.su.ls, job.su.rays.len());
         let mut land: Vec<Option<(f64, f64)>> = vec![None; n];
         let mut pq: Vec<Option<[f64; 4]>> = vec![None; n];
         let mut sq: Vec<Option<f64>> = if ops.state_error.is_some() { vec![None; n] } else { vec![] };
-        for (_, idx, _) in &job.parts {
-            let (rays, pols) = if job.pol { it_pol.next() } else { it_geo.next() }.unwrap_or_default();
+        for ((_, idx, _), (rays, pols)) in job.parts.iter().zip(parts) {
             for (j, (i, r)) in idx.iter().zip(rays).enumerate() {
                 if let Some(bp) = pols.get(j).filter(|b| b.hit && r.stop == pt_core::batch::Stop::Ok) {
-                    let pe = PolEnd::from_batch(&r, bp);
+                    let pe = PolEnd::from_batch(r, bp);
                     let k0 = &job.su.rays[*i].ray.k;
                     pq[*i] = Some(ray_pol(&pe, k0, st));
                     if let Some(se) = &ops.state_error {
@@ -767,9 +774,8 @@ pub(crate) fn residuals_many(t: &TraceReq, items: &[(Prescription, &Operands)], 
                 }
             }
         }
-        out.push(finish(t, p, &job.su, ops, &land, &pq, &sq, ctx));
-    }
-    out
+        finish(t, p, &job.su, ops, &land, &pq, &sq, ctx)
+    })
 }
 
 /// The residuals from where the rays landed (and their polarization figures, when traced).
