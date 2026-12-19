@@ -10,6 +10,7 @@
     python3 tools/bench_batch.py --tolerance --pol 500 # the same, with the polarization figures through AR coatings
     python3 tools/bench_batch.py --spots 256           # the spots command, 256 × 256 rays per field
     python3 tools/bench_batch.py --global 16           # differential evolution (population 60, 30 generations), 16 × 16 rays per field
+    python3 tools/bench_batch.py --mtf 255             # the MTF (three wavelengths, through focus) from a 255 × 255 pupil
 
 Set WGPU_ADAPTER_NAME to part of an adapter's name to pick one GPU among several.
 """
@@ -129,8 +130,27 @@ def global_search(d, n, info):
         print(f'{label:14}{r["merit"]:>18.10g}{dt:>9.2f}')
 
 
+def mtf(d, n, info):
+    """Time the MTF (three wavelengths and a through-focus scan) from an n × n pupil, with the full tracer and the batch tracer."""
+    m = 1
+    while m < 2 * n:
+        m *= 2
+    base = {"cmd": "mtf", "prescription": d["prescription"], "wl": d["wl"], "wavelengths": d["wavelengths"], "source": d["source"],
+            "field_index": 1, "n": n, "m": m, "nu_steps": 50, "through_focus": {"steps": 11}}
+    runs = [("full tracer", {}), ("cpu f64", {"backend": "cpu"}), ("cpu qf128", {"backend": "cpu", "precision": "qf128"})]
+    if info.get("available"):
+        runs += [("gpu " + p, {"backend": "gpu", "precision": p}) for p in info["precisions"]]
+    print(f'{"traced by":14}{"MTF at cutoff/4 (T)":>22}{"rms waves":>22}{"s":>9}')
+    for label, extra in runs:
+        r, dt = timed(dict(base, n=9, m=32, **extra), dict(base, **extra))
+        if "error" in r:
+            print(f"{label:14} error: {r['error']}")
+            continue
+        print(f'{label:14}{r["tangential"][12]:>22.15g}{r["wavelengths"][0]["rms_waves"]:>22.15g}{dt:>9.2f}')
+
+
 def main():
-    args = [a for a in sys.argv[1:] if a not in ("--optimize", "--pol", "--tolerance", "--spots", "--global")]
+    args = [a for a in sys.argv[1:] if a not in ("--optimize", "--pol", "--tolerance", "--spots", "--global", "--mtf")]
     pol = "--pol" in sys.argv
     n = int(args[0]) if args else (48 if "--optimize" in sys.argv else 256)
     d = call([{"cmd": "design_start", "kind": "triplet", "efl": 50, "fno": 4, "field_deg": 20}])[0]
@@ -146,6 +166,9 @@ def main():
         return
     if "--spots" in sys.argv:
         spots(d, n, info)
+        return
+    if "--mtf" in sys.argv:
+        mtf(d, int(args[0]) if args else 255, info)
         return
     if "--tolerance" in sys.argv:
         tolerance(d, int(args[0]) if args else 500, info, pol)

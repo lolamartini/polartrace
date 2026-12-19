@@ -146,6 +146,83 @@ pub(crate) fn jones_pupil(t: &TraceReq, n: usize, req: &Value) -> Result<JonesPu
     jones_pupil_at(t, n, req["field_index"].as_u64().unwrap_or(0) as usize, t.wl, None)
 }
 
+/// Where a pupil ray ends: position, direction, total optical path (high and low parts),
+/// cumulative PRT matrix and flux factor.
+struct PupilEnd {
+    r: V3,
+    k: V3,
+    opl: (f64, f64),
+    prt: CM3,
+    flux: f64,
+}
+
+/// The pupil's rays through the batch tracer.
+struct BatchPupil {
+    chief: Option<PupilEnd>,
+    perturbed: Option<PupilEnd>,
+    n_img: f64,
+    /// Per sample inside the pupil: grid index, ray, end.
+    samples: Vec<(usize, Ray, Option<PupilEnd>)>,
+}
+
+/// Aim and trace the chief ray, the perturbed chief ray and the `samples` (grid index, px, py) in one batch
+/// trace (`backend`/`precision`); with the GPU, aimed there too.
+#[allow(clippy::too_many_arguments)]
+fn batch_pupil(sys: &System, prep: &pt_core::system::PreparedSystem, aim_prep: Option<&pt_core::system::PreparedSystem>, ext: (f64, f64), radius: f64, launch: &Launch, perturbed: &Launch, wl: f64, mode: crate::optimize::BatchMode, samples: &[(usize, f64, f64)]) -> Result<BatchPupil, String> {
+    if let Some((i, s)) = sys.surfaces.iter().enumerate().find(|(_, s)| s.depolarizer.is_some()) {
+        return Err(format!("surface {i} ('{}'): a depolarizer needs the full tracer (leave out backend and precision)", s.name));
+    }
+    let bs = pt_core::batch::BatchSystem::new(prep)?;
+    if let Some(w) = &bs.pol_unsupported {
+        return Err(w.clone());
+    }
+    let mut targets = vec![(0.0, 0.0)];
+    targets.extend(samples.iter().map(|&(_, px, py)| (px, py)));
+    let rays: Vec<Ray> = match aim_prep {
+        Some(ap) => {
+            let tg: Vec<(f64, f64)> = targets.iter().map(|&(px, py)| (px * ext.0, py * ext.1)).collect();
+            let probs = [analysis::AimProblem { prep: ap, launch: *launch, targets: &tg, wl }, analysis::AimProblem { prep: ap, launch: *perturbed, targets: &[(0.0, 0.0)], wl }];
+            let sol = crate::solve_aims(&probs, mode.aim);
+            let mut rays: Vec<Ray> = sol[0].iter().map(|((x, y), _)| launch.ray(*x, *y, wl)).collect();
+            let ((x, y), _) = sol[1][0];
+            rays.insert(1, perturbed.ray(x, y, wl));
+            rays
+        }
+        None => {
+            let mut rays: Vec<Ray> = targets.iter().map(|&(px, py)| launch.ray(px * radius, py * radius, wl)).collect();
+            rays.insert(1, perturbed.ray(0.0, 0.0, wl));
+            rays
+        }
+    };
+    let (rs, ps) = crate::batch::trace_jobs_pol(mode, &[(&bs, rays.as_slice())])?.pop().ok_or("nothing traced")?;
+    let start = |ray: &Ray, l: &Launch| match l {
+        Launch::Collimated { dir, .. } => bs.n_ambient * dir.dot(&ray.r),
+        Launch::Point { .. } => 0.0,
+    };
+    let end = |i: usize, l: &Launch| -> Option<PupilEnd> {
+        let (b, p) = (&rs[i], &ps[i]);
+        if b.stop != pt_core::batch::Stop::Ok || !p.hit {
+            return None;
+        }
+        let v = |a: &[(f64, f64); 3]| V3::new(a[0].0 + a[0].1, a[1].0 + a[1].1, a[2].0 + a[2].1);
+        // the launch's starting path is exact in f64 against the traced path's high part
+        let (hi, lo) = (start(&rays[i], l) + b.opl.0, b.opl.1);
+        Some(PupilEnd {
+            r: v(&b.r),
+            k: v(&b.k),
+            opl: (hi, lo),
+            prt: CM3::from_fn(|r, c| C::new(p.prt[3 * r + c][0].0 + p.prt[3 * r + c][0].1, p.prt[3 * r + c][1].0 + p.prt[3 * r + c][1].1)),
+            flux: p.flux.0 + p.flux.1,
+        })
+    };
+    Ok(BatchPupil {
+        chief: end(0, launch),
+        perturbed: end(1, perturbed),
+        n_img: bs.surfaces.last().map(|s| s.n_out).unwrap_or(bs.n_ambient),
+        samples: samples.iter().enumerate().map(|(q, &(k, _, _))| (k, rays[q + 2], end(q + 2, launch))).collect(),
+    })
+}
+
 /// Jones pupil of field `fi` at wavelength `wl`. `reference` overrides the
 /// reference sphere: `(centre, s)` with the exit pupil at `centre + k_chief·s`
 /// (used to put several wavelengths or focus positions on one sphere).
@@ -177,25 +254,45 @@ pub(crate) fn jones_pupil_at(t: &TraceReq, n: usize, fi: usize, wl: f64, referen
             None => l.ray(px * radius, py * radius, wl),
         }
     };
+    let perturbed = match launch {
+        Launch::Collimated { dir, back } => Launch::Collimated { dir: (dir + V3::new(0.0, 1e-4, 0.0)).normalize(), back },
+        Launch::Point { p } => Launch::Point { p: p + V3::new(0.0, 1e-3, 0.0) },
+    };
+    let c = (n - 1) as f64 / 2.0;
+    let grid = |idx: usize| -> (usize, usize, f64, f64) {
+        let (i, j) = (idx % n, idx / n);
+        (i, j, (i as f64 - c) / c, (j as f64 - c) / c)
+    };
+    let in_pupil = |px: f64, py: f64| px * px + py * py <= 1.0 + 1e-12;
+    // with `backend`/`precision`: every ray (chief, perturbed chief, the pupil samples) in one batch trace
+    let batched = match t.batch {
+        Some(mode) => Some(batch_pupil(&sys, &prep, aim_prep.as_ref(), ext, radius, &launch, &perturbed, wl, mode, &(0..n * n).filter(|&k| { let g = grid(k); in_pupil(g.2, g.3) }).map(|k| { let g = grid(k); (k, g.2, g.3) }).collect::<Vec<_>>())?),
+        None => None,
+    };
     // chief ray and exit pupil
     let chief = launch_ray(&launch, 0.0, 0.0);
     let cp = prep.trace(&chief);
     if !cp.ok() || cp.hits.is_empty() {
         return Err("the chief ray does not reach the image surface".into());
     }
-    let p0 = cp.end.r;
-    let kc = cp.end.k;
-    let n_img = cp.hits.last().unwrap().n_out.re;
-    let opl_c = total_opl(&launch, &chief, &cp, n_amb);
-    let perturbed = match launch {
-        Launch::Collimated { dir, back } => Launch::Collimated { dir: (dir + V3::new(0.0, 1e-4, 0.0)).normalize(), back },
-        Launch::Point { p } => Launch::Point { p: p + V3::new(0.0, 1e-3, 0.0) },
+    let chief_reflections = cp.hits.iter().filter(|h| h.interaction != pt_core::ray::Interaction::Refract).count();
+    let (p0, kc, n_img, opl_c, cp2_end) = match &batched {
+        Some(bp) => {
+            let ce = bp.chief.as_ref().ok_or("the chief ray does not reach the image surface")?;
+            (ce.r, ce.k, bp.n_img, ce.opl, bp.perturbed.as_ref().map(|e| (e.r, e.k)))
+        }
+        None => {
+            let opl_c = total_opl(&launch, &chief, &cp, n_amb);
+            let c2 = launch_ray(&perturbed, 0.0, 0.0);
+            let cp2 = prep.trace(&c2);
+            let e2 = (cp2.ok() && !cp2.hits.is_empty()).then_some((cp2.end.r, cp2.end.k));
+            (cp.end.r, cp.end.k, cp.hits.last().unwrap().n_out.re, (opl_c, 0.0), e2)
+        }
     };
-    let c2 = launch_ray(&perturbed, 0.0, 0.0);
-    let cp2 = prep.trace(&c2);
+    let chief_end = (p0, kc, opl_c.0 + opl_c.1);
     let mut s = -1e5;
-    if cp2.ok() && !cp2.hits.is_empty() {
-        if let Some(v) = line_closest(&p0, &kc, &cp2.end.r, &cp2.end.k) {
+    if let Some((r2, k2)) = cp2_end {
+        if let Some(v) = line_closest(&p0, &kc, &r2, &k2) {
             if v.is_finite() && v.abs() < 1e5 && v.abs() > 1e-6 {
                 s = v;
             }
@@ -206,49 +303,63 @@ pub(crate) fn jones_pupil_at(t: &TraceReq, n: usize, fi: usize, wl: f64, referen
         None => (p0, s),
     };
     let ref_radius = s.abs();
-    let tt_c = sphere_t(&cp.end.r, &cp.end.k, &p0, s);
-    let c = (n - 1) as f64 / 2.0;
-    // the pupil samples are independent: traced in parallel when worth it (pt_core::par), in grid order
-    let pts = pt_core::par::map_range(n * n, |idx| -> Result<PupilPoint, String> {
-        let (i, j) = (idx % n, idx / n);
-        {
-            let (px, py) = ((i as f64 - c) / c, (j as f64 - c) / c);
-            let mut pt = PupilPoint { i, j, px, py, jones: None, opd_waves: f64::NAN, comps: None, dctx: None, end: None, alpha: 0.0, beta: 0.0 };
-            if px * px + py * py <= 1.0 + 1e-12 {
-                let ray = launch_ray(&launch, px, py);
-                let path = prep.trace(&ray);
-                if path.ok() && !path.hits.is_empty() {
-                    let h = path.hits.last().unwrap();
-                    let opl = total_opl(&launch, &ray, &path, n_amb);
-                    let pi = path.end.r;
-                    let ki = path.end.k;
-                    let tt = sphere_t(&pi, &ki, &p0, s);
-                    let opd = (opl - n_img * tt) - (opl_c - n_img * tt_c);
-                    let opd_w = opd / (wl / 1000.0);
-                    let (xi_in, yi_in) = transverse_basis(&ray.k);
-                    let (xo, yo) = transverse_basis(&ki);
-                    let e = |a: &V3, m: &CM3, b: &V3| cdot(&cv(a), &(m * cv(b)));
-                    let amp = h.flux_factor_cum.max(0.0).sqrt();
-                    let ph = C::from_polar(amp, 2.0 * std::f64::consts::PI * opd_w);
-                    let jm = CM2::new(e(&xo, &h.prt_cum, &xi_in), e(&xo, &h.prt_cum, &yi_in), e(&yo, &h.prt_cum, &xi_in), e(&yo, &h.prt_cum, &yi_in)) * ph;
-                    pt.jones = Some(jm);
-                    pt.end = Some((path.end.r, ki, opl));
-                    if let Some((dh, cs)) = depolarize::chains(&sys, &path)? {
-                        let phz = C::from_polar(1.0, 2.0 * std::f64::consts::PI * opd_w);
-                        pt.comps = Some(cs.iter().map(|cpt| (cpt.labels.clone(), pt_core::depol::local(&cpt.prt, &ray.k, &ki) * phz)).collect());
-                        if dh.iter().any(|(_, d, _)| d.correlation.is_some()) {
-                            pt.dctx = Some((path.clone(), dh, phz));
-                        }
-                    }
-                    pt.opd_waves = opd_w;
-                    pt.alpha = ki.dot(&xi) - kc.dot(&xi);
-                    pt.beta = ki.dot(&yi) - kc.dot(&yi);
+    let tt_c = sphere_t(&chief_end.0, &chief_end.1, &p0, s);
+    // OPD, Jones matrix and image-space direction of a sample that reached the image (the optical
+    // paths as high and low parts: the large common part cancels before the low parts are added)
+    let set_end = |pt: &mut PupilPoint, ray: &Ray, e: &PupilEnd| -> f64 {
+        let tt = sphere_t(&e.r, &e.k, &p0, s);
+        let opd = ((e.opl.0 - opl_c.0) + (e.opl.1 - opl_c.1)) - n_img * (tt - tt_c);
+        let opd_w = opd / (wl / 1000.0);
+        let (xi_in, yi_in) = transverse_basis(&ray.k);
+        let (xo, yo) = transverse_basis(&e.k);
+        let ev = |a: &V3, m: &CM3, b: &V3| cdot(&cv(a), &(m * cv(b)));
+        let ph = C::from_polar(e.flux.max(0.0).sqrt(), 2.0 * std::f64::consts::PI * opd_w);
+        pt.jones = Some(CM2::new(ev(&xo, &e.prt, &xi_in), ev(&xo, &e.prt, &yi_in), ev(&yo, &e.prt, &xi_in), ev(&yo, &e.prt, &yi_in)) * ph);
+        pt.end = Some((e.r, e.k, e.opl.0 + e.opl.1));
+        pt.opd_waves = opd_w;
+        pt.alpha = e.k.dot(&xi) - kc.dot(&xi);
+        pt.beta = e.k.dot(&yi) - kc.dot(&yi);
+        opd_w
+    };
+    let blank = |idx: usize| {
+        let (i, j, px, py) = grid(idx);
+        PupilPoint { i, j, px, py, jones: None, opd_waves: f64::NAN, comps: None, dctx: None, end: None, alpha: 0.0, beta: 0.0 }
+    };
+    let points: Vec<PupilPoint> = match batched {
+        Some(bp) => {
+            let mut points: Vec<PupilPoint> = (0..n * n).map(blank).collect();
+            for (k, ray, e) in &bp.samples {
+                if let Some(e) = e {
+                    set_end(&mut points[*k], ray, e);
                 }
             }
-            Ok(pt)
+            points
         }
-    });
-    let points: Vec<PupilPoint> = pts.into_iter().collect::<Result<Vec<_>, _>>()?;
+        None => {
+            // the pupil samples are independent: traced in parallel when worth it (pt_core::par), in grid order
+            let pts = pt_core::par::map_range(n * n, |idx| -> Result<PupilPoint, String> {
+                let mut pt = blank(idx);
+                if in_pupil(pt.px, pt.py) {
+                    let ray = launch_ray(&launch, pt.px, pt.py);
+                    let path = prep.trace(&ray);
+                    if path.ok() && !path.hits.is_empty() {
+                        let h = path.hits.last().unwrap();
+                        let e = PupilEnd { r: path.end.r, k: path.end.k, opl: (total_opl(&launch, &ray, &path, n_amb), 0.0), prt: h.prt_cum, flux: h.flux_factor_cum };
+                        let opd_w = set_end(&mut pt, &ray, &e);
+                        if let Some((dh, cs)) = depolarize::chains(&sys, &path)? {
+                            let phz = C::from_polar(1.0, 2.0 * std::f64::consts::PI * opd_w);
+                            pt.comps = Some(cs.iter().map(|cpt| (cpt.labels.clone(), pt_core::depol::local(&cpt.prt, &ray.k, &e.k) * phz)).collect());
+                            if dh.iter().any(|(_, d, _)| d.correlation.is_some()) {
+                                pt.dctx = Some((path.clone(), dh, phz));
+                            }
+                        }
+                    }
+                }
+                Ok(pt)
+            });
+            pts.into_iter().collect::<Result<Vec<_>, _>>()?
+        }
+    };
     // fit direction-cosine scale, Strehl, OPD statistics
     let (mut sa_n, mut sa_d, mut sb_n, mut sb_d) = (0.0, 0.0, 0.0, 0.0);
     let (mut amp_sum, mut fre, mut fim) = (0.0, 0.0, 0.0);
@@ -293,13 +404,13 @@ pub(crate) fn jones_pupil_at(t: &TraceReq, n: usize, fi: usize, wl: f64, referen
         }
     }
     Ok(JonesPupil {
-        chief_end: (cp.end.r, cp.end.k, opl_c),
+        chief_end,
         p0,
         kc,
         s,
         n_components: points.iter().map(|p| p.comps.as_ref().map(|c| c.len()).unwrap_or(0)).max().unwrap_or(0),
         max_step_waves: max_step,
-        chief_reflections: cp.hits.iter().filter(|h| h.interaction != pt_core::ray::Interaction::Refract).count(),
+        chief_reflections,
         n,
         wl,
         chief_local: {
@@ -591,7 +702,8 @@ fn r6(v: &[f64]) -> Vec<f64> {
 }
 
 pub(crate) fn run_pupil(req: &Value) -> Result<Value, String> {
-    let t: TraceReq = serde_json::from_value(req.clone()).map_err(|e| format!("bad jones_pupil request: {e}"))?;
+    let mut t: TraceReq = serde_json::from_value(req.clone()).map_err(|e| format!("bad jones_pupil request: {e}"))?;
+    t.batch = crate::batch::mode(req)?;
     let n = req.get("n").and_then(|v| v.as_u64()).unwrap_or(21) as usize;
     let jp = jones_pupil(&t, n, req)?;
     Ok(pupil_json(&jp))
@@ -773,7 +885,8 @@ pub(crate) fn psf_core_at(t: &TraceReq, n: usize, m: usize, fi: usize, wl: f64) 
 }
 
 pub(crate) fn run_psf(req: &Value) -> Result<Value, String> {
-    let t: TraceReq = serde_json::from_value(req.clone()).map_err(|e| format!("bad psf_matrix request: {e}"))?;
+    let mut t: TraceReq = serde_json::from_value(req.clone()).map_err(|e| format!("bad psf_matrix request: {e}"))?;
+    t.batch = crate::batch::mode(req)?;
     let n = req.get("n").and_then(|v| v.as_u64()).unwrap_or(31) as usize;
     let m = req.get("m").and_then(|v| v.as_u64()).unwrap_or(128) as usize;
     if !m.is_power_of_two() || m < 2 * n {

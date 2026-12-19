@@ -214,6 +214,9 @@ struct TraceReq {
     /// Aim at the stop on the GPU (df64), set by a request with `backend: "gpu"`.
     #[serde(skip)]
     aim_gpu: bool,
+    /// Trace the pupil through the batch tracer (`backend`/`precision` of the pupil commands).
+    #[serde(skip)]
+    batch: Option<optimize::BatchMode>,
 }
 
 /// What aiming the rays of a request at the stop needs: the system up to the

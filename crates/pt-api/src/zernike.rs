@@ -216,7 +216,8 @@ fn rms_resid(a: &[Vec<f64>], y: &[f64], c: &[f64]) -> f64 {
 }
 
 pub(crate) fn run_fit(req: &Value) -> Result<Value, String> {
-    let t: TraceReq = serde_json::from_value(req.clone()).map_err(|e| format!("bad pupil_fit request: {e}"))?;
+    let mut t: TraceReq = serde_json::from_value(req.clone()).map_err(|e| format!("bad pupil_fit request: {e}"))?;
+    t.batch = crate::batch::mode(req)?;
     let n = req.get("n").and_then(|v| v.as_u64()).unwrap_or(31) as usize;
     let kind = req.get("basis").and_then(|v| v.as_str()).unwrap_or("fringe").to_string();
     let terms = req.get("terms").and_then(|v| v.as_u64()).unwrap_or(37) as usize;

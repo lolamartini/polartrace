@@ -303,6 +303,11 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
   // spot diagrams through the batch tracer
   for (const precision of ['f32', 'dd']) reqs.push({ cmd: 'spots', prescription: cooke, wl: 0.5876, wavelengths: W3, source: aimC({ n: 5 }), precision });
   reqs.push({ cmd: 'spots', prescription: cooke, wl: 0.5876, source: aimC({ n: 3 }), backend: 'cpu', surface: 2 });
+  // pupils, PSF, MTF and pupil fits through the batch tracer
+  for (const precision of ['f32', 'qf128']) reqs.push({ cmd: 'mtf', prescription: cooke, wl: 0.5876, wavelengths: W3, source: aimC(), field_index: 1, n: 9, m: 32, nu_steps: 8, precision, through_focus: { steps: 3 } });
+  reqs.push({ cmd: 'jones_pupil', prescription: cooke, wl: 0.5876, source: aimC({ fields: [[0, 14]] }), n: 7, precision: 'dd' });
+  reqs.push({ cmd: 'psf_matrix', prescription: doublet, wl: 0.55, beam_radius: 5, n: 7, m: 16, crop: 4, precision: 'df64' });
+  reqs.push({ cmd: 'pupil_fit', prescription: cooke, wl: 0.5876, source: aimC({ fields: [[0, 10]] }), n: 9, terms: 9, backend: 'cpu' });
   // with the polarization: coatings (isotropic, absorbing), a metal-backed HR fold, total internal reflection
   for (const precision of ['f32', 'df64', 'f64', 'qf128', 'dd']) reqs.push({ cmd: 'trace_batch', prescription: doublet, wl: 0.55, beam_radius: 5, pattern: 'grid', n: 5, precision, polarization: true, check: precision === 'f32', output: 'rays' });
   for (const p of [fold, tir]) reqs.push({ cmd: 'trace_batch', prescription: p, wl: 0.55, beam_radius: 3, pattern: 'grid', n: 5, precision: 'qf128', polarization: { jones: [[1, 0], [0, 0]] }, output: 'rays' });
@@ -542,6 +547,7 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
     const iso = (a, b) => [[1, 0, 0, 0], [0, a, 0, 0], [0, 0, a, 0], [0, 0, 0, b]];
     const depA = { name: 'depol random', ambient: C(1), rows: [row(40, 5, C(1.6), 12, { tilt: [5, 3, 0], depolarizer: { mueller: Mr } }), row(-60, 4, C(1), 12, { tilt: [-4, 0, 2] }),
       row(null, 3, C(1.5), 12, { depolarizer: { mueller: iso(0.6, 0.3), combine: 'replace' } }), row(null, 30, C(1), 12), row(null, 0, C(1), null)] };
+    reqs.push({ cmd: 'jones_pupil', prescription: depA, wl: 0.55, beam_radius: 3, n: 5, precision: 'f64' });
     const parD = (frame) => ({ name: 'depol paraboloid ' + frame, ambient: C(1), rows: [row(-160, -80, C(1.52), 40, { conic: -1, mirror: true, coating: ar, depolarizer: { mueller: iso(0.7, 0.5), frame } }), row(null, 0, C(1), 5)] });
     const bad = { name: 'depol filtered', ambient: C(1), rows: [row(null, 5, C(1.5), 10, { depolarizer: { mueller: [[1, 0.2, 0, 0], [0.2, 1, 0, 0], [0, 0, -1, 0.1], [0, 0, 0.1, 0.9]], frame: 'global' } }), row(null, 10, C(1), 10), row(null, 0, C(1), null)] };
     const ideal = { name: 'depol ideal + crystal', ambient: C(1), rows: [row(null, 2, cat('CALCITE-O'), 10, { crystal: calG([0, 1, 1], 'e'), depolarizer: { mueller: iso(0, 0) } }), row(null, 10, C(1), 10, { depolarizer: { mueller: iso(0.5, -0.2), frame: 'global' } }), row(null, 0, C(1), null)] };

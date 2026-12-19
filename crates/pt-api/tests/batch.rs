@@ -473,3 +473,52 @@ fn gratings_on_the_gpu_match_cpu() {
         }
     }
 }
+
+#[test]
+fn pupils_and_mtf_through_the_batch_tracer_match_the_full_tracer() {
+    let mut base = triplet(5);
+    base["field_index"] = json!(1);
+    let pupil = |extra: Value| {
+        let r = call(with(&base, with(&json!({"cmd": "jones_pupil", "n": 15}), extra)));
+        assert!(r.get("error").is_none(), "{r}");
+        r
+    };
+    let opds = |r: &Value| -> Vec<f64> { r["points"].as_array().unwrap().iter().filter(|p| !p["jones"].is_null()).map(|p| p["opd_waves"].as_f64().unwrap()).collect() };
+    let full = pupil(json!({}));
+    let reference = pupil(json!({"precision": "dd"}));
+    let gpu = call(json!({"cmd": "gpu_info"}))["available"] == true;
+    let mut cases = vec![("cpu", "f64", 1e-9), ("cpu", "qf128", 1e-9), ("cpu", "df64", 1e-6), ("cpu", "f32", 0.5)];
+    if gpu {
+        cases.extend([("gpu", "df64", 1e-6), ("gpu", "qf128", 1e-9)]);
+    }
+    for (backend, prec, tol) in cases {
+        let r = pupil(json!({"backend": backend, "precision": prec}));
+        let (a, b) = (opds(&r), opds(&full));
+        assert_eq!(a.len(), b.len(), "{backend} {prec}");
+        let worst = a.iter().zip(&b).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max);
+        eprintln!("{backend} {prec}: worst OPD difference {worst:e} waves");
+        assert!(worst < tol, "{backend} {prec}: OPD differs by {worst:e} waves");
+        let strehl = (r["strehl"].as_f64().unwrap() - full["strehl"].as_f64().unwrap()).abs();
+        assert!(strehl < tol.max(1e-9), "{backend} {prec}: Strehl differs by {strehl:e}");
+    }
+    // the extended precisions agree with each other far below f64's own error
+    let q = pupil(json!({"precision": "qf128"}));
+    let worst = opds(&q).iter().zip(&opds(&reference)).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max);
+    assert!(worst < 1e-15, "qf128 vs dd: {worst:e} waves");
+    let mtf = |extra: Value| {
+        let r = call(with(&base, with(&json!({"cmd": "mtf", "n": 15, "m": 64, "nu_steps": 10}), extra)));
+        assert!(r.get("error").is_none(), "{r}");
+        r["tangential"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect::<Vec<_>>()
+    };
+    let (a, b) = (mtf(json!({})), mtf(json!({"precision": "f64"})));
+    for (x, y) in a.iter().zip(&b) {
+        assert!((x - y).abs() < 1e-9, "mtf: {x} vs {y}");
+    }
+    if gpu {
+        for (x, y) in a.iter().zip(&mtf(json!({"backend": "gpu"}))) {
+            assert!((x - y).abs() < 1e-4, "gpu mtf: {x} vs {y}");
+        }
+    }
+    let r = call(with(&base, json!({"cmd": "psf_matrix", "n": 9, "m": 32, "backend": "tpu"})));
+    assert!(r["error"].as_str().unwrap().contains("unknown backend"), "{r}");
+}

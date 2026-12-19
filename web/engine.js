@@ -3549,7 +3549,8 @@
     });
     return Object.assign({}, jp, { points, p0, s });
   }
-  function jonesPupil(req, n, fi = (Number.isInteger(req.field_index) && req.field_index >= 0 ? req.field_index : 0), wlIn = undefined, reference = null) {
+  // mode: an arithmetic of the batch tracer (`backend`/`precision` of the pupil commands): every pupil ray in one batch trace
+  function jonesPupil(req, n, fi = (Number.isInteger(req.field_index) && req.field_index >= 0 ? req.field_index : 0), wlIn = undefined, reference = null, mode = null) {
     if (!(n >= 3) || n % 2 === 0) throw new Error('the pupil grid needs an odd number of samples, at least 3');
     if (srcKind(req) === 'list') throw new Error('polarization PSFs need a collimated beam or a point source, not a ray list');
     const sys = buildSystem(req.prescription), wl = wlIn === undefined ? req.wl : wlIn, ls = launches(req);
@@ -3562,29 +3563,66 @@
     const aprep = stop === null ? null : prepare(aimingSystem(sys, stop), wl);
     const ext = stop === null ? [radius, radius] : stopExtent(sys, stop, radius);
     const launchAt = (l, px, py) => { if (aprep) { const a = aim(aprep, l, [px * ext[0], py * ext[1]]); return launchRay(l, a.x, a.y); } return launchRay(l, px * radius, py * radius); };
+    const L2 = L.dir ? { dir: unit(vadd(L.dir, [0, 1e-4, 0])), back: L.back } : { p: vadd(L.p, [0, 1e-3, 0]) };
+    const half = (n - 1) / 2, inPupil = (px, py) => px * px + py * py <= 1 + 1e-12;
+    // with a batch mode: the chief ray, the perturbed chief ray and the samples inside the pupil in one batch trace
+    // (as psf::batch_pupil); ends {r, k, opl: [hi, lo], prt, flux}
+    let bat = null;
+    if (mode) {
+      const dp = sys.surfaces.findIndex((q) => q.depolarizer);
+      if (dp >= 0) throw new Error('surface ' + dp + " ('" + sys.surfaces[dp].name + "'): a depolarizer needs the full tracer (leave out backend and precision)");
+      const bsys = batchSystem(prep);
+      if (bsys.polUnsupported) throw new Error(bsys.polUnsupported);
+      const samples = [];
+      for (let k = 0; k < n * n; k++) { const px = (k % n - half) / half, py = (Math.floor(k / n) - half) / half; if (inPupil(px, py)) samples.push([k, px, py]); }
+      const rays = [launchAt(L, 0, 0), launchAt(L2, 0, 0)].concat(samples.map(([, px, py]) => launchAt(L, px, py)));
+      const got = batchTrace(bsys, rays.map((ry) => ({ r: ry.r, k: ry.k })), mode, true);
+      const end = (q, l) => {
+        const g = got[q];
+        if (g.stop !== 'ok' || !g.pol.hit) return null;
+        const v = (a) => a.map((x) => x[0] + x[1]), st0 = l.dir ? bsys.nAmbient * dot(l.dir, rays[q].r) : 0;
+        return { r: v(g.r), k: v(g.k), opl: [st0 + g.opl[0], g.opl[1]], prt: [0, 1, 2].map((i) => [0, 1, 2].map((j) => { const c = g.pol.prt[3 * i + j]; return [c[0][0] + c[0][1], c[1][0] + c[1][1]]; })), flux: g.pol.flux[0] + g.pol.flux[1] };
+      };
+      bat = { chief: end(0, L), perturbed: end(1, L2), nImg: bsys.surfaces.length ? bsys.surfaces[bsys.surfaces.length - 1].nOut : bsys.nAmbient, samples: samples.map(([k], q) => [k, rays[q + 2], end(q + 2, L)]) };
+    }
     const chief = launchAt(L, 0, 0), cp = trace(prep, chief.r, chief.k);
     if (!pathOk(cp) || !cp.hits.length) throw new Error('the chief ray does not reach the image surface');
-    const p0 = cp.end.r, kc = cp.end.k, nImg = cp.hits[cp.hits.length - 1].n_out[0], oplC = totalOpl(L, chief.r, cp, nAmb);
-    const L2 = L.dir ? { dir: unit(vadd(L.dir, [0, 1e-4, 0])), back: L.back } : { p: vadd(L.p, [0, 1e-3, 0]) };
-    const c2 = launchAt(L2, 0, 0), cp2 = trace(prep, c2.r, c2.k);
+    let p0, kc, nImg, oplC, e2;
+    if (bat) {
+      if (!bat.chief) throw new Error('the chief ray does not reach the image surface');
+      p0 = bat.chief.r; kc = bat.chief.k; nImg = bat.nImg; oplC = bat.chief.opl; e2 = bat.perturbed;
+    } else {
+      p0 = cp.end.r; kc = cp.end.k; nImg = cp.hits[cp.hits.length - 1].n_out[0]; oplC = [totalOpl(L, chief.r, cp, nAmb), 0];
+      const c2 = launchAt(L2, 0, 0), cp2 = trace(prep, c2.r, c2.k);
+      e2 = pathOk(cp2) && cp2.hits.length ? { r: cp2.end.r, k: cp2.end.k } : null;
+    }
+    const chiefEnd = [p0, kc, oplC[0] + oplC[1]];
     let s = -1e5;
-    if (pathOk(cp2) && cp2.hits.length) { const v = lineClosest(p0, kc, cp2.end.r, cp2.end.k); if (v !== null && Number.isFinite(v) && Math.abs(v) < 1e5 && Math.abs(v) > 1e-6) s = v; }
+    if (e2) { const v = lineClosest(p0, kc, e2.r, e2.k); if (v !== null && Number.isFinite(v) && Math.abs(v) < 1e5 && Math.abs(v) > 1e-6) s = v; }
     let p0r = p0;
     if (reference) { p0r = reference[0]; s = reference[1]; }
-    const R = Math.abs(s), half = (n - 1) / 2, points = [], ttC = sphereT(cp.end.r, cp.end.k, p0r, s);
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-      const px = (i - half) / half, py = (j - half) / half, pt = { i, j, px, py, jones: null, opd: NaN, comps: null, dctx: null, end: null, alpha: 0, beta: 0 };
-      if (px * px + py * py <= 1 + 1e-12) {
-        const ray = launchAt(L, px, py), path = trace(prep, ray.r, ray.k);
+    const R = Math.abs(s), points = [], ttC = sphereT(p0, kc, p0r, s);
+    // OPD (the optical paths as high and low parts), Jones matrix and direction of a sample that reached the image
+    const setEnd = (pt, ray, en) => {
+      const ki = en.k, tt = sphereT(en.r, ki, p0r, s);
+      const opdW = (((en.opl[0] - oplC[0]) + (en.opl[1] - oplC[1])) - nImg * (tt - ttC)) / (wl / 1000);
+      const [xa, ya] = transverseBasis(unit(ray.k)), [xo, yo] = transverseBasis(ki);
+      const e = (a, bb) => { const v = cm3v(en.prt, cv(bb)); return add(add(sc(v[0], a[0]), sc(v[1], a[1])), sc(v[2], a[2])); };
+      const amp = Math.sqrt(Math.max(en.flux, 0)), ang = 2 * Math.PI * opdW, ph = [amp * Math.cos(ang), amp * Math.sin(ang)];
+      pt.jones = [[mul(e(xo, xa), ph), mul(e(xo, ya), ph)], [mul(e(yo, xa), ph), mul(e(yo, ya), ph)]];
+      pt.opd = opdW; pt.end = [en.r, ki, en.opl[0] + en.opl[1]]; pt.alpha = dot(ki, xi) - dot(kc, xi); pt.beta = dot(ki, yi) - dot(kc, yi);
+      return ang;
+    };
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) points.push({ i, j, px: (i - half) / half, py: (j - half) / half, jones: null, opd: NaN, comps: null, dctx: null, end: null, alpha: 0, beta: 0 });
+    if (bat) {
+      for (const [k, ray, en] of bat.samples) if (en) setEnd(points[k], ray, en);
+    } else {
+      for (const pt of points) {
+        if (!inPupil(pt.px, pt.py)) continue;
+        const ray = launchAt(L, pt.px, pt.py), path = trace(prep, ray.r, ray.k);
         if (pathOk(path) && path.hits.length) {
-          const h = path.hits[path.hits.length - 1], opl = totalOpl(L, ray.r, path, nAmb), ki = path.end.k;
-          const tt = sphereT(path.end.r, ki, p0r, s);
-          const opdW = ((opl - nImg * tt) - (oplC - nImg * ttC)) / (wl / 1000);
-          const [xa, ya] = transverseBasis(unit(ray.k)), [xo, yo] = transverseBasis(ki);
-          const e = (a, bb) => { const v = cm3v(h.prt_cum, cv(bb)); return add(add(sc(v[0], a[0]), sc(v[1], a[1])), sc(v[2], a[2])); };
-          const amp = Math.sqrt(Math.max(h.flux_cum, 0)), ang = 2 * Math.PI * opdW, ph = [amp * Math.cos(ang), amp * Math.sin(ang)];
-          pt.jones = [[mul(e(xo, xa), ph), mul(e(xo, ya), ph)], [mul(e(yo, xa), ph), mul(e(yo, ya), ph)]];
-          pt.opd = opdW; pt.end = [path.end.r, ki, opl]; pt.alpha = dot(ki, xi) - dot(kc, xi); pt.beta = dot(ki, yi) - dot(kc, yi);
+          const h = path.hits[path.hits.length - 1], ki = path.end.k;
+          const ang = setEnd(pt, ray, { r: path.end.r, k: ki, opl: [totalOpl(L, ray.r, path, nAmb), 0], prt: h.prt_cum, flux: h.flux_cum });
           const ch = depolChains(sys, path);
           if (ch) {
             const phz = [Math.cos(ang), Math.sin(ang)];
@@ -3593,7 +3631,6 @@
           }
         }
       }
-      points.push(pt);
     }
     let san = 0, sad = 0, sbn = 0, sbd = 0, ampSum = 0, fre = 0, fim = 0, sum = 0, sum2 = 0, lo = Infinity, hi = -Infinity, cnt = 0;
     for (const p of points) {
@@ -3612,7 +3649,7 @@
       if (i + 1 < n && points[j * n + i + 1].jones) maxStep = Math.max(maxStep, Math.abs(points[j * n + i + 1].opd - a.opd));
       if (j + 1 < n && points[(j + 1) * n + i].jones) maxStep = Math.max(maxStep, Math.abs(points[(j + 1) * n + i].opd - a.opd));
     }
-    return { chiefEnd: [cp.end.r, cp.end.k, oplC], p0: p0r, kc, s, refl: cp.hits.filter((h) => h.interaction !== 'refract').length, n, wl, points, chief: [loc[0], loc[1]], ref_radius: R, n_img: nImg, s_alpha: sad > 0 ? san / sad : 0, s_beta: sbd > 0 ? sbn / sbd : 0,
+    return { chiefEnd, p0: p0r, kc, s, refl: cp.hits.filter((h) => h.interaction !== 'refract').length, n, wl, points, chief: [loc[0], loc[1]], ref_radius: R, n_img: nImg, s_alpha: sad > 0 ? san / sad : 0, s_beta: sbd > 0 ? sbn / sbd : 0,
       strehl: ampSum > 0 ? (fre * fre + fim * fim) / (ampSum * ampSum) : 0, rms_waves: Math.sqrt(Math.max(sum2 / cnt - mean * mean, 0)), pv_waves: hi - lo, max_step_waves: maxStep,
       n_components: Math.max(0, ...points.map((p) => (p.comps ? p.comps.length : 0))) };
   }
@@ -3670,8 +3707,8 @@
     return { n: jp.n, wl: jp.wl, points: pts, chief: jp.chief, ref_radius: jp.ref_radius, n_image: jp.n_img, s_alpha: jp.s_alpha, s_beta: jp.s_beta, strehl: jp.strehl, rms_waves: jp.rms_waves, pv_waves: jp.pv_waves, max_step_waves: jp.max_step_waves, n_components: jp.n_components };
   }
   // Jones pupil, ARM and Mueller PSF in FFT order (mirrors psf::psf_core)
-  function psfCore(req, n, m, fi = 0, wl = undefined) {
-    const jp = jonesPupil(req, n, fi, wl === undefined ? req.wl : wl, null), half = (n - 1) / 2, mm = m * m;
+  function psfCore(req, n, m, fi = 0, wl = undefined, mode = null) {
+    const jp = jonesPupil(req, n, fi, wl === undefined ? req.wl : wl, null, mode), half = (n - 1) / 2, mm = m * m;
     const valid = jp.points.filter((p) => p.jones).length;
     const are = [0, 1, 2, 3].map(() => new Float64Array(mm)), aim_ = [0, 1, 2, 3].map(() => new Float64Array(mm));
     for (const p of jp.points) {
@@ -3722,10 +3759,11 @@
     return { jp, valid, are, aim_, mp, labels, corr };
   }
   function psfMatrix(req) {
+    const mode = batchModeOf(req);
     const n = (typeof req.n === 'number' ? req.n : 31), m = (typeof req.m === 'number' ? req.m : 128);
     if (!(m > 0 && (m & (m - 1)) === 0) || m < 2 * n) throw new Error('the FFT size must be a power of two and at least twice the pupil grid (' + 2 * n + ')');
     const kPsf = Math.min((typeof req.crop === 'number' ? req.crop : 32), m / 2 - 1);
-    const mm = m * m, { jp, valid, are, aim_, mp, labels, corr } = psfCore(req, n, m);
+    const mm = m * m, { jp, valid, are, aim_, mp, labels, corr } = psfCore(req, n, m, 0, undefined, mode);
     const ore = mp.map((a) => Float64Array.from(a)), oim = mp.map(() => new Float64Array(mm));
     for (let e = 0; e < 16; e++) fft2(ore[e], oim[e], m, -1);
     const norm0 = ore[0][0];
@@ -4036,9 +4074,10 @@
     return Math.sqrt(s / Math.max(y.length, 1));
   }
   function pupilFit(req) {
+    const mode = batchModeOf(req);
     const n = (typeof req.n === 'number' ? req.n : 31), kind = req.basis || 'fringe', terms = (typeof req.terms === 'number' ? req.terms : 37);
     const remove = req.remove_wavefront === undefined ? true : !!req.remove_wavefront;
-    const zs = zBasis(kind, terms), jp = jonesPupil(req, n);
+    const zs = zBasis(kind, terms), jp = jonesPupil(req, n, undefined, undefined, null, mode);
     const a = [], w = [], pa = [[], [], [], [], [], [], [], []];
     for (const p of jp.points) {
       if (!p.jones) continue;
@@ -4883,12 +4922,13 @@
     return x < 0 ? -ans : ans;
   }
   function mtfCmd(req) {
+    const mode = batchModeOf(req);
     // n is rounded up to odd and m up to a power of two of at least 2n, so any sizes work; the sizes used are returned
     const fi = req.field_index || 0, n = Math.max(3, (typeof req.n === 'number' ? Math.round(req.n) : 33) | 1);
     let m = 1; const mReq = Math.max(typeof req.m === 'number' ? req.m : 128, 2 * n); while (m < mReq) m *= 2;
     const wls = wavelengths(req), weights = Array.isArray(req.weights) && req.weights.length === wls.length ? req.weights.map((x) => Math.max(typeof x === 'number' ? x : 1, 0)) : wls.map(() => 1);
-    const base = jonesPupil(req, n, fi, req.wl, null), refpt = [base.p0, base.s];
-    const monos = wls.map((wl, i) => { const jp = jonesPupil(req, n, fi, wl, refpt); return { wl, w: weights[i], a: monoPsf(jp, m, false), b: monoPsf(jp, m, true), jp }; });
+    const base = jonesPupil(req, n, fi, req.wl, null, mode), refpt = [base.p0, base.s];
+    const monos = wls.map((wl, i) => { const jp = jonesPupil(req, n, fi, wl, refpt, mode); return { wl, w: weights[i], a: monoPsf(jp, m, false), b: monoPsf(jp, m, true), jp }; });
     const na = base.n_img * Math.max(Math.abs(base.s_alpha), Math.abs(base.s_beta)), lamMin = Math.min(...wls) / 1000, cutoff = 2 * na / lamMin;
     const nuMax = typeof req.nu_max === 'number' && req.nu_max > 0 ? req.nu_max : cutoff, steps = Math.min(2000, Math.max(2, Math.trunc((typeof req.nu_steps === 'number' ? req.nu_steps : 100))));
     const nus = Array.from({ length: steps + 1 }, (_, k) => nuMax * k / steps);
@@ -10923,7 +10963,7 @@
     global_optimize: globalOptimize,
     gaussian_beam: gaussianBeam,
     fiber_coupling: fiberCoupling,
-    jones_pupil: (req) => pupilJson(jonesPupil(req, (typeof req.n === 'number' ? req.n : 21))),
+    jones_pupil: (req) => { const mode = batchModeOf(req); return pupilJson(jonesPupil(req, (typeof req.n === 'number' ? req.n : 21), undefined, undefined, null, mode)); },
     psf_matrix: psfMatrix,
     image_sim: imageSim,
     pupil_fit: pupilFit,

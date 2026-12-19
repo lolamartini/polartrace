@@ -497,7 +497,8 @@ fn interp(v: &[C], step: f64, nu: f64) -> C {
 }
 
 pub(crate) fn run_mtf(req: &Value) -> Result<Value, String> {
-    let t: TraceReq = serde_json::from_value(req.clone()).map_err(|e| format!("bad mtf request: {e}"))?;
+    let mut t: TraceReq = serde_json::from_value(req.clone()).map_err(|e| format!("bad mtf request: {e}"))?;
+    t.batch = crate::batch::mode(req)?;
     let fi = req.get("field_index").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
     // n is rounded up to odd and m up to a power of two of at least 2n, so any sizes work; the sizes used are returned
     let n = (req.get("n").and_then(|v| v.as_f64()).map(|x| x.round().max(0.0) as usize).unwrap_or(33) | 1).max(3);
