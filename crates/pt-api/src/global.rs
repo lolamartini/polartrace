@@ -22,6 +22,8 @@
 //!    crossover `crossover` 0.9, one coordinate always crossed), evaluates the
 //!    trials, and keeps a trial that is no worse than its parent. The best member
 //!    is then polished by the local optimiser; it replaces the best design if better.
+//!    A generation's merits are evaluated together (with `backend`/`precision`, one
+//!    batch-tracer call: one GPU launch).
 //!
 //! The local runs use the request's `algorithm` and `jacobian`.
 //!
@@ -197,13 +199,17 @@ pub fn run(req: &Value) -> Result<Value, String> {
         for _ in 1..np {
             pop.push((0..nv).map(|j| blo[j] + rng.next() * (bhi[j] - blo[j])).collect());
         }
-        let merit = |x: &Vec<f64>| -> f64 {
-            match set_values(&cur, &vars, x).and_then(|mut q| { q["max_iter"] = json!(0); optimize::run(&q) }) {
-                Ok(o) => o["merit"].as_f64().filter(|m| m.is_finite()).unwrap_or(f64::INFINITY),
-                Err(_) => f64::INFINITY,
+        // a generation's merits, all traced together (one GPU launch with `backend: "gpu"`); a set the
+        // optimiser cannot evaluate counts as infinitely bad
+        let merits = |xs: &[Vec<f64>]| -> Vec<f64> {
+            let mut q = cur.clone();
+            q["_merits_at"] = json!(xs);
+            match optimize::run(&q) {
+                Ok(o) => (0..xs.len()).map(|i| o["merits"][i].as_f64().unwrap_or(f64::INFINITY)).collect(),
+                Err(_) => vec![f64::INFINITY; xs.len()],
             }
         };
-        let mut fit: Vec<f64> = pt_core::par::map(&pop, merit);
+        let mut fit: Vec<f64> = merits(&pop);
         let mut evaluations = np;
         let best_of = |fit: &[f64]| fit.iter().enumerate().fold((0usize, f64::INFINITY), |b, (i, &f)| if f < b.1 { (i, f) } else { b });
         let mut curve = vec![best_of(&fit).1];
@@ -231,7 +237,7 @@ pub fn run(req: &Value) -> Result<Value, String> {
                 boxed(&mut t);
                 trials.push(t);
             }
-            let ft: Vec<f64> = pt_core::par::map(&trials, merit);
+            let ft: Vec<f64> = merits(&trials);
             evaluations += np;
             for (i, (t, f)) in trials.into_iter().zip(ft).enumerate() {
                 if f <= fit[i] {

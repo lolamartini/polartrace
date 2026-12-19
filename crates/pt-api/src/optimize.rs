@@ -1042,6 +1042,34 @@ pub fn run(req: &Value) -> Result<Value, String> {
             })
             .collect()
     };
+    // internal (global_optimize): the merits at many sets of variable values, all traced together
+    // (one GPU launch with a batch tracer); each set is applied as a `max_iter: 0` run would see it
+    if let Some(sets) = req.get("_merits_at").and_then(|v| v.as_array()) {
+        let mut us = Vec::with_capacity(sets.len());
+        for set in sets {
+            let x: Vec<f64> = serde_json::from_value(set.clone()).map_err(de)?;
+            let (mut b, mut cs) = (base.clone(), configs.iter().map(|c| c.prescription.clone()).collect::<Vec<_>>());
+            for (v, xv) in vars.iter().zip(&x) {
+                match v.config {
+                    Some(k) => set_var(&mut cs[k], v, *xv),
+                    None => {
+                        set_var(&mut b, v, *xv);
+                        for p in cs.iter_mut() {
+                            set_var(p, v, *xv);
+                        }
+                    }
+                }
+            }
+            let mut u2 = Vec::with_capacity(vars.len());
+            for (v, s) in vars.iter().zip(&scales) {
+                u2.push(get_var(v.config.map_or(&b, |k| &cs[k]), v)? / s);
+            }
+            clamp(&mut u2);
+            us.push(u2);
+        }
+        let merits: Vec<Value> = eval_points(&us, true).into_iter().map(|r| r.ok().map(|(r, _)| dot(&r, &r)).filter(|m| m.is_finite()).map_or(Value::Null, |m| json!(m))).collect();
+        return Ok(json!({"merits": merits}));
+    }
     let eval_all_g = |u: &[f64], geo: bool| -> Result<(Vec<f64>, Vec<Diag>), String> { eval_points(&[u.to_vec()], geo).pop().expect("one point") };
     let eval_all = |u: &[f64]| eval_all_g(u, false);
     let eval = |u: &[f64]| eval_all(u).map(|(r, ds)| (r, ds[active].clone(), ds));

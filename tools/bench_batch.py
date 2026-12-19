@@ -9,6 +9,7 @@
     python3 tools/bench_batch.py --tolerance 500       # tolerancing: the sensitivity table and 500 Monte Carlo trials
     python3 tools/bench_batch.py --tolerance --pol 500 # the same, with the polarization figures through AR coatings
     python3 tools/bench_batch.py --spots 256           # the spots command, 256 × 256 rays per field
+    python3 tools/bench_batch.py --global 16           # differential evolution (population 60, 30 generations), 16 × 16 rays per field
 
 Set WGPU_ADAPTER_NAME to part of an adapter's name to pick one GPU among several.
 """
@@ -111,8 +112,25 @@ def spots(d, n, info):
         print(f'{label:14}{r["rms_at_best"]:>22.15g}{dt:>9.2f}')
 
 
+def global_search(d, n, info):
+    """Time differential evolution (each generation's merits in one call) with the full tracer and the batch tracer."""
+    base = {"cmd": "global_optimize", "prescription": d["prescription"], "wl": d["wl"], "wavelengths": d["wavelengths"],
+            "source": dict(d["source"], n=n, pattern="grid"), "variables": [{"row": i, "param": "curvature"} for i in range(6)],
+            "operands": {"efl": {"value": 50, "weight": 100}}, "max_iter": 10, "strategy": "differential_evolution", "population": 60, "generations": 30, "seed": 1}
+    runs = [("full tracer", {}), ("cpu f64", {"backend": "cpu"})]
+    if info.get("available"):
+        runs += [("gpu " + p, {"backend": "gpu", "precision": p}) for p in info["precisions"]]
+    print(f'{"traced by":14}{"merit":>18}{"s":>9}')
+    for label, extra in runs:
+        r, dt = timed(dict(base, generations=1, population=4, max_iter=0, **extra), dict(base, **extra))
+        if "error" in r:
+            print(f"{label:14} error: {r['error']}")
+            continue
+        print(f'{label:14}{r["merit"]:>18.10g}{dt:>9.2f}')
+
+
 def main():
-    args = [a for a in sys.argv[1:] if a not in ("--optimize", "--pol", "--tolerance", "--spots")]
+    args = [a for a in sys.argv[1:] if a not in ("--optimize", "--pol", "--tolerance", "--spots", "--global")]
     pol = "--pol" in sys.argv
     n = int(args[0]) if args else (48 if "--optimize" in sys.argv else 256)
     d = call([{"cmd": "design_start", "kind": "triplet", "efl": 50, "fno": 4, "field_deg": 20}])[0]
@@ -122,6 +140,9 @@ def main():
     print("GPU:", f'{info["name"]} ({info["backend"]}, exact float ops: {info["exact"]})' if info.get("available") else info.get("reason"))
     if "--optimize" in sys.argv:
         optimize(d, n, info, pol)
+        return
+    if "--global" in sys.argv:
+        global_search(d, int(args[0]) if args else 16, info)
         return
     if "--spots" in sys.argv:
         spots(d, n, info)

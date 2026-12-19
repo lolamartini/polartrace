@@ -351,3 +351,18 @@ fn spots_through_the_batch_tracer_match_the_full_tracer() {
     let bad = call(with(&base, json!({"backend": "cpu", "surface": 2})));
     assert!(bad["error"].as_str().unwrap_or_default().contains("image only"), "{bad}");
 }
+
+/// Differential evolution evaluates each generation in one call: the batch tracer
+/// on the CPU reaches the full tracer's result, the GPU the same to its precision.
+#[test]
+fn differential_evolution_takes_the_batch_tracer() {
+    let base = with(&opt_request(&triplet(5)), json!({"cmd": "global_optimize", "strategy": "differential_evolution", "generations": 4, "population": 12, "max_iter": 3, "seed": 4}));
+    let full = call(base.clone());
+    assert!(full.get("error").is_none(), "{full}");
+    let cpu = call(with(&base, json!({"backend": "cpu"})));
+    assert!((cpu["merit"].as_f64().unwrap() - full["merit"].as_f64().unwrap()).abs() <= 1e-9 * full["merit"].as_f64().unwrap(), "{} vs {}", cpu["merit"], full["merit"]);
+    if call(json!({"cmd": "gpu_info"}))["available"] == true {
+        let gpu = call(with(&base, json!({"backend": "gpu"})));
+        assert!((gpu["merit"].as_f64().unwrap() - full["merit"].as_f64().unwrap()).abs() <= 1e-5 * full["merit"].as_f64().unwrap(), "{} vs {}", gpu["merit"], full["merit"]);
+    }
+}
