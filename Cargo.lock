@@ -752,6 +752,7 @@ dependencies = [
  "nalgebra",
  "pollster",
  "pt-core",
+ "rayon",
  "wgpu",
 ]
 

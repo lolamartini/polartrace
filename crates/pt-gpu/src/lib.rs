@@ -22,6 +22,7 @@ use pt_core::batch::{edge_tolerance, BatchPol, BatchRay, BatchSystem, Kind, Stop
 use pt_core::hprec::{Df, Precision, Qf, Real};
 use pt_core::ray::Ray;
 use pt_core::surface::Aperture;
+use rayon::prelude::*;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use wgpu::util::DeviceExt;
@@ -480,6 +481,9 @@ struct Bufs {
     pout: wgpu::Buffer,
     /// rout, sout and pout land here, one after the other, for one mapping.
     stage: wgpu::Buffer,
+    /// The staging buffer copied to ordinary memory: a driver may map it uncached,
+    /// where reading value by value is slow and one block copy is not.
+    host: Vec<u8>,
 }
 
 fn bufs() -> &'static Mutex<Option<Bufs>> {
@@ -574,11 +578,12 @@ fn run(g: &Gpu, cache: &mut Option<Bufs>, pl: &wgpu::ComputePipeline, sc: &wgpu:
     let max = g.info.max_buffer;
     let storage = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC;
     let old = cache.take();
-    let (o_params, o_rin, o_rout, o_sout, o_pout, o_stage) = match old {
-        Some(b) => (Some(b.params), Some(b.rin), Some(b.rout), Some(b.sout), Some(b.pout), Some(b.stage)),
-        None => (None, None, None, None, None, None),
+    let (o_params, o_rin, o_rout, o_sout, o_pout, o_stage, host) = match old {
+        Some(b) => (Some(b.params), Some(b.rin), Some(b.rout), Some(b.sout), Some(b.pout), Some(b.stage), b.host),
+        None => (None, None, None, None, None, None, vec![]),
     };
-    let bf = Bufs {
+    let mut bf = Bufs {
+        host,
         params: grown(dev, o_params, 16, max, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, "params"),
         rin: grown(dev, o_rin, rin.len() as u64, max, storage, "rays"),
         rout: grown(dev, o_rout, ob, max, storage, "out"),
@@ -634,11 +639,19 @@ fn run(g: &Gpu, cache: &mut Option<Bufs>, pl: &wgpu::ComputePipeline, sc: &wgpu:
     });
     wait("read-back")?;
     rx.recv().map_err(|e| e.to_string())?.map_err(|e| format!("GPU read-back failed: {e}"))?;
-    let view = slice.get_mapped_range().map_err(|e| format!("GPU read-back failed: {e}"))?;
+    {
+        let view = slice.get_mapped_range().map_err(|e| format!("GPU read-back failed: {e}"))?;
+        if bf.host.len() < total as usize {
+            bf.host.resize(total as usize, 0);
+        }
+        const PIECE: usize = 1 << 22;
+        bf.host[..total as usize].par_chunks_mut(PIECE).zip(view.par_chunks(PIECE)).for_each(|(d, s)| d.copy_from_slice(s));
+    }
+    bf.stage.unmap();
     add_time(|m| m.download += ms_since(t));
 
     let t = std::time::Instant::now();
-    let bytes: &[u8] = &view;
+    let bytes: &[u8] = &bf.host[..total as usize];
     let (rb, rest) = bytes.split_at(ob as usize);
     let (stb, pfb) = rest.split_at(sb as usize);
     let f = |b: &[u8], i: usize| f32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]]);
@@ -651,48 +664,44 @@ fn run(g: &Gpu, cache: &mut Option<Bufs>, pl: &wgpu::ComputePipeline, sc: &wgpu:
         if w == 1 { (q[0] as f64, 0.0) } else { Qf(q).to_dd() }
     };
     let u = |i: usize| u32::from_le_bytes([stb[4 * i], stb[4 * i + 1], stb[4 * i + 2], stb[4 * i + 3]]);
-    let one = |i: usize| -> (BatchRay, Option<BatchPol>) {
+    let ray_at = |i: usize| -> BatchRay {
         let wv = |j: usize| val(rb, 7 * i + j);
-        let ray = BatchRay { stop: Stop::from_code(u(2 * i)), at: u(2 * i + 1) as usize, r: [wv(0), wv(1), wv(2)], k: [wv(3), wv(4), wv(5)], opl: wv(6) };
-        let bp = pol.then(|| {
-            let wv = |j: usize| val(pfb, PW * i + j);
-            let v3 = |a: usize| [wv(a), wv(a + 1), wv(a + 2)];
-            BatchPol {
-                prt: std::array::from_fn(|j| [wv(2 * j), wv(2 * j + 1)]),
-                q: std::array::from_fn(|j| wv(18 + j)),
-                flux: wv(27),
-                s_in: v3(28),
-                p_in: v3(31),
-                s_out: v3(34),
-                p_out: v3(37),
-                hit: wv(40).0 > 0.5,
-            }
-        });
-        (ray, bp)
+        BatchRay { stop: Stop::from_code(u(2 * i)), at: u(2 * i + 1) as usize, r: [wv(0), wv(1), wv(2)], k: [wv(3), wv(4), wv(5)], opl: wv(6) }
     };
-    let got: Vec<(Vec<BatchRay>, Vec<BatchPol>)> = pt_core::par::map_range(blocks, |b| {
-        let mut rs = Vec::with_capacity(BLOCK);
-        let mut ps = Vec::with_capacity(if pol { BLOCK } else { 0 });
-        for i in b * BLOCK..((b + 1) * BLOCK).min(n) {
-            let (r, p) = one(i);
-            rs.push(r);
-            ps.extend(p);
+    let pol_at = |i: usize| -> BatchPol {
+        let wv = |j: usize| val(pfb, PW * i + j);
+        let v3 = |a: usize| [wv(a), wv(a + 1), wv(a + 2)];
+        BatchPol {
+            prt: std::array::from_fn(|j| [wv(2 * j), wv(2 * j + 1)]),
+            q: std::array::from_fn(|j| wv(18 + j)),
+            flux: wv(27),
+            s_in: v3(28),
+            p_in: v3(31),
+            s_out: v3(34),
+            p_out: v3(37),
+            hit: wv(40).0 > 0.5,
         }
-        (rs, ps)
-    });
-    let mut out: Traced = (Vec::with_capacity(n), Vec::with_capacity(if pol { n } else { 0 }));
-    for (rs, ps) in got {
-        out.0.extend(rs);
-        out.1.extend(ps);
-    }
-    drop(view);
-    bf.stage.unmap();
+    };
+    let out: Traced = (fill(n, ray_at), if pol { fill(n, pol_at) } else { vec![] });
     *cache = Some(bf);
     add_time(|m| {
         m.unpack += ms_since(t);
         m.launches += 1;
     });
     Ok(out)
+}
+
+/// `(0..n).map(f).collect()`, written in place across the CPU's threads (no second copy of the results).
+fn fill<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    let mut v: Vec<T> = Vec::with_capacity(n);
+    v.spare_capacity_mut()[..n].par_chunks_mut(BLOCK).enumerate().for_each(|(b, ch)| {
+        for (j, slot) in ch.iter_mut().enumerate() {
+            slot.write(f(b * BLOCK + j));
+        }
+    });
+    // SAFETY: the chunks cover 0..n, and every slot of each chunk was written above
+    unsafe { v.set_len(n) };
+    v
 }
 
 #[cfg(test)]

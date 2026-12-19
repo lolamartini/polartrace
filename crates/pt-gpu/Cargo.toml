@@ -9,6 +9,7 @@ description = "GPU backend (wgpu: Vulkan, Metal, Direct3D 12) for the batch trac
 pt-core = { path = "../pt-core" }
 wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "vulkan", "metal", "dx12"] }
 pollster = "1"
+rayon = "1"
 naga = { version = "31", features = ["wgsl-in", "spv-out"] }
 
 [dev-dependencies]
