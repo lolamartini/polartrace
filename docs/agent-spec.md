@@ -102,7 +102,7 @@ m = eng.metrics(prescription=p, requirements=[{"metric":"efl_mm","min":99,"max":
 ## Tolerancing
 `tolerance`: `tolerances` {radius_frac, thickness_mm, decenter_mm, tilt_deg, index, coating_frac, stress_nm_per_cm} (applied to every row);
 `per_row` [{row, kind:"radius|thickness|decenter_x|decenter_y|tilt_x|tilt_y|index|coating|stress", tol}]; `criterion` "rms_spot_um"(default)|"retardance_rms_deg"|"diattenuation_mean"|"leak_mean"|"transmission_mean";
-`compensator` "focus"(default)|"none"; `compensators` [V + step?]; `monte_carlo` {trials, seed, distribution:"uniform"|"normal"}; `n` rays/field.
+`compensator` "focus"(default)|"none"; `compensators` [V + step?]; `monte_carlo` {trials, seed, distribution:"uniform"|"normal"}; `n` rays/field. `backend`/`precision` (as trace_batch): every build (nominal, ± each perturbation, each trial) traced by the batch tracer in one call (one GPU launch), compensators too; polarization figures where it can trace them (else null; a polarization criterion = error).
 → `nominal`, `rss`, `perturbations` [{row, kind, tol, worst, …}] sorted, `monte_carlo` {mean, p50, p90, p98, max, values}.
 `tolerance_cost`: tolerance fields + `budget` (allowed criterion rise) + `cost` {kind:{c0,t0,min,max}} → `allocation`, `cost_nominal`, `cost`, `yield` = fraction of Monte Carlo builds (with the allocated tolerances) whose criterion ≤ nominal + budget, `yield_builds` [good, trials], `yield_note`. The allocation is linear (RSS of the single-tolerance changes = budget), so the yield is often well below 1: it is the check on that assumption.
 

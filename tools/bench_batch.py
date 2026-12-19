@@ -6,6 +6,8 @@
     python3 tools/bench_batch.py --optimize 48   # the optimiser (8 variables, 15 iterations), 48 × 48 rays per field
     python3 tools/bench_batch.py --pol 256       # with the polarization, through an AR coating on every surface
     python3 tools/bench_batch.py --optimize --pol 32   # the optimiser with retardance, diattenuation and transmission
+    python3 tools/bench_batch.py --tolerance 500       # tolerancing: the sensitivity table and 500 Monte Carlo trials
+    python3 tools/bench_batch.py --tolerance --pol 500 # the same, with the polarization figures through AR coatings
 
 Set WGPU_ADAPTER_NAME to part of an adapter's name to pick one GPU among several.
 """
@@ -74,8 +76,27 @@ def optimize(d, n, info, pol):
         print(f'{label:22}{r["merit"]:>18.10g}{r["iterations"]:>11}{r["evaluations"]:>12}{dt:>9.2f}')
 
 
+def tolerance(d, trials, info, pol):
+    """Time one tolerance run (sensitivity table and Monte Carlo) with the full tracer and with the batch tracer."""
+    base = {"cmd": "tolerance", "prescription": coat(d["prescription"]) if pol else d["prescription"], "wl": d["wl"], "wavelengths": d["wavelengths"],
+            "source": d["source"], "n": 15, "criterion": "retardance_rms_deg" if pol else "rms_spot_um",
+            "tolerances": {"radius_frac": 0.002, "thickness_mm": 0.02, "decenter_mm": 0.01, "tilt_deg": 0.01, "index": 0.0005},
+            "monte_carlo": {"trials": trials, "seed": 1}}
+    runs = [("full tracer", {}), ("cpu f64", {"backend": "cpu"}), ("cpu qf128", {"backend": "cpu", "precision": "qf128"})]
+    if info.get("available"):
+        runs += [("gpu " + p, {"backend": "gpu", "precision": p}) for p in info["precisions"]]
+    print(f'{"traced by":14}{"nominal":>16}{"MC p90":>16}{"lost":>6}{"s":>9}')
+    for label, extra in runs:
+        warm = dict(base, monte_carlo={"trials": 2, "seed": 9}, **extra)
+        r, dt = timed(warm, dict(base, **extra))
+        if "error" in r:
+            print(f"{label:14} error: {r['error']}")
+            continue
+        print(f'{label:14}{r["nominal"]:>16.10g}{r["monte_carlo"]["p90"]:>16.10g}{r["monte_carlo"]["lost"]:>6}{dt:>9.2f}')
+
+
 def main():
-    args = [a for a in sys.argv[1:] if a not in ("--optimize", "--pol")]
+    args = [a for a in sys.argv[1:] if a not in ("--optimize", "--pol", "--tolerance")]
     pol = "--pol" in sys.argv
     n = int(args[0]) if args else (48 if "--optimize" in sys.argv else 256)
     d = call([{"cmd": "design_start", "kind": "triplet", "efl": 50, "fno": 4, "field_deg": 20}])[0]
@@ -85,6 +106,9 @@ def main():
     print("GPU:", f'{info["name"]} ({info["backend"]}, exact float ops: {info["exact"]})' if info.get("available") else info.get("reason"))
     if "--optimize" in sys.argv:
         optimize(d, n, info, pol)
+        return
+    if "--tolerance" in sys.argv:
+        tolerance(d, int(args[0]) if args else 500, info, pol)
         return
     print("aim ms: generating the rays and aiming them at the stop (gpu: on the GPU in df64; * on the CPU)")
     runs = [("cpu", p, True) for p in ("f32", "df64", "f64", "qf128", "dd")]

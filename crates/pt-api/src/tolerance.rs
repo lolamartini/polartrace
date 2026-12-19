@@ -127,9 +127,15 @@ fn criterion(p: &Prescription, rays: &[Vec<Ray>], focus: bool, st: (C, C)) -> [f
         }
         sums.push(FocusSums::from_rays(&pts));
     }
+    summary(&sums, focus, [s_r, s_d, s_l, s_t], n_r, n_ok)
+}
+
+/// The figures from each field's focus sums and the polarization sums
+/// (Σ retardance², Σ diattenuation, Σ leak, Σ transmission).
+fn summary(sums: &[FocusSums], focus: bool, [s_r, s_d, s_l, s_t]: [f64; 4], n_r: usize, n_ok: usize) -> [f64; 5] {
     let dz = if focus {
         let mut all = FocusSums::default();
-        for s in &sums {
+        for s in sums {
             all.add(s);
         }
         all.best_shift()
@@ -138,6 +144,103 @@ fn criterion(p: &Prescription, rays: &[Vec<Ray>], focus: bool, st: (C, C)) -> [f
     };
     let mean = |s: f64, k: usize| if k > 0 { s / k as f64 } else { f64::NAN };
     [1000.0 * sums.iter().map(|s| s.rms_at(dz)).sum::<f64>() / sums.len() as f64, mean(s_r, n_r).sqrt(), mean(s_d, n_ok), mean(s_l, n_ok), mean(s_t, n_ok)]
+}
+
+/// [`criterion`] for many systems at once through the batch tracer (`backend`,
+/// `precision`): every system, field and wavelength in one call, so a GPU traces a
+/// whole sensitivity table or Monte Carlo run in one launch. Polarization figures
+/// where the batch tracer can trace them (else NaN; an error when `need_pol`).
+fn criteria_batch(ps: &[Prescription], rays: &[Vec<Ray>], focus: bool, st: (C, C), mode: crate::optimize::BatchMode, need_pol: bool) -> Result<Vec<[f64; 5]>, String> {
+    use pt_core::batch::{BatchSystem, Stop};
+    // the rays grouped by field and wavelength (the same for every system)
+    let mut wls: Vec<f64> = vec![];
+    for r in rays.iter().flatten() {
+        if !wls.contains(&r.wavelength_um) {
+            wls.push(r.wavelength_um);
+        }
+    }
+    let groups: Vec<(usize, usize, Vec<Ray>)> = rays.iter().enumerate().flat_map(|(fi, fr)| wls.iter().enumerate().map(move |(wi, wl)| (fi, wi, fr.iter().filter(|r| r.wavelength_um == *wl).copied().collect::<Vec<Ray>>()))).filter(|g| !g.2.is_empty()).collect();
+    struct Built {
+        ls: Option<pt_core::surface::Surface>,
+        per_wl: Vec<BatchSystem>,
+        pol: bool,
+    }
+    let built: Vec<Result<Built, String>> = pt_core::par::map(ps, |p| {
+        let sys = p.build();
+        let Some(ls) = sys.image().cloned() else { return Ok(Built { ls: None, per_wl: vec![], pol: false }) };
+        let per_wl = wls.iter().map(|wl| BatchSystem::new(&sys.prepare(*wl))).collect::<Result<Vec<_>, _>>()?;
+        let unsupported = per_wl.iter().find_map(|b| b.pol_unsupported.clone());
+        if let (true, Some(why)) = (need_pol, &unsupported) {
+            return Err(why.clone());
+        }
+        Ok(Built { ls: Some(ls), per_wl, pol: unsupported.is_none() })
+    });
+    let built = built.into_iter().collect::<Result<Vec<_>, _>>()?;
+    // two calls at most: the systems traced with polarization, and those without
+    let mut traced: Vec<Option<(Vec<pt_core::batch::BatchRay>, Vec<pt_core::batch::BatchPol>)>> = vec![];
+    traced.resize_with(built.len() * groups.len(), || None);
+    for want in [true, false] {
+        let which: Vec<usize> = (0..built.len()).filter(|k| built[*k].ls.is_some() && built[*k].pol == want).collect();
+        let built = &built;
+        let groups = &groups;
+        let jobs: Vec<(&BatchSystem, &[Ray])> = which.iter().flat_map(|k| groups.iter().map(move |g| (&built[*k].per_wl[g.1], g.2.as_slice()))).collect();
+        if jobs.is_empty() {
+            continue;
+        }
+        let out = if want { crate::batch::trace_jobs_pol(mode, &jobs)? } else { crate::batch::trace_jobs(mode, &jobs)?.into_iter().map(|r| (r, vec![])).collect() };
+        for (j, o) in out.into_iter().enumerate() {
+            traced[which[j / groups.len()] * groups.len() + j % groups.len()] = Some(o);
+        }
+    }
+    let nf = rays.len();
+    Ok(pt_core::par::map_range(built.len(), |k| {
+        let lost = [f64::NAN; 5];
+        let Some(ls) = &built[k].ls else { return lost };
+        let rt = ls.rotation.transpose();
+        let mut pts: Vec<Vec<(f64, f64, V3)>> = vec![vec![]; nf];
+        let (mut acc, mut n_r, mut n_ok) = ([0.0; 4], 0usize, 0usize);
+        for (g, (fi, _, grays)) in groups.iter().enumerate() {
+            let Some((brs, pols)) = &traced[k * groups.len() + g] else { return lost };
+            for (j, (r0, br)) in grays.iter().zip(brs).enumerate() {
+                if br.stop != Stop::Ok {
+                    continue;
+                }
+                // relative to the image vertex before rounding to f64 (keeps the low words of a dd/qf128 position)
+                let d = V3::new((br.r[0].0 - ls.origin.x) + br.r[0].1, (br.r[1].0 - ls.origin.y) + br.r[1].1, (br.r[2].0 - ls.origin.z) + br.r[2].1);
+                let l = rt * d;
+                let kk = V3::new(br.k[0].0 + br.k[0].1, br.k[1].0 + br.k[1].1, br.k[2].0 + br.k[2].1);
+                pts[*fi].push((l.x, l.y, rt * kk));
+                match pols.get(j) {
+                    Some(bp) if bp.hit => {
+                        let q = crate::optimize::ray_pol(&crate::optimize::PolEnd::from_batch(br, bp), &r0.k, st);
+                        if q[0].is_finite() {
+                            acc[0] += q[0] * q[0];
+                            n_r += 1;
+                        }
+                        acc[1] += q[1];
+                        acc[2] += q[2];
+                        acc[3] += q[3];
+                        n_ok += 1;
+                    }
+                    Some(_) => {}
+                    None => {
+                        // no polarization traced: the figures are undefined
+                        acc = [f64::NAN; 4];
+                        n_r = 1;
+                        n_ok = 1;
+                    }
+                }
+            }
+        }
+        let mut sums = vec![];
+        for (fi, fp) in pts.iter().enumerate() {
+            if fp.is_empty() || 2 * fp.len() < rays[fi].len() {
+                return lost;
+            }
+            sums.push(FocusSums::from_rays(fp));
+        }
+        summary(&sums, focus, acc, n_r, n_ok)
+    }))
 }
 
 fn metrics_json(m: &[f64; 5]) -> Value {
@@ -197,6 +300,15 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
     // with `backend`/`precision` the nominal compensation must succeed: otherwise a request the batch
     // tracer cannot run would quietly leave every build uncompensated
     let batch = ["backend", "precision"].iter().any(|k| req.get(*k).is_some_and(|v| !v.is_null()));
+    let mode = crate::batch::mode(req)?;
+    // the figures of many systems: the full tracer system by system (in parallel), or the
+    // batch tracer all at once
+    let eval = |ps: &[Prescription]| -> Result<Vec<[f64; 5]>, String> {
+        match mode {
+            Some(m) => criteria_batch(ps, &rays, focus, st, m, ci > 0),
+            None => Ok(pt_core::par::map(ps, |p| criterion(p, &rays, focus, st))),
+        }
+    };
     let compensate = |p: &Prescription, strict: bool| -> Result<(Prescription, Vec<f64>), String> {
         if comps.is_empty() {
             return Ok((p.clone(), vec![]));
@@ -228,7 +340,7 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
         }
     };
     let (pnom, cnom) = compensate(&t.prescription, batch)?;
-    let nom = criterion(&pnom, &rays, focus, st);
+    let nom = eval(std::slice::from_ref(&pnom))?[0];
     if !nom[0].is_finite() {
         return Err("the nominal system loses every ray of a field".into());
     }
@@ -282,17 +394,17 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
     let mut table = vec![];
     let mut rss = 0.0;
     // the sensitivity runs are independent: parallel when worth it (pt_core::par), results in list order
-    let sens = pt_core::par::map(&perts, |q| -> Result<([f64; 5], [f64; 5]), String> {
+    let builds = pt_core::par::map(&perts, |q| -> Result<[Prescription; 2], String> {
         let mut pp = pnom.clone();
         apply(&mut pp, q, q.tol, if q.kind == "stress" { 45.0 } else { 0.0 });
-        let mp = criterion(&compensate(&pp, false)?.0, &rays, focus, st);
         let mut pm = pnom.clone();
         apply(&mut pm, q, -q.tol, if q.kind == "stress" { 45.0 } else { 0.0 });
-        let mm = criterion(&compensate(&pm, false)?.0, &rays, focus, st);
-        Ok((mp, mm))
+        Ok([compensate(&pp, false)?.0, compensate(&pm, false)?.0])
     });
-    for (q, sr) in perts.iter().zip(sens) {
-        let (mp, mm) = sr?;
+    let builds: Vec<Prescription> = builds.into_iter().collect::<Result<Vec<_>, _>>()?.into_iter().flatten().collect();
+    let figs = eval(&builds)?;
+    for (k, q) in perts.iter().enumerate() {
+        let (mp, mm) = (figs[2 * k], figs[2 * k + 1]);
         let (plus, minus) = (mp[ci], mm[ci]);
         let (dp, dm) = (plus - nominal, minus - nominal);
         let worst = if dp.is_finite() && dm.is_finite() { (sg * dp).max(sg * dm) } else { f64::INFINITY };
@@ -322,7 +434,7 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
     let mut moves: Vec<Vec<f64>> = vec![vec![]; comps.len()];
     // each trial draws from its own stream (0.28), so the trials are independent and run in parallel
     // when worth it, with the same numbers in any order and in both engines
-    let trial = |k: usize| -> Result<([f64; 5], Vec<f64>), String> {
+    let trial = |k: usize| -> Result<(Prescription, Vec<f64>), String> {
         let mut rng = Rng(pt_core::par::item_seed(seed, k as u32));
         let mut pp = pnom.clone();
         for q in &perts {
@@ -335,11 +447,11 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
             let ang = if q.kind == "stress" { 180.0 * rng.next() } else { 0.0 };
             apply(&mut pp, q, x, ang);
         }
-        let (pc, cv) = compensate(&pp, false)?;
-        Ok((criterion(&pc, &rays, focus, st), cv))
+        compensate(&pp, false)
     };
-    for res in pt_core::par::map_range(trials, trial) {
-        let (m, cv) = res?;
+    let (builds, cvs): (Vec<Prescription>, Vec<Vec<f64>>) = pt_core::par::map_range(trials, trial).into_iter().collect::<Result<Vec<_>, _>>()?.into_iter().unzip();
+    let figs = eval(&builds)?;
+    for (m, cv) in figs.into_iter().zip(cvs) {
         let v = m[ci];
         if m[0].is_finite() && v.is_finite() {
             vals.push(v);

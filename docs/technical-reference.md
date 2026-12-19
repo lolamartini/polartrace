@@ -1412,6 +1412,8 @@ Positions agree with the dd reference to about 10³u of the system's scale: on a
 
 **In the optimiser.** With `backend` or `precision`, `optimize` (and `global_optimize`, and the compensators of `tolerance`) traces its merit with the batch tracer. The residuals are those of section 13; the landing point on the image surface is taken relative to the image vertex before it is rounded to f64, so the low words of a dd or qf128 position count. Each Jacobian evaluates all its points (one per variable, two with central differences, times the configurations) in one call: on the GPU, one launch for every perturbed system and every ray, each ray looking up its system's table. The finite-difference step is max(10⁻⁶, √u) in the scaled variables, so the step stays above the rounding noise (f32: 2.4·10⁻⁴). On a Cooke triplet the optimiser reaches the full tracer's merit to 10 digits in f64, dd and qf128, to 7 in df64; f32 ends a few percent higher. Polarization operands (retardance, diattenuation, leak, transmission, state error) are traced with the polarization as above; the starting merit of an AR-coated triplet with all of them agrees with the full tracer to 10⁻¹³ (f64) and 10⁻¹¹ (df64). Such a merit is flat, so runs drift apart by about 10³ per iteration from one rounding.
 
+**In tolerancing.** With `backend` or `precision`, `tolerance` evaluates its figures with the batch tracer as well: the compensated nominal, both signs of every perturbation and every Monte Carlo trial are built first (the compensators re-optimised as above), then all of them, every field and wavelength, are traced in one call, on the GPU in one launch. The landing points are taken relative to the image vertex before rounding, as in the optimiser. On a triplet with AR coatings the nominal value, every sensitivity and every trial agree with the full tracer to 10⁻⁹ relative in f64 and qf128.
+
 ## 16. Verification
 
 ### 16.1 The physics validation suite
@@ -1449,7 +1451,7 @@ Every case states its tolerance and the reason for it.
 
 ### 16.2 Two-engine conformance
 
-`web/conformance.mjs` sends the same JSON requests to the Rust engine and the JavaScript port and compares every number in the responses. The current run gives 696/696 requests in agreement, with a worst relative deviation of 6.8 × 10⁻⁹. Optimiser outputs are compared at 10⁻⁴ (worst 8.1 × 10⁻⁵), because an iteration-count tie can end one step apart. The app's Verify tab replays 441 of these cases on the user's own device.
+`web/conformance.mjs` sends the same JSON requests to the Rust engine and the JavaScript port and compares every number in the responses. The current run gives 698/698 requests in agreement, with a worst relative deviation of 6.8 × 10⁻⁹. Optimiser outputs are compared at 10⁻⁴ (worst 8.1 × 10⁻⁵), because an iteration-count tie can end one step apart. The app's Verify tab replays 443 of these cases on the user's own device.
 
 ### 16.3 What each check guarantees
 

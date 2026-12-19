@@ -3077,6 +3077,16 @@
     return [vals, res, notes];
   }
   // geo (mirrors optimize.rs): residuals from a geometric trace when no operand needs polarization
+  /** The batch arithmetic a request's `backend`/`precision` ask for, or null (as batch::mode; this engine has no GPU). */
+  function batchModeOf(req) {
+    if ((req.backend === undefined || req.backend === null) && (req.precision === undefined || req.precision === null)) return null;
+    const be = req.backend === undefined || req.backend === null ? 'cpu' : req.backend;
+    if (typeof be !== 'string') throw new Error('backend must be "cpu" or "gpu"');
+    if (be !== 'cpu' && be !== 'gpu') throw new Error("unknown backend '" + be + "' (cpu, gpu)");
+    if (be === 'gpu') throw new Error('this build of the engine has no GPU backend (build pt-api with the `gpu` feature; the browser engine has none)');
+    if (req.precision !== undefined && req.precision !== null && typeof req.precision !== 'string') throw new Error('precision must be a string');
+    return batchPrecision(typeof req.precision === 'string' ? req.precision : 'f64');
+  }
   const optNeedsPol = (ops) => !!(ops && (ops.retardance || ops.diattenuation || ops.leak || ops.transmission_min || ops.state_error));
   function optResiduals(req, p, ops, ignore, geo, ctx, mode) {
     const need = optNeedsPol(ops), geoArg = !!geo;
@@ -3229,15 +3239,7 @@
     if (jacIn !== 'forward' && jacIn !== 'central') throw new Error("unknown jacobian '" + jacIn + "' (forward, central)");
     const central = jacIn === 'central';
     // backend/precision: the merit traced by the batch tracer (this engine has no GPU)
-    let mode = null;
-    if ((req.backend !== undefined && req.backend !== null) || (req.precision !== undefined && req.precision !== null)) {
-      const be = req.backend === undefined || req.backend === null ? 'cpu' : req.backend;
-      if (typeof be !== 'string') throw new Error('backend must be "cpu" or "gpu"');
-      if (be !== 'cpu' && be !== 'gpu') throw new Error("unknown backend '" + be + "' (cpu, gpu)");
-      if (be === 'gpu') throw new Error('this build of the engine has no GPU backend (build pt-api with the `gpu` feature; the browser engine has none)');
-      if (req.precision !== undefined && req.precision !== null && typeof req.precision !== 'string') throw new Error('precision must be a string');
-      mode = batchPrecision(typeof req.precision === 'string' ? req.precision : 'f64');
-    }
+    const mode = batchModeOf(req);
     const hStep = mode ? Math.max(Math.sqrt(mode.EPS), 1e-6) : 1e-6;
     let evals = 0;
     const evalAt = (uu, geo) => {
@@ -5453,12 +5455,36 @@
     else if (q.kind === 'index') r.material = { Offset: { base: r.material, dn: x } };
   }
   const fsRms = (f, dz) => { if (!f.n) return NaN; let s = 0; for (const [ax, ay, bx, by] of f.terms) { const x = ax + bx * dz, y = ay + by * dz; s += x * x + y * y; } return Math.sqrt(s / f.n); };
-  function tolCriterion(p, rays, focus, st) {
+  function tolCriterion(p, rays, focus, st, mode, needPol) {
     const lost = [NaN, NaN, NaN, NaN, NaN], sys = buildSystem(p), ls = imageSurf(sys);
     if (!ls) return lost;
     const cache = new Map(), sums = [];
     let sR = 0, nR = 0, sD = 0, sL = 0, sT = 0, nOk = 0;
-    for (const fr of rays) {
+    if (mode) {
+      // the batch tracer (as tolerance.rs criteria_batch): per field, the rays of each wavelength together
+      const wls = [];
+      for (const fr of rays) for (const r of fr) if (!wls.includes(r.wl)) wls.push(r.wl);
+      const at = prepCache(sys), bsyss = wls.map((wl) => batchSystem(at(wl)));
+      const unsupported = bsyss.map((b) => b.polUnsupported).find((x) => x);
+      if (needPol && unsupported) throw new Error(unsupported);
+      const pol = !unsupported, pts = rays.map(() => []);
+      rays.forEach((fr, fi) => wls.forEach((wl, wi) => {
+        const grp = fr.filter((r) => r.wl === wl);
+        if (!grp.length) return;
+        batchTrace(bsyss[wi], grp.map((r) => ({ r: r.r, k: r.k })), mode, pol).forEach((g, j) => {
+          if (g.stop !== 'ok') return;
+          const l = m3v(ls.rotT, [0, 1, 2].map((c) => (g.r[c][0] - ls.origin[c]) + g.r[c][1]));
+          pts[fi].push([l[0], l[1], m3v(ls.rotT, g.k.map((c) => c[0] + c[1]))]);
+          if (!pol) { sR = sD = sL = sT = NaN; nR = nOk = 1; }
+          else if (g.pol && g.pol.hit) { const q = rayPol(polEndBatch(g), grp[j].k, st); if (Number.isFinite(q[0])) { sR += q[0] * q[0]; nR++; } sD += q[1]; sL += q[2]; sT += q[3]; nOk++; }
+        });
+      }));
+      for (let fi = 0; fi < rays.length; fi++) {
+        if (!pts[fi].length || 2 * pts[fi].length < rays[fi].length) return lost;
+        sums.push(focusSums(pts[fi]));
+      }
+    }
+    for (const fr of mode ? [] : rays) {
       const pts = [];
       for (const r of fr) {
         if (!cache.has(r.wl)) cache.set(r.wl, prepare(sys, r.wl));
@@ -5509,9 +5535,11 @@
       try { const out = optimize(r), vals = out.variables.map((v, j) => snap(j, v.value)); comps.forEach((v, j) => setVar(q, v, vals[j])); return [q, vals]; }
       catch (e) { if (strict) throw new Error('compensator: ' + e.message); return [q, comps.map((v) => getVar(p, v))]; }
     };
+    // backend/precision: every build's figures through the batch tracer (tolerance.rs criteria_batch)
+    const mode = batchModeOf(req), crit = (p) => tolCriterion(p, rays, focus, st, mode, ci > 0);
     const [pnom, cnom] = compensate(req.prescription, batch);
     const clone = () => JSON.parse(JSON.stringify(pnom));
-    const nom = tolCriterion(pnom, rays, focus, st);
+    const nom = crit(pnom);
     if (!Number.isFinite(nom[0])) throw new Error('the nominal system loses every ray of a field');
     const nominal = nom[ci];
     if (!Number.isFinite(nominal)) throw new Error(cname + ' is undefined for the nominal system');
@@ -5536,8 +5564,8 @@
     // Monte Carlo trials and returns them raw; `_parts_in` supplies all of them back to finish as usual
     const part = req._part || null, pin = req._parts_in || null;
     const sensOne = (q) => {
-      const pp = clone(); tolApply(pp, q, q.tol, q.kind === 'stress' ? 45 : 0); const mp = tolCriterion(compensate(pp)[0], rays, focus, st);
-      const pm = clone(); tolApply(pm, q, -q.tol, q.kind === 'stress' ? 45 : 0); const mm = tolCriterion(compensate(pm)[0], rays, focus, st);
+      const pp = clone(); tolApply(pp, q, q.tol, q.kind === 'stress' ? 45 : 0); const mp = crit(compensate(pp)[0]);
+      const pm = clone(); tolApply(pm, q, -q.tol, q.kind === 'stress' ? 45 : 0); const mm = crit(compensate(pm)[0]);
       return [mp, mm];
     };
     const mc0 = req.monte_carlo || {}, trials0 = Math.min(2000, Math.trunc(mc0.trials === undefined ? 50 : mc0.trials));
@@ -5551,7 +5579,7 @@
         tolApply(pp, q, x, ang);
       }
       const [pc, cv] = compensate(pp);
-      return [tolCriterion(pc, rays, focus, st), cv];
+      return [crit(pc), cv];
     };
     if (part && (part.kind === 'sens' || part.kind === 'mc')) {
       const [a, b] = chunkRange(part.kind === 'sens' ? perts.length : trials0, part.i, part.n), out = [];

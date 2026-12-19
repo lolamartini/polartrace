@@ -289,3 +289,42 @@ fn rays_aimed_on_the_gpu_land_where_cpu_aimed_rays_do() {
     let bad = call(with(&req, json!({"gpu_aim": "yes"})));
     assert!(bad["error"].as_str().unwrap_or_default().contains("gpu_aim"), "{bad}");
 }
+
+/// Tolerancing through the batch tracer: every build's figures (nominal, the
+/// sensitivity table, the Monte Carlo) in one call, matching the full tracer.
+#[test]
+fn tolerance_figures_through_the_batch_tracer_match_the_full_tracer() {
+    let base = triplet(5);
+    let req = |extra: Value| {
+        call(with(&base, with(&json!({"cmd": "tolerance", "n": 5, "tolerances": {"radius_frac": 0.002, "thickness_mm": 0.02, "decenter_mm": 0.01, "tilt_deg": 0.01, "index": 0.0005, "coating_frac": 0.02},
+            "monte_carlo": {"trials": 12, "seed": 3}, "polarization": {"jones": [[1, 0], [0, 0]]}}), extra)))
+    };
+    let full = req(json!({}));
+    assert!(full.get("error").is_none(), "{full}");
+    let mut runs = vec![("cpu f64", req(json!({"backend": "cpu", "precision": "f64"})), 1e-9), ("cpu qf128", req(json!({"backend": "cpu", "precision": "qf128"})), 1e-9)];
+    if call(json!({"cmd": "gpu_info"}))["available"] == true {
+        runs.push(("gpu df64", req(json!({"backend": "gpu"})), 1e-6));
+    }
+    for (name, r, tol) in runs {
+        assert!(r.get("error").is_none(), "{name}: {r}");
+        let close = |a: &Value, b: &Value, what: &str| {
+            let (a, b) = (a.as_f64().unwrap(), b.as_f64().unwrap());
+            assert!((a - b).abs() <= tol * (1.0 + b.abs()), "{name} {what}: {a} vs {b}");
+        };
+        close(&r["nominal"], &full["nominal"], "nominal");
+        for m in ["retardance_rms_deg", "diattenuation_mean", "leak_mean", "transmission_mean"] {
+            close(&r["nominal_metrics"][m], &full["nominal_metrics"][m], m);
+        }
+        let (pa, pb) = (r["perturbations"].as_array().unwrap(), full["perturbations"].as_array().unwrap());
+        assert_eq!(pa.len(), pb.len());
+        for (a, b) in pa.iter().zip(pb) {
+            close(&a["plus"], &b["plus"], "plus");
+            close(&a["minus"], &b["minus"], "minus");
+        }
+        let (va, vb) = (r["monte_carlo"]["values"].as_array().unwrap(), full["monte_carlo"]["values"].as_array().unwrap());
+        assert_eq!(va.len(), vb.len(), "{name}");
+        for (a, b) in va.iter().zip(vb) {
+            close(a, b, "trial");
+        }
+    }
+}

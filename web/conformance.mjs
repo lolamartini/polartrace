@@ -321,6 +321,9 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
   for (const precision of ['f32', 'qf128', 'dd']) reqs.push({ cmd: 'optimize', prescription: doublet, wl: 0.55, beam_radius: 5, pattern: 'grid', n: 3, polarization: { jones: [[1, 0], [0, 0]] },
     variables: [0, 1, 2].map((r) => ({ row: r, param: 'curvature' })), operands: { retardance: { value: 0, weight: 10 }, diattenuation: { value: 0, weight: 100 }, transmission_min: { value: 0.99, weight: 10 }, leak: { value: 0, weight: 10 }, state_error: { target: [1, 0, 0], weight: 1 } }, max_iter: 2, precision });
   reqs.push({ cmd: 'optimize', prescription: cooke, wl: 0.5876, source: aimC({ n: 3 }), variables: cv, max_iter: 1, backend: 'tpu' });
+  // every build's figures through the batch tracer (with polarization through the AR coatings)
+  for (const precision of ['f32', 'qf128']) reqs.push({ cmd: 'tolerance', prescription: cooke, wl: 0.5876, source: aimC({ fields: [[0, 0], [0, 14]] }), n: 3, precision, criterion: precision === 'f32' ? 'rms_spot_um' : 'retardance_rms_deg',
+    tolerances: { radius_frac: 0.002, thickness_mm: 0.02, decenter_mm: 0.01, tilt_deg: 0.01, index: 0.0005, coating_frac: 0.02 }, monte_carlo: { trials: 4, seed: 5 } });
   reqs.push({ cmd: 'tolerance', prescription: cooke, wl: 0.5876, source: aimC({ fields: [[0, 10]] }), n: 3, precision: 'df64', compensators: [{ row: 6, param: 'thickness' }], compensator_iter: 2, compensator_rays: 5, tolerances: { radius_frac: 0.002, thickness_mm: 0.02, decenter_mm: 0, tilt_deg: 0, index: 0 }, monte_carlo: { trials: 3, seed: 2 } });
   reqs.push({ cmd: 'tolerance', prescription: cooke, wl: 0.5876, source: aimC({ fields: [[0, 10]] }), n: 3, backend: 'tpu', compensators: [{ row: 6, param: 'thickness' }], tolerances: { radius_frac: 0.002 } });
   const singlet = { name: 'singlet', ambient: C(1), rows: [row(100, 1, C(1.5), null), row(-100, 99, C(1), null), row(null, 0, C(1), null)] };
