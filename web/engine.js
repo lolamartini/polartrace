@@ -11745,10 +11745,23 @@
   function batchSystem(prep) {
     const out = [];
     let polUnsupported = null;
+    // the extinction coefficient of the medium a ray arrives in
+    let kappaIn = prep.nAmbient[1];
     prep.sys.surfaces.forEach((s, i) => {
       if (s.nonseq || s.mode === 'pass') return;
       const why = (what) => new Error('surface ' + i + " ('" + s.name + "'): " + what + ' needs the full tracer (backend "cpu", precision "f64" in the other commands)');
-      if (s.grating) throw why('a grating');
+      // a ruled grating (geometry only): order, λ/period, the grating vector's direction, cos and sin of its angle
+      let grating = null;
+      if (s.grating) {
+        let rg;
+        try { rg = resolveGrating(s.grating, prep.wl); } catch (e) { throw why('a grating it cannot resolve (' + e.message + ')'); }
+        const g = rg.g, order = Math.trunc(g.order || 0);
+        if (g.phase) throw why('a diffractive phase surface');
+        if (g.model !== 'ideal' && Math.abs(order) > Math.max(0, Math.min(40, Math.trunc(g.harmonics === undefined ? 10 : g.harmonics)))) throw why('a grating order beyond its harmonics');
+        if (kappaIn !== 0 || (!s.mirror && prep.nAfter[i][1] !== 0)) throw why('a grating next to an absorbing medium');
+        const a = (g.angle_deg || 0) * Math.PI / 180;
+        grating = { order, ratio: prep.wl / g.period_um, tv: m3v(s.rot, [Math.cos(a), Math.sin(a), 0]), cosA: Math.cos(a), sinA: Math.sin(a) };
+      }
       if (s.crystal) throw why('a crystal');
       if (s.grin) throw why('a gradient-index medium');
       if (s.deform) throw why('a deformation');
@@ -11772,10 +11785,11 @@
         Object.assign(shape, { coeffs: s.ffc, norm: s.ffNorm });
       }
       const co = prep.coatings[i];
-      const polWhy = !co.isotropic ? 'an anisotropic coating' : s.coating_taper ? 'a tapered coating' : s.stress ? 'stress birefringence' : null;
+      const polWhy = grating ? 'a grating' : !co.isotropic ? 'an anisotropic coating' : s.coating_taper ? 'a tapered coating' : s.stress ? 'stress birefringence' : null;
       if (polWhy && !polUnsupported) polUnsupported = 'surface ' + i + " ('" + s.name + "'): " + polWhy + ' needs the full tracer for polarization';
       out.push({ index: i, origin: s.origin, rot: s.rot, ...shape, maxDeg: shape.terms.reduce((a, t) => Math.max(a, t[0], t[1]), 0), ap: s.ap, reflect: !!s.mirror, absorb: s.mode === 'absorb', nOut: prep.nAfter[i][0],
-        nOutIm: prep.nAfter[i][1], layers: co.isotropic ? co.iso.map((l) => [l.n[0], l.n[1], l.d]) : [] });
+        nOutIm: prep.nAfter[i][1], layers: co.isotropic ? co.iso.map((l) => [l.n[0], l.n[1], l.d]) : [], grating });
+      if (!s.mirror) kappaIn = prep.nAfter[i][1];
     });
     return { nAmbient: prep.nAmbient[0], nAmbientIm: prep.nAmbient[1], wl: prep.wl, surfaces: out, polUnsupported };
   }
@@ -11990,6 +12004,22 @@
         let eta = toGlobal(s.rot, nl);
         if (A.ap(vdot(eta, k)) < 0) eta = vneg(eta);
         const ci = vdot(k, eta), reflect = () => vunit(vsub(k, vsc(eta, A.mul(two, ci))));
+        if (bs.grating) {
+          // the vector grating equation (geometry only, as batch::trace_one)
+          const g = bs.grating, tv = g.tv.map(f), tp = vsub(tv, vsc(eta, vdot(tv, eta))), tn = A.sqrt(vdot(tp, tp));
+          if (A.ap(tn) < 1e-9) { stop = 'evanescent'; break; }
+          const gx = vsc(tp, A.div(one, tn)), gy = vcross(eta, gx), ratio = A.mul(f(g.ratio), tn), mo = f(g.order);
+          const kxm = A.add(A.mul(nCur, vdot(k, gx)), A.mul(mo, ratio)), ky0 = A.mul(nCur, vdot(k, gy));
+          const n2 = bs.reflect ? nCur : s.nOut, arg = A.sub(A.sub(A.mul(n2, n2), A.mul(kxm, kxm)), A.mul(ky0, ky0));
+          if (!(A.ap(arg) > 0)) { stop = 'evanescent'; break; }
+          const kzm = A.sqrt(arg);
+          if (!(A.ap(kzm) > 1e-9)) { stop = 'evanescent'; break; }
+          const kg = vunit(vadd(vadd(vsc(gx, kxm), vsc(gy, ky0)), vsc(eta, bs.reflect ? A.neg(kzm) : kzm)));
+          opl = A.add(A.add(opl, A.mul(nCur, t)), A.mul(A.mul(mo, f(g.ratio)), A.add(A.mul(pl[0], f(g.cosA)), A.mul(pl[1], f(g.sinA)))));
+          if (!bs.reflect) { nCur = s.nOut; if (pol) nCurC = s.nOutC; }
+          r = pos; k = kg;
+          continue;
+        }
         let kOut, reflecting = true;
         if (bs.reflect) kOut = reflect();
         else {
@@ -12066,7 +12096,7 @@
       idx.forEach((i, j) => { out[i] = got[j]; });
       if (check) { const t1 = Date.now(), want = batchTrace(bsys, rays, BATCH_ARITH.dd, polar); msRef += Date.now() - t1; idx.forEach((i, j) => { ref[i] = want[j]; }); }
     }
-    const dd = (v) => v[0] + v[1], counts = { ok: 0, missed: 0, vignetted: 0, absorbed: 0 };
+    const dd = (v) => v[0] + v[1], counts = { ok: 0, missed: 0, vignetted: 0, absorbed: 0, evanescent: 0 };
     for (const r of out) counts[r.stop]++;
     const spots = [], nFields = srs.reduce((m, b) => Math.max(m, b.field + 1), 0);
     for (let fi = 0; fi < nFields; fi++) {

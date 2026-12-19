@@ -167,13 +167,6 @@ fn iso_film(n_in: Cx, lb: u32, nl: u32, reversed: bool, n_out: Cx, k0: R, a2: R)
     return Film(rs, c_neg(rp), ts, c_mul(tp, cos_ratio));
 }
 
-fn v_cross(a: V, b: V) -> V {
-    return V(
-        r_sub(r_mul(a.y, b.z), r_mul(a.z, b.y)),
-        r_sub(r_mul(a.z, b.x), r_mul(a.x, b.z)),
-        r_sub(r_mul(a.x, b.y), r_mul(a.y, b.x)),
-    );
-}
 fn v_at(a: V, i: u32) -> R {
     if (i == 0u) { return a.x; }
     if (i == 1u) { return a.y; }

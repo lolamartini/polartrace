@@ -20,7 +20,8 @@ struct Params {
 // first 4 words per system: its first scalar, its first meta word, its number of surfaces;
 // then per surface MS words: kind, number of coefficients (or polynomial terms), aperture kind, flags (1 reflect,
 // 2 absorb), surface index, first scalar of its coating layers (n, κ, d nm each, from the front), number of layers,
-// first scalar of its terms (polynomial: i, j, a each; Q-con: the coefficients), highest power of x or y
+// first scalar of its terms (polynomial: i, j, a each; Q-con: the coefficients), highest power of x or y,
+// grating order (i32 bits; flags 4: a grating)
 @group(0) @binding(2) var<storage, read> smeta: array<u32>;
 // rays: position, direction (6 values each, W words a value)
 @group(0) @binding(3) var<storage, read> rin: array<f32>;
@@ -35,9 +36,10 @@ const PW: u32 = 41u;
 
 // surface record: 0–2 origin, 3–11 rotation (row-major), 12 c, 13 k, 14 n after,
 // 15–16 aperture bounds, 17–28 asphere coefficients (biconic: 17 c and 18 k in y; Q-con: 17 the
-// normalisation radius), 29 imaginary part of the index after
-const SS: u32 = 30u;
-const MS: u32 = 10u;
+// normalisation radius), 29 imaginary part of the index after, grating: 30 λ/period, 31–33 the
+// grating vector's direction (global), 34–35 cos and sin of its angle; the order in meta word 9
+const SS: u32 = 36u;
+const MS: u32 = 11u;
 const MAX_DEGREE: u32 = 20u;
 const TINY: f32 = 1e-30;
 
@@ -88,6 +90,13 @@ fn v_sub(a: V, b: V) -> V { return V(r_sub(a.x, b.x), r_sub(a.y, b.y), r_sub(a.z
 fn v_scale(a: V, s: R) -> V { return V(r_mul(a.x, s), r_mul(a.y, s), r_mul(a.z, s)); }
 fn v_dot(a: V, b: V) -> R { return r_add(r_add(r_mul(a.x, b.x), r_mul(a.y, b.y)), r_mul(a.z, b.z)); }
 fn v_neg(a: V) -> V { return V(r_neg(a.x), r_neg(a.y), r_neg(a.z)); }
+fn v_cross(a: V, b: V) -> V {
+    return V(
+        r_sub(r_mul(a.y, b.z), r_mul(a.z, b.y)),
+        r_sub(r_mul(a.z, b.x), r_mul(a.x, b.z)),
+        r_sub(r_mul(a.x, b.y), r_mul(a.y, b.x)),
+    );
+}
 fn v_norm(a: V) -> V {
     let n = r_sqrt(v_dot(a, a));
     return V(r_div(a.x, n), r_div(a.y, n), r_div(a.z, n));
@@ -460,6 +469,36 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         if (r_hi(v_dot(eta, k)) < 0.0) { eta = v_neg(eta); }
         let ci = v_dot(k, eta);
         let n_out = ld(b + 14u);
+        if ((flags & 4u) != 0u) {
+            // a ruled grating: the vector grating equation (geometry only)
+            let tv = V(ld(b + 31u), ld(b + 32u), ld(b + 33u));
+            let tp = v_sub(tv, v_scale(eta, v_dot(tv, eta)));
+            let tn = r_sqrt(v_dot(tp, tp));
+            if (r_hi(tn) < 1e-9) { stop = 4u; break; }
+            let gx = v_scale(tp, r_div(one, tn));
+            let gy = v_cross(eta, gx);
+            let ratio = r_mul(ld(b + 30u), tn);
+            let mo = r_c(f32(bitcast<i32>(smeta[m + 9u])));
+            let kx0 = r_mul(n_cur, v_dot(k, gx));
+            let ky0 = r_mul(n_cur, v_dot(k, gy));
+            let kxm = r_add(kx0, r_mul(mo, ratio));
+            let refl = (flags & 1u) != 0u;
+            var n2 = n_out;
+            if (refl) { n2 = n_cur; }
+            let arg = r_sub(r_sub(r_mul(n2, n2), r_mul(kxm, kxm)), r_mul(ky0, ky0));
+            if (!(r_hi(arg) > 0.0)) { stop = 4u; break; }
+            let kzm = r_sqrt(arg);
+            if (!(r_hi(kzm) > 1e-9)) { stop = 4u; break; }
+            var kz = kzm;
+            if (refl) { kz = r_neg(kzm); }
+            let kg = v_norm(v_add(v_add(v_scale(gx, kxm), v_scale(gy, ky0)), v_scale(eta, kz)));
+            let phase = r_mul(r_mul(mo, ld(b + 30u)), r_add(r_mul(h.p.x, ld(b + 34u)), r_mul(h.p.y, ld(b + 35u))));
+            opl = r_add(r_add(opl, r_mul(n_cur, h.t)), phase);
+            if (!refl) { n_cur = n_out; }
+            r = hit;
+            k = kg;
+            continue;
+        }
         var k_out: V;
         var reflecting = false;
         if ((flags & 1u) != 0u) {

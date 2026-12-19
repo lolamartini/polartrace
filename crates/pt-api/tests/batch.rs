@@ -366,3 +366,110 @@ fn differential_evolution_takes_the_batch_tracer() {
         assert!((gpu["merit"].as_f64().unwrap() - full["merit"].as_f64().unwrap()).abs() <= 1e-5 * full["merit"].as_f64().unwrap(), "{} vs {}", gpu["merit"], full["merit"]);
     }
 }
+
+/// A transmission grating (rcwa and ideal, two orders) and a tilted concave reflection grating.
+fn grating_systems() -> Vec<(&'static str, Value)> {
+    let c = |n: f64| json!({"Constant": {"n": n, "k": 0.0}});
+    let row = |r: Value, t: f64, m: Value, sd: Value, extra: Value| {
+        let mut v = json!({"name": "", "radius": r, "conic": 0, "asphere": [], "thickness": t, "material": m, "semi_diameter": sd, "mirror": false});
+        for (k, x) in extra.as_object().unwrap() {
+            v[k] = x.clone();
+        }
+        v
+    };
+    let gt = |g: Value| {
+        json!({"name": "transmission grating", "ambient": c(1.0), "rows": [
+            row(Value::Null, 2.0, c(1.5), json!(12), json!({"grating": g})),
+            row(Value::Null, 5.0, c(1.5), json!(12), json!({})),
+            row(json!(40), 60.0, c(1.0), json!(12), json!({})),
+            row(Value::Null, 0.0, c(1.0), Value::Null, json!({}))]})
+    };
+    let conc = json!({"name": "concave grating", "ambient": c(1.0), "rows": [
+        row(json!(-100), -100.0, json!({"Constant": {"n": 0.2, "k": 5.0}}), json!(15), json!({"mirror": true, "tilt": [5, 0, 0],
+            "grating": {"period_um": 1.2, "depth_um": 0.12, "fill": 0.5, "ridge": {"Constant": {"n": 0.2, "k": 5.0}}, "order": 1, "harmonics": 6}})),
+        row(Value::Null, 0.0, c(1.0), Value::Null, json!({}))]});
+    vec![
+        ("rcwa +1", gt(json!({"period_um": 1.6, "depth_um": 0.5, "fill": 0.45, "ridge": c(1.5), "order": 1, "angle_deg": 90, "harmonics": 6}))),
+        ("ideal -2", gt(json!({"period_um": 2.5, "model": "ideal", "order": -2, "angle_deg": 30}))),
+        // λ/Λ = 0.55 / 0.3 > 1.5: the first order cannot propagate in the glass
+        ("evanescent", gt(json!({"period_um": 0.3, "model": "ideal", "order": 1}))),
+        ("concave", conc),
+    ]
+}
+
+#[test]
+fn gratings_through_the_batch_tracer_match_the_full_tracer() {
+    for (name, sys) in grating_systems() {
+        let (src, wl) = if name == "concave" {
+            (json!({"kind": "point", "position": [0, -5, -100], "radius": 6, "pattern": "grid", "n": 9}), 0.6)
+        } else {
+            (json!({"kind": "collimated", "fields": [[0, 0], [2, 1]], "radius": 4, "pattern": "grid", "n": 9}), 0.55)
+        };
+        let base = json!({"prescription": sys, "wl": wl, "source": src});
+        let full = call(with(&base, json!({"cmd": "trace"})));
+        assert!(full.get("error").is_none(), "{name}: {full}");
+        let mut evanescent = 0;
+        for prec in ["f64", "qf128", "dd", "f32"] {
+            let batch = call(with(&base, json!({"cmd": "trace_batch", "output": "rays", "precision": prec, "check": prec != "dd"})));
+            assert!(batch.get("error").is_none(), "{name} {prec}: {batch}");
+            let (a, b) = (full["rays"].as_array().unwrap(), batch["rays"].as_array().unwrap());
+            assert_eq!(a.len(), b.len());
+            let mut compared = 0;
+            for (f, g) in a.iter().zip(b) {
+                let fs = f["status"].as_str().unwrap().to_lowercase();
+                assert_eq!(fs, g["status"].as_str().unwrap(), "{name} {prec}: fate differs");
+                if fs == "evanescent" {
+                    evanescent += 1;
+                }
+                if fs != "ok" {
+                    continue;
+                }
+                let tol = if prec == "f32" { 1e-3 } else { 1e-9 };
+                let last = f["points"].as_array().unwrap().last().unwrap();
+                for i in 0..3 {
+                    let d = last[i].as_f64().unwrap() - g["r"][i].as_f64().unwrap();
+                    assert!(d.abs() < tol, "{name} {prec}: position differs by {d} mm");
+                }
+                compared += 1;
+            }
+            if name != "evanescent" {
+                assert!(compared > 20, "{name} {prec}: {compared} rays compared");
+            }
+            if prec != "dd" {
+                let ch = &batch["check"];
+                let bound = match prec { "f32" => 1e-3, "f64" => 1e-11, _ => 1e-24 };
+                assert!(ch["max_dr_mm"].as_f64().unwrap() < bound && ch["max_dopl_mm"].as_f64().unwrap() < bound, "{name} {prec}: {ch}");
+            }
+        }
+        if name == "evanescent" {
+            assert!(evanescent > 0);
+        }
+        // the polarization through a grating needs the full tracer
+        let r = call(with(&base, json!({"cmd": "trace_batch", "polarization": true})));
+        assert!(r["error"].as_str().unwrap_or("").contains("a grating"), "{name}: {r}");
+    }
+}
+
+#[test]
+fn gratings_on_the_gpu_match_cpu() {
+    let info = call(json!({"cmd": "gpu_info"}));
+    if info["available"] != true {
+        eprintln!("no GPU: skipped");
+        return;
+    }
+    for (name, sys) in grating_systems() {
+        let src = if name == "concave" {
+            json!({"kind": "point", "position": [0, -5, -100], "radius": 6, "pattern": "grid", "n": 9})
+        } else {
+            json!({"kind": "collimated", "fields": [[0, 0], [2, 1]], "radius": 4, "pattern": "grid", "n": 9})
+        };
+        let base = json!({"prescription": sys, "wl": 0.55, "source": src});
+        for (prec, bound) in [("f32", 1e-3), ("df64", 1e-10), ("qf128", 1e-24)] {
+            let r = call(with(&base, json!({"cmd": "trace_batch", "backend": "gpu", "precision": prec, "check": true})));
+            assert!(r.get("error").is_none(), "{name} {prec}: {r}");
+            let ch = &r["check"];
+            assert_eq!(ch["fates_differ"], 0, "{name} {prec}: {ch}");
+            assert!(ch["max_dr_mm"].as_f64().unwrap() < bound && ch["max_dopl_mm"].as_f64().unwrap() < bound, "{name} {prec}: {ch}");
+        }
+    }
+}

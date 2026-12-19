@@ -267,7 +267,7 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
     let out: Vec<BatchRay> = out.into_iter().map(|r| r.expect("every ray traced")).collect();
 
     // summary: fates, and the RMS spot of each field at each wavelength (x, y about the centroid)
-    let mut counts = [0usize; 4];
+    let mut counts = [0usize; 5];
     for r in &out {
         counts[r.stop as usize] += 1;
     }
@@ -290,7 +290,7 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
         "precision": precision.name(),
         "unit_roundoff": precision.eps(),
         "n": out.len(),
-        "counts": {"ok": counts[0], "missed": counts[1], "vignetted": counts[2], "absorbed": counts[3]},
+        "counts": {"ok": counts[0], "missed": counts[1], "vignetted": counts[2], "absorbed": counts[3], "evanescent": counts[4]},
         "spots": spots,
         "ms": ms,
         "ms_rays": ms_rays,

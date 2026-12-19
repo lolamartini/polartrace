@@ -439,6 +439,14 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
     reqs.push({ cmd: 'ray_table', prescription: conc, wl: 0.6, source: { kind: 'point', position: [0, -5, -100], radius: 6, pattern: 'cross', n: 3 }, track: { jones: true } });
     const gflat = { name: 'grating and window', ambient: C(1), rows: [row(null, 2, C(1.5), 12, { grating: { period_um: 1.6, depth_um: 0.5, fill: 0.45, ridge: C(1.5), order: 1, angle_deg: 90, harmonics: 6 } }), row(null, 20, C(1), 12), row(null, 0, C(1), null)] };
     reqs.push({ cmd: 'field_map', prescription: gflat, wl: 0.55, source: { kind: 'collimated', radius: 4 }, grid: { nx: 3, ny: 1, x_max: 2 }, n: 5, polarization: lin45 });
+    // ruled gratings in the batch tracer (geometry only): transmission orders, an evanescent order, a concave reflection grating
+    const gsrc = { kind: 'collimated', fields: [[0, 0], [2, 1]], radius: 4, pattern: 'grid', n: 5 };
+    for (const precision of ['f32', 'f64', 'qf128']) reqs.push({ cmd: 'trace_batch', prescription: gt({}), wl: 0.55, source: gsrc, precision, check: precision === 'f32', output: 'rays' });
+    reqs.push({ cmd: 'trace_batch', prescription: gt({ model: 'ideal', order: -2, angle_deg: 30, period_um: 2.5 }), wl: 0.55, source: gsrc, precision: 'df64', output: 'rays' });
+    reqs.push({ cmd: 'trace_batch', prescription: gt({ model: 'ideal', order: 1, period_um: 0.3 }), wl: 0.55, source: gsrc, output: 'summary' });
+    reqs.push({ cmd: 'trace_batch', prescription: conc, wl: 0.6, source: { kind: 'point', position: [0, -5, -100], radius: 6, pattern: 'grid', n: 5 }, precision: 'dd', output: 'rays' });
+    reqs.push({ cmd: 'trace_batch', prescription: gt({}), wl: 0.55, source: gsrc, polarization: true });
+    reqs.push({ cmd: 'spots', prescription: gt({ model: 'ideal', order: 1, period_um: 2 }), wl: 0.55, source: gsrc, precision: 'qf128' });
   }
   // anisotropic gratings: birefringent lamellar ridges, liquid-crystal polarization gratings (0.20)
   {

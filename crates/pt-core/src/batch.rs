@@ -67,6 +67,22 @@ pub struct BatchSurface {
     pub n_out_im: f64,
     /// Isotropic coating layers at the wavelength, from the incident (front) side: (n, κ, thickness nm).
     pub layers: Vec<(f64, f64, f64)>,
+    /// A ruled grating: the ray continues in one diffraction order (geometry only).
+    pub grating: Option<BatchGrating>,
+}
+
+/// A ruled grating's numbers (as `system::grating_order_m` uses them).
+#[derive(Clone, Debug)]
+pub struct BatchGrating {
+    /// Diffraction order.
+    pub order: i32,
+    /// λ / period.
+    pub ratio: f64,
+    /// The grating vector's direction (local x rotated by `angle_deg`) in global coordinates.
+    pub tv: [f64; 3],
+    /// cos and sin of `angle_deg` (the order's optical path m·λ/Λ·(x cos a + y sin a)).
+    pub cos_a: f64,
+    pub sin_a: f64,
 }
 
 /// A system the batch tracer can run, at one wavelength.
@@ -86,14 +102,32 @@ impl BatchSystem {
     pub fn new(p: &PreparedSystem) -> Result<BatchSystem, String> {
         let mut out = vec![];
         let mut pol_unsupported = None;
+        // the extinction coefficient of the medium a ray arrives in
+        let mut kappa_in = p.n_ambient.im;
         for (i, s) in p.system.surfaces.iter().enumerate() {
             if s.nonseq || s.behaviour == Behaviour::Pass {
                 continue;
             }
             let why = |what: &str| format!("surface {} ('{}'): {what} needs the full tracer (backend \"cpu\", precision \"f64\" in the other commands)", i, s.name);
-            if s.grating.is_some() {
-                return Err(why("a grating"));
-            }
+            let grating = match &p.gratings[i] {
+                None => None,
+                Some(Err(e)) => return Err(why(&format!("a grating it cannot resolve ({e})"))),
+                Some(Ok(rg)) => {
+                    let g = &rg.g;
+                    if g.phase.is_some() {
+                        return Err(why("a diffractive phase surface"));
+                    }
+                    if !g.is_ideal() && g.order.unsigned_abs() as usize > g.harmonics() {
+                        return Err(why("a grating order beyond its harmonics"));
+                    }
+                    if kappa_in != 0.0 || (s.mode != Mode::Reflect && p.n_after[i].im != 0.0) {
+                        return Err(why("a grating next to an absorbing medium"));
+                    }
+                    let a = g.angle_deg.to_radians();
+                    let tv = s.rotation * crate::V3::new(a.cos(), a.sin(), 0.0);
+                    Some(BatchGrating { order: g.order, ratio: p.wavelength_um / g.period_um, tv: [tv.x, tv.y, tv.z], cos_a: a.cos(), sin_a: a.sin() })
+                }
+            };
             if s.crystal.is_some() {
                 return Err(why("a crystal"));
             }
@@ -140,7 +174,9 @@ impl BatchSystem {
             let Flat { kind, c, k, c2, k2, coeffs, norm, terms } = shape;
             let max_deg = terms.iter().map(|t| t.0.max(t.1)).max().unwrap_or(0);
             let co = &p.coatings[i];
-            let pol_why = if !co.isotropic {
+            let pol_why = if grating.is_some() {
+                Some("a grating")
+            } else if !co.isotropic {
                 Some("an anisotropic coating")
             } else if s.coating_taper.is_some() {
                 Some("a tapered coating")
@@ -172,7 +208,11 @@ impl BatchSystem {
                 n_out: p.n_after[i].re,
                 n_out_im: p.n_after[i].im,
                 layers: if co.isotropic { co.iso.iter().map(|l| (l.n.re, l.n.im, l.d_nm)).collect() } else { vec![] },
+                grating,
             });
+            if s.mode != Mode::Reflect {
+                kappa_in = p.n_after[i].im;
+            }
         }
         Ok(BatchSystem { n_ambient: p.n_ambient.re, n_ambient_im: p.n_ambient.im, wavelength_um: p.wavelength_um, surfaces: out, pol_unsupported })
     }
@@ -197,6 +237,8 @@ pub enum Stop {
     Missed = 1,
     Vignetted = 2,
     Absorbed = 3,
+    /// The traced diffraction order of a grating does not propagate.
+    Evanescent = 4,
 }
 
 impl Stop {
@@ -205,6 +247,7 @@ impl Stop {
             0 => Stop::Ok,
             1 => Stop::Missed,
             2 => Stop::Vignetted,
+            4 => Stop::Evanescent,
             _ => Stop::Absorbed,
         }
     }
@@ -214,6 +257,7 @@ impl Stop {
             Stop::Missed => "missed",
             Stop::Vignetted => "vignetted",
             Stop::Absorbed => "absorbed",
+            Stop::Evanescent => "evanescent",
         }
     }
 }
@@ -755,6 +799,42 @@ fn trace_one<R: Real>(sys: &BatchSystem, conv: &[SurfR<R>], ray: &Ray, pol: bool
         }
         let ci = k.dot(eta);
         let reflect = |k: V<R>| k.sub(eta.scale(f(2.0) * ci)).normalize();
+        if let Some(g) = &bs.grating {
+            // the vector grating equation (system::grating_order_m, geometry only)
+            let tv = V::new(f(g.tv[0]), f(g.tv[1]), f(g.tv[2]));
+            let tp = tv.sub(eta.scale(tv.dot(eta)));
+            let tn = tp.dot(tp).sqrt();
+            if tn.approx() < 1e-9 {
+                stop = Stop::Evanescent;
+                break;
+            }
+            let gx = tp.scale(one / tn);
+            let gy = eta.cross(gx);
+            let ratio = f(g.ratio) * tn;
+            let kx0 = n_cur * k.dot(gx);
+            let ky0 = n_cur * k.dot(gy);
+            let kxm = kx0 + f(g.order as f64) * ratio;
+            let n2 = if bs.reflect { n_cur } else { s.n_out };
+            let arg = n2 * n2 - kxm * kxm - ky0 * ky0;
+            if !(arg.approx() > 0.0) {
+                stop = Stop::Evanescent;
+                break;
+            }
+            let kzm = arg.sqrt();
+            if !(kzm.approx() > 1e-9) {
+                stop = Stop::Evanescent;
+                break;
+            }
+            let k_out = gx.scale(kxm).add(gy.scale(ky0)).add(eta.scale(if bs.reflect { -kzm } else { kzm })).normalize();
+            opl = opl + n_cur * t + f(g.order as f64) * f(g.ratio) * (p_l.x * f(g.cos_a) + p_l.y * f(g.sin_a));
+            if !bs.reflect {
+                n_cur = s.n_out;
+                n_cur_c = s.n_out_c;
+            }
+            r = hit;
+            k = k_out;
+            continue;
+        }
         let (k_out, reflecting) = if bs.reflect {
             (reflect(k), true)
         } else {
