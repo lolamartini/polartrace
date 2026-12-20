@@ -56,6 +56,10 @@ pub trait Real: Copy + Send + Sync + Add<Output = Self> + Sub<Output = Self> + M
     fn exp(self) -> Self {
         exp_series(self)
     }
+    /// `ln x`, by [`ln_halley`] (the GPU kernels do the same).
+    fn ln(self) -> Self {
+        ln_halley(self)
+    }
 }
 
 /// π/2 and ln 2 as double-doubles (hi + lo, within 2⁻¹⁰⁶ relative), and 2π.
@@ -128,6 +132,23 @@ pub fn exp_series<R: Real>(x: R) -> R {
     s * f(2f64.powi(m as i32))
 }
 
+/// `ln x` in any [`Real`]: the f64 logarithm (on the GPU, the f32 one) refined by two Halley steps
+/// y ← y + 2(x − eʸ)/(x + eʸ), each of which triples the correct bits (2¹⁰ ≥ 189 bits from f32's 21).
+/// −∞ at 0, NaN below.
+pub fn ln_halley<R: Real>(x: R) -> R {
+    let f = R::from_f64;
+    let a = x.approx();
+    if !(a > 0.0) {
+        return f(if a == 0.0 { f64::NEG_INFINITY } else { f64::NAN });
+    }
+    let mut y = f(a.ln());
+    for _ in 0..2 {
+        let e = y.exp();
+        y = y + f(2.0) * (x - e) / (x + e);
+    }
+    y
+}
+
 impl Real for f64 {
     const NAME: &'static str = "f64";
     const EPS: f64 = f64::EPSILON / 2.0;
@@ -159,6 +180,10 @@ impl Real for f64 {
     #[inline]
     fn exp(self) -> Self {
         f64::exp(self)
+    }
+    #[inline]
+    fn ln(self) -> Self {
+        f64::ln(self)
     }
 }
 

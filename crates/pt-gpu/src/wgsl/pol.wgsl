@@ -119,7 +119,42 @@ struct Film {
 
 // Amplitude coefficients of the isotropic stack at scalars lb (n, κ, d per layer, from the front):
 // r_s, r_p, t_s, t_p in the PRT convention (r_p = −ρ_p, t_p = τ_p cosθ₀/cosθ_sub).
-fn iso_film(n_in: Cx, lb: u32, nl: u32, reversed: bool, n_out: Cx, k0: R, a2: R) -> Film {
+// ln x: f32's log refined by two Halley steps y ← y + 2(x − eʸ)/(x + eʸ) (hprec::ln_halley). −∞ at 0, NaN below.
+fn r_ln(x: R) -> R {
+    let a = r_hi(x);
+    if (!(a > 0.0)) {
+        if (a == 0.0) { return r_c(-inf_f32()); }
+        return r_c(nan_f32());
+    }
+    var y = r_c(log(a));
+    let lim = u32(U.one) * 2u;
+    for (var i = 0u; i < lim; i++) {
+        let e = r_exp(y);
+        y = r_add(y, r_div(r_mul(r_c(2.0), r_sub(x, e)), r_add(x, e)));
+    }
+    return y;
+}
+
+// a coating taper's thickness factor |cos θ|^p (1 + a2 sin²θ + a4 sin⁴θ) at scalars tb (p, a2, a4), cz the local normal's z
+fn taper_factor(tb: u32, cz: R) -> R {
+    let one = r_c(1.0);
+    var c = cz;
+    if (r_hi(c) < 0.0) { c = r_neg(c); }
+    if (r_hi(c) > 1.0) { c = one; }
+    let p = r_hi(ld(tb));
+    var pw = one;
+    if (p != 0.0) {
+        if (r_hi(c) <= 0.0) {
+            pw = r_c(select(inf_f32(), 0.0, p > 0.0));
+        } else {
+            pw = r_exp(r_mul(ld(tb), r_ln(c)));
+        }
+    }
+    let s2 = r_sub(one, r_mul(c, c));
+    return r_mul(pw, r_add(one, r_mul(s2, r_add(ld(tb + 1u), r_mul(s2, ld(tb + 2u))))));
+}
+
+fn iso_film(n_in: Cx, lb: u32, nl: u32, reversed: bool, n_out: Cx, k0: R, a2: R, d_scale: R) -> Film {
     let a2c = c_real(a2);
     let q_in = c_q_floor(c_sub(c_mul(n_in, n_in), a2c));
     let q_out = c_q_floor(c_sub(c_mul(n_out, n_out), a2c));
@@ -140,7 +175,7 @@ fn iso_film(n_in: Cx, lb: u32, nl: u32, reversed: bool, n_out: Cx, k0: R, a2: R)
         let q = c_q_floor(c_sub(c_mul(ln, ln), a2c));
         let e_s = q;
         let e_p = c_div(c_mul(ln, ln), q);
-        let delta = c_scale(q, r_mul(k0, d));
+        let delta = c_scale(q, r_mul(k0, r_mul(d, d_scale)));
         let sc_r = r_sin_cos(delta.re);
         let ea = Cx(sc_r.c, sc_r.s);
         let damp = r_exp(r_mul(r_c(-2.0), delta.im));

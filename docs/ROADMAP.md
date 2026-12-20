@@ -27,7 +27,7 @@ this page lists only what does not yet.
 
 ## Performance
 * Extend the GPU batch tracer (`trace_batch`) to meshes, to the polarization
-  through RCWA gratings, and to anisotropic and tapered coatings.
+  through RCWA gratings, and to anisotropic coatings.
 * GPU tracing in the browser workbench (WebGPU). The Monte Carlo tracer
   already samples one scatter direction per hit; a run is limited to 2 million
   rays.

@@ -240,6 +240,10 @@ for (const [coating, nin, nout] of [[ar, C(1), cat('N-BK7')], [hr, C(1), C(1.52)
   const dome = { name: 'tapered dome', ambient: C(1), rows: [row(14, 6, C(1.52), 12, { coating: film, coating_taper: { power: 1.3, a2: 0.05, a4: -0.02 } }), row(-30, 20, C(1), 12, { coating: film, coating_taper: { power: 0.8 } }), row(null, 0, C(1), null)] };
   reqs.push({ cmd: 'ray_table', prescription: dome, wl: 0.55, source: { kind: 'collimated', radius: 10, n: 5, fields: [[0, 0], [0, 10]] } });
   reqs.push({ cmd: 'jones_pupil', prescription: dome, wl: 0.55, source: { kind: 'collimated', fields: [[0, 5]], radius: 10 }, n: 9 });
+  // through the batch tracer
+  const dsrc = { kind: 'collimated', radius: 10, n: 5, pattern: 'grid', fields: [[0, 0], [0, 10]] };
+  for (const precision of ['f32', 'f64', 'qf128', 'dd']) reqs.push({ cmd: 'trace_batch', prescription: dome, wl: 0.55, source: dsrc, precision, polarization: { jones: [[0.6, 0], [0.8, 0]] }, check: precision === 'qf128', output: 'rays' });
+  reqs.push({ cmd: 'jones_pupil', prescription: dome, wl: 0.55, source: { kind: 'collimated', fields: [[0, 5]], radius: 10 }, n: 9, precision: 'df64' });
 }
 // inverse illumination design (0.26)
 reqs.push({ cmd: 'illum_design', kind: 'lens', material: cat('N-BK7'), max_angle_deg: 35, inner_radius_mm: 4, vertex_mm: 8, target: { distance_mm: 300, radius_mm: 80, profile: 'gaussian', sigma_mm: 30 }, steps: 400, terms: 6, verify_rays: 3000, seed: 3 });

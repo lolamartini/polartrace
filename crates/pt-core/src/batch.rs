@@ -72,6 +72,8 @@ pub struct BatchSurface {
     /// The gradient-index medium after this surface: nr2, nr4, nr6, nz1, nz2, nz3 (see [`crate::grin`])
     /// and the integration step Δt = step/n₀; n₀ is `n_out`.
     pub grin: Option<([f64; 6], f64)>,
+    /// A coating thickness taper: power, a2, a4 (see [`crate::surface::CoatingTaper`]).
+    pub taper: Option<[f64; 3]>,
 }
 
 /// A ruled grating's numbers (as `system::grating_order_m` uses them).
@@ -181,8 +183,6 @@ impl BatchSystem {
                 Some("an RCWA grating")
             } else if !co.isotropic {
                 Some("an anisotropic coating")
-            } else if s.coating_taper.is_some() {
-                Some("a tapered coating")
             } else if s.stress.is_some() {
                 Some("stress birefringence")
             } else {
@@ -213,6 +213,7 @@ impl BatchSystem {
                 layers: if co.isotropic { co.iso.iter().map(|l| (l.n.re, l.n.im, l.d_nm)).collect() } else { vec![] },
                 grating,
                 grin: s.grin.as_ref().map(|g| ([g.nr2, g.nr4, g.nr6, g.nz1, g.nz2, g.nz3], g.step_mm.filter(|x| *x > 0.0).unwrap_or(crate::grin::STEP_MM) / p.n_after[i].re)),
+                taper: s.coating_taper.as_ref().map(|t| [t.power, t.a2, t.a4]),
             });
             if s.mode != Mode::Reflect {
                 kappa_in = p.n_after[i].im;
@@ -372,7 +373,7 @@ impl<R: Real> Cx<R> {
 
 /// Amplitude coefficients of an isotropic stack (as `thinfilm::isotropic::solve`):
 /// `[r_s, r_p, t_s, t_p]` in the PRT convention (`r_p = −ρ_p`, `t_p = τ_p cosθ₀/cosθ_sub`).
-fn iso_film<R: Real>(n_in: Cx<R>, layers: &[(Cx<R>, R)], reversed: bool, n_out: Cx<R>, k0: R, a2: R) -> [Cx<R>; 4] {
+fn iso_film<R: Real>(n_in: Cx<R>, layers: &[(Cx<R>, R)], reversed: bool, n_out: Cx<R>, k0: R, a2: R, scale: R) -> [Cx<R>; 4] {
     let f = R::from_f64;
     let a2c = Cx::real(a2);
     let q_in = n_in.mul(n_in).sub(a2c).q_floor();
@@ -389,7 +390,7 @@ fn iso_film<R: Real>(n_in: Cx<R>, layers: &[(Cx<R>, R)], reversed: bool, n_out: 
     for j in 0..n {
         let (ln, d) = if reversed { layers[j] } else { layers[n - 1 - j] };
         let q = ln.mul(ln).sub(a2c).q_floor();
-        let delta = q.scale(k0 * d);
+        let delta = q.scale(k0 * (d * scale));
         // cos δ and sin δ scaled by exp(−Im δ) to stay finite in thick absorbers
         let (sn_r, cs_r) = delta.re.sin_cos();
         let ea = Cx::new(cs_r, sn_r);
@@ -832,6 +833,24 @@ fn chord_hit<R: Real>(src: &SurfR<R>, tb: &BatchSurface, ts: &SurfR<R>, a: V<R>,
     (t.approx() >= 0.0 && (len - t).approx() >= 0.0).then_some((t, p, n, u))
 }
 
+/// A coating taper's thickness factor |cos θ|^p (1 + a2 sin²θ + a4 sin⁴θ), cos θ the local normal's z
+/// (as `CoatingTaper::factor`), the power as exp(p ln|cos θ|).
+fn taper_factor<R: Real>(tp: &[f64; 3], cz: R) -> R {
+    let f = R::from_f64;
+    let one = f(1.0);
+    let c = cz.abs();
+    let c = if c.approx() > 1.0 { one } else { c };
+    let pw = if tp[0] == 0.0 {
+        one
+    } else if c.approx() <= 0.0 {
+        f(if tp[0] > 0.0 { 0.0 } else { f64::INFINITY })
+    } else {
+        (f(tp[0]) * c.ln()).exp()
+    };
+    let s2 = one - c * c;
+    pw * (one + s2 * (f(tp[1]) + s2 * f(tp[2])))
+}
+
 /// A ray carried through a gradient-index medium to the next surface (as `grin::Segment`).
 struct GrinSeg<R: Real> {
     arc: R,
@@ -1053,7 +1072,9 @@ fn trace_one<R: Real>(sys: &BatchSystem, conv: &[SurfR<R>], ray: &Ray, pol: bool
                 // the coating in the tangent frame of the surface's own normal: reversed from the back
                 let cg = k.dot(n_g);
                 let a2 = n_cur_c.re * n_cur_c.re * (one - cg * cg);
-                let film = iso_film(n_cur_c, &s.layers, cg.approx() < 0.0, n_out_c, k0, a2);
+                // a tapered coating: every layer's thickness times the factor at the local normal
+                let scale = bs.taper.as_ref().map_or(one, |tp| taper_factor(tp, n_l.z));
+                let film = iso_film(n_cur_c, &s.layers, cg.approx() < 0.0, n_out_c, k0, a2, scale);
                 let (j0, j1) = if reflecting { (film[0], film[1]) } else { (film[2], film[3]) };
                 // flux factor: cosines on refraction, bulk absorption over the segment
                 let mut flux = if reflecting {

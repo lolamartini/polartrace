@@ -19,7 +19,7 @@ struct Params {
 @group(0) @binding(1) var<storage, read> sc: array<vec4<f32>>;
 // first 4 words per system: its first scalar, its first meta word, its number of surfaces;
 // then per surface MS words: kind, number of coefficients (or polynomial terms), aperture kind, flags (1 reflect,
-// 2 absorb), surface index, first scalar of its coating layers (n, κ, d nm each, from the front), number of layers,
+// 2 absorb, 4 grating, 8 gradient index, 16 coating taper), surface index, first scalar of its coating layers (n, κ, d nm each, from the front), number of layers,
 // first scalar of its terms (polynomial: i, j, a each; Q-con: the coefficients), highest power of x or y,
 // grating order (i32 bits; flags 4: a grating)
 @group(0) @binding(2) var<storage, read> smeta: array<u32>;
@@ -39,8 +39,8 @@ const PW: u32 = 41u;
 // normalisation radius), 29 imaginary part of the index after, grating: 30 λ/period, 31–33 the
 // grating vector's direction (global), 34–35 cos and sin of its angle, 36–37 t_pass and t_block (ideal model);
 // the order in meta word 9; gradient-index medium after the surface (flags 8): 38–43 nr2, nr4, nr6, nz1, nz2, nz3,
-// 44 the integration step Δt = step/n₀ (n₀ the index after, slot 14)
-const SS: u32 = 45u;
+// 44 the integration step Δt = step/n₀ (n₀ the index after, slot 14); a coating taper (flags 16): 45–47 power, a2, a4
+const SS: u32 = 48u;
 const NO_GRIN: u32 = 0xffffffffu;
 const MS: u32 = 11u;
 const MAX_DEGREE: u32 = 20u;
@@ -788,7 +788,10 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             let n_g = to_global(b, h.n);
             let cg = v_dot(k, n_g);
             let a2 = r_mul(r_mul(n_cur_c.re, n_cur_c.re), r_sub(one, r_mul(cg, cg)));
-            let film = iso_film(n_cur_c, smeta[m + 5u], smeta[m + 6u], r_hi(cg) < 0.0, n_out_c, k0, a2);
+            // a tapered coating: every layer's thickness times the factor at the local normal
+            var d_scale = one;
+            if ((flags & 16u) != 0u) { d_scale = taper_factor(b + 45u, h.n.z); }
+            let film = iso_film(n_cur_c, smeta[m + 5u], smeta[m + 6u], r_hi(cg) < 0.0, n_out_c, k0, a2, d_scale);
             var j0 = film.ts;
             var j1 = film.tp;
             if (reflecting) { j0 = film.rs; j1 = film.rp; }

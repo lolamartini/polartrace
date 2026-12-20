@@ -11742,6 +11742,18 @@
     A.f64.MIN_EXP = -708;
     A.f64.sinCos = (x) => [Math.sin(x), Math.cos(x)];
     A.f64.exp = Math.exp;
+    // ln: the f64 logarithm refined by two Halley steps y ← y + 2(x − eʸ)/(x + eʸ) (hprec::ln_halley)
+    for (const name of ['f32', 'df64', 'qf128', 'dd']) {
+      const X = A[name], f = X.from;
+      X.ln = (x) => {
+        const a = X.ap(x);
+        if (!(a > 0)) return f(a === 0 ? -Infinity : NaN);
+        let y = f(Math.log(a));
+        for (let i = 0; i < 2; i++) { const e = X.exp(y); y = X.add(y, X.div(X.mul(f(2), X.sub(x, e)), X.add(x, e))); }
+        return y;
+      };
+    }
+    A.f64.ln = Math.log;
   })();
   function batchPrecision(s) {
     if (!Object.prototype.hasOwnProperty.call(BATCH_ARITH, s)) throw new Error("unknown precision '" + s + "' (f32, df64, f64, qf128, dd)");
@@ -11832,11 +11844,12 @@
         Object.assign(shape, { coeffs: s.ffc, norm: s.ffNorm });
       }
       const co = prep.coatings[i];
-      const polWhy = grating && !grating.ideal ? 'an RCWA grating' : !co.isotropic ? 'an anisotropic coating' : s.coating_taper ? 'a tapered coating' : s.stress ? 'stress birefringence' : null;
+      const polWhy = grating && !grating.ideal ? 'an RCWA grating' : !co.isotropic ? 'an anisotropic coating' : s.stress ? 'stress birefringence' : null;
       if (polWhy && !polUnsupported) polUnsupported = 'surface ' + i + " ('" + s.name + "'): " + polWhy + ' needs the full tracer for polarization';
       out.push({ index: i, origin: s.origin, rot: s.rot, ...shape, maxDeg: shape.terms.reduce((a, t) => Math.max(a, t[0], t[1]), 0), ap: s.ap, reflect: !!s.mirror, absorb: s.mode === 'absorb', nOut: prep.nAfter[i][0],
         nOutIm: prep.nAfter[i][1], layers: co.isotropic ? co.iso.map((l) => [l.n[0], l.n[1], l.d]) : [], grating,
         // a gradient-index medium after the surface: nr2, nr4, nr6, nz1, nz2, nz3 and the step Δt = step/n₀
+        taper: s.coating_taper ? [s.coating_taper.power || 0, s.coating_taper.a2 || 0, s.coating_taper.a4 || 0] : null,
         grin: s.grin ? [['nr2', 'nr4', 'nr6', 'nz1', 'nz2', 'nz3'].map((c) => s.grin[c] || 0), (s.grin.step_mm > 0 ? s.grin.step_mm : GRIN_STEP_MM) / prep.nAfter[i][0]] : null });
       if (!s.mirror) kappaIn = prep.nAfter[i][1];
     });
@@ -11879,7 +11892,7 @@
       return n < 1e-12 ? creal(f(1e-12)) : sq;
     };
     // isotropic stack (batch::iso_film): [r_s, r_p, t_s, t_p], s and p together
-    const isoFilm = (nIn, layers, reversed, nOut, k0, a2) => {
+    const isoFilm = (nIn, layers, reversed, nOut, k0, a2, dScale) => {
       const a2c = creal(a2), qIn = qFloorA(csub(cmul(nIn, nIn), a2c)), qOut = qFloorA(csub(cmul(nOut, nOut), a2c)), c1 = creal(one);
       const eta = (p, n, q) => (p === 0 ? q : cdiv(cmul(n, n), q));
       const eta0 = [eta(0, nIn, qIn), eta(1, nIn, qIn)], b = [c1, c1], cc = [eta(0, nOut, qOut), eta(1, nOut, qOut)];
@@ -11887,7 +11900,7 @@
       const n = layers.length;
       for (let j = 0; j < n; j++) {
         const [ln, d] = reversed ? layers[j] : layers[n - 1 - j];
-        const q = qFloorA(csub(cmul(ln, ln), a2c)), delta = cscale(q, A.mul(k0, d));
+        const q = qFloorA(csub(cmul(ln, ln), a2c)), delta = cscale(q, A.mul(k0, A.mul(d, dScale)));
         const [snR, csR] = A.sinCos(delta[0]), ea = [csR, snR], damp = A.exp(A.mul(f(-2), delta[1]));
         const cs = cscale(cadd(cscale(ea, damp), cconj(ea)), half);
         const sn = cscale(cneg(cI(csub(cscale(ea, damp), cconj(ea)))), half);
@@ -11907,6 +11920,14 @@
       }
       const cosRatio = cdiv(cdiv(qIn, nIn), cdiv(qOut, nOut));
       return [rt[0], cneg(rt[1]), rt[2], cmul(rt[3], cosRatio)];
+    };
+    // |cos θ|^p (1 + a2 sin²θ + a4 sin⁴θ), cos θ the local normal's z (batch::taper_factor)
+    const taperFactor = (tp, cz) => {
+      let c = A.ap(cz) < 0 ? A.neg(cz) : cz;
+      if (A.ap(c) > 1) c = one;
+      const pw = tp[0] === 0 ? one : A.ap(c) <= 0 ? f(tp[0] > 0 ? 0 : Infinity) : A.exp(A.mul(f(tp[0]), A.ln(c)));
+      const s2 = A.sub(one, A.mul(c, c));
+      return A.mul(pw, A.add(one, A.mul(s2, A.add(f(tp[1]), A.mul(s2, f(tp[2]))))));
     };
     const vcross = (a, b) => [A.sub(A.mul(a[1], b[2]), A.mul(a[2], b[1])), A.sub(A.mul(a[2], b[0]), A.mul(a[0], b[2])), A.sub(A.mul(a[0], b[1]), A.mul(a[1], b[0]))];
     const mat3 = (a, b, mul, addf) => { const o = []; for (let ij = 0; ij < 9; ij++) { const i = (ij / 3) | 0, j = ij % 3; o.push(addf(addf(mul(a[3 * i], b[j]), mul(a[3 * i + 1], b[3 + j])), mul(a[3 * i + 2], b[6 + j]))); } return o; };
@@ -12184,7 +12205,8 @@
           } else {
           // the coating in the tangent frame of the surface's own normal: reversed from the back
           const cg = vdot(k, toGlobal(s.rot, nl)), a2 = A.mul(A.mul(nCurC[0], nCurC[0]), A.sub(one, A.mul(cg, cg)));
-          const film = isoFilm(nCurC, s.layers, A.ap(cg) < 0, nOutC, k0, a2);
+          // a tapered coating: every layer's thickness times the factor at the local normal
+          const film = isoFilm(nCurC, s.layers, A.ap(cg) < 0, nOutC, k0, a2, bs.taper ? taperFactor(bs.taper, nl[2]) : one);
           const [j0, j1] = reflecting ? [film[0], film[1]] : [film[2], film[3]];
           // flux factor: cosines on refraction, bulk absorption over the segment
           let fl;

@@ -225,9 +225,9 @@ fn optimizer_batch_takes_polarization_operands() {
         assert!(full["start"][k].as_f64().unwrap() > 0.0, "{k}");
     }
     // a surface whose polarization the batch tracer cannot follow
-    let mut taper = req.clone();
-    taper["prescription"]["rows"][0]["coating_taper"] = json!({"power": 1.0, "a2": 0.0, "a4": 0.0});
-    let r = call(with(&taper, json!({"precision": "dd"})));
+    let mut stressed = req.clone();
+    stressed["prescription"]["rows"][0]["stress"] = json!({"kind": "uniform", "nm_per_cm": 20.0, "angle_deg": 30.0});
+    let r = call(with(&stressed, json!({"precision": "dd"})));
     assert!(r["error"].as_str().unwrap_or_default().contains("needs the full tracer for polarization"), "{r}");
 }
 
@@ -684,6 +684,70 @@ fn gradient_index_media_through_the_batch_tracer_match_the_full_tracer() {
                 assert_eq!(ch["fates_differ"], 0, "{name} gpu {prec}: {ch}");
                 assert!(ch["max_dr_mm"].as_f64().unwrap() < bound && ch["max_dprt"].as_f64().unwrap() < bound.max(1e-12), "{name} gpu {prec}: {ch}");
             }
+        }
+    }
+}
+
+/// A dome with a three-layer AR coating whose thickness falls off across both curved faces.
+fn tapered_system() -> Value {
+    let c = |n: f64| json!({"Constant": {"n": n, "k": 0.0}});
+    let items: Vec<Value> = [(1.38, 95.0), (2.1, 60.0), (1.38, 110.0)].iter().map(|(n, d)| json!({"Layer": {"medium": {"Iso": c(*n)}, "thickness": {"Nm": d}, "label": ""}})).collect();
+    let film = json!({"name": "AR3", "items": items});
+    let row = |r: Value, t: f64, m: Value, sd: Value| json!({"name": "", "radius": r, "conic": 0, "asphere": [], "thickness": t, "material": m, "semi_diameter": sd, "mirror": false});
+    let mut a = row(json!(14), 6.0, c(1.52), json!(12));
+    a["coating"] = film.clone();
+    a["coating_taper"] = json!({"power": 1.3, "a2": 0.05, "a4": -0.02});
+    let mut b = row(json!(-30), 20.0, c(1.0), json!(12));
+    b["coating"] = film;
+    b["coating_taper"] = json!({"power": 0.8});
+    json!({"name": "tapered dome", "ambient": c(1.0), "rows": [a, b, row(Value::Null, 0.0, c(1.0), Value::Null)]})
+}
+
+#[test]
+fn tapered_coatings_carry_the_polarization_through_the_batch_tracer() {
+    let gpu = call(json!({"cmd": "gpu_info"}))["available"] == true;
+    let src = json!({"kind": "collimated", "radius": 11, "n": 9, "pattern": "grid", "fields": [[0, 0], [0, 15]]});
+    let base = json!({"prescription": tapered_system(), "wl": 0.55, "source": src, "polarization": {"jones": [[0.6, 0], [0.8, 0]]}});
+    let full = call(with(&base, json!({"cmd": "pupil"})));
+    assert!(full.get("error").is_none(), "{full}");
+    let batch = call(with(&base, json!({"cmd": "trace_batch", "output": "rays", "check": true})));
+    assert!(batch.get("error").is_none(), "{batch}");
+    let (a, b) = (full["points"].as_array().unwrap(), batch["rays"].as_array().unwrap());
+    assert_eq!(a.len(), b.len());
+    let mut compared = 0;
+    for (f, g) in a.iter().zip(b) {
+        if f["ok"] != true {
+            continue;
+        }
+        for key in ["transmission", "diattenuation", "retardance_deg"] {
+            let d = f[key].as_f64().unwrap() - g[key].as_f64().unwrap();
+            assert!(d.abs() < 1e-10, "{key} differs by {d}");
+        }
+        compared += 1;
+    }
+    assert!(compared > 40, "{compared} rays");
+    // the taper matters: without it the figures differ
+    let mut flat = base.clone();
+    for i in 0..2 {
+        flat["prescription"]["rows"][i].as_object_mut().unwrap().remove("coating_taper");
+    }
+    let r = call(with(&flat, json!({"cmd": "trace_batch"})));
+    let (t0, t1) = (r["polarization"]["diattenuation_mean"].as_f64().unwrap(), batch["polarization"]["diattenuation_mean"].as_f64().unwrap());
+    assert!((t0 - t1).abs() > 1e-5, "{t0} vs {t1}");
+    assert!(batch["check"]["max_dprt"].as_f64().unwrap() < 1e-13, "{}", batch["check"]);
+    for (prec, bound) in [("qf128", 1e-26), ("df64", 1e-12), ("f32", 1e-4)] {
+        let r = call(with(&base, json!({"cmd": "trace_batch", "precision": prec, "check": true})));
+        assert!(r["check"]["max_dprt"].as_f64().unwrap() < bound, "{prec}: {}", r["check"]);
+        eprintln!("taper cpu {prec}: {}", r["check"]);
+    }
+    if gpu {
+        for (prec, bound) in [("f32", 1e-4), ("df64", 1e-12), ("qf128", 1e-26)] {
+            let r = call(with(&base, json!({"cmd": "trace_batch", "backend": "gpu", "precision": prec, "check": true})));
+            assert!(r.get("error").is_none(), "{prec}: {r}");
+            let ch = &r["check"];
+            eprintln!("taper gpu {prec}: {ch}");
+            assert_eq!(ch["fates_differ"], 0, "{prec}: {ch}");
+            assert!(ch["max_dprt"].as_f64().unwrap() < bound && ch["max_dflux"].as_f64().unwrap() < bound, "{prec}: {ch}");
         }
     }
 }
