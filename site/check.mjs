@@ -139,6 +139,21 @@ try {
   check(!/error/.test(tr) && tr.length > 0, 'the engine answers (' + tr + ')');
   const mat = await a.evaluate(() => { try { const r = PTEngineJS.call({ cmd: 'rii_catalog', query: 'bk7', limit: 2 }); return r.error || r.pages.length; } catch (e) { return e.message; } });
   check(mat === 2, 'the material database loads on demand (' + mat + ')');
+  // every palette, light and dark, sets its colours and the layout still draws
+  for (const pal of ['studio', 'kawaii', 'paper', 'ocean']) for (const mode of ['light', 'dark']) {
+    const got = await a.evaluate(async ([pal, mode]) => {
+      localStorage.setItem('polartrace.palette', pal); localStorage.setItem('polartrace.theme', mode);
+      document.querySelector('#themeBtn').click(); // the appearance menu: pick by clicking, as a person would
+      const b = [...document.querySelectorAll('.apm .pal')].find((x) => x.textContent.trim().toLowerCase() === pal); if (b) b.click();
+      const m = [...document.querySelectorAll('.apm .modes button')].find((x) => x.textContent.trim().toLowerCase() === mode); if (m) m.click();
+      const menu = document.querySelector('.apm'); if (menu) menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await new Promise((r) => setTimeout(r, 150));
+      if (document.querySelector('.apm')) return { pal: 'menu still open' };
+      const r = document.documentElement, bg = getComputedStyle(r).getPropertyValue('--bg').trim();
+      return { pal: r.getAttribute('data-palette') || 'studio', scheme: r.getAttribute('data-scheme'), bg };
+    }, [pal, mode]);
+    check(got.pal === pal && got.scheme === mode && /^#/.test(got.bg), 'palette ' + pal + ', ' + mode + ' applies (' + got.pal + ', ' + got.scheme + ', ' + got.bg + ')');
+  }
   await a.waitForTimeout(1500);
   check(a.errs.length === 0, 'no errors in the playground' + (a.errs.length ? ': ' + a.errs.slice(0, 3).join(' | ') : ''));
   await a.close();

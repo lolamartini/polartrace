@@ -113,6 +113,7 @@
     const set = (k, v) => { A11Y[k] = v; try { localStorage.setItem('polartrace.a11y', JSON.stringify(A11Y)); } catch (e) { /* storage unavailable */ } a11yApply(); showA11y(); };
     showDialog('Accessibility', [
       h('div', { class: 'form' },
+        select('Palette', paletteGet(), PALETTES.map((x) => [x[0], x[1] + ': ' + x[2]]), (v) => { paletteSet(v); showA11y(); }, 'a11y-palette'),
         select('Theme', themeGet(), THEMES.map((t) => [t[0], ((s) => s[0].toUpperCase() + s.slice(1))(t[1].replace('Theme: ', ''))]), (v) => { themeSet(v); showA11y(); }, 'a11y-theme'),
         select('Motion', A11Y.motion, [['system', 'Follow the system setting'], ['reduce', 'Reduce: no animations'], ['allow', 'Allow animations']], (v) => set('motion', v), 'a11y-motion')),
       h('ul', null,
@@ -252,7 +253,7 @@
     $('#fileBtn').addEventListener('click', openFileMenu);
     $('#exBtn').addEventListener('click', openGallery);
     $('#cmdBtn').addEventListener('click', () => openPalette());
-    $('#themeBtn').addEventListener('click', () => { const t = themeGet(), i = THEMES.findIndex((x) => x[0] === t); themeSet(THEMES[(i + 1) % THEMES.length][0]); toast(THEMES[(i + 1) % THEMES.length][1]); });
+    $('#themeBtn').addEventListener('click', openAppearance);
     $('#designChip').addEventListener('click', renameDesign);
     $('#cfgSel').addEventListener('change', (e) => mcSwitch(+e.target.value));
     renderCfgBar();
@@ -279,7 +280,7 @@
     window.addEventListener('resize', () => { if (active === 'lens') lens.view.fit = true; if (active === 'ghost') gh.view.fit = true; redraw(); });
     window.addEventListener('hashchange', () => { if (/^#(design|s)=/.test(location.hash)) { loadFromHash(); return; } if (loadFromParams()) return; const id = (location.hash || '').slice(1); if (id !== active && TABS.some(([t]) => t === id)) showTab(id); });
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redraw);
-    new MutationObserver(redraw).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    new MutationObserver(redraw).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-palette', 'data-scheme'] });
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(redraw);
   }
   boot();

@@ -111,18 +111,45 @@
     render(); openLayer(gal, btn, 'center'); q.focus();
   }
 
-  // theme: follows the system unless set; the button cycles system → light → dark
+  // theme: a palette (Studio, Kawaii, Paper, Ocean) and a mode (follow the system, light, dark, high contrast).
+  // Each palette has a light and a dark scheme; high contrast is its own palette. The header button opens both.
   const THEMES = [['auto', 'Theme: follows the system', 'auto'], ['light', 'Theme: light', 'sun'], ['dark', 'Theme: dark', 'moon'], ['contrast', 'Theme: high contrast', 'moon']];
+  const PALETTES = [['studio', 'Studio', 'Cool greys and blue: the default', ['#f6f8fb', '#2a6fdb', '#eb6834', '#111720']],
+    ['kawaii', 'Kawaii', 'Pastel pink and lavender, soft and round \u2661', ['#fff4f9', '#cf3f86', '#7f5fd9', '#9eeef6']],
+    ['paper', 'Paper', 'Warm paper and ink, with serif headings', ['#f4eee2', '#a94b24', '#2c6a89', '#2e251c']],
+    ['ocean', 'Ocean', 'Teal and coral', ['#edf5f6', '#0a7b8a', '#d85b30', '#061419']]];
   function themeGet() { try { return localStorage.getItem('polartrace.theme') || 'auto'; } catch (e) { return 'auto'; } }
-  function themeSet(t) {
-    try { localStorage.setItem('polartrace.theme', t); } catch (e) { /* storage unavailable */ }
-    if (t === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', t);
-    const th = THEMES.find((x) => x[0] === t) || THEMES[0], b = $('#themeBtn');
-    if (b) { b.replaceChildren(svgIcon(th[2])); b.title = th[1] + ' (click to change)'; b.setAttribute('aria-label', th[1]); }
-    // canvases read their colours on draw: redraw happens through the data-theme observer, or now for 'auto'
-    if (t === 'auto' && refreshers[active]) requestAnimationFrame(() => { if (state) refreshers[active](); });
+  function paletteGet() { try { const p = localStorage.getItem('polartrace.palette'); return PALETTES.some((x) => x[0] === p) ? p : 'studio'; } catch (e) { return 'studio'; } }
+  const darkQuery = matchMedia('(prefers-color-scheme: dark)');
+  function themeApply() {
+    const t = themeGet(), p = paletteGet(), root = document.documentElement;
+    if (t === 'auto') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', t);
+    root.setAttribute('data-scheme', t === 'light' || t === 'dark' ? t : darkQuery.matches ? 'dark' : 'light');
+    if (p === 'studio' || t === 'contrast') root.removeAttribute('data-palette'); else root.setAttribute('data-palette', p);
+    const th = THEMES.find((x) => x[0] === t) || THEMES[0], b = $('#themeBtn'), pn = (PALETTES.find((x) => x[0] === p) || PALETTES[0])[1];
+    if (b) { b.replaceChildren(svgIcon(th[2])); b.title = 'Appearance: ' + pn + ', ' + th[1].replace('Theme: ', ''); b.setAttribute('aria-label', b.title); }
+    // canvases read their colours on draw: the attribute observer redraws; 'auto' may not change an attribute
+    if (refreshers[active]) requestAnimationFrame(() => { if (state) refreshers[active](); });
   }
-  themeSet(themeGet());
+  function themeSet(t) { try { localStorage.setItem('polartrace.theme', t); } catch (e) { /* storage unavailable */ } themeApply(); }
+  function paletteSet(p) { try { localStorage.setItem('polartrace.palette', p); } catch (e) { /* storage unavailable */ } themeApply(); }
+  darkQuery.addEventListener('change', themeApply);
+  themeApply();
+  function openAppearance() {
+    const btn = $('#themeBtn');
+    if (shell.anchor === btn) { closeLayer(); return; }
+    const t = themeGet(), p = paletteGet();
+    const el = h('div', { class: 'apm', role: 'dialog', 'aria-label': 'Appearance' },
+      h('h4', null, 'Palette'),
+      h('div', { class: 'pals' }, PALETTES.map(([id, name, tip, sw]) => h('button', { class: 'pal', type: 'button', title: tip, 'aria-pressed': String(id === p), onclick: () => { paletteSet(id); if (themeGet() === 'contrast') themeSet('auto'); openAppearance(); openAppearance(); } },
+        h('i', null, sw.map((c) => h('b', { style: 'background:' + c }))), h('span', null, name)))),
+      h('h4', null, 'Mode'),
+      h('div', { class: 'modes', role: 'group', 'aria-label': 'Mode' }, [['auto', 'System'], ['light', 'Light'], ['dark', 'Dark'], ['contrast', 'Contrast']].map(([id, name]) =>
+        h('button', { type: 'button', 'aria-pressed': String(id === t), title: id === 'contrast' ? 'High contrast: black, white and saturated colours' : '', onclick: () => { themeSet(id); openAppearance(); openAppearance(); } }, name))));
+    el.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeLayer(); btn.focus(); } });
+    openLayer(el, btn);
+    const cur = el.querySelector('.pal[aria-pressed="true"]'); if (cur) cur.focus();
+  }
 
   // ── command palette ──
   function paletteCommands() {
@@ -142,6 +169,7 @@
     cmds.push({ t: 'Keyboard shortcuts: view and change', k: 'Settings', icon: 'gear', key: hkKeyOf('keys'), run: () => showKeys() });
     for (const c of HK || []) if (c.scope !== 'global' && c.scope === active) cmds.push({ t: c.label, k: HK_SCOPES[c.scope], icon: 'view', key: c.keys[0] ? hkLabel(c.keys[0]) : null, run: c.run });
     for (const [t, l, ic] of THEMES) cmds.push({ t: l.replace('Theme: ', 'Theme ').replace('follows the system', 'from the system'), k: 'Appearance', icon: ic, run: () => themeSet(t) });
+    for (const [p, name, tip] of PALETTES) cmds.push({ t: 'Palette: ' + name + ' (' + tip.replace(/: the default$/, '') + ')', k: 'Appearance', icon: 'sun', run: () => { paletteSet(p); if (themeGet() === 'contrast') themeSet('auto'); } });
     cmds.push({ t: 'Engine and parallel runs', k: 'Settings', icon: 'gear', run: () => showParallelDialog() });
     cmds.push({ t: 'Reset panel widths', k: 'Layout', icon: 'tab', run: () => { splitReset(); toast('Panel widths reset'); } });
     cmds.push({ t: 'Welcome and getting started', k: 'Help', icon: 'help', run: () => showWelcome() });
