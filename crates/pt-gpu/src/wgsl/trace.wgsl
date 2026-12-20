@@ -38,8 +38,10 @@ const PW: u32 = 41u;
 // 15–16 aperture bounds, 17–28 asphere coefficients (biconic: 17 c and 18 k in y; Q-con: 17 the
 // normalisation radius), 29 imaginary part of the index after, grating: 30 λ/period, 31–33 the
 // grating vector's direction (global), 34–35 cos and sin of its angle, 36–37 t_pass and t_block (ideal model);
-// the order in meta word 9
-const SS: u32 = 38u;
+// the order in meta word 9; gradient-index medium after the surface (flags 8): 38–43 nr2, nr4, nr6, nz1, nz2, nz3,
+// 44 the integration step Δt = step/n₀ (n₀ the index after, slot 14)
+const SS: u32 = 45u;
+const NO_GRIN: u32 = 0xffffffffu;
 const MS: u32 = 11u;
 const MAX_DEGREE: u32 = 20u;
 const TINY: f32 = 1e-30;
@@ -420,6 +422,191 @@ fn reflect_dir(k: V, eta: V, ci: R) -> V {
     return v_norm(v_sub(k, v_scale(eta, r_mul(r_c(2.0), ci))));
 }
 
+// ───────── gradient-index media (batch::grin_propagate, a port of pt-core's grin.rs) ─────────
+
+fn vdiv(v: V, s: R) -> V { return V(r_div(v.x, s), r_div(v.y, s), r_div(v.z, s)); }
+
+// row-major 3×3 product
+fn m3_mul(a0: array<R, 9>, b0: array<R, 9>) -> array<R, 9> {
+    var a = a0;
+    var b = b0;
+    var o: array<R, 9>;
+    let n9 = u32(U.one) * 9u;
+    for (var ij = 0u; ij < n9; ij++) {
+        let i = ij / 3u;
+        let j = ij % 3u;
+        o[ij] = r_add(r_add(r_mul(a[3u * i], b[j]), r_mul(a[3u * i + 1u], b[3u + j])), r_mul(a[3u * i + 2u], b[6u + j]));
+    }
+    return o;
+}
+
+fn m3_id() -> array<R, 9> {
+    var o: array<R, 9>;
+    let n9 = u32(U.one) * 9u;
+    for (var j = 0u; j < n9; j++) { o[j] = r_c(select(0.0, 1.0, j % 4u == 0u)); }
+    return o;
+}
+
+// index at a local point; g: the first coefficient's scalar, n0 the base index
+fn grin_index(g: u32, n0: R, p: V) -> R {
+    let r2 = r_add(r_mul(p.x, p.x), r_mul(p.y, p.y));
+    let z = p.z;
+    let rr = r_mul(r2, r_add(ld(g), r_mul(r2, r_add(ld(g + 1u), r_mul(r2, ld(g + 2u))))));
+    let zz = r_mul(z, r_add(ld(g + 3u), r_mul(z, r_add(ld(g + 4u), r_mul(z, ld(g + 5u))))));
+    return r_add(r_add(n0, rr), zz);
+}
+
+// n∇n at a local point
+fn grin_d(g: u32, n0: R, p: V) -> V {
+    let r2 = r_add(r_mul(p.x, p.x), r_mul(p.y, p.y));
+    let z = p.z;
+    let n = grin_index(g, n0, p);
+    let gr = r_add(r_mul(r_c(2.0), ld(g)), r_mul(r2, r_add(r_mul(r_c(4.0), ld(g + 1u)), r_mul(r_mul(r2, r_c(6.0)), ld(g + 2u)))));
+    let gz = r_add(ld(g + 3u), r_mul(z, r_add(r_mul(r_c(2.0), ld(g + 4u)), r_mul(r_mul(z, r_c(3.0)), ld(g + 5u)))));
+    return V(r_mul(r_mul(n, gr), p.x), r_mul(r_mul(n, gr), p.y), r_mul(n, gz));
+}
+
+struct GStep {
+    r: V,
+    t: V,
+}
+
+// one Sharma–Kumar–Ghatak step of size dt
+fn grin_step(g: u32, n0: R, r: V, t: V, dt: R) -> GStep {
+    let a = v_scale(grin_d(g, n0, r), dt);
+    let b = v_scale(grin_d(g, n0, v_add(v_add(r, v_scale(t, r_div(dt, r_c(2.0)))), v_scale(a, r_div(dt, r_c(8.0))))), dt);
+    let c = v_scale(grin_d(g, n0, v_add(v_add(r, v_scale(t, dt)), v_scale(b, r_div(dt, r_c(2.0))))), dt);
+    let r1 = v_add(r, v_scale(v_add(t, vdiv(v_add(a, v_scale(b, r_c(2.0))), r_c(6.0))), dt));
+    let t1 = v_add(t, vdiv(v_add(v_add(a, v_scale(b, r_c(4.0))), c), r_c(6.0)));
+    return GStep(r1, t1);
+}
+
+// the smallest rotation taking unit vector a to b (row-major)
+fn rot_between(a: V, b: V) -> array<R, 9> {
+    let one = r_c(1.0);
+    let z = r_c(0.0);
+    let v = v_cross(a, b);
+    let c = v_dot(a, b);
+    var id = m3_id();
+    if (r_hi(r_add(one, c)) < 1e-15) { return id; }
+    var k = array<R, 9>(z, r_neg(v.z), v.y, v.z, z, r_neg(v.x), r_neg(v.y), v.x, z);
+    var kk = m3_mul(k, k);
+    let d = r_add(one, c);
+    var o: array<R, 9>;
+    let n9 = u32(U.one) * 9u;
+    for (var j = 0u; j < n9; j++) { o[j] = r_add(r_add(id[j], k[j]), r_div(kk[j], d)); }
+    return o;
+}
+
+struct Chord {
+    ok: bool,
+    t: R,
+    p: V,
+    n: V,
+    u: V,
+}
+
+// does the chord a → b (frame of the medium's surface `src`) meet the target surface (scalars tb, meta tm)?
+fn chord_hit(src: u32, tb: u32, tm: u32, a: V, b: V) -> Chord {
+    var out: Chord;
+    out.ok = false;
+    let d = v_sub(b, a);
+    let len = r_sqrt(v_dot(d, d));
+    if (!(r_hi(len) > 0.0)) { return out; }
+    let u = vdiv(d, len);
+    let so = V(ld(src), ld(src + 1u), ld(src + 2u));
+    let to = V(ld(tb), ld(tb + 1u), ld(tb + 2u));
+    let o = to_local(tb, v_sub(v_add(so, to_global(src, a)), to));
+    let du = to_local(tb, to_global(src, u));
+    let h = intersect(tb, tm, o, du);
+    if (!h.ok) { return out; }
+    if (r_hi(h.t) >= 0.0 && r_hi(r_sub(len, h.t)) >= 0.0) {
+        out = Chord(true, h.t, h.p, h.n, u);
+    }
+    return out;
+}
+
+struct GSeg {
+    ok: bool,
+    arc: R,
+    opl: R,
+    p: V,
+    n: V,
+    k: V,
+    n_end: R,
+    tr: array<R, 9>,
+}
+
+// carry a ray from global r, direction k, through the medium after `src` to the target surface
+fn grin_propagate(src: u32, tb: u32, tm: u32, r0: V, k0: V) -> GSeg {
+    var out: GSeg;
+    out.ok = false;
+    let g = src + 38u;
+    let n0 = ld(src + 14u);
+    let dt = ld(src + 44u);
+    let so = V(ld(src), ld(src + 1u), ld(src + 2u));
+    var p = to_local(src, v_sub(r0, so));
+    var kd = to_local(src, k0);
+    var t = v_scale(kd, grin_index(g, n0, p));
+    var arc = r_c(0.0);
+    var opl = r_c(0.0);
+    var tr = m3_id();
+    let n_steps = u32(U.one) * 400000u;
+    let n_bisect = u32(U.one) * 60u;
+    for (var it = 0u; it < n_steps; it++) {
+        let st = grin_step(g, n0, p, t, dt);
+        if (chord_hit(src, tb, tm, p, st.r).ok) {
+            var lo = r_c(0.0);
+            var hi = r_c(1.0);
+            for (var q = 0u; q < n_bisect; q++) {
+                let mid = r_mul(r_c(0.5), r_add(lo, hi));
+                let sm = grin_step(g, n0, p, t, r_mul(dt, mid));
+                if (chord_hit(src, tb, tm, p, sm.r).ok) { hi = mid; } else { lo = mid; }
+            }
+            let sh = grin_step(g, n0, p, t, r_mul(dt, hi));
+            let ch = chord_hit(src, tb, tm, p, sh.r);
+            if (!ch.ok) { return out; }
+            let ne = grin_index(g, n0, v_add(p, v_scale(ch.u, ch.t)));
+            let mid_n = grin_index(g, n0, v_add(p, v_scale(ch.u, r_div(ch.t, r_c(2.0)))));
+            opl = r_add(opl, r_div(r_mul(ch.t, r_add(r_add(grin_index(g, n0, p), r_mul(r_c(4.0), mid_n)), ne)), r_c(6.0)));
+            arc = r_add(arc, ch.t);
+            let ke = vdiv(sh.t, r_sqrt(v_dot(sh.t, sh.t)));
+            // POL{
+            tr = m3_mul(rot_between(kd, ke), tr);
+            var rm: array<R, 9>;
+            var rmt: array<R, 9>;
+            let n9 = u32(U.one) * 9u;
+            for (var j = 0u; j < n9; j++) {
+                rm[j] = ld(src + 3u + j);
+                rmt[j] = ld(src + 3u + (j % 3u) * 3u + j / 3u);
+            }
+            out.tr = m3_mul(m3_mul(rm, tr), rmt);
+            // }POL
+            out.ok = true;
+            out.arc = arc;
+            out.opl = opl;
+            out.p = ch.p;
+            out.n = ch.n;
+            out.k = to_global(src, ke);
+            out.n_end = ne;
+            return out;
+        }
+        let d = v_sub(st.r, p);
+        let len = r_sqrt(v_dot(d, d));
+        let mid_n = grin_index(g, n0, vdiv(v_add(p, st.r), r_c(2.0)));
+        opl = r_add(opl, r_div(r_mul(len, r_add(r_add(grin_index(g, n0, p), r_mul(r_c(4.0), mid_n)), grin_index(g, n0, st.r))), r_c(6.0)));
+        arc = r_add(arc, len);
+        let k1 = vdiv(st.t, r_sqrt(v_dot(st.t, st.t)));
+        // POL{
+        tr = m3_mul(rot_between(kd, k1), tr);
+        // }POL
+        p = st.r;
+        t = st.t;
+        kd = k1;
+    }
+    return out;
+}
+
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let i = gid.x + gid.y * U.row;
@@ -454,6 +641,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     var opl = r_c(0.0);
     var stop = 0u;
     var at = 0u;
+    // the scalars of the surface whose gradient-index medium the ray is in
+    var grin_b = NO_GRIN;
     for (var s = 0u; s < ns; s++) {
         let b = sb + 3u + s * SS;
         let m = mb + s * MS;
@@ -461,7 +650,34 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         let flags = smeta[m + 3u];
         at = smeta[m + 4u];
         let org = V(ld(b), ld(b + 1u), ld(b + 2u));
-        let h = intersect(b, m, to_local(b, v_sub(r, org)), to_local(b, k));
+        var h: Hit;
+        var gopl = r_c(0.0);
+        let in_grin = grin_b != NO_GRIN;
+        if (in_grin) {
+            // through a gradient-index medium: a curved path to this surface
+            let gs = grin_propagate(grin_b, b, m, r, k);
+            if (!gs.ok) { stop = 1u; break; }
+            // POL{
+            var tm = gs.tr;
+            var np: array<Cx, 9>;
+            var nq: array<R, 9>;
+            for (var ij = 0u; ij < n9; ij++) {
+                let i = ij / 3u;
+                let j = ij % 3u;
+                np[ij] = c_add(c_add(c_mul(c_real(tm[3u * i]), prt[j]), c_mul(c_real(tm[3u * i + 1u]), prt[3u + j])), c_mul(c_real(tm[3u * i + 2u]), prt[6u + j]));
+                nq[ij] = r_add(r_add(r_mul(tm[3u * i], qm[j]), r_mul(tm[3u * i + 1u], qm[3u + j])), r_mul(tm[3u * i + 2u], qm[6u + j]));
+            }
+            prt = np;
+            qm = nq;
+            n_cur_c = Cx(gs.n_end, n_cur_c.im);
+            // }POL
+            k = gs.k;
+            n_cur = gs.n_end;
+            h = Hit(true, gs.arc, gs.p, gs.n);
+            gopl = gs.opl;
+        } else {
+            h = intersect(b, m, to_local(b, v_sub(r, org)), to_local(b, k));
+        }
         if (!h.ok) { stop = 1u; break; }
         if (!inside(b, ak, h.p)) { stop = 2u; break; }
         if ((flags & 2u) != 0u) { stop = 3u; break; }
@@ -469,7 +685,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         var eta = to_global(b, h.n);
         if (r_hi(v_dot(eta, k)) < 0.0) { eta = v_neg(eta); }
         let ci = v_dot(k, eta);
-        let n_out = ld(b + 14u);
+        // entering a gradient-index medium: the index where the ray enters
+        var n_out = ld(b + 14u);
+        if ((flags & 8u) != 0u) { n_out = grin_index(b + 38u, n_out, h.p); }
         var k_out: V;
         var reflecting = false;
         // a grating's order: what the polarization needs (gy, kzm)
@@ -620,8 +838,11 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
         if (!reflecting) { n_cur_c = n_out_c; }
         // }POL
-        opl = r_add(opl, r_mul(n_cur, h.t));
-        if (!reflecting) { n_cur = n_out; }
+        if (in_grin) { opl = r_add(opl, gopl); } else { opl = r_add(opl, r_mul(n_cur, h.t)); }
+        if (!reflecting) {
+            n_cur = n_out;
+            grin_b = select(NO_GRIN, b, (flags & 8u) != 0u);
+        }
         r = hit;
         k = k_out;
     }

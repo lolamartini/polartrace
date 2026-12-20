@@ -94,7 +94,7 @@ fn bad_requests_are_refused() {
 fn unsupported_surfaces_are_refused() {
     let mut base = triplet(3);
     let row = &mut base["prescription"]["rows"][1];
-    row["grin"] = json!({"nr2": -0.01, "step_mm": 0.2});
+    row["deformation"] = json!({"zernike": [0.0, 0.0, 0.0, 0.0, 1e-4], "norm_radius": 10.0});
     let r = call(with(&base, json!({"cmd": "trace_batch"})));
     let e = r["error"].as_str().unwrap_or_default();
     assert!(e.contains("full tracer"), "{r}");
@@ -595,6 +595,94 @@ fn ideal_gratings_carry_the_polarization_through_the_batch_tracer() {
                 let ch = &r["check"];
                 assert_eq!(ch["fates_differ"], 0, "{name} {prec}: {ch}");
                 assert!(ch["max_dprt"].as_f64().unwrap() < bound && ch["max_dflux"].as_f64().unwrap() < bound, "{name} {prec}: {ch}");
+            }
+        }
+    }
+}
+
+/// A GRIN rod (a quarter pitch: collimated light focuses at its back face) and a curved lens whose
+/// gradient-index glass varies along z and absorbs a little.
+fn grin_systems() -> Vec<(&'static str, Value, Value, f64)> {
+    let c = |n: f64, k: f64| json!({"Constant": {"n": n, "k": k}});
+    let row = |r: Value, t: f64, m: Value, sd: Value, extra: Value| {
+        let mut v = json!({"name": "", "radius": r, "conic": 0, "asphere": [], "thickness": t, "material": m, "semi_diameter": sd, "mirror": false});
+        for (k, x) in extra.as_object().unwrap() {
+            v[k] = x.clone();
+        }
+        v
+    };
+    let (g, n0) = (0.3f64, 1.6f64);
+    let len = std::f64::consts::PI / (2.0 * g);
+    let rod = json!({"name": "grin rod", "ambient": c(1.0, 0.0), "rows": [
+        row(Value::Null, len, c(n0, 0.0), json!(1), json!({"grin": {"nr2": -n0 * g * g / 2.0, "nr4": 0.002}})),
+        row(Value::Null, 3.0, c(1.0, 0.0), json!(1), json!({})),
+        row(Value::Null, 0.0, c(1.0, 0.0), Value::Null, json!({}))]});
+    let curved = json!({"name": "grin curved", "ambient": c(1.0, 0.0), "rows": [
+        row(json!(8), 4.0, c(1.55, 1e-6), json!(3), json!({"grin": {"nr2": -0.01, "nz1": 0.004, "nz2": -1e-4, "step_mm": 0.2}})),
+        row(json!(-12), 10.0, c(1.0, 0.0), json!(3), json!({})),
+        row(Value::Null, 0.0, c(1.0, 0.0), Value::Null, json!({}))]});
+    vec![
+        ("rod", rod, json!({"kind": "collimated", "radius": 0.8, "n": 9, "pattern": "grid", "fields": [[0, 0], [0, 2]]}), 0.55),
+        ("curved", curved, json!({"kind": "collimated", "radius": 2, "n": 9, "pattern": "grid", "fields": [[0, 0], [1, 2]]}), 0.6),
+    ]
+}
+
+#[test]
+fn gradient_index_media_through_the_batch_tracer_match_the_full_tracer() {
+    let gpu = call(json!({"cmd": "gpu_info"}))["available"] == true;
+    for (name, sys, src, wl) in grin_systems() {
+        let base = json!({"prescription": sys, "wl": wl, "source": src});
+        let full = call(with(&base, json!({"cmd": "trace"})));
+        assert!(full.get("error").is_none(), "{name}: {full}");
+        let batch = call(with(&base, json!({"cmd": "trace_batch", "output": "rays", "check": true})));
+        assert!(batch.get("error").is_none(), "{name}: {batch}");
+        let (a, b) = (full["rays"].as_array().unwrap(), batch["rays"].as_array().unwrap());
+        assert_eq!(a.len(), b.len());
+        let mut compared = 0;
+        for (f, g) in a.iter().zip(b) {
+            let fs = f["status"].as_str().unwrap().to_lowercase();
+            assert_eq!(fs, g["status"].as_str().unwrap(), "{name}: fate differs");
+            if fs != "ok" {
+                continue;
+            }
+            let last = f["points"].as_array().unwrap().last().unwrap();
+            for i in 0..3 {
+                let d = last[i].as_f64().unwrap() - g["r"][i].as_f64().unwrap();
+                assert!(d.abs() < 1e-9, "{name}: position differs by {d} mm");
+            }
+            compared += 1;
+        }
+        assert!(compared > 50, "{name}: {compared} rays");
+        // the polarization (parallel transport, bulk absorption) against the pupil
+        let pb = with(&base, json!({"polarization": {"jones": [[0.6, 0], [0.8, 0]]}}));
+        let pupil = call(with(&pb, json!({"cmd": "pupil"})));
+        let pbatch = call(with(&pb, json!({"cmd": "trace_batch", "output": "rays", "check": true})));
+        assert!(pbatch.get("error").is_none(), "{name}: {pbatch}");
+        let mut compared = 0;
+        for (f, g) in pupil["points"].as_array().unwrap().iter().zip(pbatch["rays"].as_array().unwrap()) {
+            if f["ok"] != true {
+                continue;
+            }
+            for key in ["transmission", "diattenuation", "retardance_deg"] {
+                let d = f[key].as_f64().unwrap() - g[key].as_f64().unwrap();
+                assert!(d.abs() < 1e-9, "{name}: {key} differs by {d}");
+            }
+            compared += 1;
+        }
+        assert!(compared > 50, "{name}: {compared} polarized rays");
+        for (prec, bound) in [("f32", 1e-3), ("df64", 1e-9), ("qf128", 1e-24)] {
+            let r = call(with(&pb, json!({"cmd": "trace_batch", "precision": prec, "check": true})));
+            assert!(r.get("error").is_none(), "{name} {prec}: {r}");
+            let ch = &r["check"];
+            eprintln!("{name} cpu {prec}: {ch}");
+            assert!(ch["max_dr_mm"].as_f64().unwrap() < bound && ch["max_dprt"].as_f64().unwrap() < bound.max(1e-12), "{name} {prec}: {ch}");
+            if gpu {
+                let r = call(with(&pb, json!({"cmd": "trace_batch", "backend": "gpu", "precision": prec, "check": true})));
+                assert!(r.get("error").is_none(), "{name} gpu {prec}: {r}");
+                let ch = &r["check"];
+                eprintln!("{name} gpu {prec}: {ch}");
+                assert_eq!(ch["fates_differ"], 0, "{name} gpu {prec}: {ch}");
+                assert!(ch["max_dr_mm"].as_f64().unwrap() < bound && ch["max_dprt"].as_f64().unwrap() < bound.max(1e-12), "{name} gpu {prec}: {ch}");
             }
         }
     }

@@ -11811,7 +11811,6 @@
           tPass: g.t_pass === undefined || g.t_pass === null ? 1 : g.t_pass, tBlock: g.t_block === undefined || g.t_block === null ? 0 : g.t_block };
       }
       if (s.crystal) throw why('a crystal');
-      if (s.grin) throw why('a gradient-index medium');
       if (s.deform) throw why('a deformation');
       if (s.kind === 'mesh') throw why('a mesh');
       if (s.kind === 'asphere' && s.asph.length > BATCH_MAX_COEFFS) throw why('more than ' + BATCH_MAX_COEFFS + ' asphere coefficients');
@@ -11836,7 +11835,9 @@
       const polWhy = grating && !grating.ideal ? 'an RCWA grating' : !co.isotropic ? 'an anisotropic coating' : s.coating_taper ? 'a tapered coating' : s.stress ? 'stress birefringence' : null;
       if (polWhy && !polUnsupported) polUnsupported = 'surface ' + i + " ('" + s.name + "'): " + polWhy + ' needs the full tracer for polarization';
       out.push({ index: i, origin: s.origin, rot: s.rot, ...shape, maxDeg: shape.terms.reduce((a, t) => Math.max(a, t[0], t[1]), 0), ap: s.ap, reflect: !!s.mirror, absorb: s.mode === 'absorb', nOut: prep.nAfter[i][0],
-        nOutIm: prep.nAfter[i][1], layers: co.isotropic ? co.iso.map((l) => [l.n[0], l.n[1], l.d]) : [], grating });
+        nOutIm: prep.nAfter[i][1], layers: co.isotropic ? co.iso.map((l) => [l.n[0], l.n[1], l.d]) : [], grating,
+        // a gradient-index medium after the surface: nr2, nr4, nr6, nz1, nz2, nz3 and the step Δt = step/n₀
+        grin: s.grin ? [['nr2', 'nr4', 'nr6', 'nz1', 'nz2', 'nz3'].map((c) => s.grin[c] || 0), (s.grin.step_mm > 0 ? s.grin.step_mm : GRIN_STEP_MM) / prep.nAfter[i][0]] : null });
       if (!s.mirror) kappaIn = prep.nAfter[i][1];
     });
     return { nAmbient: prep.nAmbient[0], nAmbientIm: prep.nAmbient[1], wl: prep.wl, surfaces: out, polUnsupported };
@@ -11855,7 +11856,8 @@
     const vunit = (a) => { const n = A.sqrt(vdot(a, a)); return [A.div(a[0], n), A.div(a[1], n), A.div(a[2], n)]; };
     const conv = bsys.surfaces.map((s) => ({ origin: s.origin.map(f), rot: s.rot.map((row) => row.map(f)), c: f(s.c), k: f(s.k), c2: f(s.c2), k2: f(s.k2), coeffs: s.coeffs.map(f),
       norm2: A.mul(f(s.norm), f(s.norm)), dcoeffs: s.coeffs.slice(1).map((a, m) => A.mul(f(a), f(m + 6))), terms: s.terms.map(([i, j, a]) => [i, j, A.fromDd(a[0], a[1])]), maxDeg: s.maxDeg, nOut: f(s.nOut),
-      nOutC: pol ? [f(s.nOut), f(s.nOutIm)] : null, layers: pol ? s.layers.map((l) => [[f(l[0]), f(l[1])], f(l[2])]) : null }));
+      nOutC: pol ? [f(s.nOut), f(s.nOutIm)] : null, layers: pol ? s.layers.map((l) => [[f(l[0]), f(l[1])], f(l[2])]) : null,
+      grin: s.grin ? [s.grin[0].map(f), f(s.grin[1])] : null }));
     // complex numbers [re, im] in A (batch::Cx)
     const cadd = (a, b) => [A.add(a[0], b[0]), A.add(a[1], b[1])], csub = (a, b) => [A.sub(a[0], b[0]), A.sub(a[1], b[1])];
     const cmul = (a, b) => [A.sub(A.mul(a[0], b[0]), A.mul(a[1], b[1])), A.add(A.mul(a[0], b[1]), A.mul(a[1], b[0]))];
@@ -12035,17 +12037,99 @@
       }
       return newton(bs.kind, s, o, d, t0);
     }
+    // gradient-index media (batch::grin_propagate, in A with the same order of operations)
+    const vdivA = (v, d) => [A.div(v[0], d), A.div(v[1], d), A.div(v[2], d)];
+    const gIndex = (c, n0, p) => {
+      const r2 = A.add(A.mul(p[0], p[0]), A.mul(p[1], p[1])), z = p[2];
+      return A.add(A.add(n0, A.mul(r2, A.add(c[0], A.mul(r2, A.add(c[1], A.mul(r2, c[2])))))), A.mul(z, A.add(c[3], A.mul(z, A.add(c[4], A.mul(z, c[5]))))));
+    };
+    const gD = (c, n0, p) => {
+      const r2 = A.add(A.mul(p[0], p[0]), A.mul(p[1], p[1])), z = p[2], n = gIndex(c, n0, p);
+      const gr = A.add(A.mul(two, c[0]), A.mul(r2, A.add(A.mul(four, c[1]), A.mul(A.mul(r2, f(6)), c[2]))));
+      const gz = A.add(c[3], A.mul(z, A.add(A.mul(two, c[4]), A.mul(A.mul(z, f(3)), c[5]))));
+      return [A.mul(A.mul(n, gr), p[0]), A.mul(A.mul(n, gr), p[1]), A.mul(n, gz)];
+    };
+    const gStep = (c, n0, r, t, dt) => {
+      const a = vsc(gD(c, n0, r), dt);
+      const b = vsc(gD(c, n0, vadd(vadd(r, vsc(t, A.div(dt, two))), vsc(a, A.div(dt, f(8))))), dt);
+      const cc = vsc(gD(c, n0, vadd(vadd(r, vsc(t, dt)), vsc(b, A.div(dt, two)))), dt);
+      return [vadd(r, vsc(vadd(t, vdivA(vadd(a, vsc(b, two)), f(6))), dt)), vadd(t, vdivA(vadd(vadd(a, vsc(b, four)), cc), f(6)))];
+    };
+    const id9 = () => [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => (i % 4 === 0 ? one : zero));
+    const rmul = (a, b) => mat3(a, b, A.mul, A.add);
+    const rotBetween = (a, b) => {
+      const v = vcross(a, b), c = vdot(a, b), id = id9();
+      if (A.ap(A.add(one, c)) < 1e-15) return id;
+      const kq = [zero, A.neg(v[2]), v[1], v[2], zero, A.neg(v[0]), A.neg(v[1]), v[0], zero], kk = rmul(kq, kq), d = A.add(one, c);
+      return id.map((x, i) => A.add(A.add(x, kq[i]), A.div(kk[i], d)));
+    };
+    const chordHit = (src, tb, ts, a, b) => {
+      const d = vsub(b, a), len = A.sqrt(vdot(d, d));
+      if (!(A.ap(len) > 0)) return null;
+      const u = vdivA(d, len);
+      const o = toLocal(ts.rot, vsub(vadd(src.origin, toGlobal(src.rot, a)), ts.origin)), du = toLocal(ts.rot, toGlobal(src.rot, u));
+      const h = hit(tb, ts, o, du);
+      return h && A.ap(h[0]) >= 0 && A.ap(A.sub(len, h[0])) >= 0 ? [h[0], h[1], h[2], u] : null;
+    };
+    const grinPropagateA = (src, tb, ts, r, k) => {
+      const [c, dt] = src.grin, n0 = src.nOut;
+      let p = toLocal(src.rot, vsub(r, src.origin)), kd = toLocal(src.rot, k), t = vsc(kd, gIndex(c, n0, p));
+      let arc = zero, opl = zero, tr = id9();
+      for (let it = 0; it < GRIN_MAX_STEPS; it++) {
+        const [p1, t1] = gStep(c, n0, p, t, dt);
+        if (chordHit(src, tb, ts, p, p1)) {
+          let lo = zero, hi = one;
+          for (let q = 0; q < GRIN_BISECT; q++) {
+            const mid = A.mul(half, A.add(lo, hi));
+            if (chordHit(src, tb, ts, p, gStep(c, n0, p, t, A.mul(dt, mid))[0])) hi = mid; else lo = mid;
+          }
+          const [ph, th] = gStep(c, n0, p, t, A.mul(dt, hi)), h = chordHit(src, tb, ts, p, ph);
+          if (!h) return null;
+          const [sd, pl, nl, u] = h, ne = gIndex(c, n0, vadd(p, vsc(u, sd)));
+          opl = A.add(opl, A.div(A.mul(sd, A.add(A.add(gIndex(c, n0, p), A.mul(four, gIndex(c, n0, vadd(p, vsc(u, A.div(sd, two)))))), ne)), f(6)));
+          arc = A.add(arc, sd);
+          const ke = vdivA(th, A.sqrt(vdot(th, th)));
+          let transport = null;
+          if (pol) {
+            const m = src.rot.flat(), mt = [m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]];
+            transport = rmul(rmul(m, rmul(rotBetween(kd, ke), tr)), mt);
+          }
+          return { arc, opl, pl, nl, kEnd: toGlobal(src.rot, ke), nEnd: ne, transport };
+        }
+        const d = vsub(p1, p), len = A.sqrt(vdot(d, d));
+        opl = A.add(opl, A.div(A.mul(len, A.add(A.add(gIndex(c, n0, p), A.mul(four, gIndex(c, n0, vdivA(vadd(p, p1), two)))), gIndex(c, n0, p1))), f(6)));
+        arc = A.add(arc, len);
+        const k1 = vdivA(t1, A.sqrt(vdot(t1, t1)));
+        if (pol) tr = rmul(rotBetween(kd, k1), tr);
+        p = p1; t = t1; kd = k1;
+      }
+      return null;
+    };
     return rays.map((ray) => {
       let r = ray.r.map(f), k = ray.k.map(f), nCur = f(bsys.nAmbient), opl = zero, stop = 'ok', at = 0;
+      // the surface whose gradient-index medium the ray is in
+      let gcur = null;
       let nCurC = pol ? [f(bsys.nAmbient), f(bsys.nAmbientIm)] : null, flux = one, first = null, last = null;
       let prt = [], qm = [];
       for (let j = 0; j < 9; j++) { prt.push(creal(j % 4 === 0 ? one : zero)); qm.push(j % 4 === 0 ? one : zero); }
       for (let j = 0; j < bsys.surfaces.length; j++) {
         const bs = bsys.surfaces[j], s = conv[j];
         at = bs.index;
-        const h = hit(bs, s, toLocal(s.rot, vsub(r, s.origin)), toLocal(s.rot, k));
+        let h, gopl = null;
+        if (gcur !== null) {
+          // through a gradient-index medium: a curved path to this surface
+          const g = grinPropagateA(conv[gcur], bs, s, r, k);
+          if (!g) { stop = 'missed'; break; }
+          if (g.transport) { prt = mat3(g.transport.map(creal), prt, cmul, cadd); qm = mat3(g.transport, qm, A.mul, A.add); }
+          k = g.kEnd; nCur = g.nEnd;
+          if (pol) nCurC = [g.nEnd, nCurC[1]];
+          h = [g.arc, g.pl, g.nl]; gopl = g.opl;
+        } else h = hit(bs, s, toLocal(s.rot, vsub(r, s.origin)), toLocal(s.rot, k));
         if (!h) { stop = 'missed'; break; }
         const [t, pl, nl] = h;
+        // entering a gradient-index medium: the index where the ray enters
+        let nOut = s.nOut, nOutC = s.nOutC;
+        if (s.grin) { nOut = gIndex(s.grin[0], s.nOut, pl); if (pol) nOutC = [nOut, s.nOutC[1]]; }
         if (!apContains(bs.ap, A.ap(pl[0]), A.ap(pl[1]), edgeTol)) { stop = 'vignetted'; break; }
         if (bs.absorb) { stop = 'absorbed'; break; }
         const pos = vadd(s.origin, toGlobal(s.rot, pl));
@@ -12060,7 +12144,7 @@
           if (A.ap(tn) < 1e-9) { stop = 'evanescent'; break; }
           const gx = vsc(tp, A.div(one, tn)), gy = vcross(eta, gx), ratio = A.mul(f(g.ratio), tn), mo = f(g.order);
           const kxm = A.add(A.mul(nCur, vdot(k, gx)), A.mul(mo, ratio)), ky0 = A.mul(nCur, vdot(k, gy));
-          const n2 = bs.reflect ? nCur : s.nOut, arg = A.sub(A.sub(A.mul(n2, n2), A.mul(kxm, kxm)), A.mul(ky0, ky0));
+          const n2 = bs.reflect ? nCur : nOut, arg = A.sub(A.sub(A.mul(n2, n2), A.mul(kxm, kxm)), A.mul(ky0, ky0));
           if (!(A.ap(arg) > 0)) { stop = 'evanescent'; break; }
           const kzm = A.sqrt(arg);
           if (!(A.ap(kzm) > 1e-9)) { stop = 'evanescent'; break; }
@@ -12072,7 +12156,7 @@
         if (gpol) { kOut = gpol.kg; reflecting = !!bs.reflect; }
         else if (bs.reflect) kOut = reflect();
         else {
-          const mu = A.div(nCur, s.nOut), disc = A.sub(one, A.mul(A.mul(mu, mu), A.sub(one, A.mul(ci, ci))));
+          const mu = A.div(nCur, nOut), disc = A.sub(one, A.mul(A.mul(mu, mu), A.sub(one, A.mul(ci, ci))));
           if (A.ap(disc) < 0) kOut = reflect();
           else { kOut = vunit(vadd(vsc(k, mu), vsc(eta, A.sub(A.sqrt(disc), A.mul(mu, ci))))); reflecting = false; }
         }
@@ -12100,12 +12184,12 @@
           } else {
           // the coating in the tangent frame of the surface's own normal: reversed from the back
           const cg = vdot(k, toGlobal(s.rot, nl)), a2 = A.mul(A.mul(nCurC[0], nCurC[0]), A.sub(one, A.mul(cg, cg)));
-          const film = isoFilm(nCurC, s.layers, A.ap(cg) < 0, s.nOutC, k0, a2);
+          const film = isoFilm(nCurC, s.layers, A.ap(cg) < 0, nOutC, k0, a2);
           const [j0, j1] = reflecting ? [film[0], film[1]] : [film[2], film[3]];
           // flux factor: cosines on refraction, bulk absorption over the segment
           let fl;
           if (reflecting) fl = one;
-          else if (A.ap(A.mul(nCur, ci)) > 0) { let co = vdot(kOut, eta); if (A.ap(co) < 0) co = A.neg(co); fl = A.div(A.mul(s.nOut, co), A.mul(nCur, ci)); }
+          else if (A.ap(A.mul(nCur, ci)) > 0) { let co = vdot(kOut, eta); if (A.ap(co) < 0) co = A.neg(co); fl = A.div(A.mul(nOut, co), A.mul(nCur, ci)); }
           else fl = zero;
           if (A.ap(nCurC[1]) > 0 && A.ap(t) > 0) fl = A.mul(fl, A.exp(A.neg(A.mul(A.mul(A.mul(f(2.0e6), k0), nCurC[1]), t))));
           flux = A.mul(flux, fl);
@@ -12122,8 +12206,8 @@
           last = [sV, pOut];
           }
         }
-        opl = A.add(opl, A.mul(nCur, t));
-        if (!reflecting) { nCur = s.nOut; if (pol) nCurC = s.nOutC; }
+        opl = A.add(opl, gopl !== null ? gopl : A.mul(nCur, t));
+        if (!reflecting) { nCur = nOut; if (pol) nCurC = nOutC; gcur = bs.grin ? j : null; }
         r = pos; k = kOut;
       }
       const out = { stop, at, r: r.map(A.dd), k: k.map(A.dd), opl: A.dd(opl) };

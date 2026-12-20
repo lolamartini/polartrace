@@ -69,6 +69,9 @@ pub struct BatchSurface {
     pub layers: Vec<(f64, f64, f64)>,
     /// A ruled grating: the ray continues in one diffraction order (the polarization with the ideal model).
     pub grating: Option<BatchGrating>,
+    /// The gradient-index medium after this surface: nr2, nr4, nr6, nz1, nz2, nz3 (see [`crate::grin`])
+    /// and the integration step Δt = step/n₀; n₀ is `n_out`.
+    pub grin: Option<([f64; 6], f64)>,
 }
 
 /// A ruled grating's numbers (as `system::grating_order_m` uses them).
@@ -133,9 +136,6 @@ impl BatchSystem {
             };
             if s.crystal.is_some() {
                 return Err(why("a crystal"));
-            }
-            if s.grin.is_some() {
-                return Err(why("a gradient-index medium"));
             }
             if s.deform.is_some() {
                 return Err(why("a deformation"));
@@ -212,6 +212,7 @@ impl BatchSystem {
                 n_out_im: p.n_after[i].im,
                 layers: if co.isotropic { co.iso.iter().map(|l| (l.n.re, l.n.im, l.d_nm)).collect() } else { vec![] },
                 grating,
+                grin: s.grin.as_ref().map(|g| ([g.nr2, g.nr4, g.nr6, g.nz1, g.nz2, g.nz3], g.step_mm.filter(|x| *x > 0.0).unwrap_or(crate::grin::STEP_MM) / p.n_after[i].re)),
             });
             if s.mode != Mode::Reflect {
                 kappa_in = p.n_after[i].im;
@@ -474,6 +475,8 @@ struct SurfR<R: Real> {
     n_out: R,
     n_out_c: Cx<R>,
     layers: Vec<(Cx<R>, R)>,
+    /// The gradient-index medium after the surface: coefficients and step.
+    grin: Option<([R; 6], R)>,
 }
 
 impl<R: Real> SurfR<R> {
@@ -494,6 +497,7 @@ impl<R: Real> SurfR<R> {
             n_out: f(s.n_out),
             n_out_c: Cx::new(f(s.n_out), f(s.n_out_im)),
             layers: s.layers.iter().map(|l| (Cx::new(f(l.0), f(l.1)), f(l.2))).collect(),
+            grin: s.grin.map(|(c, dt)| (c.map(f), f(dt))),
         }
     }
     /// Local → global: `M v`.
@@ -764,6 +768,137 @@ fn mat3<T: Copy>(a: &[T; 9], b: &[T; 9], mul: impl Fn(T, T) -> T, add: impl Fn(T
     })
 }
 
+/// `v / s`, component by component.
+fn vdiv<R: Real>(v: V<R>, s: R) -> V<R> {
+    V::new(v.x / s, v.y / s, v.z / s)
+}
+
+/// A gradient-index medium's index at a local point (as `grin::Grin::index`), base index `n0`.
+fn grin_index<R: Real>(c: &[R; 6], n0: R, p: V<R>) -> R {
+    let r2 = p.x * p.x + p.y * p.y;
+    let z = p.z;
+    n0 + r2 * (c[0] + r2 * (c[1] + r2 * c[2])) + z * (c[3] + z * (c[4] + z * c[5]))
+}
+
+/// n∇n at a local point (as `grin::Grin::d`).
+fn grin_d<R: Real>(c: &[R; 6], n0: R, p: V<R>) -> V<R> {
+    let f = R::from_f64;
+    let r2 = p.x * p.x + p.y * p.y;
+    let z = p.z;
+    let n = grin_index(c, n0, p);
+    let gr = f(2.0) * c[0] + r2 * (f(4.0) * c[1] + r2 * f(6.0) * c[2]);
+    let gz = c[3] + z * (f(2.0) * c[4] + z * f(3.0) * c[5]);
+    V::new(n * gr * p.x, n * gr * p.y, n * gz)
+}
+
+/// One Sharma–Kumar–Ghatak step of size `dt` (as `grin::Grin::step`).
+fn grin_step<R: Real>(c: &[R; 6], n0: R, r: V<R>, t: V<R>, dt: R) -> (V<R>, V<R>) {
+    let f = R::from_f64;
+    let a = grin_d(c, n0, r).scale(dt);
+    let b = grin_d(c, n0, r.add(t.scale(dt / f(2.0))).add(a.scale(dt / f(8.0)))).scale(dt);
+    let cc = grin_d(c, n0, r.add(t.scale(dt)).add(b.scale(dt / f(2.0)))).scale(dt);
+    let r1 = r.add(t.add(vdiv(a.add(b.scale(f(2.0))), f(6.0))).scale(dt));
+    let t1 = t.add(vdiv(a.add(b.scale(f(4.0))).add(cc), f(6.0)));
+    (r1, t1)
+}
+
+/// The smallest rotation taking unit vector `a` to `b`, row-major (as `grin::rotation_between`).
+fn rot_between<R: Real>(a: V<R>, b: V<R>) -> [R; 9] {
+    let (one, zero) = (R::from_f64(1.0), R::zero());
+    let id: [R; 9] = std::array::from_fn(|i| if i % 4 == 0 { one } else { zero });
+    let v = a.cross(b);
+    let c = a.dot(b);
+    if (one + c).approx() < 1e-15 {
+        return id;
+    }
+    let k = [zero, -v.z, v.y, v.z, zero, -v.x, -v.y, v.x, zero];
+    let kk = mat3(&k, &k, |x, y| x * y, |x, y| x + y);
+    let d = one + c;
+    std::array::from_fn(|i| id[i] + k[i] + kk[i] / d)
+}
+
+/// Does the chord from `a` to `b` (in the frame of the medium's surface `src`) meet the target surface?
+/// The distance along it, the target-local intercept and normal, and the chord's direction (as `grin::chord_hit`).
+fn chord_hit<R: Real>(src: &SurfR<R>, tb: &BatchSurface, ts: &SurfR<R>, a: V<R>, b: V<R>) -> Option<(R, V<R>, V<R>, V<R>)> {
+    let d = b.sub(a);
+    let len = d.dot(d).sqrt();
+    if !(len.approx() > 0.0) {
+        return None;
+    }
+    let u = vdiv(d, len);
+    let o = ts.to_local(src.origin.add(src.to_global(a)).sub(ts.origin));
+    let du = ts.to_local(src.to_global(u));
+    let (t, p, n) = intersect(tb, ts, o, du)?;
+    (t.approx() >= 0.0 && (len - t).approx() >= 0.0).then_some((t, p, n, u))
+}
+
+/// A ray carried through a gradient-index medium to the next surface (as `grin::Segment`).
+struct GrinSeg<R: Real> {
+    arc: R,
+    opl: R,
+    p_l: V<R>,
+    n_l: V<R>,
+    k_end: V<R>,
+    n_end: R,
+    /// The parallel transport of the field (global, row-major), with the polarization.
+    transport: Option<[R; 9]>,
+}
+
+/// Carry a ray from global `r`, direction `k`, through the medium after `src` to the target surface
+/// (as `grin::propagate`): fixed steps, the crossing step shortened by bisection, Simpson's rule on each chord.
+fn grin_propagate<R: Real>(src: &SurfR<R>, tb: &BatchSurface, ts: &SurfR<R>, r: V<R>, k: V<R>, pol: bool) -> Option<GrinSeg<R>> {
+    let f = R::from_f64;
+    let (one, zero) = (f(1.0), R::zero());
+    let (c, dt) = src.grin.as_ref()?;
+    let (c, dt, n0) = (c, *dt, src.n_out);
+    let mut p = src.to_local(r.sub(src.origin));
+    let mut kd = src.to_local(k);
+    let mut t = kd.scale(grin_index(c, n0, p));
+    let (mut arc, mut opl) = (zero, zero);
+    let mut tr: [R; 9] = std::array::from_fn(|i| if i % 4 == 0 { one } else { zero });
+    let rmul = |a: &[R; 9], b: &[R; 9]| mat3(a, b, |x, y| x * y, |x, y| x + y);
+    for _ in 0..crate::grin::MAX_STEPS {
+        let (p1, t1) = grin_step(c, n0, p, t, dt);
+        if chord_hit(src, tb, ts, p, p1).is_some() {
+            let (mut lo, mut hi) = (zero, one);
+            for _ in 0..crate::grin::BISECT {
+                let mid = f(0.5) * (lo + hi);
+                let (pm, _) = grin_step(c, n0, p, t, dt * mid);
+                if chord_hit(src, tb, ts, p, pm).is_some() {
+                    hi = mid;
+                } else {
+                    lo = mid;
+                }
+            }
+            let (ph, th) = grin_step(c, n0, p, t, dt * hi);
+            let (s, p_l, n_l, u) = chord_hit(src, tb, ts, p, ph)?;
+            let ne = grin_index(c, n0, p.add(u.scale(s)));
+            opl = opl + s * (grin_index(c, n0, p) + f(4.0) * grin_index(c, n0, p.add(u.scale(s / f(2.0)))) + ne) / f(6.0);
+            arc = arc + s;
+            let ke = vdiv(th, th.dot(th).sqrt());
+            let transport = pol.then(|| {
+                let tr = rmul(&rot_between(kd, ke), &tr);
+                let m = &src.rot;
+                let mt = [m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]];
+                rmul(&rmul(m, &tr), &mt)
+            });
+            return Some(GrinSeg { arc, opl, p_l, n_l, k_end: src.to_global(ke), n_end: ne, transport });
+        }
+        let d = p1.sub(p);
+        let len = d.dot(d).sqrt();
+        opl = opl + len * (grin_index(c, n0, p) + f(4.0) * grin_index(c, n0, vdiv(p.add(p1), f(2.0))) + grin_index(c, n0, p1)) / f(6.0);
+        arc = arc + len;
+        let k1 = vdiv(t1, t1.dot(t1).sqrt());
+        if pol {
+            tr = rmul(&rot_between(kd, k1), &tr);
+        }
+        p = p1;
+        t = t1;
+        kd = k1;
+    }
+    None
+}
+
 /// Trace one ray through the batch system (with its polarization when `pol`).
 fn trace_one<R: Real>(sys: &BatchSystem, conv: &[SurfR<R>], ray: &Ray, pol: bool) -> (BatchRay, Option<BatchPol>) {
     let f = R::from_f64;
@@ -778,13 +913,40 @@ fn trace_one<R: Real>(sys: &BatchSystem, conv: &[SurfR<R>], ray: &Ray, pol: bool
     let k0 = R::from_dd(crate::hprec::TWO_PI.0, crate::hprec::TWO_PI.1) / (f(sys.wavelength_um) * f(1000.0));
     let (one, zero) = (f(1.0), R::zero());
     let mut ps = PolState { prt: std::array::from_fn(|i| Cx::real(if i % 4 == 0 { one } else { zero })), q: std::array::from_fn(|i| if i % 4 == 0 { one } else { zero }), flux: one, first: None, last: None };
-    for (bs, s) in sys.surfaces.iter().zip(conv) {
+    // the surface whose gradient-index medium the ray is in
+    let mut grin_cur: Option<usize> = None;
+    for (si, (bs, s)) in sys.surfaces.iter().zip(conv).enumerate() {
         at = bs.index;
-        let o_l = s.to_local(r.sub(s.origin));
-        let d_l = s.to_local(k);
-        let Some((t, p_l, n_l)) = intersect(bs, s, o_l, d_l) else {
-            stop = Stop::Missed;
-            break;
+        // through a gradient-index medium: a curved path to this surface
+        let (t, p_l, n_l, grin_opl) = if let Some(j) = grin_cur {
+            let Some(seg) = grin_propagate(&conv[j], bs, s, r, k, pol) else {
+                stop = Stop::Missed;
+                break;
+            };
+            if let Some(tm) = seg.transport {
+                ps.prt = mat3(&tm.map(Cx::real), &ps.prt, |a, b| a.mul(b), |a, b| a.add(b));
+                ps.q = mat3(&tm, &ps.q, |a, b| a * b, |a, b| a + b);
+            }
+            k = seg.k_end;
+            n_cur = seg.n_end;
+            n_cur_c = Cx::new(seg.n_end, n_cur_c.im);
+            (seg.arc, seg.p_l, seg.n_l, Some(seg.opl))
+        } else {
+            let o_l = s.to_local(r.sub(s.origin));
+            let d_l = s.to_local(k);
+            let Some((t, p_l, n_l)) = intersect(bs, s, o_l, d_l) else {
+                stop = Stop::Missed;
+                break;
+            };
+            (t, p_l, n_l, None)
+        };
+        // entering a gradient-index medium: the index where the ray enters
+        let (n_out, n_out_c) = match &s.grin {
+            Some((c, _)) => {
+                let n = grin_index(c, s.n_out, p_l);
+                (n, Cx::new(n, s.n_out_c.im))
+            }
+            None => (s.n_out, s.n_out_c),
         };
         if !bs.aperture.contains_within(p_l.x.approx(), p_l.y.approx(), edge_tolerance(R::EPS)) {
             stop = Stop::Vignetted;
@@ -819,7 +981,7 @@ fn trace_one<R: Real>(sys: &BatchSystem, conv: &[SurfR<R>], ray: &Ray, pol: bool
             let kx0 = n_cur * k.dot(gx);
             let ky0 = n_cur * k.dot(gy);
             let kxm = kx0 + f(g.order as f64) * ratio;
-            let n2 = if bs.reflect { n_cur } else { s.n_out };
+            let n2 = if bs.reflect { n_cur } else { n_out };
             let arg = n2 * n2 - kxm * kxm - ky0 * ky0;
             if !(arg.approx() > 0.0) {
                 stop = Stop::Evanescent;
@@ -839,7 +1001,7 @@ fn trace_one<R: Real>(sys: &BatchSystem, conv: &[SurfR<R>], ray: &Ray, pol: bool
         } else if bs.reflect {
             (reflect(k), true)
         } else {
-            let mu = n_cur / s.n_out;
+            let mu = n_cur / n_out;
             let disc = f(1.0) - mu * mu * (f(1.0) - ci * ci);
             if disc.approx() < 0.0 {
                 (reflect(k), true)
@@ -891,7 +1053,7 @@ fn trace_one<R: Real>(sys: &BatchSystem, conv: &[SurfR<R>], ray: &Ray, pol: bool
                 // the coating in the tangent frame of the surface's own normal: reversed from the back
                 let cg = k.dot(n_g);
                 let a2 = n_cur_c.re * n_cur_c.re * (one - cg * cg);
-                let film = iso_film(n_cur_c, &s.layers, cg.approx() < 0.0, s.n_out_c, k0, a2);
+                let film = iso_film(n_cur_c, &s.layers, cg.approx() < 0.0, n_out_c, k0, a2);
                 let (j0, j1) = if reflecting { (film[0], film[1]) } else { (film[2], film[3]) };
                 // flux factor: cosines on refraction, bulk absorption over the segment
                 let mut flux = if reflecting {
@@ -899,7 +1061,7 @@ fn trace_one<R: Real>(sys: &BatchSystem, conv: &[SurfR<R>], ray: &Ray, pol: bool
                 } else if (n_cur * ci).approx() > 0.0 {
                     let co = k_out.dot(eta);
                     let co = if co.approx() < 0.0 { -co } else { co };
-                    (s.n_out * co) / (n_cur * ci)
+                    (n_out * co) / (n_cur * ci)
                 } else {
                     zero
                 };
@@ -924,10 +1086,11 @@ fn trace_one<R: Real>(sys: &BatchSystem, conv: &[SurfR<R>], ray: &Ray, pol: bool
                 ps.last = Some((s_v, p_out));
             }
         }
-        opl = opl + n_cur * t;
+        opl = opl + grin_opl.unwrap_or(n_cur * t);
         if !reflecting {
-            n_cur = s.n_out;
-            n_cur_c = s.n_out_c;
+            n_cur = n_out;
+            n_cur_c = n_out_c;
+            grin_cur = bs.grin.map(|_| si);
         }
         r = hit;
         k = k_out;

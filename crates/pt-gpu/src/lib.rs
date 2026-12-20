@@ -28,7 +28,7 @@ use std::sync::{Mutex, OnceLock};
 use wgpu::util::DeviceExt;
 
 /// Scalars per surface in the kernel's table (see `trace.wgsl`).
-const SS: usize = 38;
+const SS: usize = 45;
 /// Values per ray of the polarization output.
 const PW: usize = 41;
 /// Words of surface metadata.
@@ -410,13 +410,17 @@ fn pack(systems: &[&BatchSystem], p: Precision) -> (Vec<[f32; 4]>, Vec<u32>) {
                 v[36] = g.t_pass;
                 v[37] = g.t_block;
             }
+            if let Some((c, dt)) = &s.grin {
+                v[38..44].copy_from_slice(c);
+                v[44] = *dt;
+            }
             sc.extend(v.iter().map(|x| words(p, *x)));
             let kind = s.kind as u32;
             let (n_terms, term_words) = match s.kind {
                 Kind::Poly => (s.terms.len(), 3 * s.terms.len()),
                 _ => (s.coeffs.len(), if s.kind == Kind::Qcon { s.coeffs.len() } else { 0 }),
             };
-            let flags = s.reflect as u32 | (s.absorb as u32) << 1 | (s.grating.is_some() as u32) << 2;
+            let flags = s.reflect as u32 | (s.absorb as u32) << 1 | (s.grating.is_some() as u32) << 2 | (s.grin.is_some() as u32) << 3;
             let mut m = [0u32; MS];
             m[..9].copy_from_slice(&[kind, n_terms as u32, ak, flags, s.index as u32, layer_at as u32, s.layers.len() as u32, term_at as u32, s.max_deg]);
             m[9] = s.grating.as_ref().map_or(0, |g| g.order as u32);

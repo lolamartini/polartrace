@@ -218,6 +218,11 @@ for (const [coating, nin, nout] of [[ar, C(1), cat('N-BK7')], [hr, C(1), C(1.52)
   const curved = { name: 'grin curved', ambient: C(1), rows: [row(8, 4, C2(1.55, 1e-6), 3, { grin: { nr2: -0.01, nz1: 0.004, nz2: -1e-4, step_mm: 0.2 } }), row(-12, 10, C(1), 3), row(null, 0, C(1), null)] };
   reqs.push({ cmd: 'spots', prescription: curved, wl: 0.6, source: { kind: 'collimated', radius: 2, n: 5, fields: [[0, 0], [0, 3]] } });
   reqs.push({ cmd: 'ray_table', prescription: curved, wl: 0.6, source: { kind: 'collimated', radius: 2, n: 3, fields: [[1, 2]] } });
+  // through the batch tracer
+  const rsrc = { kind: 'collimated', radius: 0.8, n: 5, pattern: 'grid', fields: [[0, 0], [0, 2]] }, csrc = { kind: 'collimated', radius: 2, n: 5, pattern: 'grid', fields: [[0, 0], [1, 2]] };
+  for (const precision of ['f32', 'f64', 'qf128']) reqs.push({ cmd: 'trace_batch', prescription: rod, wl: 0.55, source: rsrc, precision, polarization: true, check: precision === 'f32', output: 'rays' });
+  reqs.push({ cmd: 'trace_batch', prescription: curved, wl: 0.6, source: csrc, precision: 'df64', polarization: { jones: [[0.6, 0], [0.8, 0]] }, output: 'rays' });
+  reqs.push({ cmd: 'spots', prescription: curved, wl: 0.6, source: { kind: 'collimated', radius: 2, n: 5, fields: [[0, 0], [0, 3]] }, precision: 'qf128' });
 }
 // sliced grating profiles (blazed, sinusoidal, slanted)
 {
