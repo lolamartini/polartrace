@@ -675,6 +675,17 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
     reqs.push({ cmd: 'optimize', prescription: ffl(zF, qC), wl: 0.55, source: { kind: 'collimated', fields: [[0, 0], [0, 2]], radius: 8, n: 5 },
       variables: [{ row: 0, param: 'zernike', term: 3 }, { row: 0, param: 'zernike', term: 8 }, { row: 1, param: 'qcon', term: 0 }, { row: 1, param: 'curvature' }], operands: { efl: { value: 75, weight: 5 } }, max_iter: 3 });
     reqs.push({ cmd: 'optimize', prescription: ffl(xy), wl: 0.55, source: { kind: 'collimated', fields: [[0, 0]], radius: 8, n: 5 }, variables: [{ row: 0, param: 'poly', term: 0 }, { row: 0, param: 'poly', term: 1 }], max_iter: 2 });
+    // deformations folded into the batch tracer's polynomial shape (plane, conic, asphere, polynomial and Zernike bases)
+    const dfm = (z, set) => ({ deformation: Object.assign({ zernike: z, norm_radius: 10 }, set ? { set } : {}) });
+    const dPlane = dfm([0, 0, 0, 0, 0.002, 0.001, -0.0015, 0.0008]), dConic = Object.assign({ radius: 30, conic: -0.5 }, dfm([0, 0, 0, 0.003, 0, 0, 0, 0, 0.0005]));
+    const dAsph = Object.assign({ radius: 25, conic: -1, asphere: [1e-5, -2e-8, 3e-11] }, dfm([0, 0, 0, 0, 0, 0, 0.0012]));
+    const dBack = Object.assign({ radius: -80 }, dfm([0, 0, 0, 0, 0, 0.001, 0, 0, 0, 0, 0, -0.0004], 'standard'));
+    const dsrc = { kind: 'collimated', fields: [[0, 0], [2, 3]], radius: 8, pattern: 'grid', n: 5 };
+    for (const precision of ['f32', 'f64', 'qf128']) reqs.push({ cmd: 'trace_batch', prescription: ffl(dPlane, dBack), wl: 0.55, source: dsrc, precision, check: precision === 'f32', output: 'rays' });
+    reqs.push({ cmd: 'trace_batch', prescription: ffl(dConic), wl: 0.55, source: dsrc, precision: 'dd', polarization: true, output: 'rays' });
+    reqs.push({ cmd: 'trace_batch', prescription: ffl(dAsph), wl: 0.55, source: dsrc, precision: 'df64', output: 'rays' });
+    reqs.push({ cmd: 'trace_batch', prescription: ffl(Object.assign({}, xy, dfm([0, 0, 0, 0.002, 0.001])), Object.assign({}, zS, dfm([0, 0, 0, 0.001, 0, 0, 0, 0.0003]))), wl: 0.55, source: dsrc, precision: 'qf128', output: 'rays' });
+    reqs.push({ cmd: 'spots', prescription: ffl(dAsph, dBack), wl: 0.55, source: { kind: 'collimated', fields: [[0, 0], [0, 3]], radius: 8, n: 5 }, precision: 'df64' });
     // the batch tracer through every freeform shape, at every precision
     for (const precision of ['f32', 'df64', 'f64', 'qf128', 'dd']) {
       reqs.push({ cmd: 'trace_batch', prescription: ffl(zF, qC), wl: 0.55, source: { kind: 'collimated', fields: [[0, 0], [1, 2]], radius: 8, pattern: 'grid', n: 5 }, precision, check: precision === 'df64', output: 'rays' });

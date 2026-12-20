@@ -11800,6 +11800,25 @@
     }
     return [...acc.keys()].sort((x, y) => x - y).map((key) => [Math.floor(key / 64), key % 64, acc.get(key).slice()]).filter((t) => t[2][0] !== 0);
   }
+  // the sum of two monomial lists (double-double coefficients), sorted by (i, j), zeros left out (batch::add_monomials)
+  function addMonomials(a, b) {
+    const D = BATCH_ARITH.dd, acc = new Map();
+    for (const [i, j, c] of a.concat(b)) { const key = i * 64 + j; acc.set(key, D.add(acc.has(key) ? acc.get(key) : D.from(0), D.fromDd(c[0], c[1]))); }
+    return [...acc.keys()].sort((x, y) => x - y).map((key) => [Math.floor(key / 64), key % 64, acc.get(key).slice()]).filter((t) => t[2][0] !== 0);
+  }
+  // an even asphere's aₘ r^(2m+4) as monomials, r^(2n) = Σₖ C(n, k) x^(2k) y^(2n−2k), a·C exact (batch::asphere_monomials)
+  function asphereMonomials(coeffs) {
+    const out = [];
+    for (let m = 0; m < coeffs.length; m++) {
+      const a = coeffs[m];
+      if (a === 0) continue;
+      const n = m + 2;
+      if (2 * n > BATCH_MAX_DEGREE) return null;
+      let c = 1;
+      for (let k = 0; k <= n; k++) { out.push([2 * k, 2 * (n - k), EF64.twoProd(a, c)]); c = c * (n - k) / (k + 1); }
+    }
+    return addMonomials(out, []);
+  }
   /** Flatten a prepared system for the batch tracer, or say why it needs the full tracer (as BatchSystem::new). */
   function batchSystem(prep) {
     const out = [];
@@ -11823,7 +11842,6 @@
           tPass: g.t_pass === undefined || g.t_pass === null ? 1 : g.t_pass, tBlock: g.t_block === undefined || g.t_block === null ? 0 : g.t_block };
       }
       if (s.crystal) throw why('a crystal');
-      if (s.deform) throw why('a deformation');
       if (s.kind === 'mesh') throw why('a mesh');
       if (s.kind === 'asphere' && s.asph.length > BATCH_MAX_COEFFS) throw why('more than ' + BATCH_MAX_COEFFS + ' asphere coefficients');
       // shape: kind, c, k (in x for a biconic), c2, k2 (biconic y), coeffs (asphere or Q-con), norm (Q-con), terms [i, j, [hi, lo]]
@@ -11843,13 +11861,25 @@
         if (s.ffc.length > BATCH_MAX_QCON) throw why('more than ' + BATCH_MAX_QCON + ' Q-con coefficients');
         Object.assign(shape, { coeffs: s.ffc, norm: s.ffNorm });
       }
+      // a Zernike deformation: its monomials added to the shape's (a conic base plus Σ a·xⁱyʲ)
+      if (s.deform) {
+        const dv = zernikeMonomials(s.deform.coeffs, s.deform.norm, s.deform.standard);
+        if (!dv) throw why('a deformation term above order ' + BATCH_MAX_DEGREE);
+        if (dv.length) {
+          let base;
+          if (shape.kind === 'plane' || shape.kind === 'conic' || shape.kind === 'poly') base = shape.terms;
+          else if (shape.kind === 'asphere') { base = asphereMonomials(shape.coeffs); if (!base) throw why('a deformed asphere with a power above ' + BATCH_MAX_DEGREE); }
+          else throw why('a deformation on a biconic or Q-con surface');
+          Object.assign(shape, { kind: 'poly', coeffs: [], terms: addMonomials(base, dv) });
+        }
+      }
       const co = prep.coatings[i];
       const polWhy = grating && !grating.ideal ? 'an RCWA grating' : !co.isotropic ? 'an anisotropic coating' : s.stress ? 'stress birefringence' : null;
       if (polWhy && !polUnsupported) polUnsupported = 'surface ' + i + " ('" + s.name + "'): " + polWhy + ' needs the full tracer for polarization';
       out.push({ index: i, origin: s.origin, rot: s.rot, ...shape, maxDeg: shape.terms.reduce((a, t) => Math.max(a, t[0], t[1]), 0), ap: s.ap, reflect: !!s.mirror, absorb: s.mode === 'absorb', nOut: prep.nAfter[i][0],
         nOutIm: prep.nAfter[i][1], layers: co.isotropic ? co.iso.map((l) => [l.n[0], l.n[1], l.d]) : [], grating,
-        // a gradient-index medium after the surface: nr2, nr4, nr6, nz1, nz2, nz3 and the step Δt = step/n₀
         taper: s.coating_taper ? [s.coating_taper.power || 0, s.coating_taper.a2 || 0, s.coating_taper.a4 || 0] : null,
+        // a gradient-index medium after the surface: nr2, nr4, nr6, nz1, nz2, nz3 and the step Δt = step/n₀
         grin: s.grin ? [['nr2', 'nr4', 'nr6', 'nz1', 'nz2', 'nz3'].map((c) => s.grin[c] || 0), (s.grin.step_mm > 0 ? s.grin.step_mm : GRIN_STEP_MM) / prep.nAfter[i][0]] : null });
       if (!s.mirror) kappaIn = prep.nAfter[i][1];
     });

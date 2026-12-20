@@ -94,7 +94,7 @@ fn bad_requests_are_refused() {
 fn unsupported_surfaces_are_refused() {
     let mut base = triplet(3);
     let row = &mut base["prescription"]["rows"][1];
-    row["deformation"] = json!({"zernike": [0.0, 0.0, 0.0, 0.0, 1e-4], "norm_radius": 10.0});
+    row["crystal"] = json!({"kind": "uniaxial", "indices": [{"Constant": {"n": 1.544, "k": 0.0}}, {"Constant": {"n": 1.553, "k": 0.0}}], "axis": [0.0, 1.0, 0.0]});
     let r = call(with(&base, json!({"cmd": "trace_batch"})));
     let e = r["error"].as_str().unwrap_or_default();
     assert!(e.contains("full tracer"), "{r}");
@@ -748,6 +748,83 @@ fn tapered_coatings_carry_the_polarization_through_the_batch_tracer() {
             eprintln!("taper gpu {prec}: {ch}");
             assert_eq!(ch["fates_differ"], 0, "{prec}: {ch}");
             assert!(ch["max_dprt"].as_f64().unwrap() < bound && ch["max_dflux"].as_f64().unwrap() < bound, "{prec}: {ch}");
+        }
+    }
+}
+
+/// A lens and a mirror with Zernike deformations on every kind of base the batch tracer folds them into.
+fn deformed_systems() -> Vec<(&'static str, Value)> {
+    let c = |n: f64| json!({"Constant": {"n": n, "k": 0.0}});
+    let row = |extra: Value| {
+        let mut v = json!({"name": "", "radius": null, "conic": 0, "asphere": [], "thickness": 5.0, "material": c(1.5), "semi_diameter": 10, "mirror": false});
+        for (k, x) in extra.as_object().unwrap() {
+            v[k] = x.clone();
+        }
+        v
+    };
+    let df = |z: Value| json!({"zernike": z, "norm_radius": 10.0});
+    let back = |extra: Value| {
+        let mut r = row(json!({"radius": -40.0, "thickness": 30.0, "material": c(1.0)}));
+        for (k, x) in extra.as_object().unwrap() {
+            r[k] = x.clone();
+        }
+        r
+    };
+    let img = row(json!({"semi_diameter": null, "thickness": 0.0, "material": c(1.0)}));
+    let sys = |name: &str, a: Value, b: Value| json!({"name": name, "ambient": c(1.0), "rows": [a, b, img.clone()]});
+    vec![
+        ("plane", sys("plane", row(json!({"deformation": df(json!([0, 0, 0, 0, 0.002, 0.001, -0.0015, 0.0008]))})), back(json!({})))),
+        ("conic", sys("conic", row(json!({"radius": 30.0, "conic": -0.5, "deformation": df(json!([0, 0, 0, 0.003, 0, 0, 0, 0, 0.0005]))})), back(json!({"deformation": {"zernike": [0, 0, 0, 0, 0, 0.001, 0, 0, 0, 0, 0, -0.0004], "norm_radius": 10.0, "set": "standard"}})))),
+        ("asphere", sys("asphere", row(json!({"radius": 25.0, "conic": -1.0, "asphere": [1e-5, -2e-8, 3e-11], "deformation": df(json!([0, 0, 0, 0, 0, 0, 0.0012]))})), back(json!({})))),
+        ("polynomial", sys("polynomial", row(json!({"kind": "polynomial", "radius": 30.0, "poly": [[2, 0, 0.001], [0, 2, -0.0005], [2, 1, 2e-5]], "deformation": df(json!([0, 0, 0, 0.002, 0.001]))})), back(json!({})))),
+        ("zernike", sys("zernike", row(json!({"kind": "zernike", "radius": 30.0, "zernike": [0, 0, 0, 0.002, 0, 0.001], "norm_radius": 10.0, "deformation": df(json!([0, 0, 0, 0.001, 0, 0, 0, 0.0003]))})), back(json!({})))),
+    ]
+}
+
+#[test]
+fn deformations_through_the_batch_tracer_match_the_full_tracer() {
+    let gpu = call(json!({"cmd": "gpu_info"}))["available"] == true;
+    let src = json!({"kind": "collimated", "fields": [[0, 0], [2, 3]], "radius": 8, "pattern": "grid", "n": 9});
+    for (name, sys) in deformed_systems() {
+        let base = json!({"prescription": sys, "wl": 0.55, "source": src});
+        let full = call(with(&base, json!({"cmd": "trace"})));
+        assert!(full.get("error").is_none(), "{name}: {full}");
+        let batch = call(with(&base, json!({"cmd": "trace_batch", "output": "rays", "check": true})));
+        assert!(batch.get("error").is_none(), "{name}: {batch}");
+        let (a, b) = (full["rays"].as_array().unwrap(), batch["rays"].as_array().unwrap());
+        assert_eq!(a.len(), b.len());
+        let mut compared = 0;
+        for (f, g) in a.iter().zip(b) {
+            let fs = f["status"].as_str().unwrap().to_lowercase();
+            assert_eq!(fs, g["status"].as_str().unwrap(), "{name}: fate differs");
+            if fs != "ok" {
+                continue;
+            }
+            let last = f["points"].as_array().unwrap().last().unwrap();
+            for i in 0..3 {
+                let d = last[i].as_f64().unwrap() - g["r"][i].as_f64().unwrap();
+                assert!(d.abs() < 1e-9, "{name}: position differs by {d}");
+            }
+            compared += 1;
+        }
+        assert!(compared > 50, "{name}: {compared} rays");
+        // the deformation matters
+        let mut plain = base.clone();
+        plain["prescription"]["rows"][0].as_object_mut().unwrap().remove("deformation");
+        let p = call(with(&plain, json!({"cmd": "trace_batch"})));
+        let (s0, s1) = (p["spots"][1]["rms"].as_f64().unwrap(), batch["spots"][1]["rms"].as_f64().unwrap());
+        assert!((s0 - s1).abs() > 1e-6, "{name}: the deformation changes nothing ({s0} vs {s1})");
+        for (prec, bound) in [("qf128", 1e-25), ("df64", 1e-11)] {
+            let r = call(with(&base, json!({"cmd": "trace_batch", "precision": prec, "check": true})));
+            assert!(r["check"]["max_dr_mm"].as_f64().unwrap() < bound, "{name} {prec}: {}", r["check"]);
+        }
+        if gpu {
+            for (prec, bound) in [("f32", 1e-4), ("df64", 1e-11), ("qf128", 1e-25)] {
+                let r = call(with(&base, json!({"cmd": "trace_batch", "backend": "gpu", "precision": prec, "check": true})));
+                assert!(r.get("error").is_none(), "{name} {prec}: {r}");
+                eprintln!("deform {name} gpu {prec}: {}", r["check"]);
+                assert!(r["check"]["max_dr_mm"].as_f64().unwrap() < bound, "{name} {prec}: {}", r["check"]);
+            }
         }
     }
 }

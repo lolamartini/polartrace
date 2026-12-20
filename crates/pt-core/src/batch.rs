@@ -139,9 +139,6 @@ impl BatchSystem {
             if s.crystal.is_some() {
                 return Err(why("a crystal"));
             }
-            if s.deform.is_some() {
-                return Err(why("a deformation"));
-            }
             let mut shape = Flat { kind: Kind::Plane, c: 0.0, k: 0.0, c2: 0.0, k2: 0.0, coeffs: vec![], norm: 1.0, terms: vec![] };
             match &s.shape {
                 Shape::Plane => {}
@@ -175,6 +172,18 @@ impl BatchSystem {
                     shape = Flat { kind: Kind::Qcon, c: *c, k: *k, coeffs: coeffs.clone(), norm: *norm, ..shape }
                 }
                 Shape::Mesh { .. } => return Err(why("a mesh")),
+            }
+            // a Zernike deformation: its monomials added to the shape's (a conic base plus Σ a·xⁱyʲ)
+            if let Some(df) = &s.deform {
+                let dv = crate::freeform::zernike_monomials(&df.coeffs, df.norm, df.standard).ok_or_else(|| why(&format!("a deformation term above order {MAX_DEGREE}")))?;
+                if !dv.is_empty() {
+                    let base = match shape.kind {
+                        Kind::Plane | Kind::Conic | Kind::Poly => std::mem::take(&mut shape.terms),
+                        Kind::EvenAsphere => asphere_monomials(&shape.coeffs).ok_or_else(|| why(&format!("a deformed asphere with a power above {MAX_DEGREE}")))?,
+                        Kind::Biconic | Kind::Qcon => return Err(why("a deformation on a biconic or Q-con surface")),
+                    };
+                    shape = Flat { kind: Kind::Poly, coeffs: vec![], terms: add_monomials(&base, &dv), ..shape };
+                }
             }
             let Flat { kind, c, k, c2, k2, coeffs, norm, terms } = shape;
             let max_deg = terms.iter().map(|t| t.0.max(t.1)).max().unwrap_or(0);
@@ -221,6 +230,38 @@ impl BatchSystem {
         }
         Ok(BatchSystem { n_ambient: p.n_ambient.re, n_ambient_im: p.n_ambient.im, wavelength_um: p.wavelength_um, surfaces: out, pol_unsupported })
     }
+}
+
+/// The sum of two monomial lists (coefficients as double-doubles), sorted by (i, j), zeros left out.
+fn add_monomials(a: &[(u32, u32, (f64, f64))], b: &[(u32, u32, (f64, f64))]) -> Vec<(u32, u32, (f64, f64))> {
+    use crate::hprec::{Dd, Real};
+    let mut acc: std::collections::BTreeMap<(u32, u32), Dd> = std::collections::BTreeMap::new();
+    for &(i, j, (hi, lo)) in a.iter().chain(b) {
+        let e = acc.entry((i, j)).or_insert(Dd::zero());
+        *e = *e + Dd::from_dd(hi, lo);
+    }
+    acc.into_iter().map(|((i, j), v)| (i, j, v.to_dd())).filter(|t| t.2 .0 != 0.0).collect()
+}
+
+/// An even asphere's terms aₘ r^(2m+4) as monomials: r^(2n) = Σₖ C(n, k) x^(2k) y^(2n−2k), each
+/// coefficient a·C exact as a double-double. None above [`MAX_DEGREE`].
+fn asphere_monomials(coeffs: &[f64]) -> Option<Vec<(u32, u32, (f64, f64))>> {
+    let mut out = vec![];
+    for (m, a) in coeffs.iter().enumerate() {
+        if *a == 0.0 {
+            continue;
+        }
+        let n = m as u32 + 2;
+        if 2 * n as usize > MAX_DEGREE {
+            return None;
+        }
+        let mut c = 1.0f64;
+        for k in 0..=n {
+            out.push((2 * k, 2 * (n - k), crate::hprec::ef64::two_prod(*a, c)));
+            c = c * (n - k) as f64 / (k + 1) as f64;
+        }
+    }
+    Some(add_monomials(&out, &[]))
 }
 
 /// A surface shape as the batch tracer's numbers.
