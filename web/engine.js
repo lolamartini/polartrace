@@ -11807,7 +11807,8 @@
         if (g.model !== 'ideal' && Math.abs(order) > Math.max(0, Math.min(40, Math.trunc(g.harmonics === undefined ? 10 : g.harmonics)))) throw why('a grating order beyond its harmonics');
         if (kappaIn !== 0 || (!s.mirror && prep.nAfter[i][1] !== 0)) throw why('a grating next to an absorbing medium');
         const a = (g.angle_deg || 0) * Math.PI / 180;
-        grating = { order, ratio: prep.wl / g.period_um, tv: m3v(s.rot, [Math.cos(a), Math.sin(a), 0]), cosA: Math.cos(a), sinA: Math.sin(a) };
+        grating = { order, ratio: prep.wl / g.period_um, tv: m3v(s.rot, [Math.cos(a), Math.sin(a), 0]), cosA: Math.cos(a), sinA: Math.sin(a), ideal: g.model === 'ideal',
+          tPass: g.t_pass === undefined || g.t_pass === null ? 1 : g.t_pass, tBlock: g.t_block === undefined || g.t_block === null ? 0 : g.t_block };
       }
       if (s.crystal) throw why('a crystal');
       if (s.grin) throw why('a gradient-index medium');
@@ -11832,7 +11833,7 @@
         Object.assign(shape, { coeffs: s.ffc, norm: s.ffNorm });
       }
       const co = prep.coatings[i];
-      const polWhy = grating ? 'a grating' : !co.isotropic ? 'an anisotropic coating' : s.coating_taper ? 'a tapered coating' : s.stress ? 'stress birefringence' : null;
+      const polWhy = grating && !grating.ideal ? 'an RCWA grating' : !co.isotropic ? 'an anisotropic coating' : s.coating_taper ? 'a tapered coating' : s.stress ? 'stress birefringence' : null;
       if (polWhy && !polUnsupported) polUnsupported = 'surface ' + i + " ('" + s.name + "'): " + polWhy + ' needs the full tracer for polarization';
       out.push({ index: i, origin: s.origin, rot: s.rot, ...shape, maxDeg: shape.terms.reduce((a, t) => Math.max(a, t[0], t[1]), 0), ap: s.ap, reflect: !!s.mirror, absorb: s.mode === 'absorb', nOut: prep.nAfter[i][0],
         nOutIm: prep.nAfter[i][1], layers: co.isotropic ? co.iso.map((l) => [l.n[0], l.n[1], l.d]) : [], grating });
@@ -12051,8 +12052,10 @@
         let eta = toGlobal(s.rot, nl);
         if (A.ap(vdot(eta, k)) < 0) eta = vneg(eta);
         const ci = vdot(k, eta), reflect = () => vunit(vsub(k, vsc(eta, A.mul(two, ci))));
+        // a grating's order: its direction, and what the polarization needs (gy, kzm)
+        let gpol = null;
         if (bs.grating) {
-          // the vector grating equation (geometry only, as batch::trace_one)
+          // the vector grating equation (as batch::trace_one)
           const g = bs.grating, tv = g.tv.map(f), tp = vsub(tv, vsc(eta, vdot(tv, eta))), tn = A.sqrt(vdot(tp, tp));
           if (A.ap(tn) < 1e-9) { stop = 'evanescent'; break; }
           const gx = vsc(tp, A.div(one, tn)), gy = vcross(eta, gx), ratio = A.mul(f(g.ratio), tn), mo = f(g.order);
@@ -12062,13 +12065,12 @@
           const kzm = A.sqrt(arg);
           if (!(A.ap(kzm) > 1e-9)) { stop = 'evanescent'; break; }
           const kg = vunit(vadd(vadd(vsc(gx, kxm), vsc(gy, ky0)), vsc(eta, bs.reflect ? A.neg(kzm) : kzm)));
-          opl = A.add(A.add(opl, A.mul(nCur, t)), A.mul(A.mul(mo, f(g.ratio)), A.add(A.mul(pl[0], f(g.cosA)), A.mul(pl[1], f(g.sinA)))));
-          if (!bs.reflect) { nCur = s.nOut; if (pol) nCurC = s.nOutC; }
-          r = pos; k = kg;
-          continue;
+          opl = A.add(opl, A.mul(A.mul(mo, f(g.ratio)), A.add(A.mul(pl[0], f(g.cosA)), A.mul(pl[1], f(g.sinA)))));
+          gpol = { kg, gy, kzm, g };
         }
         let kOut, reflecting = true;
-        if (bs.reflect) kOut = reflect();
+        if (gpol) { kOut = gpol.kg; reflecting = !!bs.reflect; }
+        else if (bs.reflect) kOut = reflect();
         else {
           const mu = A.div(nCur, s.nOut), disc = A.sub(one, A.mul(A.mul(mu, mu), A.sub(one, A.mul(ci, ci))));
           if (A.ap(disc) < 0) kOut = reflect();
@@ -12079,6 +12081,23 @@
           const sx = vcross(k, eta);
           const sV = A.ap(A.sqrt(vdot(sx, sx))) < 1e-12 ? vunit(vcross(k, Math.abs(A.ap(k[0])) < 0.9 ? [one, zero, zero] : [zero, one, zero])) : vunit(sx);
           const pIn = vcross(k, sV), pOut = vcross(kOut, sV);
+          if (gpol) {
+            // an ideal grating (as batch::trace_one): P = t_pass·p̂′p̂ᵀ + t_block·ŵ′ŵᵀ + k̂′k̂ᵀ over √flux
+            const fl = A.div(gpol.kzm, A.mul(nCur, ci)), amp = A.div(one, A.sqrt(fl)), tpa = A.mul(f(gpol.g.tPass), amp), tba = A.mul(f(gpol.g.tBlock), amp);
+            const w = (kk) => vunit(vsub(gpol.gy, vsc(kk, vdot(gpol.gy, kk)))), wi = w(k), wo = w(kOut), pgi = vcross(k, wi), pgo = vcross(kOut, wo);
+            const sx2 = vcross(kOut, eta), soV = A.ap(A.sqrt(vdot(sx2, sx2))) < 1e-12 ? vunit(vsub(sV, vsc(kOut, vdot(sV, kOut)))) : vunit(sx2), poV = vcross(kOut, soV);
+            flux = A.mul(flux, fl);
+            const sg = reflecting ? A.neg(one) : one, pm = [], qq = [];
+            for (let ij = 0; ij < 9; ij++) {
+              const i = (ij / 3) | 0, j = ij % 3;
+              pm.push(creal(A.add(A.add(A.mul(A.mul(tpa, pgo[i]), pgi[j]), A.mul(A.mul(tba, wo[i]), wi[j])), A.mul(kOut[i], k[j]))));
+              qq.push(A.add(A.add(A.mul(soV[i], sV[j]), A.mul(A.mul(sg, poV[i]), pIn[j])), A.mul(kOut[i], k[j])));
+            }
+            prt = mat3(pm, prt, cmul, cadd);
+            qm = mat3(qq, qm, A.mul, A.add);
+            if (!first) first = [sV, pIn];
+            last = [soV, poV];
+          } else {
           // the coating in the tangent frame of the surface's own normal: reversed from the back
           const cg = vdot(k, toGlobal(s.rot, nl)), a2 = A.mul(A.mul(nCurC[0], nCurC[0]), A.sub(one, A.mul(cg, cg)));
           const film = isoFilm(nCurC, s.layers, A.ap(cg) < 0, s.nOutC, k0, a2);
@@ -12101,6 +12120,7 @@
           qm = mat3(qq, qm, A.mul, A.add);
           if (!first) first = [sV, pIn];
           last = [sV, pOut];
+          }
         }
         opl = A.add(opl, A.mul(nCur, t));
         if (!reflecting) { nCur = s.nOut; if (pol) nCurC = s.nOutC; }

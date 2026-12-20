@@ -28,7 +28,7 @@ use std::sync::{Mutex, OnceLock};
 use wgpu::util::DeviceExt;
 
 /// Scalars per surface in the kernel's table (see `trace.wgsl`).
-const SS: usize = 36;
+const SS: usize = 38;
 /// Values per ray of the polarization output.
 const PW: usize = 41;
 /// Words of surface metadata.
@@ -407,6 +407,8 @@ fn pack(systems: &[&BatchSystem], p: Precision) -> (Vec<[f32; 4]>, Vec<u32>) {
                 v[31..34].copy_from_slice(&g.tv);
                 v[34] = g.cos_a;
                 v[35] = g.sin_a;
+                v[36] = g.t_pass;
+                v[37] = g.t_block;
             }
             sc.extend(v.iter().map(|x| words(p, *x)));
             let kind = s.kind as u32;

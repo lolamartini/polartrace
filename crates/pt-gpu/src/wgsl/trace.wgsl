@@ -37,8 +37,9 @@ const PW: u32 = 41u;
 // surface record: 0–2 origin, 3–11 rotation (row-major), 12 c, 13 k, 14 n after,
 // 15–16 aperture bounds, 17–28 asphere coefficients (biconic: 17 c and 18 k in y; Q-con: 17 the
 // normalisation radius), 29 imaginary part of the index after, grating: 30 λ/period, 31–33 the
-// grating vector's direction (global), 34–35 cos and sin of its angle; the order in meta word 9
-const SS: u32 = 36u;
+// grating vector's direction (global), 34–35 cos and sin of its angle, 36–37 t_pass and t_block (ideal model);
+// the order in meta word 9
+const SS: u32 = 38u;
 const MS: u32 = 11u;
 const MAX_DEGREE: u32 = 20u;
 const TINY: f32 = 1e-30;
@@ -469,8 +470,14 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         if (r_hi(v_dot(eta, k)) < 0.0) { eta = v_neg(eta); }
         let ci = v_dot(k, eta);
         let n_out = ld(b + 14u);
+        var k_out: V;
+        var reflecting = false;
+        // a grating's order: what the polarization needs (gy, kzm)
+        var is_g = false;
+        var gy_g = V(r_c(0.0), r_c(0.0), r_c(0.0));
+        var kzm_g = r_c(0.0);
         if ((flags & 4u) != 0u) {
-            // a ruled grating: the vector grating equation (geometry only)
+            // a ruled grating: the vector grating equation
             let tv = V(ld(b + 31u), ld(b + 32u), ld(b + 33u));
             let tp = v_sub(tv, v_scale(eta, v_dot(tv, eta)));
             let tn = r_sqrt(v_dot(tp, tp));
@@ -493,15 +500,13 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             if (refl) { kz = r_neg(kzm); }
             let kg = v_norm(v_add(v_add(v_scale(gx, kxm), v_scale(gy, ky0)), v_scale(eta, kz)));
             let phase = r_mul(r_mul(mo, ld(b + 30u)), r_add(r_mul(h.p.x, ld(b + 34u)), r_mul(h.p.y, ld(b + 35u))));
-            opl = r_add(r_add(opl, r_mul(n_cur, h.t)), phase);
-            if (!refl) { n_cur = n_out; }
-            r = hit;
-            k = kg;
-            continue;
-        }
-        var k_out: V;
-        var reflecting = false;
-        if ((flags & 1u) != 0u) {
+            opl = r_add(opl, phase);
+            is_g = true;
+            gy_g = gy;
+            kzm_g = kzm;
+            k_out = kg;
+            reflecting = refl;
+        } else if ((flags & 1u) != 0u) {
             k_out = reflect_dir(k, eta, ci);
             reflecting = true;
         } else {
@@ -529,6 +534,38 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
             let p_in = v_cross(k, s_v);
             let p_out = v_cross(k_out, s_v);
+            var pm: array<Cx, 9>;
+            var qq: array<R, 9>;
+            var s_ex = s_v;
+            var p_ex = p_out;
+            var sg = one;
+            if (reflecting) { sg = r_neg(one); }
+            if (is_g) {
+                // an ideal grating: P = t_pass·p̂′p̂ᵀ + t_block·ŵ′ŵᵀ + k̂′k̂ᵀ over √flux (batch::trace_one)
+                let fl = r_div(kzm_g, r_mul(n_cur, ci));
+                let amp = r_div(one, r_sqrt(fl));
+                let tpa = r_mul(ld(b + 36u), amp);
+                let tba = r_mul(ld(b + 37u), amp);
+                let wi = v_norm(v_sub(gy_g, v_scale(k, v_dot(gy_g, k))));
+                let wo = v_norm(v_sub(gy_g, v_scale(k_out, v_dot(gy_g, k_out))));
+                let pgi = v_cross(k, wi);
+                let pgo = v_cross(k_out, wo);
+                let sx2 = v_cross(k_out, eta);
+                if (r_hi(r_sqrt(v_dot(sx2, sx2))) < 1e-12) {
+                    s_ex = v_norm(v_sub(s_v, v_scale(k_out, v_dot(s_v, k_out))));
+                } else {
+                    s_ex = v_norm(sx2);
+                }
+                p_ex = v_cross(k_out, s_ex);
+                flux = r_mul(flux, fl);
+                for (var ij = 0u; ij < n9; ij++) {
+                    let i = ij / 3u;
+                    let j = ij % 3u;
+                    let kk = r_mul(v_at(k_out, i), v_at(k, j));
+                    pm[ij] = c_real(r_add(r_add(r_mul(r_mul(tpa, v_at(pgo, i)), v_at(pgi, j)), r_mul(r_mul(tba, v_at(wo, i)), v_at(wi, j))), kk));
+                    qq[ij] = r_add(r_add(r_mul(v_at(s_ex, i), v_at(s_v, j)), r_mul(r_mul(sg, v_at(p_ex, i)), v_at(p_in, j))), kk);
+                }
+            } else {
             // the coating in the tangent frame of the surface's own normal: reversed from the back
             let n_g = to_global(b, h.n);
             let cg = v_dot(k, n_g);
@@ -553,10 +590,6 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
             flux = r_mul(flux, fl);
             // P = s_out s_inᵀ j0 + p_out p_inᵀ j1 + k_out kᵀ;  Q the same with j = (1, ±1)
-            var sg = one;
-            if (reflecting) { sg = r_neg(one); }
-            var pm: array<Cx, 9>;
-            var qq: array<R, 9>;
             for (var ij = 0u; ij < n9; ij++) {
                 let i = ij / 3u;
                 let j = ij % 3u;
@@ -565,6 +598,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 let kk = r_mul(v_at(k_out, i), v_at(k, j));
                 pm[ij] = c_add(c_add(c_scale(j0, ss), c_scale(j1, pp)), c_real(kk));
                 qq[ij] = r_add(r_add(ss, r_mul(sg, pp)), kk);
+            }
             }
             var np: array<Cx, 9>;
             var nq: array<R, 9>;
@@ -581,8 +615,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 p_first = p_in;
             }
             hit_any = true;
-            s_last = s_v;
-            p_last = p_out;
+            s_last = s_ex;
+            p_last = p_ex;
         }
         if (!reflecting) { n_cur_c = n_out_c; }
         // }POL

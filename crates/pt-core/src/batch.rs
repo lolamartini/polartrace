@@ -67,7 +67,7 @@ pub struct BatchSurface {
     pub n_out_im: f64,
     /// Isotropic coating layers at the wavelength, from the incident (front) side: (n, κ, thickness nm).
     pub layers: Vec<(f64, f64, f64)>,
-    /// A ruled grating: the ray continues in one diffraction order (geometry only).
+    /// A ruled grating: the ray continues in one diffraction order (the polarization with the ideal model).
     pub grating: Option<BatchGrating>,
 }
 
@@ -83,6 +83,9 @@ pub struct BatchGrating {
     /// cos and sin of `angle_deg` (the order's optical path m·λ/Λ·(x cos a + y sin a)).
     pub cos_a: f64,
     pub sin_a: f64,
+    /// Ideal model: amplitudes for E across and along the grooves (the RCWA model has no polarization here).
+    pub t_pass: f64,
+    pub t_block: f64,
 }
 
 /// A system the batch tracer can run, at one wavelength.
@@ -125,7 +128,7 @@ impl BatchSystem {
                     }
                     let a = g.angle_deg.to_radians();
                     let tv = s.rotation * crate::V3::new(a.cos(), a.sin(), 0.0);
-                    Some(BatchGrating { order: g.order, ratio: p.wavelength_um / g.period_um, tv: [tv.x, tv.y, tv.z], cos_a: a.cos(), sin_a: a.sin() })
+                    Some(BatchGrating { order: g.order, ratio: p.wavelength_um / g.period_um, tv: [tv.x, tv.y, tv.z], cos_a: a.cos(), sin_a: a.sin(), t_pass: g.t_pass.unwrap_or(1.0), t_block: g.t_block.unwrap_or(0.0) })
                 }
             };
             if s.crystal.is_some() {
@@ -174,8 +177,8 @@ impl BatchSystem {
             let Flat { kind, c, k, c2, k2, coeffs, norm, terms } = shape;
             let max_deg = terms.iter().map(|t| t.0.max(t.1)).max().unwrap_or(0);
             let co = &p.coatings[i];
-            let pol_why = if grating.is_some() {
-                Some("a grating")
+            let pol_why = if grating.is_some() && !p.gratings[i].as_ref().is_some_and(|g| g.as_ref().is_ok_and(|rg| rg.g.is_ideal())) {
+                Some("an RCWA grating")
             } else if !co.isotropic {
                 Some("an anisotropic coating")
             } else if s.coating_taper.is_some() {
@@ -799,8 +802,10 @@ fn trace_one<R: Real>(sys: &BatchSystem, conv: &[SurfR<R>], ray: &Ray, pol: bool
         }
         let ci = k.dot(eta);
         let reflect = |k: V<R>| k.sub(eta.scale(f(2.0) * ci)).normalize();
+        // a grating's order: its direction, and what the polarization needs (gy, flux factor)
+        let mut grating_pol = None;
         if let Some(g) = &bs.grating {
-            // the vector grating equation (system::grating_order_m, geometry only)
+            // the vector grating equation (system::grating_order_m)
             let tv = V::new(f(g.tv[0]), f(g.tv[1]), f(g.tv[2]));
             let tp = tv.sub(eta.scale(tv.dot(eta)));
             let tn = tp.dot(tp).sqrt();
@@ -826,16 +831,12 @@ fn trace_one<R: Real>(sys: &BatchSystem, conv: &[SurfR<R>], ray: &Ray, pol: bool
                 break;
             }
             let k_out = gx.scale(kxm).add(gy.scale(ky0)).add(eta.scale(if bs.reflect { -kzm } else { kzm })).normalize();
-            opl = opl + n_cur * t + f(g.order as f64) * f(g.ratio) * (p_l.x * f(g.cos_a) + p_l.y * f(g.sin_a));
-            if !bs.reflect {
-                n_cur = s.n_out;
-                n_cur_c = s.n_out_c;
-            }
-            r = hit;
-            k = k_out;
-            continue;
+            opl = opl + f(g.order as f64) * f(g.ratio) * (p_l.x * f(g.cos_a) + p_l.y * f(g.sin_a));
+            grating_pol = Some((k_out, gy, kzm, g));
         }
-        let (k_out, reflecting) = if bs.reflect {
+        let (k_out, reflecting) = if let Some((kg, ..)) = grating_pol {
+            (kg, bs.reflect)
+        } else if bs.reflect {
             (reflect(k), true)
         } else {
             let mu = n_cur / s.n_out;
@@ -856,40 +857,72 @@ fn trace_one<R: Real>(sys: &BatchSystem, conv: &[SurfR<R>], ray: &Ray, pol: bool
                 sx.normalize()
             };
             let (p_in, p_out) = (k.cross(s_v), k_out.cross(s_v));
-            // the coating in the tangent frame of the surface's own normal: reversed from the back
-            let cg = k.dot(n_g);
-            let a2 = n_cur_c.re * n_cur_c.re * (one - cg * cg);
-            let film = iso_film(n_cur_c, &s.layers, cg.approx() < 0.0, s.n_out_c, k0, a2);
-            let (j0, j1) = if reflecting { (film[0], film[1]) } else { (film[2], film[3]) };
-            // flux factor: cosines on refraction, bulk absorption over the segment
-            let mut flux = if reflecting {
-                one
-            } else if (n_cur * ci).approx() > 0.0 {
-                let co = k_out.dot(eta);
-                let co = if co.approx() < 0.0 { -co } else { co };
-                (s.n_out * co) / (n_cur * ci)
+            if let Some((_, gy, kzm, g)) = grating_pol {
+                // an ideal grating (system::grating_order_m): E across the grooves (along p̂ ⟂ ŵ) passes with
+                // t_pass, along them (ŵ, the groove direction across the ray) with t_block, both over √flux;
+                // P = t_pass·p̂′p̂ᵀ + t_block·ŵ′ŵᵀ + k̂′k̂ᵀ, the same matrix as built from the bases.
+                let fl = kzm / (n_cur * ci);
+                let amp = one / fl.sqrt();
+                let (tpa, tba) = (f(g.t_pass) * amp, f(g.t_block) * amp);
+                let w = |kk: V<R>| gy.sub(kk.scale(gy.dot(kk))).normalize();
+                let (wi, wo) = (w(k), w(k_out));
+                let (pgi, pgo) = (k.cross(wi), k_out.cross(wo));
+                // the exit basis: ŝ′ = k̂′×η̂ (or ŝ made perpendicular to k̂′)
+                let sx = k_out.cross(eta);
+                let so_v = if sx.dot(sx).sqrt().approx() < 1e-12 { s_v.sub(k_out.scale(s_v.dot(k_out))).normalize() } else { sx.normalize() };
+                let po_v = k_out.cross(so_v);
+                ps.flux = ps.flux * fl;
+                let (a1, b1, a2, b2, ko, ki) = (pgo.arr(), pgi.arr(), wo.arr(), wi.arr(), k_out.arr(), k.arr());
+                let (so, po, si, pi) = (so_v.arr(), po_v.arr(), s_v.arr(), p_in.arr());
+                let sg = if reflecting { -one } else { one };
+                let pm: [Cx<R>; 9] = std::array::from_fn(|ij| {
+                    let (i, j) = (ij / 3, ij % 3);
+                    Cx::real(tpa * a1[i] * b1[j] + tba * a2[i] * b2[j] + ko[i] * ki[j])
+                });
+                let qm: [R; 9] = std::array::from_fn(|ij| {
+                    let (i, j) = (ij / 3, ij % 3);
+                    so[i] * si[j] + sg * po[i] * pi[j] + ko[i] * ki[j]
+                });
+                ps.prt = mat3(&pm, &ps.prt, |a, b| a.mul(b), |a, b| a.add(b));
+                ps.q = mat3(&qm, &ps.q, |a, b| a * b, |a, b| a + b);
+                ps.first.get_or_insert((s_v, p_in));
+                ps.last = Some((so_v, po_v));
             } else {
-                zero
-            };
-            if n_cur_c.im.approx() > 0.0 && t.approx() > 0.0 {
-                flux = flux * (-(f(2.0e6) * k0 * n_cur_c.im * t)).exp();
+                // the coating in the tangent frame of the surface's own normal: reversed from the back
+                let cg = k.dot(n_g);
+                let a2 = n_cur_c.re * n_cur_c.re * (one - cg * cg);
+                let film = iso_film(n_cur_c, &s.layers, cg.approx() < 0.0, s.n_out_c, k0, a2);
+                let (j0, j1) = if reflecting { (film[0], film[1]) } else { (film[2], film[3]) };
+                // flux factor: cosines on refraction, bulk absorption over the segment
+                let mut flux = if reflecting {
+                    one
+                } else if (n_cur * ci).approx() > 0.0 {
+                    let co = k_out.dot(eta);
+                    let co = if co.approx() < 0.0 { -co } else { co };
+                    (s.n_out * co) / (n_cur * ci)
+                } else {
+                    zero
+                };
+                if n_cur_c.im.approx() > 0.0 && t.approx() > 0.0 {
+                    flux = flux * (-(f(2.0e6) * k0 * n_cur_c.im * t)).exp();
+                }
+                ps.flux = ps.flux * flux;
+                // P = s_out s_inᵀ j0 + p_out p_inᵀ j1 + k_out kᵀ;  Q the same with j = (1, ±1)
+                let (so, po, ko, si, pi, ki) = (s_v.arr(), p_out.arr(), k_out.arr(), s_v.arr(), p_in.arr(), k.arr());
+                let sg = if reflecting { -one } else { one };
+                let pm: [Cx<R>; 9] = std::array::from_fn(|ij| {
+                    let (i, j) = (ij / 3, ij % 3);
+                    j0.scale(so[i] * si[j]).add(j1.scale(po[i] * pi[j])).add(Cx::real(ko[i] * ki[j]))
+                });
+                let qm: [R; 9] = std::array::from_fn(|ij| {
+                    let (i, j) = (ij / 3, ij % 3);
+                    so[i] * si[j] + sg * po[i] * pi[j] + ko[i] * ki[j]
+                });
+                ps.prt = mat3(&pm, &ps.prt, |a, b| a.mul(b), |a, b| a.add(b));
+                ps.q = mat3(&qm, &ps.q, |a, b| a * b, |a, b| a + b);
+                ps.first.get_or_insert((s_v, p_in));
+                ps.last = Some((s_v, p_out));
             }
-            ps.flux = ps.flux * flux;
-            // P = s_out s_inᵀ j0 + p_out p_inᵀ j1 + k_out kᵀ;  Q the same with j = (1, ±1)
-            let (so, po, ko, si, pi, ki) = (s_v.arr(), p_out.arr(), k_out.arr(), s_v.arr(), p_in.arr(), k.arr());
-            let sg = if reflecting { -one } else { one };
-            let pm: [Cx<R>; 9] = std::array::from_fn(|ij| {
-                let (i, j) = (ij / 3, ij % 3);
-                j0.scale(so[i] * si[j]).add(j1.scale(po[i] * pi[j])).add(Cx::real(ko[i] * ki[j]))
-            });
-            let qm: [R; 9] = std::array::from_fn(|ij| {
-                let (i, j) = (ij / 3, ij % 3);
-                so[i] * si[j] + sg * po[i] * pi[j] + ko[i] * ki[j]
-            });
-            ps.prt = mat3(&pm, &ps.prt, |a, b| a.mul(b), |a, b| a.add(b));
-            ps.q = mat3(&qm, &ps.q, |a, b| a * b, |a, b| a + b);
-            ps.first.get_or_insert((s_v, p_in));
-            ps.last = Some((s_v, p_out));
         }
         opl = opl + n_cur * t;
         if !reflecting {

@@ -460,6 +460,11 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
     reqs.push({ cmd: 'trace_batch', prescription: gt({ model: 'ideal', order: 1, period_um: 0.3 }), wl: 0.55, source: gsrc, output: 'summary' });
     reqs.push({ cmd: 'trace_batch', prescription: conc, wl: 0.6, source: { kind: 'point', position: [0, -5, -100], radius: 6, pattern: 'grid', n: 5 }, precision: 'dd', output: 'rays' });
     reqs.push({ cmd: 'trace_batch', prescription: gt({}), wl: 0.55, source: gsrc, polarization: true });
+    // ideal gratings carry the polarization (a partial polarizer across the grooves)
+    for (const precision of ['f32', 'f64', 'qf128']) reqs.push({ cmd: 'trace_batch', prescription: gt({ model: 'ideal', order: -2, angle_deg: 30, period_um: 2.5, t_pass: 0.9, t_block: 0.3 }), wl: 0.55, source: gsrc, precision, polarization: { jones: [[0.6, 0], [0.8, 0]] }, check: precision === 'f32', output: 'rays' });
+    const concI = JSON.parse(JSON.stringify(conc)); Object.assign(concI.rows[0].grating, { model: 'ideal', t_pass: 0.8, t_block: 0.5 });
+    reqs.push({ cmd: 'trace_batch', prescription: concI, wl: 0.6, source: { kind: 'point', position: [0, -5, -100], radius: 6, pattern: 'grid', n: 5 }, precision: 'df64', polarization: true, output: 'rays' });
+    reqs.push({ cmd: 'jones_pupil', prescription: concI, wl: 0.6, source: { kind: 'point', position: [0, -5, -100], radius: 6 }, n: 7, precision: 'qf128' });
     reqs.push({ cmd: 'spots', prescription: gt({ model: 'ideal', order: 1, period_um: 2 }), wl: 0.55, source: gsrc, precision: 'qf128' });
   }
   // anisotropic gratings: birefringent lamellar ridges, liquid-crystal polarization gratings (0.20)

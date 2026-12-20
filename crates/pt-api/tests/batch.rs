@@ -444,9 +444,13 @@ fn gratings_through_the_batch_tracer_match_the_full_tracer() {
         if name == "evanescent" {
             assert!(evanescent > 0);
         }
-        // the polarization through a grating needs the full tracer
+        // the polarization through an RCWA grating needs the full tracer
         let r = call(with(&base, json!({"cmd": "trace_batch", "polarization": true})));
-        assert!(r["error"].as_str().unwrap_or("").contains("a grating"), "{name}: {r}");
+        if name == "rcwa +1" || name == "concave" {
+            assert!(r["error"].as_str().unwrap_or("").contains("an RCWA grating"), "{name}: {r}");
+        } else {
+            assert!(r.get("error").is_none(), "{name}: {r}");
+        }
     }
 }
 
@@ -521,4 +525,77 @@ fn pupils_and_mtf_through_the_batch_tracer_match_the_full_tracer() {
     }
     let r = call(with(&base, json!({"cmd": "psf_matrix", "n": 9, "m": 32, "backend": "tpu"})));
     assert!(r["error"].as_str().unwrap().contains("unknown backend"), "{r}");
+}
+
+/// Ideal-model gratings: a transmission grating that passes E across the grooves better than along them,
+/// and a tilted concave reflection grating.
+fn ideal_grating_systems() -> Vec<(&'static str, Value, Value, f64)> {
+    let mut out = vec![];
+    for (name, sys) in grating_systems() {
+        let mut sys = sys;
+        let g = &mut sys["rows"][0]["grating"];
+        match name {
+            "ideal -2" => {
+                g["t_pass"] = json!(0.9);
+                g["t_block"] = json!(0.3);
+            }
+            "concave" => {
+                g["model"] = json!("ideal");
+                g["t_pass"] = json!(0.8);
+                g["t_block"] = json!(0.5);
+            }
+            _ => continue,
+        }
+        let (src, wl) = if name == "concave" {
+            (json!({"kind": "point", "position": [0, -5, -100], "radius": 6, "pattern": "grid", "n": 9}), 0.6)
+        } else {
+            (json!({"kind": "collimated", "fields": [[0, 0], [2, 1]], "radius": 4, "pattern": "grid", "n": 9}), 0.55)
+        };
+        out.push((name, sys, src, wl));
+    }
+    out
+}
+
+#[test]
+fn ideal_gratings_carry_the_polarization_through_the_batch_tracer() {
+    let gpu = call(json!({"cmd": "gpu_info"}))["available"] == true;
+    for (name, sys, src, wl) in ideal_grating_systems() {
+        let base = json!({"prescription": sys, "wl": wl, "source": src, "polarization": {"jones": [[0.6, 0], [0.8, 0]]}});
+        let full = call(with(&base, json!({"cmd": "pupil"})));
+        assert!(full.get("error").is_none(), "{name}: {full}");
+        let batch = call(with(&base, json!({"cmd": "trace_batch", "output": "rays", "check": true})));
+        assert!(batch.get("error").is_none(), "{name}: {batch}");
+        let (a, b) = (full["points"].as_array().unwrap(), batch["rays"].as_array().unwrap());
+        assert_eq!(a.len(), b.len());
+        let mut compared = 0;
+        for (f, g) in a.iter().zip(b) {
+            if f["ok"] != true {
+                continue;
+            }
+            for key in ["transmission", "diattenuation", "retardance_deg"] {
+                let d = f[key].as_f64().unwrap() - g[key].as_f64().unwrap();
+                assert!(d.abs() < 1e-10, "{name}: {key} differs by {d}");
+            }
+            compared += 1;
+        }
+        assert!(compared > 20, "{name}: {compared} rays");
+        let pol = &batch["polarization"];
+        // the grating is a partial polarizer
+        assert!(pol["diattenuation_mean"].as_f64().unwrap() > 0.1, "{name}: {pol}");
+        assert!(batch["check"]["max_dprt"].as_f64().unwrap() < 1e-13, "{name}: {}", batch["check"]);
+        for prec in ["qf128", "f32"] {
+            let r = call(with(&base, json!({"cmd": "trace_batch", "precision": prec, "check": true})));
+            let bound = if prec == "f32" { 1e-5 } else { 1e-26 };
+            assert!(r["check"]["max_dprt"].as_f64().unwrap() < bound, "{name} {prec}: {}", r["check"]);
+        }
+        if gpu {
+            for (prec, bound) in [("f32", 1e-5), ("df64", 1e-12), ("qf128", 1e-26)] {
+                let r = call(with(&base, json!({"cmd": "trace_batch", "backend": "gpu", "precision": prec, "check": true})));
+                assert!(r.get("error").is_none(), "{name} {prec}: {r}");
+                let ch = &r["check"];
+                assert_eq!(ch["fates_differ"], 0, "{name} {prec}: {ch}");
+                assert!(ch["max_dprt"].as_f64().unwrap() < bound && ch["max_dflux"].as_f64().unwrap() < bound, "{name} {prec}: {ch}");
+            }
+        }
+    }
 }
