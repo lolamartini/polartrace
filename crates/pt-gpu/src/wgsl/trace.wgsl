@@ -337,10 +337,116 @@ fn shape_sag(b: u32, m: u32, x: R, y: R) -> Sag {
     }
 }
 
+// ───────── triangle meshes (batch::mesh_hit) ─────────
+// meta words of a mesh surface: 1 triangles, 7 first scalar of the triangles (nine coordinates each, in BVH
+// order), 8 number of BVH nodes, 10 first meta word of the nodes (lo xyz, hi xyz as f32 bits, start, len,
+// left, right; left = NO_CHILD for a leaf), the triangles' original indices after the nodes
+const NO_CHILD: u32 = 0xffffffffu;
+const BOX_SLACK: f32 = 1e-4;
+
+fn mesh_inf() -> f32 { return bitcast<f32>(0x7f800000u); }
+
+fn mesh_box(nb: u32, o: vec3<f32>, inv: vec3<f32>, t_max: f32) -> bool {
+    let lo = vec3<f32>(bitcast<f32>(smeta[nb]), bitcast<f32>(smeta[nb + 1u]), bitcast<f32>(smeta[nb + 2u]));
+    let hi = vec3<f32>(bitcast<f32>(smeta[nb + 3u]), bitcast<f32>(smeta[nb + 4u]), bitcast<f32>(smeta[nb + 5u]));
+    let sz = max(max(abs(hi - lo), abs(lo)), abs(hi));
+    let mg = BOX_SLACK * (1.0 + max(sz.x, max(sz.y, sz.z)));
+    var t0 = -mesh_inf();
+    var t1 = t_max;
+    for (var a = 0u; a < 3u; a++) {
+        var ta = (lo[a] - mg - o[a]) * inv[a];
+        var tb = (hi[a] + mg - o[a]) * inv[a];
+        if (ta > tb) {
+            let x = ta;
+            ta = tb;
+            tb = x;
+        }
+        t0 = max(t0, ta);
+        t1 = min(t1, tb);
+        if (t0 > t1 + BOX_SLACK * (1.0 + abs(t1))) { return false; }
+    }
+    return true;
+}
+
+fn mesh_hit(m: u32, o: V, d: V) -> Hit {
+    var h: Hit;
+    h.ok = false;
+    let one = r_c(1.0);
+    let tol = max(256.0 * EPS, 1e-12);
+    let tb0 = smeta[m + 7u];
+    let nodes = smeta[m + 10u];
+    let ids = nodes + 10u * smeta[m + 8u];
+    let o_f = vec3<f32>(r_hi(o.x), r_hi(o.y), r_hi(o.z));
+    // a zero direction component: a huge inverse, not ∞ (no ∞·0)
+    var df = vec3<f32>(r_hi(d.x), r_hi(d.y), r_hi(d.z));
+    for (var a = 0u; a < 3u; a++) {
+        if (abs(df[a]) < 1e-30) { df[a] = select(-1e-30, 1e-30, df[a] >= 0.0); }
+    }
+    let inv = 1.0 / df;
+    var best_ok = false;
+    var best_t = r_c(0.0);
+    var best_n = d;
+    var best_id = 0u;
+    var stack: array<u32, 64>;
+    stack[0] = 0u;
+    var sp = 1u;
+    let guard = u32(U.one) * 100000000u;
+    for (var it = 0u; it < guard && sp > 0u; it++) {
+        sp -= 1u;
+        let nb = nodes + 10u * stack[sp];
+        var t_max = mesh_inf();
+        if (best_ok) { t_max = r_hi(best_t) + tol * (1.0 + abs(r_hi(best_t))); }
+        if (!mesh_box(nb, o_f, inv, t_max)) { continue; }
+        if (smeta[nb + 8u] != NO_CHILD) {
+            if (sp + 2u <= 64u) {
+                stack[sp] = smeta[nb + 8u];
+                stack[sp + 1u] = smeta[nb + 9u];
+                sp += 2u;
+            }
+            continue;
+        }
+        let start = smeta[nb + 6u];
+        let len = smeta[nb + 7u];
+        for (var ti = start; ti < start + len; ti++) {
+            let tb = tb0 + 9u * ti;
+            let a = V(ld(tb), ld(tb + 1u), ld(tb + 2u));
+            let e1 = v_sub(V(ld(tb + 3u), ld(tb + 4u), ld(tb + 5u)), a);
+            let e2 = v_sub(V(ld(tb + 6u), ld(tb + 7u), ld(tb + 8u)), a);
+            let p = v_cross(d, e2);
+            let det = v_dot(e1, p);
+            if (abs(r_hi(det)) < 1e-14) { continue; }
+            let iv = r_div(one, det);
+            let s = v_sub(o, a);
+            let u = r_mul(v_dot(s, p), iv);
+            if (!(r_hi(u) >= -tol && r_hi(r_sub(u, one)) <= tol)) { continue; }
+            let q = v_cross(s, e1);
+            let v = r_mul(v_dot(d, q), iv);
+            if (r_hi(v) < -tol || r_hi(r_sub(r_add(u, v), one)) > tol) { continue; }
+            let t = r_mul(v_dot(e2, q), iv);
+            let id = smeta[ids + ti];
+            var better = !best_ok;
+            if (best_ok) {
+                let tl = tol * (1.0 + abs(r_hi(best_t)));
+                let dt = r_hi(r_sub(t, best_t));
+                better = dt < -tl || (abs(dt) <= tl && id < best_id);
+            }
+            if (r_hi(t) > 1e-9 && better) {
+                best_ok = true;
+                best_t = t;
+                best_n = v_norm(v_cross(e1, e2));
+                best_id = id;
+            }
+        }
+    }
+    if (!best_ok) { return h; }
+    return Hit(true, best_t, v_add(o, v_scale(d, best_t)), best_n);
+}
+
 fn intersect(b: u32, m: u32, o: V, d: V) -> Hit {
     var h: Hit;
     h.ok = false;
     let kind = smeta[m];
+    if (kind == 6u) { return mesh_hit(m, o, d); }
     let one = r_c(1.0);
     let zero = r_c(0.0);
     if (kind == 0u) {
@@ -472,10 +578,22 @@ struct GStep {
 }
 
 // one Sharma–Kumar–Ghatak step of size dt
+// (the three stages as a loop, so that n∇n is compiled once)
 fn grin_step(g: u32, n0: R, r: V, t: V, dt: R) -> GStep {
-    let a = v_scale(grin_d(g, n0, r), dt);
-    let b = v_scale(grin_d(g, n0, v_add(v_add(r, v_scale(t, r_div(dt, r_c(2.0)))), v_scale(a, r_div(dt, r_c(8.0))))), dt);
-    let c = v_scale(grin_d(g, n0, v_add(v_add(r, v_scale(t, dt)), v_scale(b, r_div(dt, r_c(2.0))))), dt);
+    var a = r;
+    var b = r;
+    var c = r;
+    let lim = u32(U.one) * 3u;
+    for (var stage = 0u; stage < lim; stage++) {
+        var q = r;
+        if (stage == 1u) {
+            q = v_add(v_add(r, v_scale(t, r_div(dt, r_c(2.0)))), v_scale(a, r_div(dt, r_c(8.0))));
+        } else if (stage == 2u) {
+            q = v_add(v_add(r, v_scale(t, dt)), v_scale(b, r_div(dt, r_c(2.0))));
+        }
+        let dv = v_scale(grin_d(g, n0, q), dt);
+        if (stage == 0u) { a = dv; } else if (stage == 1u) { b = dv; } else { c = dv; }
+    }
     let r1 = v_add(r, v_scale(v_add(t, vdiv(v_add(a, v_scale(b, r_c(2.0))), r_c(6.0))), dt));
     let t1 = v_add(t, vdiv(v_add(v_add(a, v_scale(b, r_c(4.0))), c), r_c(6.0)));
     return GStep(r1, t1);
@@ -496,115 +614,6 @@ fn rot_between(a: V, b: V) -> array<R, 9> {
     let n9 = u32(U.one) * 9u;
     for (var j = 0u; j < n9; j++) { o[j] = r_add(r_add(id[j], k[j]), r_div(kk[j], d)); }
     return o;
-}
-
-struct Chord {
-    ok: bool,
-    t: R,
-    p: V,
-    n: V,
-    u: V,
-}
-
-// does the chord a → b (frame of the medium's surface `src`) meet the target surface (scalars tb, meta tm)?
-fn chord_hit(src: u32, tb: u32, tm: u32, a: V, b: V) -> Chord {
-    var out: Chord;
-    out.ok = false;
-    let d = v_sub(b, a);
-    let len = r_sqrt(v_dot(d, d));
-    if (!(r_hi(len) > 0.0)) { return out; }
-    let u = vdiv(d, len);
-    let so = V(ld(src), ld(src + 1u), ld(src + 2u));
-    let to = V(ld(tb), ld(tb + 1u), ld(tb + 2u));
-    let o = to_local(tb, v_sub(v_add(so, to_global(src, a)), to));
-    let du = to_local(tb, to_global(src, u));
-    let h = intersect(tb, tm, o, du);
-    if (!h.ok) { return out; }
-    if (r_hi(h.t) >= 0.0 && r_hi(r_sub(len, h.t)) >= 0.0) {
-        out = Chord(true, h.t, h.p, h.n, u);
-    }
-    return out;
-}
-
-struct GSeg {
-    ok: bool,
-    arc: R,
-    opl: R,
-    p: V,
-    n: V,
-    k: V,
-    n_end: R,
-    tr: array<R, 9>,
-}
-
-// carry a ray from global r, direction k, through the medium after `src` to the target surface
-fn grin_propagate(src: u32, tb: u32, tm: u32, r0: V, k0: V) -> GSeg {
-    var out: GSeg;
-    out.ok = false;
-    let g = src + 38u;
-    let n0 = ld(src + 14u);
-    let dt = ld(src + 44u);
-    let so = V(ld(src), ld(src + 1u), ld(src + 2u));
-    var p = to_local(src, v_sub(r0, so));
-    var kd = to_local(src, k0);
-    var t = v_scale(kd, grin_index(g, n0, p));
-    var arc = r_c(0.0);
-    var opl = r_c(0.0);
-    var tr = m3_id();
-    let n_steps = u32(U.one) * 400000u;
-    let n_bisect = u32(U.one) * 60u;
-    for (var it = 0u; it < n_steps; it++) {
-        let st = grin_step(g, n0, p, t, dt);
-        if (chord_hit(src, tb, tm, p, st.r).ok) {
-            var lo = r_c(0.0);
-            var hi = r_c(1.0);
-            for (var q = 0u; q < n_bisect; q++) {
-                let mid = r_mul(r_c(0.5), r_add(lo, hi));
-                let sm = grin_step(g, n0, p, t, r_mul(dt, mid));
-                if (chord_hit(src, tb, tm, p, sm.r).ok) { hi = mid; } else { lo = mid; }
-            }
-            let sh = grin_step(g, n0, p, t, r_mul(dt, hi));
-            let ch = chord_hit(src, tb, tm, p, sh.r);
-            if (!ch.ok) { return out; }
-            let ne = grin_index(g, n0, v_add(p, v_scale(ch.u, ch.t)));
-            let mid_n = grin_index(g, n0, v_add(p, v_scale(ch.u, r_div(ch.t, r_c(2.0)))));
-            opl = r_add(opl, r_div(r_mul(ch.t, r_add(r_add(grin_index(g, n0, p), r_mul(r_c(4.0), mid_n)), ne)), r_c(6.0)));
-            arc = r_add(arc, ch.t);
-            let ke = vdiv(sh.t, r_sqrt(v_dot(sh.t, sh.t)));
-            // POL{
-            tr = m3_mul(rot_between(kd, ke), tr);
-            var rm: array<R, 9>;
-            var rmt: array<R, 9>;
-            let n9 = u32(U.one) * 9u;
-            for (var j = 0u; j < n9; j++) {
-                rm[j] = ld(src + 3u + j);
-                rmt[j] = ld(src + 3u + (j % 3u) * 3u + j / 3u);
-            }
-            out.tr = m3_mul(m3_mul(rm, tr), rmt);
-            // }POL
-            out.ok = true;
-            out.arc = arc;
-            out.opl = opl;
-            out.p = ch.p;
-            out.n = ch.n;
-            out.k = to_global(src, ke);
-            out.n_end = ne;
-            return out;
-        }
-        let d = v_sub(st.r, p);
-        let len = r_sqrt(v_dot(d, d));
-        let mid_n = grin_index(g, n0, vdiv(v_add(p, st.r), r_c(2.0)));
-        opl = r_add(opl, r_div(r_mul(len, r_add(r_add(grin_index(g, n0, p), r_mul(r_c(4.0), mid_n)), grin_index(g, n0, st.r))), r_c(6.0)));
-        arc = r_add(arc, len);
-        let k1 = vdiv(st.t, r_sqrt(v_dot(st.t, st.t)));
-        // POL{
-        tr = m3_mul(rot_between(kd, k1), tr);
-        // }POL
-        p = st.r;
-        t = st.t;
-        kd = k1;
-    }
-    return out;
 }
 
 @compute @workgroup_size(64)
@@ -651,14 +660,131 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         at = smeta[m + 4u];
         let org = V(ld(b), ld(b + 1u), ld(b + 2u));
         var h: Hit;
+        h.ok = false;
         var gopl = r_c(0.0);
         let in_grin = grin_b != NO_GRIN;
+        // Through a gradient-index medium the path to this surface is curved: fixed steps, each step's chord tested
+        // against the surface, the crossing step shortened by bisection (phase 0 stepping, 1 bisecting, 2 the final
+        // step), Simpson's rule on each chord (batch::grin_propagate, the same operations in the same order). A
+        // straight ray is one pass. Either way `intersect` is called here only, so the kernel holds one copy of it.
+        var gp: V;
+        var gkd: V;
+        var gt: V;
+        var gso: V;
+        var garc = r_c(0.0);
+        var g_opl = r_c(0.0);
+        var gphase = 0u;
+        var glo = r_c(0.0);
+        var ghi = r_c(1.0);
+        var gmid = r_c(0.0);
+        var gq = 0u;
+        var gsteps = 0u;
+        let gg = grin_b + 38u;
+        var gn0 = r_c(0.0);
+        var gdt = r_c(0.0);
+        // POL{
+        var gtr = m3_id();
+        // }POL
         if (in_grin) {
-            // through a gradient-index medium: a curved path to this surface
-            let gs = grin_propagate(grin_b, b, m, r, k);
-            if (!gs.ok) { stop = 1u; break; }
+            gn0 = ld(grin_b + 14u);
+            gdt = ld(grin_b + 44u);
+            gso = V(ld(grin_b), ld(grin_b + 1u), ld(grin_b + 2u));
+            gp = to_local(grin_b, v_sub(r, gso));
+            gkd = to_local(grin_b, k);
+            gt = v_scale(gkd, grin_index(gg, gn0, gp));
+        }
+        let n_bisect = u32(U.one) * 60u;
+        let g_max = u32(U.one) * 400000u;
+        for (var it = 0u; it < g_max + 62u; it++) {
+            var o_l: V;
+            var d_l: V;
+            var st: GStep;
+            var clen = r_c(0.0);
+            var cu = k;
+            if (in_grin) {
+                var h_dt = gdt;
+                if (gphase == 1u) {
+                    gmid = r_mul(r_c(0.5), r_add(glo, ghi));
+                    h_dt = r_mul(gdt, gmid);
+                } else if (gphase == 2u) {
+                    h_dt = r_mul(gdt, ghi);
+                }
+                st = grin_step(gg, gn0, gp, gt, h_dt);
+                let dc = v_sub(st.r, gp);
+                clen = r_sqrt(v_dot(dc, dc));
+                // a zero-length chord misses (below); its direction is then not used
+                cu = vdiv(dc, select(clen, r_c(1.0), !(r_hi(clen) > 0.0)));
+                o_l = to_local(b, v_sub(v_add(gso, to_global(grin_b, gp)), org));
+                d_l = to_local(b, to_global(grin_b, cu));
+            } else {
+                o_l = to_local(b, v_sub(r, org));
+                d_l = to_local(b, k);
+            }
+            let hh = intersect(b, m, o_l, d_l);
+            if (!in_grin) {
+                h = hh;
+                break;
+            }
+            let ok = r_hi(clen) > 0.0 && hh.ok && r_hi(hh.t) >= 0.0 && r_hi(r_sub(clen, hh.t)) >= 0.0;
+            if (gphase == 0u && ok) {
+                gphase = select(1u, 2u, n_bisect == 0u);
+                glo = r_c(0.0);
+                ghi = r_c(1.0);
+                gq = 0u;
+                continue;
+            }
+            if (gphase == 1u) {
+                if (ok) { ghi = gmid; } else { glo = gmid; }
+                gq += 1u;
+                if (gq >= n_bisect) { gphase = 2u; }
+                continue;
+            }
+            if (!ok && gphase == 2u) { break; }
+            // Simpson's rule on the chord, a full step's (phase 0) or the shortened crossing step's (phase 2):
+            // (n(start) + 4 n(middle)) + n(end), the three indices by one loop
+            var s_len = clen;
+            var s_mid = vdiv(v_add(gp, st.r), r_c(2.0));
+            var s_end = st.r;
+            if (gphase == 2u) {
+                s_len = hh.t;
+                s_mid = v_add(gp, v_scale(cu, r_div(hh.t, r_c(2.0))));
+                s_end = v_add(gp, v_scale(cu, hh.t));
+            }
+            var s_sum = r_c(0.0);
+            var ne = r_c(0.0);
+            let lim3 = u32(U.one) * 3u;
+            for (var q3 = 0u; q3 < lim3; q3++) {
+                var pt = gp;
+                if (q3 == 1u) { pt = s_mid; } else if (q3 == 2u) { pt = s_end; }
+                let nv = grin_index(gg, gn0, pt);
+                if (q3 == 0u) { s_sum = nv; } else if (q3 == 1u) { s_sum = r_add(s_sum, r_mul(r_c(4.0), nv)); } else { s_sum = r_add(s_sum, nv); ne = nv; }
+            }
+            g_opl = r_add(g_opl, r_div(r_mul(s_len, s_sum), r_c(6.0)));
+            garc = r_add(garc, s_len);
+            if (gphase == 0u) {
+                let k1 = vdiv(st.t, r_sqrt(v_dot(st.t, st.t)));
+                // POL{
+                gtr = m3_mul(rot_between(gkd, k1), gtr);
+                // }POL
+                gp = st.r;
+                gt = st.t;
+                gkd = k1;
+                gsteps += 1u;
+                if (gsteps >= g_max) { break; }
+                continue;
+            }
+            // the shortened crossing step: the end of the path
+            let ke = vdiv(st.t, r_sqrt(v_dot(st.t, st.t)));
             // POL{
-            var tm = gs.tr;
+            // the parallel transport in global coordinates, applied to P and Q
+            gtr = m3_mul(rot_between(gkd, ke), gtr);
+            var rm: array<R, 9>;
+            var rmt: array<R, 9>;
+            for (var j = 0u; j < n9; j++) {
+                rm[j] = ld(grin_b + 3u + j);
+                rmt[j] = ld(grin_b + 3u + (j % 3u) * 3u + j / 3u);
+            }
+            var tm = m3_mul(m3_mul(rm, gtr), rmt);
             var np: array<Cx, 9>;
             var nq: array<R, 9>;
             for (var ij = 0u; ij < n9; ij++) {
@@ -669,14 +795,13 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
             prt = np;
             qm = nq;
-            n_cur_c = Cx(gs.n_end, n_cur_c.im);
+            n_cur_c = Cx(ne, n_cur_c.im);
             // }POL
-            k = gs.k;
-            n_cur = gs.n_end;
-            h = Hit(true, gs.arc, gs.p, gs.n);
-            gopl = gs.opl;
-        } else {
-            h = intersect(b, m, to_local(b, v_sub(r, org)), to_local(b, k));
+            k = to_global(grin_b, ke);
+            n_cur = ne;
+            h = Hit(true, garc, hh.p, hh.n);
+            gopl = g_opl;
+            break;
         }
         if (!h.ok) { stop = 1u; break; }
         if (!inside(b, ak, h.p)) { stop = 2u; break; }

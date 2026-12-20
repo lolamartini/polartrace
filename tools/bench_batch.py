@@ -11,6 +11,7 @@
     python3 tools/bench_batch.py --spots 256           # the spots command, 256 × 256 rays per field
     python3 tools/bench_batch.py --global 16           # differential evolution (population 60, 30 generations), 16 × 16 rays per field
     python3 tools/bench_batch.py --mtf 255             # the MTF (three wavelengths, through focus) from a 255 × 255 pupil
+    python3 tools/bench_batch.py --mesh 200            # a lens whose front is a mesh of 2 × 200 × 200 triangles, 256 × 256 rays
 
 Set WGPU_ADAPTER_NAME to part of an adapter's name to pick one GPU among several.
 """
@@ -149,8 +150,40 @@ def mtf(d, n, info):
         print(f'{label:14}{r["tangential"][12]:>22.15g}{r["wavelengths"][0]["rms_waves"]:>22.15g}{dt:>9.2f}')
 
 
+def mesh(n, info):
+    """Time trace_batch through a lens whose front is a faceted sphere of 2n² triangles (256 × 256 rays)."""
+    import math
+    r, h = 30.0, 12.0
+    pt = lambda i, j: (lambda x, y: [x, y, r - math.sqrt(r * r - x * x - y * y)])(-h + 2 * h * i / n, -h + 2 * h * j / n)
+    tris = []
+    for i in range(n):
+        for j in range(n):
+            a, b, c, e = pt(i, j), pt(i + 1, j), pt(i + 1, j + 1), pt(i, j + 1)
+            tris += [a + b + c, a + c + e]
+    glass = {"Constant": {"n": 1.5, "k": 0}}
+    air = {"Constant": {"n": 1.0, "k": 0}}
+    row = lambda **e: dict({"name": "", "radius": None, "conic": 0, "asphere": [], "thickness": 5.0, "material": glass, "semi_diameter": None, "mirror": False}, **e)
+    sys_ = {"name": "faceted lens", "ambient": air, "rows": [row(kind="mesh", mesh=tris), row(radius=-40.0, thickness=30.0, material=air, semi_diameter=12.0), row(thickness=0.0, material=air)]}
+    base = {"cmd": "trace_batch", "prescription": sys_, "wl": 0.55, "source": {"kind": "collimated", "fields": [[0, 0], [1, 2]], "radius": 11, "pattern": "grid", "n": 256},
+            "check": True, "output": "summary"}
+    runs = [("cpu", p) for p in ("f32", "df64", "f64", "qf128", "dd")]
+    if info.get("available"):
+        runs += [("gpu", p) for p in info["precisions"]]
+    print(f"{2 * n * n} triangles")
+    print(f'{"backend":8}{"precision":10}{"rays":>10}{"ms":>10}{"rays/s":>12}{"max |Δr| mm":>14}{"fates≠":>8}   GPU ms: pack upload kernel download unpack')
+    for backend, precision in runs:
+        req = dict(base, backend=backend, precision=precision)
+        res, _ = timed(dict(req, source=dict(base["source"], n=8)), req)
+        if "error" in res:
+            print(f"{backend:8}{precision:10} error: {res['error']}")
+            continue
+        c, g = res["check"], res.get("gpu_timing")
+        phases = "   " + " ".join(f'{g[k]:.1f}' for k in ("pack", "upload", "kernel", "download", "unpack")) if g else ""
+        print(f'{backend:8}{precision:10}{res["n"]:>10}{res["ms"]:>10.1f}{res["rays_per_s"]:>12.3e}{c["max_dr_mm"]:>14.2e}{c["fates_differ"]:>8}' + phases)
+
+
 def main():
-    args = [a for a in sys.argv[1:] if a not in ("--optimize", "--pol", "--tolerance", "--spots", "--global", "--mtf")]
+    args = [a for a in sys.argv[1:] if a not in ("--optimize", "--pol", "--tolerance", "--spots", "--global", "--mtf", "--mesh")]
     pol = "--pol" in sys.argv
     n = int(args[0]) if args else (48 if "--optimize" in sys.argv else 256)
     d = call([{"cmd": "design_start", "kind": "triplet", "efl": 50, "fno": 4, "field_deg": 20}])[0]
@@ -166,6 +199,9 @@ def main():
         return
     if "--spots" in sys.argv:
         spots(d, n, info)
+        return
+    if "--mesh" in sys.argv:
+        mesh(int(args[0]) if args else 200, info)
         return
     if "--mtf" in sys.argv:
         mtf(d, int(args[0]) if args else 255, info)

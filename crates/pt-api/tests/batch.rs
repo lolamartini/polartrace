@@ -828,3 +828,101 @@ fn deformations_through_the_batch_tracer_match_the_full_tracer() {
         }
     }
 }
+
+/// Triangles approximating z = sag(x, y) over a square of half-width `h`, `n` cells a side.
+fn faceted(h: f64, n: usize, sag: impl Fn(f64, f64) -> f64) -> Value {
+    let mut tris = vec![];
+    let p = |i: usize, j: usize| {
+        let (x, y) = (-h + 2.0 * h * i as f64 / n as f64, -h + 2.0 * h * j as f64 / n as f64);
+        [x, y, sag(x, y)]
+    };
+    for i in 0..n {
+        for j in 0..n {
+            let (a, b, c, d) = (p(i, j), p(i + 1, j), p(i + 1, j + 1), p(i, j + 1));
+            tris.push([a, b, c].concat());
+            tris.push([a, c, d].concat());
+        }
+    }
+    json!(tris)
+}
+
+/// A lens whose front is a faceted sphere, and a faceted (bent) fold mirror.
+fn mesh_systems() -> Vec<(&'static str, Value)> {
+    let c = |n: f64| json!({"Constant": {"n": n, "k": 0.0}});
+    let row = |extra: Value| {
+        let mut v = json!({"name": "", "radius": null, "conic": 0, "asphere": [], "thickness": 5.0, "material": c(1.5), "semi_diameter": null, "mirror": false});
+        for (k, x) in extra.as_object().unwrap() {
+            v[k] = x.clone();
+        }
+        v
+    };
+    let r = 30.0f64;
+    let lens = json!({"name": "faceted lens", "ambient": c(1.0), "rows": [
+        row(json!({"kind": "mesh", "mesh": faceted(12.0, 24, |x, y| r - (r * r - x * x - y * y).sqrt())})),
+        row(json!({"radius": -40.0, "thickness": 30.0, "material": c(1.0), "semi_diameter": 12.0})),
+        row(json!({"thickness": 0.0, "material": c(1.0)}))]});
+    let fold = json!({"name": "faceted fold", "ambient": c(1.0), "rows": [
+        row(json!({"thickness": 20.0, "material": c(1.0)})),
+        row(json!({"kind": "mesh", "mesh": faceted(15.0, 9, |x, y| 0.002 * (x * x - 0.5 * y * y)), "mirror": true, "material": {"Constant": {"n": 0.13, "k": 3.3}},
+            "tilt": [45.0, 0.0, 0.0], "follow": "Fold", "thickness": -20.0})),
+        row(json!({"thickness": 0.0, "material": c(1.0)}))]});
+    vec![("lens", lens), ("fold", fold)]
+}
+
+#[test]
+fn meshes_through_the_batch_tracer_match_the_full_tracer() {
+    let gpu = call(json!({"cmd": "gpu_info"}))["available"] == true;
+    // the grid puts rays on the facets' shared edges and vertices
+    let src = json!({"kind": "collimated", "fields": [[0, 0], [1, 2]], "radius": 9, "pattern": "grid", "n": 13});
+    for (name, sys) in mesh_systems() {
+        let base = json!({"prescription": sys, "wl": 0.55, "source": src});
+        let full = call(with(&base, json!({"cmd": "trace"})));
+        assert!(full.get("error").is_none(), "{name}: {full}");
+        let batch = call(with(&base, json!({"cmd": "trace_batch", "output": "rays", "check": true})));
+        assert!(batch.get("error").is_none(), "{name}: {batch}");
+        let (a, b) = (full["rays"].as_array().unwrap(), batch["rays"].as_array().unwrap());
+        assert_eq!(a.len(), b.len());
+        let mut compared = 0;
+        for (f, g) in a.iter().zip(b) {
+            let fs = f["status"].as_str().unwrap().to_lowercase();
+            assert_eq!(fs, g["status"].as_str().unwrap(), "{name}: fate differs");
+            if fs != "ok" {
+                continue;
+            }
+            let last = f["points"].as_array().unwrap().last().unwrap();
+            for i in 0..3 {
+                let d = last[i].as_f64().unwrap() - g["r"][i].as_f64().unwrap();
+                assert!(d.abs() < 1e-9, "{name}: position differs by {d}");
+            }
+            compared += 1;
+        }
+        assert!(compared > 200, "{name}: {compared} rays");
+        let pb = with(&base, json!({"polarization": {"jones": [[0.6, 0], [0.8, 0]]}}));
+        let pupil = call(with(&pb, json!({"cmd": "pupil"})));
+        let pbatch = call(with(&pb, json!({"cmd": "trace_batch", "output": "rays"})));
+        assert!(pbatch.get("error").is_none(), "{name}: {pbatch}");
+        for (f, g) in pupil["points"].as_array().unwrap().iter().zip(pbatch["rays"].as_array().unwrap()) {
+            if f["ok"] == true {
+                for key in ["transmission", "diattenuation", "retardance_deg"] {
+                    let d = f[key].as_f64().unwrap() - g[key].as_f64().unwrap();
+                    assert!(d.abs() < 1e-9, "{name}: {key} differs by {d}");
+                }
+            }
+        }
+        for (prec, bound) in [("qf128", 1e-25), ("df64", 1e-11), ("f32", 1e-4)] {
+            let r = call(with(&base, json!({"cmd": "trace_batch", "precision": prec, "check": true})));
+            assert_eq!(r["check"]["fates_differ"], 0, "{name} {prec}: {}", r["check"]);
+            assert!(r["check"]["max_dr_mm"].as_f64().unwrap() < bound, "{name} {prec}: {}", r["check"]);
+            eprintln!("mesh {name} cpu {prec}: {}", r["check"]);
+        }
+        if gpu {
+            for (prec, bound, req) in [("f32", 1e-4, &base), ("df64", 1e-11, &base), ("qf128", 1e-25, &base), ("f32", 1e-4, &pb), ("df64", 1e-11, &pb), ("qf128", 1e-25, &pb)] {
+                let r = call(with(req, json!({"cmd": "trace_batch", "backend": "gpu", "precision": prec, "check": true})));
+                assert!(r.get("error").is_none(), "{name} {prec}: {r}");
+                eprintln!("mesh {name} gpu {prec}: {}", r["check"]);
+                assert_eq!(r["check"]["fates_differ"], 0, "{name} {prec}: {}", r["check"]);
+                assert!(r["check"]["max_dr_mm"].as_f64().unwrap() < bound, "{name} {prec}: {}", r["check"]);
+            }
+        }
+    }
+}

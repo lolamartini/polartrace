@@ -23,6 +23,8 @@ pub const MAX_COEFFS: usize = 12;
 pub const MAX_DEGREE: usize = crate::freeform::MAX_MONOMIAL_DEGREE as usize;
 /// Most Q-con coefficients the batch tracer takes.
 pub const MAX_QCON: usize = 30;
+/// Most triangles in one mesh surface.
+pub const MAX_MESH_TRIANGLES: usize = 4_000_000;
 
 /// Surface shapes the batch tracer handles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,7 +36,43 @@ pub enum Kind {
     Poly = 3,
     Biconic = 4,
     Qcon = 5,
+    /// A triangle mesh, with its bounding-volume hierarchy.
+    Mesh = 6,
 }
+
+/// A triangle mesh for the batch tracer: the triangles in BVH order (nine coordinates and the
+/// original index each) and the BVH nodes.
+#[derive(Clone, Debug)]
+pub struct BatchMesh {
+    pub tris: Vec<[f64; 9]>,
+    pub ids: Vec<u32>,
+    pub nodes: Vec<BatchNode>,
+}
+
+/// A BVH node: its box, then a leaf's triangles (`start`, `len`) or an inner node's children
+/// (`left`, `right`; `left` is [`NO_CHILD`] for a leaf).
+#[derive(Clone, Copy, Debug)]
+pub struct BatchNode {
+    pub lo: [f64; 3],
+    pub hi: [f64; 3],
+    pub start: u32,
+    pub len: u32,
+    pub left: u32,
+    pub right: u32,
+}
+
+/// `BatchNode::left` of a leaf.
+pub const NO_CHILD: u32 = u32::MAX;
+
+/// Möller–Trumbore's tolerance on the barycentric coordinates and on equal distances: the full
+/// tracer's 1e-12, or 256 roundoffs where the precision cannot do that well (f32: 1.5e-5).
+pub fn mesh_tolerance(eps: f64) -> f64 {
+    (256.0 * eps).max(1e-12)
+}
+
+/// Slack of the BVH boxes, relative to their size: boxes only cull, so they are widened beyond any
+/// hit the triangle test can accept (and beyond f32 rounding on the GPU).
+pub const BOX_SLACK: f64 = 1e-4;
 
 /// One surface, flattened to numbers.
 #[derive(Clone, Debug)]
@@ -74,6 +112,8 @@ pub struct BatchSurface {
     pub grin: Option<([f64; 6], f64)>,
     /// A coating thickness taper: power, a2, a4 (see [`crate::surface::CoatingTaper`]).
     pub taper: Option<[f64; 3]>,
+    /// A triangle mesh (`kind` [`Kind::Mesh`]).
+    pub mesh: Option<std::sync::Arc<BatchMesh>>,
 }
 
 /// A ruled grating's numbers (as `system::grating_order_m` uses them).
@@ -140,6 +180,7 @@ impl BatchSystem {
                 return Err(why("a crystal"));
             }
             let mut shape = Flat { kind: Kind::Plane, c: 0.0, k: 0.0, c2: 0.0, k2: 0.0, coeffs: vec![], norm: 1.0, terms: vec![] };
+            let mut mesh_data = None;
             match &s.shape {
                 Shape::Plane => {}
                 Shape::Conic { c, k } => shape = Flat { kind: Kind::Conic, c: *c, k: *k, ..shape },
@@ -171,7 +212,28 @@ impl BatchSystem {
                     }
                     shape = Flat { kind: Kind::Qcon, c: *c, k: *k, coeffs: coeffs.clone(), norm: *norm, ..shape }
                 }
-                Shape::Mesh { .. } => return Err(why("a mesh")),
+                Shape::Mesh { mesh, .. } => {
+                    let Some(m) = mesh.as_ref() else { return Err(why("an empty mesh")) };
+                    if m.tris.is_empty() {
+                        return Err(why("an empty mesh"));
+                    }
+                    if m.tris.len() > MAX_MESH_TRIANGLES {
+                        return Err(why(&format!("more than {MAX_MESH_TRIANGLES} mesh triangles")));
+                    }
+                    shape = Flat { kind: Kind::Mesh, ..shape };
+                    mesh_data = Some(std::sync::Arc::new(BatchMesh {
+                        tris: m.tris.iter().map(|t| [t.v[0].x, t.v[0].y, t.v[0].z, t.v[1].x, t.v[1].y, t.v[1].z, t.v[2].x, t.v[2].y, t.v[2].z]).collect(),
+                        ids: m.tris.iter().map(|t| t.id as u32).collect(),
+                        nodes: m
+                            .flat_nodes()
+                            .into_iter()
+                            .map(|(lo, hi, start, len, ch)| {
+                                let (left, right) = ch.map_or((NO_CHILD, NO_CHILD), |(l, r)| (l as u32, r as u32));
+                                BatchNode { lo, hi, start: start as u32, len: len as u32, left, right }
+                            })
+                            .collect(),
+                    }));
+                }
             }
             // a Zernike deformation: its monomials added to the shape's (a conic base plus Σ a·xⁱyʲ)
             if let Some(df) = &s.deform {
@@ -181,6 +243,7 @@ impl BatchSystem {
                         Kind::Plane | Kind::Conic | Kind::Poly => std::mem::take(&mut shape.terms),
                         Kind::EvenAsphere => asphere_monomials(&shape.coeffs).ok_or_else(|| why(&format!("a deformed asphere with a power above {MAX_DEGREE}")))?,
                         Kind::Biconic | Kind::Qcon => return Err(why("a deformation on a biconic or Q-con surface")),
+                        Kind::Mesh => return Err(why("a deformation on a mesh")),
                     };
                     shape = Flat { kind: Kind::Poly, coeffs: vec![], terms: add_monomials(&base, &dv), ..shape };
                 }
@@ -223,6 +286,7 @@ impl BatchSystem {
                 grating,
                 grin: s.grin.as_ref().map(|g| ([g.nr2, g.nr4, g.nr6, g.nz1, g.nz2, g.nz3], g.step_mm.filter(|x| *x > 0.0).unwrap_or(crate::grin::STEP_MM) / p.n_after[i].re)),
                 taper: s.coating_taper.as_ref().map(|t| [t.power, t.a2, t.a4]),
+                mesh: mesh_data,
             });
             if s.mode != Mode::Reflect {
                 kappa_in = p.n_after[i].im;
@@ -519,6 +583,8 @@ struct SurfR<R: Real> {
     layers: Vec<(Cx<R>, R)>,
     /// The gradient-index medium after the surface: coefficients and step.
     grin: Option<([R; 6], R)>,
+    /// A mesh's triangles, in BVH order.
+    tris: Vec<[V<R>; 3]>,
 }
 
 impl<R: Real> SurfR<R> {
@@ -540,6 +606,7 @@ impl<R: Real> SurfR<R> {
             n_out_c: Cx::new(f(s.n_out), f(s.n_out_im)),
             layers: s.layers.iter().map(|l| (Cx::new(f(l.0), f(l.1)), f(l.2))).collect(),
             grin: s.grin.map(|(c, dt)| (c.map(f), f(dt))),
+            tris: s.mesh.as_ref().map_or(vec![], |m| m.tris.iter().map(|t| [V::new(f(t[0]), f(t[1]), f(t[2])), V::new(f(t[3]), f(t[4]), f(t[5])), V::new(f(t[6]), f(t[7]), f(t[8]))]).collect()),
         }
     }
     /// Local → global: `M v`.
@@ -790,7 +857,91 @@ fn intersect<R: Real>(bs: &BatchSurface, s: &SurfR<R>, o: V<R>, d: V<R>) -> Opti
             }
             newton(bs.kind, s, o, d, -(o.z / d.z))
         }
+        Kind::Mesh => mesh_hit(bs.mesh.as_deref()?, &s.tris, o, d),
     }
+}
+
+/// Does the ray (f64 origin, inverse direction) pass through a BVH box before `t_max`? The box is
+/// widened by [`BOX_SLACK`] of its size, so the test only ever culls boxes no hit can be in.
+pub fn box_hit(nd: &BatchNode, o: [f64; 3], inv_d: [f64; 3], t_max: f64) -> bool {
+    let (mut t0, mut t1) = (f64::NEG_INFINITY, t_max);
+    let size = (0..3).map(|a| (nd.hi[a] - nd.lo[a]).abs().max(nd.lo[a].abs()).max(nd.hi[a].abs())).fold(0.0, f64::max);
+    let m = BOX_SLACK * (1.0 + size);
+    for a in 0..3 {
+        let (mut ta, mut tb) = ((nd.lo[a] - m - o[a]) * inv_d[a], (nd.hi[a] + m - o[a]) * inv_d[a]);
+        if ta > tb {
+            std::mem::swap(&mut ta, &mut tb);
+        }
+        t0 = t0.max(ta);
+        t1 = t1.min(tb);
+        if t0 > t1 + BOX_SLACK * (1.0 + t1.abs()) {
+            return false;
+        }
+    }
+    true
+}
+
+/// The nearest triangle ahead of the ray (t > 1e-9), by Möller–Trumbore in `R` over the BVH, as
+/// `Mesh::intersect`: on a shared edge or vertex the triangle first in the original list wins.
+fn mesh_hit<R: Real>(m: &BatchMesh, tris: &[[V<R>; 3]], o: V<R>, d: V<R>) -> Option<(R, V<R>, V<R>)> {
+    let one = R::from_f64(1.0);
+    let tol = mesh_tolerance(R::EPS);
+    let oa = [o.x.approx(), o.y.approx(), o.z.approx()];
+    let inv_d = [1.0 / d.x.approx(), 1.0 / d.y.approx(), 1.0 / d.z.approx()];
+    let mut best: Option<(R, V<R>, u32)> = None;
+    let mut stack = vec![0usize];
+    while let Some(i) = stack.pop() {
+        let nd = &m.nodes[i];
+        let t_max = best.as_ref().map_or(f64::INFINITY, |b| {
+            let bt = b.0.approx();
+            bt + tol * (1.0 + bt.abs())
+        });
+        if !box_hit(nd, oa, inv_d, t_max) {
+            continue;
+        }
+        if nd.left != NO_CHILD {
+            stack.push(nd.left as usize);
+            stack.push(nd.right as usize);
+            continue;
+        }
+        for ti in nd.start as usize..(nd.start + nd.len) as usize {
+            let [a, b, c] = tris[ti];
+            let e1 = b.sub(a);
+            let e2 = c.sub(a);
+            let p = d.cross(e2);
+            let det = e1.dot(p);
+            if det.approx().abs() < 1e-14 {
+                continue;
+            }
+            let inv = one / det;
+            let s = o.sub(a);
+            let u = s.dot(p) * inv;
+            // the bounds near 1 and the comparison of distances on differences in R (the GPU's quick
+            // comparisons see only its leading f32 word)
+            if !(u.approx() >= -tol && (u - one).approx() <= tol) {
+                continue;
+            }
+            let q = s.cross(e1);
+            let v = d.dot(q) * inv;
+            if v.approx() < -tol || ((u + v) - one).approx() > tol {
+                continue;
+            }
+            let t = e2.dot(q) * inv;
+            let (ta, id) = (t.approx(), m.ids[ti]);
+            let better = match &best {
+                None => true,
+                Some((bt, _, bid)) => {
+                    let tl = tol * (1.0 + bt.approx().abs());
+                    let dt = (t - *bt).approx();
+                    dt < -tl || (dt.abs() <= tl && id < *bid)
+                }
+            };
+            if ta > 1e-9 && better {
+                best = Some((t, e1.cross(e2).normalize(), id));
+            }
+        }
+    }
+    best.map(|(t, n, _)| (t, o.add(d.scale(t)), n))
 }
 
 /// The polarization carried along a ray in `R`.

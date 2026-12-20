@@ -11761,6 +11761,8 @@
   }
   /** The Zernike sum as a polynomial in x and y: [[i, j, [hi, lo]], …] sorted by (i, j), or null above degree 20
    * (as freeform::zernike_monomials: integer polynomials, scaled in double-double). */
+  // most triangles in one mesh surface; the BVH boxes' slack, relative to their size (batch::MAX_MESH_TRIANGLES, BOX_SLACK)
+  const BATCH_MAX_MESH = 4000000, BATCH_BOX_SLACK = 1e-4;
   function zernikeMonomials(coeffs, norm, standard) {
     const D = BATCH_ARITH.dd, fact = (k) => { let a = 1n; for (let b = 2n; b <= BigInt(k); b++) a *= b; return a; };
     const binom = (n, k) => fact(n) / (fact(k) * fact(n - k));
@@ -11842,7 +11844,8 @@
           tPass: g.t_pass === undefined || g.t_pass === null ? 1 : g.t_pass, tBlock: g.t_block === undefined || g.t_block === null ? 0 : g.t_block };
       }
       if (s.crystal) throw why('a crystal');
-      if (s.kind === 'mesh') throw why('a mesh');
+      if (s.kind === 'mesh' && !s.mesh.tris.length) throw why('an empty mesh');
+      if (s.kind === 'mesh' && s.mesh.tris.length > BATCH_MAX_MESH) throw why('more than ' + BATCH_MAX_MESH + ' mesh triangles');
       if (s.kind === 'asphere' && s.asph.length > BATCH_MAX_COEFFS) throw why('more than ' + BATCH_MAX_COEFFS + ' asphere coefficients');
       // shape: kind, c, k (in x for a biconic), c2, k2 (biconic y), coeffs (asphere or Q-con), norm (Q-con), terms [i, j, [hi, lo]]
       const shape = { kind: s.kind, c: s.c, k: s.k, c2: 0, k2: 0, coeffs: s.kind === 'asphere' ? s.asph : [], norm: 1, terms: [] };
@@ -11869,6 +11872,7 @@
           let base;
           if (shape.kind === 'plane' || shape.kind === 'conic' || shape.kind === 'poly') base = shape.terms;
           else if (shape.kind === 'asphere') { base = asphereMonomials(shape.coeffs); if (!base) throw why('a deformed asphere with a power above ' + BATCH_MAX_DEGREE); }
+          else if (shape.kind === 'mesh') throw why('a deformation on a mesh');
           else throw why('a deformation on a biconic or Q-con surface');
           Object.assign(shape, { kind: 'poly', coeffs: [], terms: addMonomials(base, dv) });
         }
@@ -11878,6 +11882,8 @@
       if (polWhy && !polUnsupported) polUnsupported = 'surface ' + i + " ('" + s.name + "'): " + polWhy + ' needs the full tracer for polarization';
       out.push({ index: i, origin: s.origin, rot: s.rot, ...shape, maxDeg: shape.terms.reduce((a, t) => Math.max(a, t[0], t[1]), 0), ap: s.ap, reflect: !!s.mirror, absorb: s.mode === 'absorb', nOut: prep.nAfter[i][0],
         nOutIm: prep.nAfter[i][1], layers: co.isotropic ? co.iso.map((l) => [l.n[0], l.n[1], l.d]) : [], grating,
+        // a triangle mesh: its triangles in BVH order and the BVH (batch::BatchMesh)
+        mesh: s.kind === 'mesh' ? s.mesh : null,
         taper: s.coating_taper ? [s.coating_taper.power || 0, s.coating_taper.a2 || 0, s.coating_taper.a4 || 0] : null,
         // a gradient-index medium after the surface: nr2, nr4, nr6, nz1, nz2, nz3 and the step Δt = step/n₀
         grin: s.grin ? [['nr2', 'nr4', 'nr6', 'nz1', 'nz2', 'nz3'].map((c) => s.grin[c] || 0), (s.grin.step_mm > 0 ? s.grin.step_mm : GRIN_STEP_MM) / prep.nAfter[i][0]] : null });
@@ -11900,7 +11906,7 @@
     const conv = bsys.surfaces.map((s) => ({ origin: s.origin.map(f), rot: s.rot.map((row) => row.map(f)), c: f(s.c), k: f(s.k), c2: f(s.c2), k2: f(s.k2), coeffs: s.coeffs.map(f),
       norm2: A.mul(f(s.norm), f(s.norm)), dcoeffs: s.coeffs.slice(1).map((a, m) => A.mul(f(a), f(m + 6))), terms: s.terms.map(([i, j, a]) => [i, j, A.fromDd(a[0], a[1])]), maxDeg: s.maxDeg, nOut: f(s.nOut),
       nOutC: pol ? [f(s.nOut), f(s.nOutIm)] : null, layers: pol ? s.layers.map((l) => [[f(l[0]), f(l[1])], f(l[2])]) : null,
-      grin: s.grin ? [s.grin[0].map(f), f(s.grin[1])] : null }));
+      grin: s.grin ? [s.grin[0].map(f), f(s.grin[1])] : null, tris: s.mesh ? s.mesh.tris.map((t) => [t.a.map(f), t.b.map(f), t.c.map(f)]) : null }));
     // complex numbers [re, im] in A (batch::Cx)
     const cadd = (a, b) => [A.add(a[0], b[0]), A.add(a[1], b[1])], csub = (a, b) => [A.sub(a[0], b[0]), A.sub(a[1], b[1])];
     const cmul = (a, b) => [A.sub(A.mul(a[0], b[0]), A.mul(a[1], b[1])), A.add(A.mul(a[0], b[1]), A.mul(a[1], b[0]))];
@@ -12064,7 +12070,46 @@
       }
       return null;
     }
+    // the nearest triangle ahead (t > 1e-9) by Möller–Trumbore over the BVH (batch::mesh_hit): bounds near 1 and
+    // distances compared on differences in A, boxes widened by BATCH_BOX_SLACK (they only cull)
+    function meshHit(mesh, tris, o, d) {
+      const tol = Math.max(256 * A.EPS, 1e-12), oa = o.map(A.ap), inv = d.map((x) => 1 / A.ap(x));
+      const boxHit = (nd, tMax) => {
+        let t0 = -Infinity, t1 = tMax, size = 0;
+        for (let a = 0; a < 3; a++) size = Math.max(size, Math.abs(nd.hi[a] - nd.lo[a]), Math.abs(nd.lo[a]), Math.abs(nd.hi[a]));
+        const mg = BATCH_BOX_SLACK * (1 + size);
+        for (let a = 0; a < 3; a++) {
+          let ta = (nd.lo[a] - mg - oa[a]) * inv[a], tb = (nd.hi[a] + mg - oa[a]) * inv[a];
+          if (ta > tb) { const x = ta; ta = tb; tb = x; }
+          t0 = Math.max(t0, ta); t1 = Math.min(t1, tb);
+          if (t0 > t1 + BATCH_BOX_SLACK * (1 + Math.abs(t1))) return false;
+        }
+        return true;
+      };
+      let best = null;
+      const stack = [0];
+      while (stack.length) {
+        const nd = mesh.nodes[stack.pop()];
+        const tMax = best ? A.ap(best.t) + tol * (1 + Math.abs(A.ap(best.t))) : Infinity;
+        if (!boxHit(nd, tMax)) continue;
+        if (nd.left >= 0) { stack.push(nd.left, nd.right); continue; }
+        for (let ti = nd.start; ti < nd.start + nd.len; ti++) {
+          const [a, b, c] = tris[ti], e1 = vsub(b, a), e2 = vsub(c, a), p = vcross(d, e2), det = vdot(e1, p);
+          if (Math.abs(A.ap(det)) < 1e-14) continue;
+          const iv = A.div(one, det), sv = vsub(o, a), u = A.mul(vdot(sv, p), iv);
+          if (!(A.ap(u) >= -tol && A.ap(A.sub(u, one)) <= tol)) continue;
+          const q = vcross(sv, e1), v = A.mul(vdot(d, q), iv);
+          if (A.ap(v) < -tol || A.ap(A.sub(A.add(u, v), one)) > tol) continue;
+          const t = A.mul(vdot(e2, q), iv), id = mesh.tris[ti].id;
+          let better = !best;
+          if (best) { const tl = tol * (1 + Math.abs(A.ap(best.t))), dt = A.ap(A.sub(t, best.t)); better = dt < -tl || (Math.abs(dt) <= tl && id < best.id); }
+          if (A.ap(t) > 1e-9 && better) best = { t, n: vunit(vcross(e1, e2)), id };
+        }
+      }
+      return best ? [best.t, vadd(o, vsc(d, best.t)), best.n] : null;
+    }
     function hit(bs, s, o, d) {
+      if (bs.kind === 'mesh') return meshHit(bs.mesh, s.tris, o, d);
       if (bs.kind === 'plane') {
         if (Math.abs(A.ap(d[2])) < 1e-14) return null;
         const t = A.neg(A.div(o[2], d[2]));

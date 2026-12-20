@@ -103,6 +103,18 @@ impl Mesh {
         Mesh::new(tris.iter().map(|t| Triangle { v: [V3::new(t[0], t[1], t[2]), V3::new(t[3], t[4], t[5]), V3::new(t[6], t[7], t[8])], id: 0 }).collect())
     }
 
+    /// The BVH as flat nodes, depth first from the root: `(lo, hi, first triangle, count, children)`, the
+    /// children `None` for a leaf. Leaves index [`Mesh::tris`], which is in BVH order.
+    pub fn flat_nodes(&self) -> Vec<([f64; 3], [f64; 3], usize, usize, Option<(usize, usize)>)> {
+        self.nodes
+            .iter()
+            .map(|n| match n {
+                Node::Leaf { bb, start, len } => ([bb.lo.x, bb.lo.y, bb.lo.z], [bb.hi.x, bb.hi.y, bb.hi.z], *start, *len, None),
+                Node::Inner { bb, left, right } => ([bb.lo.x, bb.lo.y, bb.lo.z], [bb.hi.x, bb.hi.y, bb.hi.z], 0, 0, Some((*left, *right))),
+            })
+            .collect()
+    }
+
     /// Axis-aligned bounds `(min, max)`.
     pub fn bounds(&self) -> (V3, V3) {
         let mut lo = V3::repeat(f64::INFINITY);

@@ -309,6 +309,9 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
   for (const precision of ['f32', 'df64', 'f64', 'qf128', 'dd']) reqs.push({ cmd: 'trace_batch', prescription: cooke, wl: 0.5876, wavelengths: W3, source: aimC({ pattern: 'grid' }), precision, check: precision === 'df64', output: 'rays' });
   for (const p of [asphere, cass, tir, fold, wedge]) reqs.push({ cmd: 'trace_batch', prescription: p, wl: 0.55, beam_radius: 3, pattern: 'grid', n: 5, precision: 'qf128', output: 'rays' });
   reqs.push({ cmd: 'trace_batch', prescription: cooke, wl: 0.5876, source: aimC(), output: 'summary' });
+  // a mesh surface: Möller–Trumbore over the BVH in each precision (rays on shared edges and vertices included)
+  for (const precision of ['f32', 'f64', 'qf128', 'dd']) reqs.push({ cmd: 'trace_batch', prescription: meshLens, wl: 0.55, source: { kind: 'collimated', fields: [[0, 0], [1, 2]], radius: 9, pattern: 'grid', n: 9 }, precision, check: precision === 'f32', output: 'rays' });
+  reqs.push({ cmd: 'spots', prescription: meshLens, wl: 0.55, source: { kind: 'collimated', fields: [[0, 0], [0, 3]], radius: 9, n: 5 }, precision: 'df64' });
   // spot diagrams through the batch tracer
   for (const precision of ['f32', 'dd']) reqs.push({ cmd: 'spots', prescription: cooke, wl: 0.5876, wavelengths: W3, source: aimC({ n: 5 }), precision });
   reqs.push({ cmd: 'spots', prescription: cooke, wl: 0.5876, source: aimC({ n: 3 }), backend: 'cpu', surface: 2 });

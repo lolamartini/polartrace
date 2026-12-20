@@ -362,6 +362,7 @@ fn pack(systems: &[&BatchSystem], p: Precision) -> (Vec<[f32; 4]>, Vec<u32>) {
     use pt_core::hprec::{LN2, PIO2, TWO_PI};
     let mut sc = vec![words_dd(p, PIO2), words_dd(p, LN2), words_dd(p, TWO_PI)];
     let mut meta = vec![0u32; 4 * systems.len()];
+    let mut mesh_at: Vec<(usize, std::sync::Arc<pt_core::batch::BatchMesh>)> = vec![];
     for (j, sys) in systems.iter().enumerate() {
         meta[4 * j] = sc.len() as u32;
         meta[4 * j + 1] = meta.len() as u32;
@@ -421,15 +422,29 @@ fn pack(systems: &[&BatchSystem], p: Precision) -> (Vec<[f32; 4]>, Vec<u32>) {
             let kind = s.kind as u32;
             let (n_terms, term_words) = match s.kind {
                 Kind::Poly => (s.terms.len(), 3 * s.terms.len()),
+                Kind::Mesh => s.mesh.as_ref().map_or((0, 0), |mm| (mm.tris.len(), 9 * mm.tris.len())),
                 _ => (s.coeffs.len(), if s.kind == Kind::Qcon { s.coeffs.len() } else { 0 }),
             };
             let flags = s.reflect as u32 | (s.absorb as u32) << 1 | (s.grating.is_some() as u32) << 2 | (s.grin.is_some() as u32) << 3 | (s.taper.is_some() as u32) << 4;
             let mut m = [0u32; MS];
             m[..9].copy_from_slice(&[kind, n_terms as u32, ak, flags, s.index as u32, layer_at as u32, s.layers.len() as u32, term_at as u32, s.max_deg]);
             m[9] = s.grating.as_ref().map_or(0, |g| g.order as u32);
+            if let Some(mm) = &s.mesh {
+                // the BVH after the system's surfaces (m[10] is set there)
+                m[8] = mm.nodes.len() as u32;
+                mesh_at.push((meta.len(), mm.clone()));
+            }
             meta.extend(m);
             layer_at += 3 * s.layers.len();
             term_at += term_words;
+        }
+        for (at, mm) in mesh_at.drain(..) {
+            meta[at + 10] = meta.len() as u32;
+            for nd in &mm.nodes {
+                meta.extend(nd.lo.iter().chain(&nd.hi).map(|x| (*x as f32).to_bits()));
+                meta.extend([nd.start, nd.len, nd.left, nd.right]);
+            }
+            meta.extend(&mm.ids);
         }
         for s in &sys.surfaces {
             for (n, kappa, d) in &s.layers {
@@ -444,6 +459,13 @@ fn pack(systems: &[&BatchSystem], p: Precision) -> (Vec<[f32; 4]>, Vec<u32>) {
                     }
                 }
                 Kind::Qcon => sc.extend(s.coeffs.iter().map(|a| words(p, *a))),
+                Kind::Mesh => {
+                    if let Some(mm) = &s.mesh {
+                        for t in &mm.tris {
+                            sc.extend(t.iter().map(|x| words(p, *x)));
+                        }
+                    }
+                }
                 _ => {}
             }
         }
