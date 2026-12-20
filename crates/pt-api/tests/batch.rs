@@ -258,9 +258,10 @@ fn rays_aimed_on_the_gpu_land_where_cpu_aimed_rays_do() {
         eprintln!("no GPU adapter: skipped");
         return;
     }
-    let base = with(&triplet(9), json!({"cmd": "trace_batch", "output": "rays", "backend": "gpu", "precision": "df64"}));
-    let on_gpu = call(base.clone());
-    let on_cpu = call(with(&base, json!({"gpu_aim": false})));
+    // enough rays that the Newton rounds reach the GPU (rounds under AIM_GPU_MIN_RAYS stay on the CPU)
+    let base = with(&triplet(40), json!({"cmd": "trace_batch", "output": "rays", "backend": "gpu", "precision": "df64"}));
+    let on_gpu = call(with(&base, json!({"gpu_aim": true})));
+    let on_cpu = call(base.clone());
     assert!(on_gpu.get("error").is_none(), "{on_gpu}");
     let (a, b) = (on_gpu["rays"].as_array().unwrap(), on_cpu["rays"].as_array().unwrap());
     assert_eq!(a.len(), b.len());
@@ -278,8 +279,8 @@ fn rays_aimed_on_the_gpu_land_where_cpu_aimed_rays_do() {
     }
     assert!(ok > 100);
     // the optimiser: the same merit with the rays aimed on the GPU or the CPU
-    let req = with(&opt_request(&triplet(5)), json!({"backend": "gpu", "precision": "df64"}));
-    let (g, c) = (call(req.clone()), call(with(&req, json!({"gpu_aim": false}))));
+    let req = with(&opt_request(&triplet(8)), json!({"backend": "gpu", "precision": "df64"}));
+    let (g, c) = (call(with(&req, json!({"gpu_aim": true}))), call(req.clone()));
     // before any step the merits agree closely; after the steps to df64's level (the Jacobian's
     // finite differences see the aims' last digits, as in optimizer_batch_gpu_matches_cpu)
     let (sg, sc) = (g["merit_start"].as_f64().unwrap(), c["merit_start"].as_f64().unwrap());

@@ -67,8 +67,8 @@ def optimize(d, n, info, pol):
             ("cpu qf128", {"backend": "cpu", "precision": "qf128"})]
     if info.get("available"):
         runs += [("gpu " + p, {"backend": "gpu", "precision": p}) for p in info["precisions"]]
-        # the same with the rays aimed at the stop on the CPU
-        runs += [("gpu " + p + " cpu aim", {"backend": "gpu", "precision": p, "gpu_aim": False}) for p in ("df64", "qf128")]
+        # the same with the rays aimed at the stop on the GPU too
+        runs += [("gpu " + p + " gpu aim", {"backend": "gpu", "precision": p, "gpu_aim": True}) for p in ("df64", "qf128")]
     print(f'{"merit traced by":22}{"merit":>18}{"iterations":>11}{"evaluations":>12}{"s":>9}')
     for label, extra in runs:
         # a warm-up (GPU device, kernel compiles, one merit at a smaller grid so no aim is reused) first, untimed
@@ -170,7 +170,7 @@ def mesh(n, info):
     if info.get("available"):
         runs += [("gpu", p) for p in info["precisions"]]
     print(f"{2 * n * n} triangles")
-    print(f'{"backend":8}{"precision":10}{"rays":>10}{"ms":>10}{"rays/s":>12}{"max |Δr| mm":>14}{"fates≠":>8}   GPU ms: pack upload kernel download unpack')
+    print(f'{"backend":8}{"precision":10}{"rays":>10}{"ms":>10}{"rays/s":>12}{"max |dr| mm":>14}{"fates!=":>8}   GPU ms: pack upload kernel download unpack')
     for backend, precision in runs:
         req = dict(base, backend=backend, precision=precision)
         res, _ = timed(dict(req, source=dict(base["source"], n=8)), req)
@@ -215,12 +215,17 @@ def main():
         runs += [("gpu", p, True) for p in info["precisions"]]
         # the rays aimed at the stop on the CPU instead
         runs += [("gpu", "df64", False)]
-    print(f'{"backend":8}{"precision":10}{"rays":>10}{"ms":>10}{"rays/s":>12}{"aim ms":>9}{"max |Δr| mm":>14}{"max |Δopl| mm":>15}{"fates≠":>8}' + (f'{"max |ΔPRT|":>12}' if pol else "")
+    print(f'{"backend":8}{"precision":10}{"rays":>10}{"ms":>10}{"rays/s":>12}{"aim ms":>9}{"max |dr| mm":>14}{"max |dopl| mm":>15}{"fates!=":>8}' + (f'{"max |dPRT|":>12}' if pol else "")
           + "   GPU ms: pack upload kernel download unpack")
     for backend, precision, gpu_aim in runs:
-        # a smaller request first (device, kernel compiles), so the timed one aims afresh
+        # a warm-up first (device, kernel compiles; on the GPU at full size, so its buffers are
+        # allocated too), at slightly other wavelengths, so the timed request aims afresh
         req = dict(base, backend=backend, precision=precision, gpu_aim=gpu_aim)
-        r, _ = timed(dict(req, source=dict(base["source"], n=8)), req)
+        if backend == "gpu":
+            warm = dict(req, wl=base["wl"] * 1.001, wavelengths=[w * 1.001 for w in base["wavelengths"]])
+        else:
+            warm = dict(req, source=dict(base["source"], n=8))
+        r, _ = timed(warm, req)
         label = precision if gpu_aim or backend == "cpu" else precision + "*"
         if "error" in r:
             print(f"{backend:8}{label:10} error: {r['error']}")

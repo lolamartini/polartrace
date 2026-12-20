@@ -659,7 +659,7 @@ pub(crate) fn residuals(t: &TraceReq, p: &Prescription, ops: &Operands, ignore_a
 pub(crate) struct BatchMode {
     pub gpu: bool,
     pub precision: pt_core::hprec::Precision,
-    /// Aim the rays at the stop on the GPU too (`gpu_aim`, default true with the GPU).
+    /// Aim the rays at the stop on the GPU too (`gpu_aim`, default false).
     pub aim: bool,
 }
 

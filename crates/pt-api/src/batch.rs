@@ -62,6 +62,9 @@ mod dev {
     }
 }
 
+/// Rounds of GPU aiming with fewer rays than this are traced on the CPU.
+pub(crate) const AIM_GPU_MIN_RAYS: usize = 4096;
+
 /// Aim on the GPU: every Newton round of every problem in one df64 launch (df64 places a ray
 /// to about 10⁻¹³ mm, well inside the 10⁻¹⁰ mm the aim asks for; f32 cannot). Problems the
 /// batch tracer cannot take are traced on the CPU; `None` without a GPU.
@@ -75,7 +78,10 @@ pub(crate) fn aim_problems_gpu(problems: &[pt_core::analysis::AimProblem]) -> Op
     let tracer = |req: &[Vec<Ray>]| -> Vec<Vec<Option<V3>>> {
         let on_gpu: Vec<usize> = (0..req.len()).filter(|i| aimers[*i].is_some() && !req[*i].is_empty()).collect();
         let mut out: Vec<Option<Vec<Option<V3>>>> = vec![None; req.len()];
-        if !failed.load(std::sync::atomic::Ordering::Relaxed) && !on_gpu.is_empty() {
+        // a round of few rays (the slow tail of a Newton solve: rays that converge late or not
+        // at all) costs the CPU less than a GPU launch does
+        let n: usize = on_gpu.iter().map(|i| req[*i].len()).sum();
+        if !failed.load(std::sync::atomic::Ordering::Relaxed) && n >= AIM_GPU_MIN_RAYS {
             let jobs: Vec<(&BatchSystem, &[Ray])> = on_gpu.iter().map(|i| (aimers[*i].map(|a| a.system()).expect("filtered"), req[*i].as_slice())).collect();
             match dev::trace_many(&jobs, Precision::Df64) {
                 Ok(traced) => {
@@ -128,10 +134,11 @@ pub(crate) fn mode(req: &Value) -> Result<Option<crate::optimize::BatchMode>, St
     Ok(Some(crate::optimize::BatchMode { gpu, precision, aim }))
 }
 
-/// `gpu_aim` (default true): with the GPU, aim the rays at the stop there too.
+/// `gpu_aim` (default false): with the GPU, aim the rays at the stop there too. Off by default:
+/// each Newton round is a GPU round trip, and the CPU's f64 aim of a typical lens is faster.
 fn gpu_aim(req: &Value) -> Result<bool, String> {
     match req.get("gpu_aim") {
-        None | Some(Value::Null) => Ok(true),
+        None | Some(Value::Null) => Ok(false),
         Some(v) => v.as_bool().ok_or_else(|| "gpu_aim must be true or false".to_string()),
     }
 }
