@@ -336,7 +336,9 @@ fn mu4(j: &CM2) -> M4 {
 /// Lu–Chipman decomposition of every Jones-pupil sample (non-depolarizing, so
 /// this is the diattenuator–retarder polar decomposition of J).
 pub(crate) fn run_pupil(req: &Value) -> Result<Value, String> {
-    let t: TraceReq = serde_json::from_value(req.clone()).map_err(|e| format!("bad pupil_decompose request: {e}"))?;
+    let batch_mode = crate::batch::mode(req)?;
+    let mut t: TraceReq = serde_json::from_value(req.clone()).map_err(|e| format!("bad pupil_decompose request: {e}"))?;
+    t.batch = batch_mode;
     let n = req.get("n").and_then(|v| v.as_u64()).unwrap_or(21) as usize;
     let undo = req.get("undo_flip").and_then(|v| v.as_bool()).unwrap_or(true);
     let jp = psf::jones_pupil(&t, n, req)?;
@@ -426,6 +428,7 @@ fn wrap_o(o: f64) -> f64 {
 }
 
 pub(crate) fn run_field_map(req: &Value) -> Result<Value, String> {
+    let batch_mode = crate::batch::mode(req)?;
     let n = req.get("n").and_then(|v| v.as_u64()).unwrap_or(11) as usize;
     let undo = req.get("undo_flip").and_then(|v| v.as_bool()).unwrap_or(true);
     let mut r2 = req.clone();
@@ -463,7 +466,8 @@ pub(crate) fn run_field_map(req: &Value) -> Result<Value, String> {
     } else {
         r2["source"]["fields"] = json!(pts);
     }
-    let t: TraceReq = serde_json::from_value(r2).map_err(|e| format!("bad field_map request: {e}"))?;
+    let mut t: TraceReq = serde_json::from_value(r2).map_err(|e| format!("bad field_map request: {e}"))?;
+    t.batch = batch_mode;
     let si = match input_state(req) {
         Some((a, b)) => {
             let ab = a * b.conj();

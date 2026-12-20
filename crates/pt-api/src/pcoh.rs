@@ -81,7 +81,9 @@ fn sinc(x: f64) -> f64 {
 }
 
 pub fn run(req: &Value) -> Result<Value, String> {
-    let t: TraceReq = serde_json::from_value(req.clone()).map_err(|e| format!("bad partial_coherence request: {e}"))?;
+    let batch_mode = crate::batch::mode(req)?;
+    let mut t: TraceReq = serde_json::from_value(req.clone()).map_err(|e| format!("bad partial_coherence request: {e}"))?;
+    t.batch = batch_mode;
     let n = req["n"].as_u64().unwrap_or(33) as usize;
     let fi = req["field_index"].as_u64().unwrap_or(0) as usize;
     let jp = jones_pupil_at(&t, n, fi, t.wl, None)?;

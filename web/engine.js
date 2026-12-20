@@ -3836,6 +3836,7 @@
     return pr;
   }
   function imageSimField(req) {
+    const mode = batchModeOf(req);
     const n = (typeof req.n === 'number' ? req.n : 21), m = (typeof req.m === 'number' ? req.m : 64);
     if (!(m > 0 && (m & (m - 1)) === 0) || m < 2 * n) throw new Error('the FFT size must be a power of two and at least twice the pupil grid (' + 2 * n + ')');
     const npx = (typeof req.pixels === 'number' ? req.pixels : 256);
@@ -3873,7 +3874,7 @@
     if (!(wsum > 0)) throw new Error('the wavelength weights add up to zero');
     const sc = Object.assign({}, req.scene || { pattern: 'checker' });
     let core0 = null;
-    try { core0 = psfCore(t, n, m, nn + 2, t.wl); } catch (err) { core0 = null; }
+    try { core0 = psfCore(t, n, m, nn + 2, t.wl, mode); } catch (err) { core0 = null; }
     if (typeof sc.period_um !== 'number') {
       if (typeof sc.cycles === 'number') sc.period_um = 2 * halfW / sc.cycles;
       else if (typeof sc.period_airy === 'number' && core0) sc.period_um = sc.period_airy * 0.61 * core0.jp.wl / (core0.jp.n_img * Math.max(Math.abs(core0.jp.s_alpha), Math.abs(core0.jp.s_beta)));
@@ -3902,7 +3903,7 @@
       const wlW = wts[wi] / wsum;
       if (wlW === 0) return;
       for (let k = 0; k < nn; k++) {
-        const core = psfCore(t, n, m, k, wl), jp = core.jp, dp = 2 / (n - 1), lam = jp.wl / 1000;
+        const core = psfCore(t, n, m, k, wl, mode), jp = core.jp, dp = 2 / (n - 1), lam = jp.wl / 1000;
         const dx = lam / (jp.n_img * m * Math.abs(jp.s_alpha) * dp) * 1000, dy = lam / (jp.n_img * m * Math.abs(jp.s_beta) * dp) * 1000;
         if (!(Number.isFinite(dx) && Number.isFinite(dy) && dx > 0 && dy > 0)) throw new Error('the image sampling is undefined (no aperture in image space?)');
         pitchMax = Math.max(pitchMax, dx, dy);
@@ -3943,11 +3944,12 @@
       psf_pitch_um: pitchMax, period_um: typeof sc.period_um === 'number' ? sc.period_um : null, undersampled: pitchMax > p };
   }
   function imageSim(req) {
+    const mode = batchModeOf(req);
     if (req.mode === 'field') return imageSimField(req);
     const n = (typeof req.n === 'number' ? req.n : 31), m = (typeof req.m === 'number' ? req.m : 128);
     if (!(m > 0 && (m & (m - 1)) === 0) || m < 2 * n) throw new Error('the FFT size must be a power of two and at least twice the pupil grid (' + 2 * n + ')');
     const k = Math.min((typeof req.crop === 'number' ? req.crop : 48), m / 2 - 1);
-    const { jp, valid, mp } = psfCore(req, n, m), dp = 2 / (n - 1), lam = jp.wl / 1000;
+    const { jp, valid, mp } = psfCore(req, n, m, 0, undefined, mode), dp = 2 / (n - 1), lam = jp.wl / 1000;
     const dx = lam / (jp.n_img * m * Math.abs(jp.s_alpha) * dp), dy = lam / (jp.n_img * m * Math.abs(jp.s_beta) * dp);
     if (!(Number.isFinite(dx) && Number.isFinite(dy) && dx > 0 && dy > 0)) throw new Error('the image sampling is undefined (no aperture in image space?)');
     const mm = m * m, st = inputState(req);
@@ -4208,8 +4210,9 @@
     return o;
   }
   function pupilDecompose(req) {
+    const mode = batchModeOf(req);
     const n = (typeof req.n === 'number' ? req.n : 21), undo = req.undo_flip === undefined ? true : !!req.undo_flip;
-    const jp = jonesPupil(req, n), flip = undo && jp.refl % 2 === 1;
+    const jp = jonesPupil(req, n, undefined, undefined, null, mode), flip = undo && jp.refl % 2 === 1;
     const points = jp.points.map((p) => {
       if (!p.jones) return { i: p.i, j: p.j, px: p.px, py: p.py };
       const j = flip ? [p.jones[0], p.jones[1].map((z) => [-z[0], -z[1]])] : p.jones, m = p.comps ? compMueller(p.comps, flip) : jonesToMueller(j), lc = luChipman(m);
@@ -4313,6 +4316,7 @@
   }
   function natAngle(x, y) { const m = Math.hypot(x, y), sn = (v) => (Math.abs(v) <= Math.max(1e-8 * m, 1e-9) ? 0 : v); return Math.atan2(sn(y), sn(x)) * 180 / Math.PI; }
   function nodalAberrations(req) {
+    const mode = batchModeOf(req);
     const n = Math.min(41, Math.max(5, Number.isInteger(req.n) && req.n >= 0 ? req.n : 15));
     if (srcKind(req) !== 'collimated') throw new Error('nodal_aberrations needs a collimated beam (fields in degrees)');
     const fmax = launches(req).reduce((m, l) => Math.max(m, Math.abs(l.label[0] || 0), Math.abs(l.label[1] || 0)), 0);
@@ -4325,7 +4329,7 @@
     const r2 = JSON.parse(JSON.stringify(req));
     r2.source = r2.source || {}; r2.source.fields = pts;
     const fits = pts.map((_, fi) => {
-      let jp; try { jp = jonesPupil(r2, n, fi, req.wl); } catch (e) { return null; }
+      let jp; try { jp = jonesPupil(r2, n, fi, req.wl, null, mode); } catch (e) { return null; }
       const a = [], b = [];
       for (const p of jp.points) if (p.jones && Number.isFinite(p.opd) && p.px * p.px + p.py * p.py <= 1 + 1e-12) { a.push(natFringe9(p.px, p.py)); b.push(p.opd); }
       if (a.length < 12) return null;
@@ -4367,6 +4371,7 @@
     };
   }
   function fieldMap(req) {
+    const mode = batchModeOf(req);
     const n = (typeof req.n === 'number' ? req.n : 11), undo = req.undo_flip === undefined ? true : !!req.undo_flip, g = req.grid || null;
     const r2 = JSON.parse(JSON.stringify(req)), kind = srcKind(r2);
     if (kind === 'list') throw new Error('field maps need a collimated beam or a point source');
@@ -4388,7 +4393,7 @@
     // every field point is independent: parallel parts (planParts, kind 'fields')
     const job = (fi) => {
       let jp;
-      try { jp = jonesPupil(r2, n, fi, req.wl); } catch (e) { return { field: pts[fi], error: e.message }; }
+      try { jp = jonesPupil(r2, n, fi, req.wl, null, mode); } catch (e) { return { field: pts[fi], error: e.message }; }
       const flip = undo && jp.refl % 2 === 1, sum = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
       let rays = 0, launched = 0, ds = 0, dmax = 0, rs = 0, rmax = 0, nr = 0, chief = null;
       for (const p of jp.points) {
@@ -10777,8 +10782,9 @@
     return out;
   }
   function pcohCmd(req) {
+    const mode = batchModeOf(req);
     const n = Number.isInteger(req.n) ? req.n : 33, fi = Number.isInteger(req.field_index) ? req.field_index : 0;
-    const jp = jonesPupil(req, n, fi, req.wl, null);
+    const jp = jonesPupil(req, n, fi, req.wl, null, mode);
     const pre = new Array(n * n).fill(0), pim = new Array(n * n).fill(0), pok = new Array(n * n).fill(false);
     for (const p of jp.points) if (p.jones) { const a = Math.sqrt(meanIntensity(p.jones)), ph = 2 * Math.PI * p.opd; pre[p.j * n + p.i] = a * Math.cos(ph); pim[p.j * n + p.i] = a * Math.sin(ph); pok[p.j * n + p.i] = true; }
     const pAt = (x, y) => {
@@ -10868,14 +10874,15 @@
     return hi - lo;
   }
   function pulseCmd(req) {
+    const mode = batchModeOf(req);
     const n = Number.isInteger(req.n) ? req.n : 15, fi = Number.isInteger(req.field_index) ? req.field_index : 0;
     const pu = req.pulse || {}, pol = pu.polarization === 'y' ? 1 : 0, tau0 = typeof pu.fwhm_fs === 'number' ? pu.fwhm_fs : 50;
     if (!(tau0 > 0)) throw new Error('pulse.fwhm_fs must be positive');
     const chirpIn = typeof pu.gdd_fs2 === 'number' ? pu.gdd_fs2 : 0, sech = pu.shape === 'sech2';
     const wl0 = req.wl, w0 = 2 * Math.PI * C_MM_FS / (wl0 * 1e-3), h = 5e-3 * w0;
-    const jp0 = jonesPupil(req, n, fi, wl0, null), ref = [jp0.p0, jp0.s];
+    const jp0 = jonesPupil(req, n, fi, wl0, null, mode), ref = [jp0.p0, jp0.s];
     const jps = [], wls = [];
-    for (let k = -2; k <= 2; k++) { const w = w0 + k * h, wl = 2 * Math.PI * C_MM_FS / w * 1e3; wls.push(wl); jps.push(k === 0 ? jp0 : jonesPupil(req, n, fi, wl, ref)); }
+    for (let k = -2; k <= 2; k++) { const w = w0 + k * h, wl = 2 * Math.PI * C_MM_FS / w * 1e3; wls.push(wl); jps.push(k === 0 ? jp0 : jonesPupil(req, n, fi, wl, ref, mode)); }
     const chiefL = jps.map((jp) => { const [cr, ck, opl] = jp.chiefEnd; return opl - jp.n_img * sphereT(cr, ck, jp.p0, jp.s); });
     const pts = []; let chief = -1;
     for (let p = 0; p < jp0.points.length; p++) {

@@ -381,6 +381,15 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
   reqs.push({ cmd: 'pupil_decompose', prescription: fold, wl: 0.55, source: { kind: 'collimated', fields: [[1, 0.5]], radius: 6 }, n: 7 });
   reqs.push({ cmd: 'pupil_decompose', prescription: fold, wl: 0.55, source: { kind: 'collimated', fields: [[1, 0.5]], radius: 6 }, n: 7, undo_flip: false });
   reqs.push({ cmd: 'pupil_decompose', prescription: pancake, wl: 0.55, source: { kind: 'collimated', fields: [[0, 2]], radius: 8 }, n: 5 });
+  // the remaining pupil commands through the batch tracer
+  reqs.push({ cmd: 'pupil_decompose', prescription: fold, wl: 0.55, source: { kind: 'collimated', fields: [[1, 0.5]], radius: 6 }, n: 7, precision: 'dd' });
+  reqs.push({ cmd: 'image_sim', prescription: cooke, wl: 0.5876, source: aimC({ fields: [[0, 14]] }), n: 9, m: 32, crop: 10, scene: { pattern: 'star', spokes: 12 }, precision: 'qf128' });
+  reqs.push({ cmd: 'image_sim', mode: 'field', prescription: cooke, wl: 0.5876, source: aimC({ fields: [[0, 0]] }), n: 7, m: 16, pixels: 32, field_grid: { nx: 2, ny: 2, x_max: 10, y_max: 14 }, scene: { pattern: 'checker', cycles: 6 }, precision: 'f32' });
+  reqs.push({ cmd: 'pulse', prescription: doublet, wl: 0.8, source: { kind: 'collimated', fields: [[0, 1]], radius: 6 }, n: 5, pulse: { fwhm_fs: 40 }, precision: 'df64' });
+  reqs.push({ cmd: 'partial_coherence', prescription: cooke, wl: 0.5876, source: aimC({ fields: [[0, 0]] }), n: 9, object: { kind: 'edge' }, illumination: { kind: 'disk', sigma: 0.5, source_n: 7 }, nx: 21, precision: 'f64' });
+  reqs.push({ cmd: 'nodal_aberrations', prescription: cooke, wl: 0.5876, source: { kind: 'collimated', fields: [[0, 0], [0, 14]], radius: 8 }, grid: { nx: 3, ny: 3 }, n: 7, precision: 'qf128' });
+  reqs.push({ cmd: 'field_map', prescription: cooke, wl: 0.5876, source: aimC({ fields: [[0, 0]] }), grid: { nx: 3, ny: 2, x_max: 8 }, n: 5, precision: 'f32' });
+  reqs.push({ cmd: 'pulse', prescription: doublet, wl: 0.8, beam_radius: 3, n: 5, backend: 'tpu' });
   reqs.push({ cmd: 'pupil_decompose', prescription: prism, wl: 0.55, source: { kind: 'collimated', fields: [[0, 1]], radius: 3 }, n: 5 });
   reqs.push({ cmd: 'psf_matrix', prescription: fold, wl: 0.55, source: { kind: 'collimated', fields: [[1, 0.5]], radius: 6 }, n: 9, m: 32, crop: 6, decompose: true });
   // birefringent crystals

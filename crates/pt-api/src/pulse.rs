@@ -56,7 +56,9 @@ pub fn fwhm(t: &[f64], y: &[f64]) -> f64 {
 }
 
 pub fn run(req: &Value) -> Result<Value, String> {
-    let t: TraceReq = serde_json::from_value(req.clone()).map_err(|e| format!("bad pulse request: {e}"))?;
+    let batch_mode = crate::batch::mode(req)?;
+    let mut t: TraceReq = serde_json::from_value(req.clone()).map_err(|e| format!("bad pulse request: {e}"))?;
+    t.batch = batch_mode;
     let n = req["n"].as_u64().unwrap_or(15) as usize;
     let fi = req["field_index"].as_u64().unwrap_or(0) as usize;
     let pu = &req["pulse"];

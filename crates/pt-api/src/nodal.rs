@@ -91,6 +91,7 @@ fn csqrt(z: (f64, f64)) -> (f64, f64) {
 }
 
 pub(crate) fn run(req: &Value) -> Result<Value, String> {
+    let batch_mode = crate::batch::mode(req)?;
     let n = req.get("n").and_then(|v| v.as_u64()).unwrap_or(15).clamp(5, 41) as usize;
     let mut r2 = req.clone();
     let t0: TraceReq = serde_json::from_value(r2.clone()).map_err(|e| format!("bad nodal_aberrations request: {e}"))?;
@@ -113,7 +114,8 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
         r2["source"] = json!({});
     }
     r2["source"]["fields"] = json!(pts);
-    let t: TraceReq = serde_json::from_value(r2).map_err(|e| format!("bad nodal_aberrations request: {e}"))?;
+    let mut t: TraceReq = serde_json::from_value(r2).map_err(|e| format!("bad nodal_aberrations request: {e}"))?;
+    t.batch = batch_mode;
     let fits: Vec<Option<([f64; 9], f64)>> = pt_core::par::map_range(pts.len(), |fi| {
         let jp = psf::jones_pupil_at(&t, n, fi, t.wl, None).ok()?;
         let (mut a, mut b) = (vec![], vec![]);

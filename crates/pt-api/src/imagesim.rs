@@ -107,10 +107,12 @@ fn crop(a: &[f64], m: usize, k: usize) -> Vec<f64> {
 }
 
 pub(crate) fn run(req: &Value) -> Result<Value, String> {
+    let batch_mode = crate::batch::mode(req)?;
     if req.get("mode").and_then(|v| v.as_str()) == Some("field") {
         return run_field(req);
     }
-    let t: TraceReq = serde_json::from_value(req.clone()).map_err(|e| format!("bad image_sim request: {e}"))?;
+    let mut t: TraceReq = serde_json::from_value(req.clone()).map_err(|e| format!("bad image_sim request: {e}"))?;
+    t.batch = batch_mode;
     let n = req.get("n").and_then(|v| v.as_u64()).unwrap_or(31) as usize;
     let m = req.get("m").and_then(|v| v.as_u64()).unwrap_or(128) as usize;
     if !m.is_power_of_two() || m < 2 * n {
@@ -283,6 +285,7 @@ fn pol_setup(req: &Value) -> Result<([f64; 4], [f64; 4]), String> {
 /// look at part of the field in detail; cross terms of the ideal mapping
 /// (x field → y image) are neglected.
 pub(crate) fn run_field(req: &Value) -> Result<Value, String> {
+    let batch_mode = crate::batch::mode(req)?;
     let n = req.get("n").and_then(|v| v.as_u64()).unwrap_or(21) as usize;
     let m = req.get("m").and_then(|v| v.as_u64()).unwrap_or(64) as usize;
     if !m.is_power_of_two() || m < 2 * n {
@@ -325,7 +328,8 @@ pub(crate) fn run_field(req: &Value) -> Result<Value, String> {
     } else {
         r2["source"]["fields"] = json!(pts);
     }
-    let t: TraceReq = serde_json::from_value(r2).map_err(|e| format!("bad image_sim request: {e}"))?;
+    let mut t: TraceReq = serde_json::from_value(r2).map_err(|e| format!("bad image_sim request: {e}"))?;
+    t.batch = batch_mode;
     let sys = t.prescription.build();
     let ls = sys.image().ok_or("empty system")?.clone();
     let chief = |fi: usize, wl: f64| -> Result<(f64, f64), String> {
