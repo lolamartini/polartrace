@@ -479,6 +479,26 @@ fn pack(systems: &[&BatchSystem], p: Precision) -> (Vec<[f32; 4]>, Vec<u32>) {
     (sc, meta)
 }
 
+/// The kernel's inputs for several systems, each with its rays, as one launch gets them: the scalar
+/// table (one 4-word entry a value), the meta words, the rays (`W` words a value: position, direction)
+/// and each ray's system. For checking another driver's packing (the browser's WebGPU path, `web/gpu.js`).
+pub fn packed(jobs: &[(&BatchSystem, &[Ray])], p: Precision) -> (Vec<[f32; 4]>, Vec<u32>, Vec<f32>, Vec<u32>) {
+    let systems: Vec<&BatchSystem> = jobs.iter().map(|j| j.0).collect();
+    let (sc, meta) = pack(&systems, p);
+    let w = width(p);
+    let mut rays = vec![];
+    let mut ids = vec![];
+    for (j, (_, rs)) in jobs.iter().enumerate() {
+        for r in rs.iter() {
+            for x in [r.r.x, r.r.y, r.r.z, r.k.x, r.k.y, r.k.z] {
+                rays.extend_from_slice(&words(p, x)[..w]);
+            }
+            ids.push(j as u32);
+        }
+    }
+    (sc, meta, rays, ids)
+}
+
 fn f32s(v: &[[f32; 4]]) -> Vec<u8> {
     v.iter().flatten().flat_map(|x| x.to_le_bytes()).collect()
 }
@@ -1068,6 +1088,24 @@ mod tests {
             }
             assert!(ops.len() > 20, "{}: {} float operations", p.name(), ops.len());
             assert_eq!(ops, marked, "{}", p.name());
+        }
+    }
+
+    /// The browser's WebGPU kernels (web/build.py embeds them for web/gpu.js) are this crate's f32
+    /// kernels, character for character (no GPU needed; skipped without python3).
+    #[test]
+    fn browser_kernels_match() {
+        let build = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/build.py");
+        for (key, pol) in [("geo", false), ("pol", true)] {
+            let out = match std::process::Command::new("python3").arg(&build).args(["--print-wgsl", key]).output() {
+                Ok(o) if o.status.success() => o.stdout,
+                Ok(o) => panic!("web/build.py --print-wgsl {key}: {}", String::from_utf8_lossy(&o.stderr)),
+                Err(e) => {
+                    eprintln!("no python3 ({e}): skipped");
+                    return;
+                }
+            };
+            assert!(String::from_utf8(out).unwrap() == shader_source(Precision::F32, pol).unwrap(), "the browser's {key} kernel differs from shader_source(F32, {pol})");
         }
     }
 

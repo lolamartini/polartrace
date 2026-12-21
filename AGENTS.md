@@ -17,6 +17,7 @@ API:
 | Python package (native via pyo3, or the `pt api` process) | `crates/pt-py`, `python/polartrace` |
 | agent layer: workspace + MCP server | `python/polartrace/agent` |
 | browser workbench, using a **JavaScript port** of the engine | `web/engine.js`, `web/ui/*.js`, `web/app.html` |
+| browser GPU experiment (WebGPU, f32, Script panel's `pt.gpu` only) | `web/gpu.js` (driver for pt-gpu's WGSL; `node web/gpu_browser.mjs` runs it in Chromium) |
 | website (polartrace.studio) | `site/` (page parts in `site/src/`) |
 
 ## Where things are
@@ -40,6 +41,7 @@ cargo build --release --workspace
 cargo test --release --workspace
 ./target/release/pt validate                       # physics validation suite
 node web/conformance.mjs                           # JS port must match Rust (needs target/release/pt)
+node web/gpu_check.mjs                             # browser WebGPU driver packs as pt-gpu (needs target/release/pt)
 cp target/release/lib_native.so python/polartrace/_native.abi3.so && (cd python && python -m pytest -q)
 python3 web/build.py                               # workbench → web/dist/index.html
 python3 site/build.py                              # website → site/dist

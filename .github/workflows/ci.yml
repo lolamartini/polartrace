@@ -50,6 +50,9 @@ jobs:
       - name: Rust / JavaScript engine conformance
         run: node web/conformance.mjs
 
+      - name: Browser GPU path packs as the native GPU backend
+        run: node web/gpu_check.mjs
+
       - name: WebAssembly engine
         run: |
           cargo build --release -p pt-api --target wasm32-unknown-unknown

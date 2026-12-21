@@ -66,18 +66,22 @@
       '  var pt = { design: d.design,',
       '    call: function (r) { var o = self.PTEngineJS.call(cp(r)); if (o && typeof o.error === "string") throw new Error(o.error); return o; },',
       '    req: function (cmd, extra) { var b = cp(d.design); b.cmd = cmd; if (extra) for (var k in extra) b[k] = extra[k]; return b; },',
-      '    setDesign: function (p) { out({ kind: "design", prescription: cp(p) }); }, progress: function () {} };',
+      '    setDesign: function (p) { out({ kind: "design", prescription: cp(p) }); }, progress: function () {},',
+      '    gpu: self.PTGpu ? { traceBatch: self.PTGpu.traceBatch, info: self.PTGpu.info, probe: self.PTGpu.probe, available: self.PTGpu.available } : null };',
       '  var fmt = function (x) { return typeof x === "string" ? x : typeof x === "number" ? String(x) : JSON.stringify(x, null, 1); };',
       '  var print = function () { out({ kind: "print", text: Array.prototype.map.call(arguments, fmt).join(" ") }); };',
       '  var table = function (rows, cols) { out({ kind: "table", rows: cp(rows), cols: cols || null }); };',
       '  var plot = function (spec) { out({ kind: "plot", spec: cp(spec) }); };',
       '  var __cell = function (k) { out({ kind: "cell", k: k }); };',
       '  var t0 = performance.now();',
-      '  try { (new Function("pt", "print", "table", "plot", "__cell", "\\"use strict\\";\\n" + d.code))(pt, print, table, plot, __cell); out({ kind: "done", ms: performance.now() - t0 }); }',
-      '  catch (x) { out({ kind: "error", text: String(x && x.message ? x.message : x) }); }',
+      '  var fail = function (x) { out({ kind: "error", text: String(x && x.message ? x.message : x) }); };',
+      '  // an async function, so that a cell can await (pt.gpu); cells without await run as before',
+      '  var AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;',
+      '  try { new AsyncFunction("pt", "print", "table", "plot", "__cell", "\\"use strict\\";\\n" + d.code)(pt, print, table, plot, __cell).then(function () { out({ kind: "done", ms: performance.now() - t0 }); }, fail); }',
+      '  catch (x) { fail(x); }',
       '};'].join('\n');
     let w;
-    try { w = new Worker(URL.createObjectURL(new Blob([workerSource() + '\n' + glue], { type: 'text/javascript' }))); } catch (e) { toast('The notebook needs Web Workers: ' + e.message); return; }
+    try { w = new Worker(URL.createObjectURL(new Blob([workerSource() + gpuWorkerSource() + '\n' + glue], { type: 'text/javascript' }))); } catch (e) { toast('The notebook needs Web Workers: ' + e.message); return; }
     nb.worker = w; nb.running = true; nb.out = {}; nb.cur = -1; nb.errCell = -1; nb.t0 = performance.now();
     $('#scrStatus').textContent = 'running the notebook…';
     w.onmessage = (e) => {

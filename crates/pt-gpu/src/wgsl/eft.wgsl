@@ -51,6 +51,8 @@ fn three_sum2(a: ptr<function, f32>, b: ptr<function, f32>, c: f32) {
     *b = t.y + u.y;
 }
 
+// NaN and infinity are built at run time (times U.one): a browser's WGSL compiler (Tint) evaluates a
+// constant bitcast and refuses a NaN or infinite result
 fn nan_f32() -> f32 {
-    return bitcast<f32>(0x7fc00000u);
+    return bitcast<f32>(0x7fc00000u * u32(U.one));
 }

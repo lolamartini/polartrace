@@ -102,6 +102,8 @@
     const db = document.getElementById('pt-riidb'), t = db ? db.textContent.trim() : 'null';
     return (t && t !== 'null' ? 'self.PT_RIIDB = ' + t + ';\n' : '') + (self.PT_RIIDB_URL ? 'self.PT_RIIDB_URL = ' + JSON.stringify(self.PT_RIIDB_URL) + ';\n' : '') + document.getElementById('pt-engine').textContent;
   }
+  // the WebGPU driver (web/gpu.js) and its kernels, for the Script and Notebook workers only (pt.gpu)
+  function gpuWorkerSource() { const g = document.getElementById('pt-gpu'); return g ? '\n' + g.textContent : ''; }
   // the website build keeps the material database out of the page so the app opens quickly: fetch it once the app is idle
   if (self.PT_RIIDB_URL) setTimeout(() => {
     for (const w of ['index', 'num']) if (!(self.PT_RIIDB && self.PT_RIIDB[w])) fetch(self.PT_RIIDB_URL + 'riidb-' + w + '.bin').then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => {

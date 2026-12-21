@@ -1167,6 +1167,7 @@ fn handle_req(req: &Value) -> Result<Value, String> {
         "version" => Ok(json!({"engine": "rust", "version": env!("CARGO_PKG_VERSION")})),
         "trace_batch" => batch::trace_batch(&req),
         "gpu_info" => Ok(batch::gpu_info()),
+        "gpu_pack" => batch::gpu_pack(&req),
         "catalog" => Ok(json!(["AIR", "N-BK7", "N-SF11", "N-SK16", "N-F2", "SIO2", "MGF2", "AL2O3", "CALCITE-O", "CALCITE-E", "QUARTZ-O", "QUARTZ-E"])),
         "layout" => {
             let p: Prescription = serde_json::from_value(req["prescription"].clone()).map_err(de)?;

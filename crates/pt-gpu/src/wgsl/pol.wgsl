@@ -58,7 +58,7 @@ fn c_q_floor(z: Cx) -> Cx {
     return s;
 }
 
-fn inf_f32() -> f32 { return bitcast<f32>(0x7f800000u); }
+fn inf_f32() -> f32 { return bitcast<f32>(0x7f800000u * u32(U.one)); }
 
 // (sin x, cos x): x = kπ/2 + r, the Taylor series of both until a term is below 1e-2 of the roundoff.
 fn r_sin_cos(x: R) -> SinCos {

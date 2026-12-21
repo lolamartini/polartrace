@@ -11059,6 +11059,7 @@
   const handlers = {
     trace_batch: traceBatchCmd,
     gpu_info: () => ({ available: false, reason: 'the JavaScript engine has no GPU backend' }),
+    gpu_pack: () => { throw new Error('the JavaScript engine has no GPU backend (in the browser, web/gpu.js packs for WebGPU)'); },
     pulse: pulseCmd,
     stock_catalog: () => ({ lenses: stockCatalog() }),
     stock_match: stockMatchCmd,
@@ -12434,10 +12435,20 @@
     });
   }
   function traceBatchCmd(req) {
+    const plan = traceBatchPlan(req, false), outs = [];
+    let ms = 0;
+    plan.jobs.forEach((job, j) => { const t0 = Date.now(); outs.push(plan.cpu(j, plan.A)); ms += Date.now() - t0; });
+    return traceBatchFinish(plan, outs, ms);
+  }
+  /** trace_batch up to the tracing: the rays, one job per wavelength ({ bsys, idx, rays }) and what the response
+   * needs. `gpu`: for the browser's WebGPU driver (web/gpu.js), which traces the jobs at f32 itself and hands the
+   * records to traceBatchFinish; the JavaScript engine alone refuses backend "gpu". */
+  function traceBatchPlan(req, gpu) {
     const backend = typeof req.backend === 'string' ? req.backend : 'cpu';
     if (backend !== 'cpu' && backend !== 'gpu') throw new Error("unknown backend '" + backend + "' (cpu, gpu)");
-    if (backend === 'gpu') throw new Error('this build of the engine has no GPU backend: the JavaScript engine traces on the CPU (backend "cpu")');
-    const A = batchPrecision(typeof req.precision === 'string' ? req.precision : 'f64'), check = req.check === true;
+    if (backend === 'gpu' && !gpu) throw new Error('this build of the engine has no GPU backend: the JavaScript engine traces on the CPU (backend "cpu")');
+    if (gpu && req.precision !== undefined && req.precision !== 'f32') throw new Error("the browser's GPU path traces in f32 only (WebGPU cannot keep df64 or qf128 arithmetic exact)");
+    const A = batchPrecision(gpu ? 'f32' : typeof req.precision === 'string' ? req.precision : 'f64'), check = req.check === true;
     // `polarization`: true or an input polarization (the figures are the system's, not the input's)
     const polar = !(req.polarization === undefined || req.polarization === null || req.polarization === false);
     const sys = buildSystem(req.prescription), at = prepCache(sys);
@@ -12447,20 +12458,27 @@
     if (srs.length > BATCH_MAX_RAYS) throw new Error(srs.length + ' rays: the most trace_batch takes is ' + BATCH_MAX_RAYS);
     const output = typeof req.output === 'string' ? req.output : srs.length > BATCH_MAX_LISTED ? 'summary' : 'rays';
     if (output !== 'rays' && output !== 'summary') throw new Error("unknown output '" + output + "' (rays, summary)");
-    const wls = [];
+    const wls = [], jobs = [];
     for (const b of srs) if (!wls.includes(b.wl)) wls.push(b.wl);
-    const out = new Array(srs.length), ref = check ? new Array(srs.length) : null;
-    let ms = 0, msRef = 0;
     for (const wl of wls) {
       const bsys = batchSystem(at(wl)), idx = [];
       if (polar && bsys.polUnsupported) throw new Error(bsys.polUnsupported);
       srs.forEach((b, i) => { if (b.wl === wl) idx.push(i); });
-      const rays = idx.map((i) => ({ r: srs[i].r, k: unit(srs[i].k) }));
-      const t0 = Date.now(), got = batchTrace(bsys, rays, A, polar);
-      ms += Date.now() - t0;
-      idx.forEach((i, j) => { out[i] = got[j]; });
-      if (check) { const t1 = Date.now(), want = batchTrace(bsys, rays, BATCH_ARITH.dd, polar); msRef += Date.now() - t1; idx.forEach((i, j) => { ref[i] = want[j]; }); }
+      jobs.push({ bsys, idx, rays: idx.map((i) => ({ r: srs[i].r, k: unit(srs[i].k) })) });
     }
+    // rays traced on the CPU in arithmetic B (an arithmetic or a precision's name); cpu(j, B): job j's rays
+    const trace = (bsys, rays, B) => batchTrace(bsys, rays, typeof B === 'string' ? batchPrecision(B) : B, polar), cpu = (j, B) => trace(jobs[j].bsys, jobs[j].rays, B);
+    return { backend, A, check, polar, srs, output, wls, jobs, cpu, trace, msRays };
+  }
+  /** The trace_batch response from a plan and each job's traced records (as batchTrace gives them); `ms` the tracing time. */
+  function traceBatchFinish(plan, outs, ms) {
+    const { backend, A, check, polar, srs, output, wls, jobs, msRays } = plan;
+    const out = new Array(srs.length), ref = check ? new Array(srs.length) : null;
+    let msRef = 0;
+    jobs.forEach((job, j) => {
+      job.idx.forEach((i, m) => { out[i] = outs[j][m]; });
+      if (check) { const t1 = Date.now(), want = plan.cpu(j, BATCH_ARITH.dd); msRef += Date.now() - t1; job.idx.forEach((i, m) => { ref[i] = want[m]; }); }
+    });
     const dd = (v) => v[0] + v[1], counts = { ok: 0, missed: 0, vignetted: 0, absorbed: 0, evanescent: 0 };
     for (const r of out) counts[r.stop]++;
     const spots = [], nFields = srs.reduce((m, b) => Math.max(m, b.field + 1), 0);
@@ -12770,6 +12788,7 @@
       default: return 0;
     }
   }
-  const api = { call, name: 'js', planParts, costUnits };
+  // trace_batch in two halves around the tracing, for the browser's WebGPU driver (web/gpu.js)
+  const api = { call, name: 'js', planParts, costUnits, batch: { plan: (req) => traceBatchPlan(req, true), finish: traceBatchFinish } };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.PTEngineJS = api;
 })(typeof self !== 'undefined' ? self : this);

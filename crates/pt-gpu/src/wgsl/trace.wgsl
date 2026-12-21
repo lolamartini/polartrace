@@ -344,7 +344,7 @@ fn shape_sag(b: u32, m: u32, x: R, y: R) -> Sag {
 const NO_CHILD: u32 = 0xffffffffu;
 const BOX_SLACK: f32 = 1e-4;
 
-fn mesh_inf() -> f32 { return bitcast<f32>(0x7f800000u); }
+fn mesh_inf() -> f32 { return bitcast<f32>(0x7f800000u * u32(U.one)); }
 
 fn mesh_box(nb: u32, o: vec3<f32>, inv: vec3<f32>, t_max: f32) -> bool {
     let lo = vec3<f32>(bitcast<f32>(smeta[nb]), bitcast<f32>(smeta[nb + 1u]), bitcast<f32>(smeta[nb + 2u]));

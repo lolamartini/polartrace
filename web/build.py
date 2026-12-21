@@ -1,17 +1,45 @@
 #!/usr/bin/env python3
 """Assemble the single-file app: web/dist/index.html.
 
-Inlines engine.js, the UI (web/ui/*.js, joined by web/ui_source.py) and the stored conformance cases into app.html.
+Inlines engine.js, the WebGPU driver (gpu.js, with its kernels), the UI (web/ui/*.js, joined by web/ui_source.py) and the stored conformance cases into app.html.
 If web/pt_api.wasm exists (see README, "WebAssembly engine"), it is embedded
 and the app uses the Rust engine instead of the JavaScript port.
 """
 import base64, pathlib, subprocess, shutil, sys
 here = pathlib.Path(__file__).parent
 sys.path.insert(0, str(here))
+
+
+def gpu_wgsl():
+    """The browser's WebGPU kernels (web/gpu.js), f32 only: the native GPU backend's WGSL joined exactly as
+    pt_gpu::shader_source(F32, pol) joins it, with and without the polarization lines (a Rust test compares
+    them through --print-wgsl), plus the f32 prelude and eft.wgsl for the device probe."""
+    w = here.parent / "crates" / "pt-gpu" / "src" / "wgsl"
+    pre, eft, pol, trace = ((w / n).read_text() for n in ("f32.wgsl", "eft.wgsl", "pol.wgsl", "trace.wgsl"))
+    # Rust's str::lines: split at \n, no empty last line, a trailing \r dropped
+    lines = trace.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    geo, skip = [], False
+    for line in (l[:-1] if l.endswith("\r") else l for l in lines):
+        if line.strip() == "// POL{":
+            skip = True
+        elif line.strip() == "// }POL":
+            skip = False
+        elif not skip:
+            geo.append(line + "\n")
+    return {"geo": "%s\n%s\n%s" % (pre, eft, "".join(geo)), "pol": "%s\n%s\n%s\n%s" % (pre, eft, pol, trace), "prelude": pre, "eft": eft}
+
+
+# --print-wgsl geo|pol: the embedded kernel text, exactly (for the test against pt_gpu::shader_source)
+if "--print-wgsl" in sys.argv:
+    sys.stdout.write(gpu_wgsl()[sys.argv[sys.argv.index("--print-wgsl") + 1]])
+    sys.exit(0)
 from ui_source import ui_source
 UI = ui_source()
 if shutil.which("node"):
     subprocess.run(["node", "--check", str(here / "engine.js")], check=True)
+    subprocess.run(["node", "--check", str(here / "gpu.js")], check=True)
     # the UI parts are one script only when joined: compile the joined text (a syntax error names its line there)
     subprocess.run(["node", "-e", "new (require('vm').Script)(require('fs').readFileSync(0, 'utf8'), { filename: 'web/ui (joined)' })"], input=UI.encode(), check=True)
 # function declarations in one scope silently shadow each other: refuse them
@@ -65,6 +93,8 @@ parts = {
     "/*__FONTS__*/": fonts_css(),
     "/*__ENGINE__*/": (here / "engine.js").read_text(),
     "/*__UI__*/": UI,
+    # the WebGPU driver and its kernels, as text: only the Script and Notebook workers load it
+    "/*__GPU__*/": "self.PT_GPU_WGSL = " + __import__("json").dumps(gpu_wgsl()) + ";\n" + (here / "gpu.js").read_text(),
     "/*__CASES__*/[]": (here / "conformance_cases.json").read_text(),
     "/*__RIIDB__*/null": riidb_json(),
     "/*__WASM__*/null": '"' + base64.b64encode(wasm.read_bytes()).decode() + '"' if wasm.exists() else "null",

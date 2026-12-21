@@ -87,6 +87,36 @@ for (const n of all) {
   pt.progress(n / 7);
 }
 plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', series: [{ name: 'stack', y: worst }] });`],
+    ['gpu', 'GPU experiment: a polarized pupil grid on WebGPU (f32)', `// Trace a pupil grid with the polarization on the GPU (WebGPU, f32 only) and on the CPU (the JavaScript
+// engine, f32), print rays/s and where the GPU's time went, and compare both with the CPU in dd.
+// Needs a browser with WebGPU (Chrome or Edge). Nothing else in the app uses the GPU.
+const N = 256;  // rays across the pupil, per field and wavelength (try 512 on a fast GPU)
+const dev = await pt.gpu.info();
+print('GPU:', [dev.vendor, dev.architecture, dev.description].filter(Boolean).join(' / ') || '(the browser does not name it)', dev.fallback ? '(software fallback)' : '');
+print('limits: storage binding', (dev.limits.maxStorageBufferBindingSize / 1048576).toFixed(0), 'MB, buffer', (dev.limits.maxBufferSize / 1048576).toFixed(0), 'MB, workgroups per dimension', dev.limits.maxComputeWorkgroupsPerDimension, ', timestamp queries:', dev.timestamp_query);
+const req = (n, extra) => pt.req('trace_batch', Object.assign({ source: Object.assign({}, pt.design.source, { n, pattern: 'grid' }), polarization: true, output: 'summary' }, extra));
+// a small trace first: opens the device and compiles the kernel (reported, not timed below)
+const warm = await pt.gpu.traceBatch(req(8));
+print('device opened in', warm.gpu_timing.open.toFixed(0), 'ms; kernel compiled in', warm.gpu_timing.compile.toFixed(0), 'ms');
+pt.progress(0.1);
+const g = await pt.gpu.traceBatch(req(N), { cpu: true }), T = g.gpu_timing, c = g.cpu;
+print(g.n, 'rays,', T.launches, 'launch(es) of up to', T.chunk_rays, 'rays');
+table([
+  { path: 'GPU f32 (WebGPU)', ms: g.ms, 'rays/s': g.rays_per_s },
+  { path: 'GPU kernel alone', ms: T.kernel_gpu || T.kernel, 'rays/s': g.rays_per_s_kernel },
+  { path: 'CPU f32 (JavaScript)', ms: c.ms, 'rays/s': c.rays_per_s },
+  { path: 'speedup', ms: null, 'rays/s': c.speedup }]);
+table(['pack', 'upload', 'kernel', 'kernel_gpu', 'download', 'unpack'].map((k) => ({ phase: k, ms: T[k] })));
+print('GPU against CPU f32: max |dr|', c.max_dr_mm.toExponential(2), 'mm, |dopl|', c.max_dopl_mm.toExponential(2), 'mm, |dPRT|', c.max_dprt.toExponential(2), ',', c.fates_differ, 'fates differ');
+pt.progress(0.6);
+// against dd, on a smaller grid (the dd reference is slow in JavaScript); the CPU f32 trace for comparison
+const n2 = Math.min(N, 64), gc = await pt.gpu.traceBatch(req(n2, { check: true })), cc = pt.call(req(n2, { check: true, precision: 'f32' }));
+const row = (name, k) => ({ trace: name, 'max |dr| mm': k.max_dr_mm, 'max |dopl| mm': k.max_dopl_mm, 'max |dPRT|': k.max_dprt, 'fates differ': k.fates_differ });
+table([row('GPU f32 − dd', gc.check), row('CPU f32 − dd', cc.check)]);
+for (const f of gc.check.fates) print('ray', f.ray, ': GPU', f.gpu, 'at', f.gpu_at, ', dd', f.ref, 'at', f.ref_at, f.grazing ? '(grazes an aperture edge)' : '(not at an aperture edge)');
+pt.progress(0.9);
+const pr = await pt.gpu.probe();
+print('two_sum/two_prod probe over', pr.pairs, 'pairs:', pr.two_sum_inexact, 'and', pr.two_prod_inexact, 'inexact.', pr.verdict);`],
   ];
   const scr = { running: false, worker: null, out: [], t0: 0, progress: 0 };
   function buildScript() {
@@ -99,7 +129,8 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
           h('details', null, h('summary', null, 'What a script can use'), h('div', { class: 'hint prose', style: 'margin-top:6px' },
             h('p', null, h('code', null, 'pt.call(request)'), ' runs any engine command and returns its result (it throws on an error); ', h('code', null, 'pt.req(cmd, extra)'), ' is a request on the current design (prescription, wavelengths, source, polarization) with your changes; ', h('code', null, 'pt.design'), ' is that design as the engine sees it.'),
             h('p', null, h('code', null, 'print(…)'), ', ', h('code', null, 'table(rows, columns?)'), ' (rows: objects or arrays), ', h('code', null, 'plot({ x, series: [{ name, y }], xlabel, ylabel })'), ', ', h('code', null, 'pt.progress(0…1)'), '. ', h('code', null, 'pt.setDesign(prescription)'), ' offers a design to adopt with one click.'),
-            h('p', null, 'Scripts run in a separate worker with no access to the page or the network; Stop ends one at once. The commands are those of the engine API (README, “JSON API”); the Python package runs the same requests.')))))),
+            h('p', null, 'Scripts run in a separate worker with no access to the page or the network; Stop ends one at once. The commands are those of the engine API (README, “JSON API”); the Python package runs the same requests.'),
+            h('p', null, 'GPU experiment: ', h('code', null, 'await pt.gpu.traceBatch(request, { cpu: true })'), ' runs a trace_batch request on the GPU with WebGPU, in f32 only, and returns trace_batch’s answer with the adapter (', h('code', null, 'device'), '), the time of each phase (', h('code', null, 'gpu_timing'), ': pack, upload, kernel, download, unpack) and, with ', h('code', null, 'cpu: true'), ', the same rays on the CPU in f32 for comparison. ', h('code', null, 'await pt.gpu.info()'), ' names the adapter and its limits; ', h('code', null, 'await pt.gpu.probe()'), ' tests whether the device keeps the error-free sums and products exact. df64 and qf128 are not offered: WebGPU cannot stop a driver from fusing their operations. Scripts may use await. The rest of the app does not use the GPU.')))))),
       h('div', { class: 'col' }, h('div', { class: 'panel', style: 'flex:1' }, h('h2', null, h('span', { id: 'scrOutT' }, 'Output')), h('div', { class: 'body', id: 'scrOut', style: 'overflow:auto' }))));
   }
   function scrCode() { if (typeof state.script !== 'string') state.script = SCRIPT_EXAMPLES[0][2]; return state.script; }
@@ -211,17 +242,21 @@ plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', seri
       '    call: function (r) { var o = self.PTEngineJS.call(cp(r)); if (o && typeof o.error === "string") throw new Error(o.error); return o; },',
       '    req: function (cmd, extra) { var b = cp(d.design); b.cmd = cmd; if (extra) for (var k in extra) b[k] = extra[k]; return b; },',
       '    setDesign: function (p) { out({ kind: "design", prescription: cp(p) }); },',
-      '    progress: function (f) { out({ kind: "progress", value: +f }); } };',
+      '    progress: function (f) { out({ kind: "progress", value: +f }); },',
+      '    gpu: self.PTGpu ? { traceBatch: self.PTGpu.traceBatch, info: self.PTGpu.info, probe: self.PTGpu.probe, available: self.PTGpu.available } : null };',
       '  var fmt = function (x) { return typeof x === "string" ? x : typeof x === "number" ? String(x) : JSON.stringify(x, null, 1); };',
       '  var print = function () { out({ kind: "print", text: Array.prototype.map.call(arguments, fmt).join(" ") }); };',
       '  var table = function (rows, cols) { out({ kind: "table", rows: cp(rows), cols: cols || null }); };',
       '  var plot = function (spec) { out({ kind: "plot", spec: cp(spec) }); };',
       '  var t0 = performance.now();',
-      '  try { (new Function("pt", "print", "table", "plot", "\\"use strict\\";\\n" + d.code))(pt, print, table, plot); out({ kind: "done", ms: performance.now() - t0 }); }',
-      '  catch (x) { out({ kind: "error", text: String(x && x.message ? x.message : x) + (x && x.stack ? "\\n" + String(x.stack).split("\\n").filter(function (l) { return /anonymous/.test(l); }).slice(0, 3).join("\\n") : "") }); }',
+      '  var fail = function (x) { out({ kind: "error", text: String(x && x.message ? x.message : x) + (x && x.stack ? "\\n" + String(x.stack).split("\\n").filter(function (l) { return /anonymous/.test(l); }).slice(0, 3).join("\\n") : "") }); };',
+      '  // an async function, so that a script can await (pt.gpu); a script without await runs as before',
+      '  var AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;',
+      '  try { new AsyncFunction("pt", "print", "table", "plot", "\\"use strict\\";\\n" + d.code)(pt, print, table, plot).then(function () { out({ kind: "done", ms: performance.now() - t0 }); }, fail); }',
+      '  catch (x) { fail(x); }',
       '};'].join('\n');
     let w;
-    try { w = new Worker(URL.createObjectURL(new Blob([workerSource() + '\n' + glue], { type: 'text/javascript' }))); } catch (e) { toast('Scripts need Web Workers: ' + e.message); return; }
+    try { w = new Worker(URL.createObjectURL(new Blob([workerSource() + gpuWorkerSource() + '\n' + glue], { type: 'text/javascript' }))); } catch (e) { toast('Scripts need Web Workers: ' + e.message); return; }
     scr.worker = w; scr.running = true; scr.t0 = performance.now(); scr.progress = 0;
     scr.out.push({ kind: 'print', text: '▶ ' + new Date().toLocaleTimeString() });
     $('#scrStatus').textContent = 'running…'; renderScript();

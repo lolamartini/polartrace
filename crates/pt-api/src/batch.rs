@@ -12,7 +12,7 @@ const MAX_LISTED: usize = 100_000;
 /// The GPU backend, when this build has it.
 #[cfg(feature = "gpu")]
 mod dev {
-    pub use pt_gpu::{info, prepare, prepare_pol, reset_timing, timing, trace_many_map, PRECISIONS};
+    pub use pt_gpu::{info, packed, prepare, prepare_pol, reset_timing, timing, trace_many_map, PRECISIONS};
 }
 #[cfg(not(feature = "gpu"))]
 mod dev {
@@ -50,6 +50,10 @@ mod dev {
         pub unpack: f64,
         pub visit: f64,
         pub launches: u32,
+    }
+    #[allow(clippy::type_complexity)]
+    pub fn packed(_: &[(&BatchSystem, &[Ray])], _: Precision) -> (Vec<[f32; 4]>, Vec<u32>, Vec<f32>, Vec<u32>) {
+        (vec![], vec![], vec![], vec![])
     }
     pub fn reset_timing() {}
     pub fn timing() -> Timing {
@@ -159,6 +163,44 @@ pub(crate) fn gpu_info() -> Value {
         }),
         Err(e) => json!({"available": false, "reason": e}),
     }
+}
+
+/// `gpu_pack`: the GPU kernel's input buffers for a trace_batch request (one system per wavelength,
+/// all in one launch), so that another driver's packing (the browser's, `web/gpu.js`) can be checked against it.
+pub(crate) fn gpu_pack(req: &Value) -> Result<Value, String> {
+    if !cfg!(feature = "gpu") {
+        return Err("this build of the engine has no GPU backend (build pt-api with the `gpu` feature)".into());
+    }
+    let de = |e: serde_json::Error| format!("bad gpu_pack request: {e}");
+    let t: TraceReq = serde_json::from_value(req.clone()).map_err(de)?;
+    let precision = Precision::parse(req.get("precision").and_then(|v| v.as_str()).unwrap_or("f32"))?;
+    if !matches!(precision, Precision::F32 | Precision::Df64 | Precision::Qf128) {
+        return Err(format!("the GPU kernels have no '{}' (f32, df64, qf128)", precision.name()));
+    }
+    let sys = t.prescription.build();
+    let srs = t.rays(&sys, None, false, None)?;
+    let mut wls: Vec<f64> = vec![];
+    for s in &srs {
+        if !wls.contains(&s.ray.wavelength_um) {
+            wls.push(s.ray.wavelength_um);
+        }
+    }
+    let mut systems = vec![];
+    let mut rays: Vec<Vec<Ray>> = vec![];
+    for wl in &wls {
+        systems.push(BatchSystem::new(&sys.prepare(*wl))?);
+        rays.push(srs.iter().filter(|s| s.ray.wavelength_um == *wl).map(|s| s.ray).collect());
+    }
+    let jobs: Vec<(&BatchSystem, &[Ray])> = systems.iter().zip(&rays).map(|(b, r)| (b, r.as_slice())).collect();
+    let (sc, meta, rw, ids) = dev::packed(&jobs, precision);
+    Ok(json!({
+        "precision": precision.name(),
+        "systems": jobs.len(),
+        "scalars": sc.iter().flatten().map(|x| *x as f64).collect::<Vec<f64>>(),
+        "meta": meta,
+        "rays": rw.iter().map(|x| *x as f64).collect::<Vec<f64>>(),
+        "ray_system": ids,
+    }))
 }
 
 fn dd(v: (f64, f64)) -> f64 {
