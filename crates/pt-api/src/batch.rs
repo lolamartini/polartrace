@@ -12,7 +12,7 @@ const MAX_LISTED: usize = 100_000;
 /// The GPU backend, when this build has it.
 #[cfg(feature = "gpu")]
 mod dev {
-    pub use pt_gpu::{info, prepare, prepare_pol, reset_timing, timing, trace, trace_many, trace_many_pol_split, PRECISIONS};
+    pub use pt_gpu::{info, prepare, prepare_pol, reset_timing, timing, trace_many_map, PRECISIONS};
 }
 #[cfg(not(feature = "gpu"))]
 mod dev {
@@ -38,13 +38,7 @@ mod dev {
     pub fn prepare_pol(_: Precision) -> Result<(), String> {
         Err(NONE.into())
     }
-    pub fn trace(_: &BatchSystem, _: &[Ray], _: Precision) -> Result<Vec<BatchRay>, String> {
-        Err(NONE.into())
-    }
-    pub fn trace_many(_: &[(&BatchSystem, &[Ray])], _: Precision) -> Result<Vec<Vec<BatchRay>>, String> {
-        Err(NONE.into())
-    }
-    pub fn trace_many_pol_split(_: &[(&BatchSystem, &[Ray])], _: Precision) -> Result<Vec<(Vec<BatchRay>, Vec<BatchPol>)>, String> {
+    pub fn trace_many_map<T>(_: &[(&BatchSystem, &[Ray])], _: Precision, _: bool, _: impl Fn(usize, usize, &BatchRay, Option<&BatchPol>) -> T + Sync) -> Result<Vec<Vec<T>>, String> {
         Err(NONE.into())
     }
     #[derive(Default)]
@@ -54,6 +48,7 @@ mod dev {
         pub kernel: f64,
         pub download: f64,
         pub unpack: f64,
+        pub visit: f64,
         pub launches: u32,
     }
     pub fn reset_timing() {}
@@ -83,10 +78,11 @@ pub(crate) fn aim_problems_gpu(problems: &[pt_core::analysis::AimProblem]) -> Op
         let n: usize = on_gpu.iter().map(|i| req[*i].len()).sum();
         if !failed.load(std::sync::atomic::Ordering::Relaxed) && n >= AIM_GPU_MIN_RAYS {
             let jobs: Vec<(&BatchSystem, &[Ray])> = on_gpu.iter().map(|i| (aimers[*i].map(|a| a.system()).expect("filtered"), req[*i].as_slice())).collect();
-            match dev::trace_many(&jobs, Precision::Df64) {
+            // only where each ray ends
+            match dev::trace_many_map(&jobs, Precision::Df64, false, |_, _, b, _| (b.stop == Stop::Ok).then(|| V3::new(dd(b.r[0]), dd(b.r[1]), dd(b.r[2])))) {
                 Ok(traced) => {
-                    for (i, rays) in on_gpu.iter().zip(traced) {
-                        out[*i] = Some(rays.iter().map(|b| (b.stop == Stop::Ok).then(|| V3::new(dd(b.r[0]), dd(b.r[1]), dd(b.r[2])))).collect());
+                    for (i, ends) in on_gpu.iter().zip(traced) {
+                        out[*i] = Some(ends);
                     }
                 }
                 Err(_) => failed.store(true, std::sync::atomic::Ordering::Relaxed),
@@ -104,7 +100,7 @@ pub(crate) fn reset_gpu_timing() {
 /// The GPU's phase timings (ms) since [`dev::reset_timing`].
 pub(crate) fn gpu_timing() -> Value {
     let t = dev::timing();
-    json!({"pack": t.pack, "upload": t.upload, "kernel": t.kernel, "download": t.download, "unpack": t.unpack, "launches": t.launches})
+    json!({"pack": t.pack, "upload": t.upload, "kernel": t.kernel, "download": t.download, "unpack": t.unpack, "visit": t.visit, "launches": t.launches})
 }
 
 /// `backend` and `precision` of a request (`optimize`, …) that may trace with the batch
@@ -143,21 +139,14 @@ fn gpu_aim(req: &Value) -> Result<bool, String> {
     }
 }
 
-/// Trace several batch systems with their rays on the mode's backend.
-pub(crate) fn trace_jobs(mode: crate::optimize::BatchMode, jobs: &[(&BatchSystem, &[pt_core::ray::Ray])]) -> Result<Vec<Vec<BatchRay>>, String> {
-    if mode.gpu {
-        dev::trace_many(jobs, mode.precision)
+/// Trace several batch systems with their rays on the backend and at the precision given (with
+/// each ray's polarization if `pol`), handing each traced ray to `f(system, ray index, ray,
+/// polarization)` as it is traced or read back: per system, what `f` keeps of each ray, in order.
+pub(crate) fn trace_jobs_map<T: Send>(gpu: bool, precision: Precision, jobs: &[(&BatchSystem, &[pt_core::ray::Ray])], pol: bool, f: impl Fn(usize, usize, &BatchRay, Option<&BatchPol>) -> T + Sync) -> Result<Vec<Vec<T>>, String> {
+    if gpu {
+        dev::trace_many_map(jobs, precision, pol, f)
     } else {
-        Ok(pt_core::batch::trace_cpu_many(jobs, mode.precision))
-    }
-}
-
-/// As [`trace_jobs`], with each ray's polarization: per system its rays and, in the same order, their polarization.
-pub(crate) fn trace_jobs_pol(mode: crate::optimize::BatchMode, jobs: &[(&BatchSystem, &[pt_core::ray::Ray])]) -> Result<Vec<(Vec<BatchRay>, Vec<BatchPol>)>, String> {
-    if mode.gpu {
-        dev::trace_many_pol_split(jobs, mode.precision)
-    } else {
-        Ok(pt_core::batch::trace_cpu_many_pol(jobs, mode.precision)?.into_iter().map(|v| v.into_iter().unzip()).collect())
+        pt_core::batch::trace_cpu_many_map(jobs, precision, pol, f)
     }
 }
 
@@ -222,16 +211,26 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
             wls.push(s.ray.wavelength_um);
         }
     }
-    // the polarization lists stay empty without it (a record is large)
-    let np = if polar { srs.len() } else { 0 };
-    let mut out: Vec<Option<BatchRay>> = vec![None; srs.len()];
-    let mut pols: Vec<Option<BatchPol>> = vec![None; np];
-    let mut reference: Vec<Option<BatchRay>> = vec![None; if check { srs.len() } else { 0 }];
-    let mut ref_pols: Vec<Option<BatchPol>> = vec![None; if check { np } else { 0 }];
+    let listed = output == "rays";
+    /// What the response needs of one traced ray, kept as it is traced or read back.
+    struct Kept {
+        stop: Stop,
+        /// Where it landed (x, y; only when it got through).
+        xy: (f64, f64),
+        /// The whole record, when the rays are listed.
+        full: Option<BatchRay>,
+        /// Polarization figures (retardance deg, diattenuation, leak, transmission), and the Jones matrix when listed.
+        fig: Option<([f64; 4], Option<Value>)>,
+        /// Against the check's reference: fates differ, both through, |dr|, |dk|, |dopl|, |dPRT|, |dflux|.
+        dev: Option<(bool, bool, [f64; 5])>,
+    }
+    let d = |a: (f64, f64), b: (f64, f64)| ((a.0 - b.0) + (a.1 - b.1)).abs();
+    let mut kept: Vec<Option<Kept>> = (0..srs.len()).map(|_| None).collect();
+    let mut wl_of = vec![0usize; srs.len()];
     let mut ms = 0.0;
     let mut ms_ref = 0.0;
     dev::reset_timing();
-    for wl in &wls {
+    for (wi, wl) in wls.iter().enumerate() {
         let prep = sys.prepare(*wl);
         let b = BatchSystem::new(&prep)?;
         let idx: Vec<usize> = (0..srs.len()).filter(|i| srs[*i].ray.wavelength_um == *wl).collect();
@@ -242,47 +241,68 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
             }
         }
         let job = [(&b, rays.as_slice())];
-        let trace = |prec: Precision, gpu: bool| -> Result<(Vec<BatchRay>, Vec<BatchPol>), String> {
-            Ok(match (polar, gpu) {
-                (true, true) => dev::trace_many_pol_split(&job, prec)?.pop().unwrap_or_default(),
-                (true, false) => pt_core::batch::trace_cpu_many_pol(&job, prec)?.pop().unwrap_or_default().into_iter().unzip(),
-                (false, true) => (dev::trace(&b, &rays, prec)?, vec![]),
-                (false, false) => (pt_core::batch::trace_cpu(&b, &rays, prec), vec![]),
-            })
+        // the check's reference first (CPU dd, not timed): each ray, and its PRT and flux
+        type Ref = (BatchRay, Option<([[(f64, f64); 2]; 9], (f64, f64))>);
+        let reference: Vec<Ref> = if check {
+            let t1 = pt_core::clock::Instant::now();
+            let r = trace_jobs_map(false, Precision::Dd, &job, polar, |_, _, r, p| (*r, p.map(|p| (p.prt, p.flux))))?.pop().unwrap_or_default();
+            ms_ref += t1.elapsed().as_secs_f64() * 1e3;
+            r
+        } else {
+            vec![]
+        };
+        let visit = |_: usize, i: usize, r: &BatchRay, p: Option<&BatchPol>| -> Kept {
+            let ok = r.stop == Stop::Ok;
+            let fig = p.filter(|p| p.hit && ok).map(|p| {
+                let pe = crate::optimize::PolEnd::from_batch(r, p);
+                (crate::optimize::ray_pol(&pe, &rays[i].k, (c(1.0, 0.0), c(0.0, 0.0))), listed.then(|| super::cm2(&pe.jones())))
+            });
+            let dev = reference.get(i).map(|(w, wp)| {
+                let mut m = [0.0f64; 5];
+                let both = ok && w.stop == Stop::Ok;
+                if both {
+                    for j in 0..3 {
+                        m[0] = m[0].max(d(r.r[j], w.r[j]));
+                        m[1] = m[1].max(d(r.k[j], w.k[j]));
+                    }
+                    m[2] = d(r.opl, w.opl);
+                    if let (Some(gp), Some((prt, flux))) = (p, wp) {
+                        for j in 0..9 {
+                            m[3] = m[3].max(d(gp.prt[j][0], prt[j][0])).max(d(gp.prt[j][1], prt[j][1]));
+                        }
+                        m[4] = d(gp.flux, *flux);
+                    }
+                }
+                (r.stop != w.stop, both, m)
+            });
+            Kept { stop: r.stop, xy: if ok { (dd(r.r[0]), dd(r.r[1])) } else { (0.0, 0.0) }, full: listed.then_some(*r), fig, dev }
         };
         let t0 = pt_core::clock::Instant::now();
-        let (got, got_pol) = trace(precision, backend == "gpu")?;
+        let got = trace_jobs_map(backend == "gpu", precision, &job, polar, visit)?.pop().unwrap_or_default();
         ms += t0.elapsed().as_secs_f64() * 1e3;
         for (i, g) in idx.iter().zip(got) {
-            out[*i] = Some(g);
-        }
-        for (i, p) in idx.iter().zip(got_pol) {
-            pols[*i] = Some(p);
-        }
-        if check {
-            let t1 = pt_core::clock::Instant::now();
-            let (want, want_pol) = trace(Precision::Dd, false)?;
-            ms_ref += t1.elapsed().as_secs_f64() * 1e3;
-            for (i, w) in idx.iter().zip(want) {
-                reference[*i] = Some(w);
-            }
-            for (i, p) in idx.iter().zip(want_pol) {
-                ref_pols[*i] = Some(p);
-            }
+            kept[*i] = Some(g);
+            wl_of[*i] = wi;
         }
     }
-    let out: Vec<BatchRay> = out.into_iter().map(|r| r.expect("every ray traced")).collect();
+    let kept: Vec<Kept> = kept.into_iter().map(|r| r.expect("every ray traced")).collect();
 
     // summary: fates, and the RMS spot of each field at each wavelength (x, y about the centroid)
     let mut counts = [0usize; 5];
-    for r in &out {
+    for r in &kept {
         counts[r.stop as usize] += 1;
     }
-    let mut spots = vec![];
     let n_fields = srs.iter().map(|s| s.field).max().map_or(0, |m| m + 1);
+    let mut groups: Vec<Vec<(f64, f64)>> = vec![vec![]; n_fields * wls.len()];
+    for ((s, r), wi) in srs.iter().zip(&kept).zip(&wl_of) {
+        if r.stop == Stop::Ok {
+            groups[s.field * wls.len() + wi].push(r.xy);
+        }
+    }
+    let mut spots = vec![];
     for f in 0..n_fields {
         for (wi, wl) in wls.iter().enumerate() {
-            let pts: Vec<(f64, f64)> = srs.iter().zip(&out).filter(|(s, r)| s.field == f && s.ray.wavelength_um == *wl && r.stop == Stop::Ok).map(|(_, r)| (dd(r.r[0]), dd(r.r[1]))).collect();
+            let pts = &groups[f * wls.len() + wi];
             if pts.is_empty() {
                 continue;
             }
@@ -296,12 +316,12 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
         "backend": backend,
         "precision": precision.name(),
         "unit_roundoff": precision.eps(),
-        "n": out.len(),
+        "n": kept.len(),
         "counts": {"ok": counts[0], "missed": counts[1], "vignetted": counts[2], "absorbed": counts[3], "evanescent": counts[4]},
         "spots": spots,
         "ms": ms,
         "ms_rays": ms_rays,
-        "rays_per_s": if ms > 0.0 { out.len() as f64 / (ms / 1e3) } else { 0.0 },
+        "rays_per_s": if ms > 0.0 { kept.len() as f64 / (ms / 1e3) } else { 0.0 },
     });
     if backend == "gpu" {
         res["device"] = gpu_info();
@@ -309,16 +329,9 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
         res["gpu_timing"] = gpu_timing();
     }
     // per ray: transmission (unpolarized), diattenuation, retardance (deg), Jones matrix (first hit's s,p → last hit's)
-    // (the Jones matrices only when the rays are listed; across the CPU's threads)
-    let listed = output == "rays";
-    let figures: Vec<Option<([f64; 4], Option<Value>)>> = pt_core::par::map_range(pols.len(), |i| {
-        let (s, r) = (&srs[i], &out[i]);
-        let p = pols[i].as_ref().filter(|p| p.hit && r.stop == Stop::Ok)?;
-        let pe = crate::optimize::PolEnd::from_batch(r, p);
-        Some((crate::optimize::ray_pol(&pe, &s.ray.k, (c(1.0, 0.0), c(0.0, 0.0))), listed.then(|| super::cm2(&pe.jones()))))
-    });
+    // (the Jones matrices only when the rays are listed)
     if polar {
-        let ok: Vec<&[f64; 4]> = figures.iter().flatten().map(|f| &f.0).collect();
+        let ok: Vec<&[f64; 4]> = kept.iter().filter_map(|k| k.fig.as_ref()).map(|f| &f.0).collect();
         let n = ok.len().max(1) as f64;
         let rets: Vec<f64> = ok.iter().map(|f| f[0]).filter(|x| x.is_finite()).collect();
         res["polarization"] = json!({
@@ -328,13 +341,13 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
             "retardance_rms_deg": (rets.iter().map(|x| x * x).sum::<f64>() / rets.len().max(1) as f64).sqrt(),
         });
     }
-    if output == "rays" {
+    if listed {
         let more = matches!(precision, Precision::Qf128 | Precision::Dd);
         res["rays"] = Value::Array(
             srs.iter()
-                .zip(&out)
-                .enumerate()
-                .map(|(i, (s, r))| {
+                .zip(&kept)
+                .map(|(s, k)| {
+                    let r = k.full.as_ref().expect("kept when listed");
                     let mut o = json!({
                         "status": r.stop.name(), "at": r.at,
                         "r": r.r.map(dd), "k": r.k.map(dd), "opl": dd(r.opl),
@@ -345,7 +358,7 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
                         o["k_lo"] = json!(r.k.map(residual));
                         o["opl_lo"] = json!(residual(r.opl));
                     }
-                    if let Some((f, j)) = figures.get(i).and_then(|f| f.as_ref()) {
+                    if let Some((f, j)) = &k.fig {
                         o["transmission"] = json!(f[3]);
                         o["diattenuation"] = json!(f[1]);
                         o["retardance_deg"] = json!(f[0]);
@@ -357,39 +370,21 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
         );
     }
     if check {
-        let (mut dr, mut dk, mut dopl, mut differ, mut both) = (0.0f64, 0.0f64, 0.0f64, 0usize, 0usize);
-        let (mut dprt, mut dflux) = (0.0f64, 0.0f64);
-        let d = |a: (f64, f64), b: (f64, f64)| ((a.0 - b.0) + (a.1 - b.1)).abs();
-        for (i, (g, w)) in out.iter().zip(reference.iter().flatten()).enumerate() {
-            if let (Some(Some(gp)), Some(Some(wp))) = (pols.get(i), ref_pols.get(i)) {
-                if g.stop == Stop::Ok && w.stop == Stop::Ok {
-                    for j in 0..9 {
-                        dprt = dprt.max(d(gp.prt[j][0], wp.prt[j][0])).max(d(gp.prt[j][1], wp.prt[j][1]));
-                    }
-                    dflux = dflux.max(d(gp.flux, wp.flux));
-                }
+        let (mut m, mut differ, mut both) = ([0.0f64; 5], 0usize, 0usize);
+        for (dif, bo, dm) in kept.iter().filter_map(|k| k.dev) {
+            differ += dif as usize;
+            both += bo as usize;
+            for j in 0..5 {
+                m[j] = m[j].max(dm[j]);
             }
-            if g.stop != w.stop {
-                differ += 1;
-                continue;
-            }
-            if g.stop != Stop::Ok {
-                continue;
-            }
-            both += 1;
-            for i in 0..3 {
-                dr = dr.max(d(g.r[i], w.r[i]));
-                dk = dk.max(d(g.k[i], w.k[i]));
-            }
-            dopl = dopl.max(d(g.opl, w.opl));
         }
         res["check"] = json!({
             "reference": "cpu dd", "rays_compared": both, "fates_differ": differ,
-            "max_dr_mm": dr, "max_dk": dk, "max_dopl_mm": dopl, "ms_reference": ms_ref,
+            "max_dr_mm": m[0], "max_dk": m[1], "max_dopl_mm": m[2], "ms_reference": ms_ref,
         });
         if polar {
-            res["check"]["max_dprt"] = json!(dprt);
-            res["check"]["max_dflux"] = json!(dflux);
+            res["check"]["max_dprt"] = json!(m[3]);
+            res["check"]["max_dflux"] = json!(m[4]);
         }
     }
     Ok(res)

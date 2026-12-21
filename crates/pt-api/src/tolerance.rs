@@ -176,8 +176,11 @@ fn criteria_batch(ps: &[Prescription], rays: &[Vec<Ray>], focus: bool, st: (C, C
         Ok(Built { ls: Some(ls), per_wl, pol: unsupported.is_none() })
     });
     let built = built.into_iter().collect::<Result<Vec<_>, _>>()?;
+    // what each traced ray becomes as it is traced or read back: where it lands and its direction
+    // (image frame), and its polarization figures (`None`: traced without polarization)
+    type Got = Option<((f64, f64, V3), Option<Option<[f64; 4]>>)>;
     // two calls at most: the systems traced with polarization, and those without
-    let mut traced: Vec<Option<(Vec<pt_core::batch::BatchRay>, Vec<pt_core::batch::BatchPol>)>> = vec![];
+    let mut traced: Vec<Option<Vec<Got>>> = vec![];
     traced.resize_with(built.len() * groups.len(), || None);
     for want in [true, false] {
         let which: Vec<usize> = (0..built.len()).filter(|k| built[*k].ls.is_some() && built[*k].pol == want).collect();
@@ -187,7 +190,20 @@ fn criteria_batch(ps: &[Prescription], rays: &[Vec<Ray>], focus: bool, st: (C, C
         if jobs.is_empty() {
             continue;
         }
-        let out = if want { crate::batch::trace_jobs_pol(mode, &jobs)? } else { crate::batch::trace_jobs(mode, &jobs)?.into_iter().map(|r| (r, vec![])).collect() };
+        let out = crate::batch::trace_jobs_map(mode.gpu, mode.precision, &jobs, want, |j, i, br, bp| -> Got {
+            if br.stop != Stop::Ok {
+                return None;
+            }
+            let ls = built[which[j / groups.len()]].ls.as_ref().expect("traced systems have an image");
+            let rt = ls.rotation.transpose();
+            // relative to the image vertex before rounding to f64 (keeps the low words of a dd/qf128 position)
+            let d = V3::new((br.r[0].0 - ls.origin.x) + br.r[0].1, (br.r[1].0 - ls.origin.y) + br.r[1].1, (br.r[2].0 - ls.origin.z) + br.r[2].1);
+            let l = rt * d;
+            let kk = V3::new(br.k[0].0 + br.k[0].1, br.k[1].0 + br.k[1].1, br.k[2].0 + br.k[2].1);
+            let r0 = &groups[j % groups.len()].2[i];
+            let q = bp.map(|bp| bp.hit.then(|| crate::optimize::ray_pol(&crate::optimize::PolEnd::from_batch(br, bp), &r0.k, st)));
+            Some(((l.x, l.y, rt * kk), q))
+        })?;
         for (j, o) in out.into_iter().enumerate() {
             traced[which[j / groups.len()] * groups.len() + j % groups.len()] = Some(o);
         }
@@ -195,24 +211,17 @@ fn criteria_batch(ps: &[Prescription], rays: &[Vec<Ray>], focus: bool, st: (C, C
     let nf = rays.len();
     Ok(pt_core::par::map_range(built.len(), |k| {
         let lost = [f64::NAN; 5];
-        let Some(ls) = &built[k].ls else { return lost };
-        let rt = ls.rotation.transpose();
+        if built[k].ls.is_none() {
+            return lost;
+        }
         let mut pts: Vec<Vec<(f64, f64, V3)>> = vec![vec![]; nf];
         let (mut acc, mut n_r, mut n_ok) = ([0.0; 4], 0usize, 0usize);
-        for (g, (fi, _, grays)) in groups.iter().enumerate() {
-            let Some((brs, pols)) = &traced[k * groups.len() + g] else { return lost };
-            for (j, (r0, br)) in grays.iter().zip(brs).enumerate() {
-                if br.stop != Stop::Ok {
-                    continue;
-                }
-                // relative to the image vertex before rounding to f64 (keeps the low words of a dd/qf128 position)
-                let d = V3::new((br.r[0].0 - ls.origin.x) + br.r[0].1, (br.r[1].0 - ls.origin.y) + br.r[1].1, (br.r[2].0 - ls.origin.z) + br.r[2].1);
-                let l = rt * d;
-                let kk = V3::new(br.k[0].0 + br.k[0].1, br.k[1].0 + br.k[1].1, br.k[2].0 + br.k[2].1);
-                pts[*fi].push((l.x, l.y, rt * kk));
-                match pols.get(j) {
-                    Some(bp) if bp.hit => {
-                        let q = crate::optimize::ray_pol(&crate::optimize::PolEnd::from_batch(br, bp), &r0.k, st);
+        for (g, (fi, _, _)) in groups.iter().enumerate() {
+            let Some(got) = &traced[k * groups.len() + g] else { return lost };
+            for (p, q) in got.iter().flatten() {
+                pts[*fi].push(*p);
+                match q {
+                    Some(Some(q)) => {
                         if q[0].is_finite() {
                             acc[0] += q[0] * q[0];
                             n_r += 1;
@@ -222,7 +231,7 @@ fn criteria_batch(ps: &[Prescription], rays: &[Vec<Ray>], focus: bool, st: (C, C
                         acc[3] += q[3];
                         n_ok += 1;
                     }
-                    Some(_) => {}
+                    Some(None) => {}
                     None => {
                         // no polarization traced: the figures are undefined
                         acc = [f64::NAN; 4];

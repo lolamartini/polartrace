@@ -487,3 +487,77 @@ fn aiming_many_problems_at_once_gives_each_its_own_answer() {
         assert_eq!(*got, alone);
     }
 }
+
+/// Many targets on a grid filling the stop (half-extent `a`), and a few that cannot be reached.
+fn stop_grid(n: usize, a: f64) -> Vec<(f64, f64)> {
+    let mut t = vec![];
+    for iy in 0..n {
+        for ix in 0..n {
+            let (x, y) = (a * (2.0 * ix as f64 / (n - 1) as f64 - 1.0), a * (2.0 * iy as f64 / (n - 1) as f64 - 1.0));
+            if x * x + y * y <= a * a {
+                t.push((x, y));
+            }
+        }
+    }
+    t.extend([(0.0, 60.0), (-80.0, 5.0)]);
+    t
+}
+
+#[test]
+fn warm_started_aiming_meets_the_same_targets() {
+    use pt_core::analysis::{aim, aim_problems, aim_problems_cpu, aiming_system, ends_cpu, AimProblem, Launch, AIM_WARM_MIN};
+    use std::cell::Cell;
+    let sys = cooke_triplet().build();
+    let aim_sys = aiming_system(&sys, 4);
+    let preps: Vec<_> = [0.4861, 0.6563].iter().map(|w| aim_sys.prepare(*w)).collect();
+    let targets = stop_grid(41, 4.6);
+    assert!(targets.len() >= AIM_WARM_MIN);
+    let mut probs = vec![];
+    for deg in [0.0f64, 14.0, 20.0] {
+        let launch = Launch::Collimated { dir: V3::new(0.0, deg.to_radians().tan(), 1.0).normalize(), back: 20.0 };
+        for p in &preps {
+            probs.push(AimProblem { prep: p, launch, targets: &targets, wl: p.wavelength_um });
+        }
+    }
+    let traced = Cell::new(0usize);
+    let rounds = aim_problems(&probs, &|req| {
+        traced.set(traced.get() + req.iter().map(|r| r.len()).sum::<usize>());
+        probs.iter().zip(req).map(|(p, r)| ends_cpu(p.prep, r)).collect()
+    });
+    // the CPU's own loop takes the same steps
+    assert!(rounds == aim_problems_cpu(&probs));
+    let per_target = traced.get() as f64 / (probs.len() * targets.len()) as f64;
+    assert!(per_target < 4.0, "{per_target} rays per target");
+    for (p, got) in probs.iter().zip(&rounds) {
+        for (t, g) in targets.iter().zip(got) {
+            let cold = aim(p.prep, &p.launch, *t, p.wl);
+            assert_eq!(g.1, cold.1, "{t:?}");
+            if cold.1 {
+                // both meet the target within 1e-10 mm, so the launch points agree to about that
+                let d = (g.0 .0 - cold.0 .0).hypot(g.0 .1 - cold.0 .1);
+                assert!(d < 2e-10, "{t:?}: {d:e} mm");
+            } else {
+                // a target that cannot be reached fails as it does alone, at the same point
+                assert_eq!(*g, cold);
+            }
+        }
+    }
+}
+
+#[test]
+fn warm_started_aiming_does_not_depend_on_the_threads() {
+    use pt_core::analysis::{aim_problems_cpu, aiming_system, AimProblem, Launch};
+    use pt_core::par::{set_mode, Mode};
+    let sys = cooke_triplet().build();
+    let aim_sys = aiming_system(&sys, 4);
+    let prep = aim_sys.prepare(0.5876);
+    let targets = stop_grid(45, 4.6);
+    let launch = Launch::Collimated { dir: V3::new(0.1, 0.25, 1.0).normalize(), back: 20.0 };
+    let probs = [AimProblem { prep: &prep, launch, targets: &targets, wl: 0.5876 }];
+    set_mode(Mode::Off, 1);
+    let serial = aim_problems_cpu(&probs);
+    set_mode(Mode::On, 0);
+    let parallel = aim_problems_cpu(&probs);
+    set_mode(Mode::Auto, 0);
+    assert!(serial == parallel);
+}

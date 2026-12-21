@@ -2217,6 +2217,119 @@
     }
     return { x, y, ok: Math.hypot(f[0] - tx, f[1] - ty) < 1e-10 };
   }
+  // Many targets of one launch and wavelength at once (mirrors analysis::aim_problems): fewer than
+  // AIM_WARM_MIN targets are aimed one by one as aim() does; more, from a polynomial map fitted to up to
+  // 144 seed targets aimed that way, with fixed-matrix steps (each must shrink the miss fourfold, up to
+  // three, aiming for 1e-12 mm), then Newton as aim() does; a target that fails on that path is aimed as aim() aims it.
+  const AIM_WARM_MIN = 512, SEED_CELLS = 12, FIT_DEGREE = 10;
+  function seedTargets(t) {
+    const n = t.length, m = SEED_CELLS;
+    if (!n || t.some((p) => !(isFinite(p[0]) && isFinite(p[1])))) return [];
+    const axis = (c) => {
+      const order = [...Array(n).keys()].sort((a, b) => (t[a][c] - t[b][c]) || (a - b));
+      const cell = new Array(n), lo = new Array(m).fill(Infinity), hi = new Array(m).fill(-Infinity);
+      order.forEach((i, rank) => { const k = Math.floor(rank * m / n); cell[i] = k; lo[k] = Math.min(lo[k], t[i][c]); hi[k] = Math.max(hi[k], t[i][c]); });
+      return [cell, lo.map((l, k) => 0.5 * (l + hi[k]))];
+    };
+    const [cx, mx] = axis(0), [cy, my] = axis(1), best = new Array(m * m).fill(null);
+    t.forEach((p, i) => {
+      const d = Math.hypot(p[0] - mx[cx[i]], p[1] - my[cy[i]]), c = cy[i] * m + cx[i];
+      if (!best[c] || d < best[c][0]) best[c] = [d, i];
+    });
+    return best.filter((b) => b).map((b) => b[1]);
+  }
+  // least squares (modified Gram–Schmidt, twice; monomials the seeds cannot tell apart are left out)
+  function aimFit(seeds) {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const [t] of seeds) { x0 = Math.min(x0, t[0]); x1 = Math.max(x1, t[0]); y0 = Math.min(y0, t[1]); y1 = Math.max(y1, t[1]); }
+    let deg = FIT_DEGREE;
+    while (deg > 0 && (deg + 1) * (deg + 2) > seeds.length) deg--;
+    if (deg === 0) return null;
+    const half = (lo, hi) => (hi > lo ? 0.5 * (hi - lo) : 1), centre = [0.5 * (x0 + x1), 0.5 * (y0 + y1)], scale = [half(x0, x1), half(y0, y1)];
+    const uv = (t) => [(t[0] - centre[0]) / scale[0], (t[1] - centre[1]) / scale[1]];
+    const mono = [];
+    for (let d = 0; d <= deg; d++) for (let i = d; i >= 0; i--) mono.push([i, d - i]);
+    const pts = seeds.map(([t]) => uv(t)), dot = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; };
+    const q = [], kept = [];
+    mono.forEach(([i, j], c) => {
+      const col = pts.map(([u, v]) => Math.pow(u, i) * Math.pow(v, j)), norm0 = Math.sqrt(dot(col, col)), w = col.slice(), r = new Array(q.length + 1).fill(0);
+      for (let pass = 0; pass < 2; pass++) q.forEach((qj, jj) => { const s = dot(qj, w); r[jj] += s; for (let k = 0; k < w.length; k++) w[k] -= s * qj[k]; });
+      const norm = Math.sqrt(dot(w, w));
+      if (!(norm > 1e-9 * norm0)) return;
+      r[q.length] = norm;
+      q.push(w.map((a) => a / norm));
+      kept.push([c, r]);
+    });
+    const zero = () => Array.from({ length: FIT_DEGREE + 1 }, () => new Array(FIT_DEGREE + 1).fill(0));
+    const solve = (b) => {
+      const qb = q.map((qj) => dot(qj, b)), z = new Array(kept.length).fill(0);
+      for (let k = kept.length - 1; k >= 0; k--) { let s = 0; for (let mm = k + 1; mm < kept.length; mm++) s += kept[mm][1][k] * z[mm]; z[k] = (qb[k] - s) / kept[k][1][k]; }
+      if (!z.every(isFinite)) return null;
+      const c = zero();
+      kept.forEach(([col], k) => { const [i, j] = mono[col]; c[i][j] = z[k]; });
+      return c;
+    };
+    const cx = solve(seeds.map((s) => s[1][0])), cy = solve(seeds.map((s) => s[1][1]));
+    if (!cx || !cy) return null;
+    const dx = zero(), dy = zero();
+    for (let i = 0; i <= deg; i++) for (let j = 1; j <= deg - i; j++) { dx[i][j - 1] = j * cx[i][j]; dy[i][j - 1] = j * cy[i][j]; }
+    // the launch point for target t, and d(x, y)/d(t) (row-major)
+    return (t) => {
+      const [u, v] = uv(t), pv = [1];
+      for (let j = 1; j <= deg; j++) pv[j] = pv[j - 1] * v;
+      let x = 0, y = 0, xu = 0, yu = 0, xv = 0, yv = 0;
+      for (let i = deg; i >= 0; i--) {
+        let rx = 0, ry = 0, rdx = 0, rdy = 0;
+        for (let j = 0; j <= deg - i; j++) { rx += cx[i][j] * pv[j]; ry += cy[i][j] * pv[j]; rdx += dx[i][j] * pv[j]; rdy += dy[i][j] * pv[j]; }
+        xu = xu * u + x; yu = yu * u + y; x = x * u + rx; y = y * u + ry; xv = xv * u + rdx; yv = yv * u + rdy;
+      }
+      const su = 1 / scale[0], sv = 1 / scale[1];
+      return [[x, y], [xu * su, xv * sv, yu * su, yv * sv]];
+    };
+  }
+  // from a fitted start: fixed-matrix steps, then Newton (as aim); null if that fails
+  function aimWarm(prep, L, t, x, y, g) {
+    let f = stopHit(prep, L, x, y);
+    if (!f) return null;
+    const miss = (p) => Math.hypot(p[0] - t[0], p[1] - t[1]);
+    for (let n = 0; miss(f) >= 1e-12; n++) {
+      if (n === 3) break;
+      const ex = t[0] - f[0], ey = t[1] - f[1], dx = g[0] * ex + g[1] * ey, dy = g[2] * ex + g[3] * ey, nf = stopHit(prep, L, x + dx, y + dy);
+      if (!(nf && miss(nf) * 4 < miss(f))) break;
+      x += dx; y += dy; f = nf;
+    }
+    if (miss(f) < 1e-12) return { x, y, ok: true };
+    for (let it = 0; it < 40; it++) {
+      const ex = f[0] - t[0], ey = f[1] - t[1];
+      if (Math.hypot(ex, ey) < 1e-10) return { x, y, ok: true };
+      const h = 1e-6 * (1 + Math.max(Math.abs(x), Math.abs(y)));
+      const fx = stopHit(prep, L, x + h, y), fy = stopHit(prep, L, x, y + h);
+      if (!fx || !fy) return null;
+      const a = (fx[0] - f[0]) / h, b = (fy[0] - f[0]) / h, c = (fx[1] - f[1]) / h, d = (fy[1] - f[1]) / h, det = a * d - b * c;
+      if (Math.abs(det) < 1e-300) return null;
+      const sx = -(d * ex - b * ey) / det, sy = -(-c * ex + a * ey) / det;
+      let step = 1, moved = false;
+      for (let k = 0; k < 12; k++) {
+        const nx = x + step * sx, ny = y + step * sy, nf = stopHit(prep, L, nx, ny);
+        if (nf) { x = nx; y = ny; f = nf; moved = true; break; }
+        step *= 0.5;
+      }
+      if (!moved) return null;
+    }
+    return miss(f) < 1e-10 ? { x, y, ok: true } : null;
+  }
+  function aimMany(prep, L, targets, seeds) {
+    if (targets.length < AIM_WARM_MIN || !imageSurf(prep.sys)) return targets.map((t) => aim(prep, L, t));
+    seeds = seeds || seedTargets(targets);
+    const seedRes = seeds.map((i) => aim(prep, L, targets[i])), fit = seeds.length ? aimFit(seeds.map((i, k) => [targets[i], [seedRes[k].x, seedRes[k].y], seedRes[k].ok]).filter((s) => s[2])) : null;
+    const out = targets.map((t) => {
+      if (!fit) return aim(prep, L, t);
+      const [[x, y], g] = fit(t);
+      return (isFinite(x) && isFinite(y) && g.every(isFinite) && aimWarm(prep, L, t, x, y, g)) || aim(prep, L, t);
+    });
+    seeds.forEach((i, k) => { out[i] = seedRes[k]; });
+    return out;
+  }
   const stopExtent = (sys, stop, fallback) => (sys.surfaces[stop] && apExtent(sys.surfaces[stop].ap)) || [fallback, fallback];
   function entrancePupil(sys, stop, wl, fallback) {
     const ay = stopExtent(sys, stop, fallback)[1], prep = prepare(aimingSystem(sys, stop), wl), back = Math.max(3 * ay, 20), frac = 1e-3;
@@ -2889,11 +3002,12 @@
       ls.forEach((l, fi) => { for (const wl of wls) for (const pp of pupilPoints(pattern, radius, n)) { const ry = launchRay(l.L, pp[0], pp[1]); out.push({ r: ry.r, k: ry.k, wl, pp, state, field: fi, aimed: null }); } });
     } else {
       const [ax, ay] = stopExtent(sys, stop, radius), asys = aimingSystem(sys, stop), preps = wls.map((w) => prepare(asys, w));
+      const tgs = pupilPoints(pattern, 1, n).map((pp) => [pp[0] * ax, pp[1] * ay]), seeds = tgs.length >= AIM_WARM_MIN ? seedTargets(tgs) : null;
       ls.forEach((l, fi) => wls.forEach((wl, wi) => {
-        for (const pp of pupilPoints(pattern, 1, n)) {
-          const tg = [pp[0] * ax, pp[1] * ay], a = aim(preps[wi], l.L, tg), ry = launchRay(l.L, a.x, a.y);
-          out.push({ r: ry.r, k: ry.k, wl, pp: tg, state, field: fi, aimed: a.ok });
-        }
+        aimMany(preps[wi], l.L, tgs, seeds).forEach((a, q) => {
+          const ry = launchRay(l.L, a.x, a.y);
+          out.push({ r: ry.r, k: ry.k, wl, pp: tgs[q], state, field: fi, aimed: a.ok });
+        });
       }));
     }
     return out;
@@ -3575,7 +3689,10 @@
       if (bsys.polUnsupported) throw new Error(bsys.polUnsupported);
       const samples = [];
       for (let k = 0; k < n * n; k++) { const px = (k % n - half) / half, py = (Math.floor(k / n) - half) / half; if (inPupil(px, py)) samples.push([k, px, py]); }
-      const rays = [launchAt(L, 0, 0), launchAt(L2, 0, 0)].concat(samples.map(([, px, py]) => launchAt(L, px, py)));
+      // the chief ray and the samples aimed together (as psf::batch_pupil)
+      const aims = aprep ? aimMany(aprep, L, [[0, 0]].concat(samples.map(([, px, py]) => [px * ext[0], py * ext[1]]))) : null;
+      const at = (q, px, py) => (aims ? launchRay(L, aims[q].x, aims[q].y) : launchAt(L, px, py));
+      const rays = [at(0, 0, 0), launchAt(L2, 0, 0)].concat(samples.map(([, px, py], q) => at(q + 1, px, py)));
       const got = batchTrace(bsys, rays.map((ry) => ({ r: ry.r, k: ry.k })), mode, true);
       const end = (q, l) => {
         const g = got[q];

@@ -226,13 +226,15 @@ struct AimInputs {
     launches: Vec<Launch>,
     wls: Vec<f64>,
     targets: Vec<(f64, f64)>,
+    /// What the targets are made from (pattern, count, stop half-extents): they follow from it exactly.
+    targets_from: String,
 }
 
 impl AimInputs {
     /// Everything the aim depends on (exact: equal keys give equal aims), with the tracer's kind.
     fn key(&self, preps: &[pt_core::system::PreparedSystem], gpu: bool) -> String {
-        format!("{}|{}|{:?}|{:?}|{:?}|{:?}", if gpu { "gpu df64" } else { "cpu" }, serde_json::to_string(&self.aim_sys).unwrap_or_default(),
-            preps.iter().map(|p| (p.n_ambient, &p.n_after)).collect::<Vec<_>>(), self.launches, self.wls, self.targets)
+        format!("{}|{}|{:?}|{:?}|{:?}|{}", if gpu { "gpu df64" } else { "cpu" }, serde_json::to_string(&self.aim_sys).unwrap_or_default(),
+            preps.iter().map(|p| (p.n_ambient, &p.n_after)).collect::<Vec<_>>(), self.launches, self.wls, self.targets_from)
     }
     fn problems<'p, 'a>(&'p self, preps: &'p [pt_core::system::PreparedSystem<'a>]) -> Vec<analysis::AimProblem<'p, 'a>> {
         let mut v = vec![];
@@ -253,7 +255,7 @@ fn solve_aims(problems: &[analysis::AimProblem], gpu: bool) -> Vec<Vec<((f64, f6
             return v;
         }
     }
-    analysis::aim_problems(problems, &|req: &[Vec<Ray>]| problems.iter().zip(req).map(|(p, r)| analysis::ends_cpu(p.prep, r)).collect())
+    analysis::aim_problems_cpu(problems)
 }
 
 /// Aim every request of `reqs` (each with its system) not yet in the aim cache, all together:
@@ -470,15 +472,13 @@ impl TraceReq {
                     }
                 };
                 let (wls, targets) = (&inp.wls, &inp.targets);
-                let mut groups = aimed.iter();
-                for (fi, (launch, _)) in launches.iter().enumerate() {
-                    for wl in wls {
-                        let Some(group) = groups.next() else { break };
-                        for (target, ((x, y), ok)) in targets.iter().zip(group) {
-                            out.push(SrcRay { ray: launch.ray(*x, *y, *wl), pupil: *target, state, field: fi, aimed: Some(*ok) });
-                        }
-                    }
-                }
+                // field, then wavelength, then target (across the CPU's threads: many rays)
+                let groups: Vec<(usize, usize)> = (0..launches.len()).flat_map(|fi| (0..wls.len()).map(move |wi| (fi, wi))).take(aimed.len()).collect();
+                let rays = pt_core::par::map(&groups, |&(fi, wi)| {
+                    let (launch, wl) = (&launches[fi].0, wls[wi]);
+                    targets.iter().zip(&aimed[fi * wls.len() + wi]).map(|(target, ((x, y), ok))| SrcRay { ray: launch.ray(*x, *y, wl), pupil: *target, state, field: fi, aimed: Some(*ok) }).collect::<Vec<_>>()
+                });
+                out = rays.into_iter().flatten().collect();
             }
         }
         Ok(out)
@@ -498,6 +498,7 @@ impl TraceReq {
             launches: self.launches()?.into_iter().map(|l| l.0).collect(),
             wls: self.wavelengths(),
             targets: pupil_points(&pattern, 1.0, n).into_iter().map(|(px, py)| (px * ax, py * ay)).collect(),
+            targets_from: format!("{pattern:?} {n} {ax:?} {ay:?}"),
         }))
     }
     /// The chief ray of field `fi` at wavelength `wl`: aimed at the stop centre,
@@ -599,16 +600,19 @@ fn batch_ends(mode: optimize::BatchMode, sys: &System, rays: &[Ray], ls: &pt_cor
         (idx, rs)
     }).collect();
     let jobs: Vec<(&pt_core::batch::BatchSystem, &[Ray])> = bs.iter().zip(&groups).map(|(b, g)| (b, g.1.as_slice())).collect();
-    let traced = batch::trace_jobs(mode, &jobs)?;
     let rt = ls.rotation.transpose();
+    let n_img: Vec<f64> = bs.iter().map(|b| b.surfaces.last().map(|s| s.n_out).unwrap_or(1.0)).collect();
+    // each ray straight to where it lands (local frame), its direction and the index there
+    let traced = batch::trace_jobs_map(mode.gpu, mode.precision, &jobs, false, |j, _, r, _| {
+        (r.stop == pt_core::batch::Stop::Ok).then(|| {
+            let d = V3::new((r.r[0].0 - ls.origin.x) + r.r[0].1, (r.r[1].0 - ls.origin.y) + r.r[1].1, (r.r[2].0 - ls.origin.z) + r.r[2].1);
+            (rt * d, V3::new(r.k[0].0 + r.k[0].1, r.k[1].0 + r.k[1].1, r.k[2].0 + r.k[2].1), n_img[j])
+        })
+    })?;
     let mut out = vec![None; rays.len()];
-    for ((b, (idx, _)), got) in bs.iter().zip(&groups).zip(traced) {
-        let n_img = b.surfaces.last().map(|s| s.n_out).unwrap_or(1.0);
+    for ((idx, _), got) in groups.iter().zip(traced) {
         for (i, r) in idx.iter().zip(got) {
-            if r.stop == pt_core::batch::Stop::Ok {
-                let d = V3::new((r.r[0].0 - ls.origin.x) + r.r[0].1, (r.r[1].0 - ls.origin.y) + r.r[1].1, (r.r[2].0 - ls.origin.z) + r.r[2].1);
-                out[*i] = Some((rt * d, V3::new(r.k[0].0 + r.k[0].1, r.k[1].0 + r.k[1].1, r.k[2].0 + r.k[2].1), n_img));
-            }
+            out[*i] = r;
         }
     }
     Ok(out)

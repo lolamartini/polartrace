@@ -68,13 +68,16 @@ pub struct Timing {
     pub kernel: f64,
     /// Results copied to mappable memory and mapped.
     pub download: f64,
-    /// Words back to rays (CPU).
+    /// Words back to ray records (CPU).
     pub unpack: f64,
+    /// The caller's work on each record as it is read back ([`trace_many_map`]'s `f`: what it
+    /// keeps of each ray), the read-back loop's time shared with `unpack` by the work each did.
+    pub visit: f64,
     /// Kernel launches.
     pub launches: u32,
 }
 
-static TIMING: Mutex<Timing> = Mutex::new(Timing { pack: 0.0, upload: 0.0, kernel: 0.0, download: 0.0, unpack: 0.0, launches: 0 });
+static TIMING: Mutex<Timing> = Mutex::new(Timing { pack: 0.0, upload: 0.0, kernel: 0.0, download: 0.0, unpack: 0.0, visit: 0.0, launches: 0 });
 
 /// Zero the phase timings.
 pub fn reset_timing() {
@@ -509,28 +512,35 @@ pub fn trace(sys: &BatchSystem, rays: &[Ray], precision: Precision) -> Result<Ve
 /// Trace several systems, each with its own rays, in as few launches as the
 /// buffers allow (one for an optimiser's Jacobian: every perturbed system at once).
 pub fn trace_many(jobs: &[(&BatchSystem, &[Ray])], precision: Precision) -> Result<Vec<Vec<BatchRay>>, String> {
-    Ok(launch(jobs, precision, false)?.into_iter().map(|(r, _)| r).collect())
+    trace_many_map(jobs, precision, false, |_, _, r, _| *r)
 }
 
 /// As [`trace_many`], with each ray's polarization. Fails if a system's
 /// polarization needs the full tracer ([`BatchSystem::pol_unsupported`]).
 pub fn trace_many_pol(jobs: &[(&BatchSystem, &[Ray])], precision: Precision) -> Result<Vec<Vec<(BatchRay, BatchPol)>>, String> {
-    if let Some(why) = jobs.iter().find_map(|j| j.0.pol_unsupported.clone()) {
-        return Err(why);
-    }
-    Ok(launch(jobs, precision, true)?.into_iter().map(|(r, p)| r.into_iter().zip(p).collect()).collect())
+    trace_many_map(jobs, precision, true, |_, _, r, p| (*r, *p.expect("traced with polarization")))
 }
 
 /// As [`trace_many_pol`], with the rays and their polarization as two lists per system.
 pub fn trace_many_pol_split(jobs: &[(&BatchSystem, &[Ray])], precision: Precision) -> Result<Vec<Traced>, String> {
-    if let Some(why) = jobs.iter().find_map(|j| j.0.pol_unsupported.clone()) {
-        return Err(why);
-    }
-    launch(jobs, precision, true)
+    Ok(trace_many_pol(jobs, precision)?.into_iter().map(|v| v.into_iter().unzip()).collect())
 }
 
 /// Rays, and their polarization (empty without it).
 pub type Traced = (Vec<BatchRay>, Vec<BatchPol>);
+
+/// Trace several systems, each with its own rays (with their polarization if `pol`), and hand
+/// each traced ray to `f` as it is read back: `f(system, ray index, ray, polarization)`. The
+/// records are built on the stack, so a caller that keeps only what it needs (where a ray
+/// landed, a few figures) never stores the full double-double records. Per system, the results in ray order.
+pub fn trace_many_map<T: Send>(jobs: &[(&BatchSystem, &[Ray])], precision: Precision, pol: bool, f: impl Fn(usize, usize, &BatchRay, Option<&BatchPol>) -> T + Sync) -> Result<Vec<Vec<T>>, String> {
+    if pol {
+        if let Some(why) = jobs.iter().find_map(|j| j.0.pol_unsupported.clone()) {
+            return Err(why);
+        }
+    }
+    launch(jobs, precision, pol, &f)
+}
 
 /// The ray buffers, kept between launches and grown as needed (a fresh
 /// buffer is cleared by the driver and freed again, both costly at this size).
@@ -542,9 +552,6 @@ struct Bufs {
     pout: wgpu::Buffer,
     /// rout, sout and pout land here, one after the other, for one mapping.
     stage: wgpu::Buffer,
-    /// The staging buffer copied to ordinary memory: a driver may map it uncached,
-    /// where reading value by value is slow and one block copy is not.
-    host: Vec<u8>,
 }
 
 fn bufs() -> &'static Mutex<Option<Bufs>> {
@@ -564,7 +571,9 @@ fn grown(dev: &wgpu::Device, b: Option<wgpu::Buffer>, need: u64, max: u64, usage
     }
 }
 
-fn launch(jobs: &[(&BatchSystem, &[Ray])], precision: Precision, pol: bool) -> Result<Vec<Traced>, String> {
+type Visit<'f, T> = dyn Fn(usize, usize, &BatchRay, Option<&BatchPol>) -> T + Sync + 'f;
+
+fn launch<T: Send>(jobs: &[(&BatchSystem, &[Ray])], precision: Precision, pol: bool, f: &Visit<T>) -> Result<Vec<Vec<T>>, String> {
     let g = gpu()?;
     let pl = pipeline(g, precision, pol)?;
     let systems: Vec<&BatchSystem> = jobs.iter().map(|j| j.0).collect();
@@ -576,7 +585,8 @@ fn launch(jobs: &[(&BatchSystem, &[Ray])], precision: Precision, pol: bool) -> R
     let sc_buf = dev.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scalars"), contents: &f32s(&sc), usage: wgpu::BufferUsages::STORAGE });
     let meta_buf = dev.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("meta"), contents: &u32s(&meta), usage: wgpu::BufferUsages::STORAGE });
     add_time(|m| m.upload += ms_since(t));
-    let flat: Vec<(u32, &Ray)> = jobs.iter().enumerate().flat_map(|(j, (_, rays))| rays.iter().map(move |r| (j as u32, r))).collect();
+    // each ray with its system and its index there
+    let flat: Vec<(u32, u32, &Ray)> = jobs.iter().enumerate().flat_map(|(j, (_, rays))| rays.iter().enumerate().map(move |(i, r)| (j as u32, i as u32, r))).collect();
     // rays per launch: what the largest buffer holds (the staging buffer holds all the outputs)
     let w = width(precision);
     let per_ray = out_bytes(w, pol).iter().sum::<usize>() as u64;
@@ -584,29 +594,24 @@ fn launch(jobs: &[(&BatchSystem, &[Ray])], precision: Precision, pol: bool) -> R
     let mut cache = bufs().lock().unwrap_or_else(|e| e.into_inner());
     let mut parts = vec![];
     for part in flat.chunks(chunk) {
-        parts.push(run(g, &mut cache, &pl, &sc_buf, &meta_buf, systems.len(), part, precision, pol)?);
+        parts.push(run(g, &mut cache, &pl, &sc_buf, &meta_buf, systems.len(), part, precision, pol, f)?);
     }
     drop(cache);
-    let (mut rays, mut pols) = if parts.len() == 1 {
-        parts.pop().unwrap_or_default()
-    } else {
-        (parts.iter_mut().flat_map(|p| p.0.drain(..)).collect(), parts.iter_mut().flat_map(|p| p.1.drain(..)).collect())
-    };
+    let mut all = if parts.len() == 1 { parts.pop().unwrap_or_default() } else { parts.into_iter().flatten().collect() };
     if jobs.len() == 1 {
-        return Ok(vec![(rays, pols)]);
+        return Ok(vec![all]);
     }
-    // per system, in order (moving each ray once)
-    let mut ri = rays.drain(..);
-    let mut pi = pols.drain(..);
-    Ok(jobs.iter().map(|(_, rs)| (ri.by_ref().take(rs.len()).collect(), if pol { pi.by_ref().take(rs.len()).collect() } else { vec![] })).collect())
+    // per system, in order (moving each result once)
+    let mut it = all.drain(..);
+    Ok(jobs.iter().map(|(_, rs)| it.by_ref().take(rs.len()).collect()).collect())
 }
 
 #[allow(clippy::too_many_arguments)]
-fn run(g: &Gpu, cache: &mut Option<Bufs>, pl: &wgpu::ComputePipeline, sc: &wgpu::Buffer, meta: &wgpu::Buffer, n_sys: usize, rays: &[(u32, &Ray)], p: Precision, pol: bool) -> Result<Traced, String> {
+fn run<T: Send>(g: &Gpu, cache: &mut Option<Bufs>, pl: &wgpu::ComputePipeline, sc: &wgpu::Buffer, meta: &wgpu::Buffer, n_sys: usize, rays: &[(u32, u32, &Ray)], p: Precision, pol: bool, f: &Visit<T>) -> Result<Vec<T>, String> {
     let dev = &g.device;
     let n = rays.len();
     if n == 0 {
-        return Ok(Default::default());
+        return Ok(vec![]);
     }
     let w = width(p);
     let t = std::time::Instant::now();
@@ -614,7 +619,7 @@ fn run(g: &Gpu, cache: &mut Option<Bufs>, pl: &wgpu::ComputePipeline, sc: &wgpu:
     let blocks = n.div_ceil(BLOCK);
     let rin: Vec<u8> = pt_core::par::map_range(blocks, |b| {
         let mut v = Vec::with_capacity(BLOCK * 6 * w * 4);
-        for (_, r) in &rays[b * BLOCK..((b + 1) * BLOCK).min(n)] {
+        for (_, _, r) in &rays[b * BLOCK..((b + 1) * BLOCK).min(n)] {
             for x in [r.r.x, r.r.y, r.r.z, r.k.x, r.k.y, r.k.z] {
                 for word in &words(p, x)[..w] {
                     v.extend(word.to_le_bytes());
@@ -624,7 +629,7 @@ fn run(g: &Gpu, cache: &mut Option<Bufs>, pl: &wgpu::ComputePipeline, sc: &wgpu:
         v
     })
     .concat();
-    let ids: Vec<u8> = rays.iter().flat_map(|(j, _)| [j.to_le_bytes(), [0; 4]]).flatten().collect();
+    let ids: Vec<u8> = rays.iter().flat_map(|(j, _, _)| [j.to_le_bytes(), [0; 4]]).flatten().collect();
     add_time(|m| m.pack += ms_since(t));
 
     let t = std::time::Instant::now();
@@ -639,12 +644,11 @@ fn run(g: &Gpu, cache: &mut Option<Bufs>, pl: &wgpu::ComputePipeline, sc: &wgpu:
     let max = g.info.max_buffer;
     let storage = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC;
     let old = cache.take();
-    let (o_params, o_rin, o_rout, o_sout, o_pout, o_stage, host) = match old {
-        Some(b) => (Some(b.params), Some(b.rin), Some(b.rout), Some(b.sout), Some(b.pout), Some(b.stage), b.host),
-        None => (None, None, None, None, None, None, vec![]),
+    let (o_params, o_rin, o_rout, o_sout, o_pout, o_stage) = match old {
+        Some(b) => (Some(b.params), Some(b.rin), Some(b.rout), Some(b.sout), Some(b.pout), Some(b.stage)),
+        None => (None, None, None, None, None, None),
     };
-    let mut bf = Bufs {
-        host,
+    let bf = Bufs {
         params: grown(dev, o_params, 16, max, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, "params"),
         rin: grown(dev, o_rin, rin.len() as u64, max, storage, "rays"),
         rout: grown(dev, o_rout, ob, max, storage, "out"),
@@ -700,65 +704,112 @@ fn run(g: &Gpu, cache: &mut Option<Bufs>, pl: &wgpu::ComputePipeline, sc: &wgpu:
     });
     wait("read-back")?;
     rx.recv().map_err(|e| e.to_string())?.map_err(|e| format!("GPU read-back failed: {e}"))?;
-    {
-        let view = slice.get_mapped_range().map_err(|e| format!("GPU read-back failed: {e}"))?;
-        if bf.host.len() < total as usize {
-            bf.host.resize(total as usize, 0);
-        }
-        const PIECE: usize = 1 << 22;
-        bf.host[..total as usize].par_chunks_mut(PIECE).zip(view.par_chunks(PIECE)).for_each(|(d, s)| d.copy_from_slice(s));
-    }
-    bf.stage.unmap();
     add_time(|m| m.download += ms_since(t));
 
+    // block by block across the CPU's threads: the block's words copied out of the mapping at once
+    // (a driver may map it uncached, where reading value by value is slow and a block copy is not),
+    // then the records of a few rays at a time built and handed to `f`
     let t = std::time::Instant::now();
-    let bytes: &[u8] = &bf.host[..total as usize];
-    let (rb, rest) = bytes.split_at(ob as usize);
-    let (stb, pfb) = rest.split_at(sb as usize);
-    let f = |b: &[u8], i: usize| f32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]]);
-    // value i of a buffer as a double-double (exact)
-    let val = |b: &[u8], i: usize| -> (f64, f64) {
-        let mut q = [0.0f32; 4];
-        for (j, x) in q.iter_mut().enumerate().take(w) {
-            *x = f(b, w * i + j);
-        }
-        if w == 1 { (q[0] as f64, 0.0) } else { Qf(q).to_dd() }
-    };
-    let u = |i: usize| u32::from_le_bytes([stb[4 * i], stb[4 * i + 1], stb[4 * i + 2], stb[4 * i + 3]]);
-    let ray_at = |i: usize| -> BatchRay {
-        let wv = |j: usize| val(rb, 7 * i + j);
-        BatchRay { stop: Stop::from_code(u(2 * i)), at: u(2 * i + 1) as usize, r: [wv(0), wv(1), wv(2)], k: [wv(3), wv(4), wv(5)], opl: wv(6) }
-    };
-    let pol_at = |i: usize| -> BatchPol {
-        let wv = |j: usize| val(pfb, PW * i + j);
-        let v3 = |a: usize| [wv(a), wv(a + 1), wv(a + 2)];
-        BatchPol {
-            prt: std::array::from_fn(|j| [wv(2 * j), wv(2 * j + 1)]),
-            q: std::array::from_fn(|j| wv(18 + j)),
-            flux: wv(27),
-            s_in: v3(28),
-            p_in: v3(31),
-            s_out: v3(34),
-            p_out: v3(37),
-            hit: wv(40).0 > 0.5,
+    let ns = [std::sync::atomic::AtomicU64::new(0), std::sync::atomic::AtomicU64::new(0)];
+    let out = {
+        let view = slice.get_mapped_range().map_err(|e| format!("GPU read-back failed: {e}"))?;
+        let bytes: &[u8] = &view;
+        let (rb, rest) = bytes.split_at(ob as usize);
+        let (stb, pfb) = rest.split_at(sb as usize);
+        let src = Src { rb, stb, pfb: if pol { pfb } else { &[] }, rays };
+        match w {
+            1 => unpack::<1, T>(&src, f, &ns),
+            2 => unpack::<2, T>(&src, f, &ns),
+            _ => unpack::<4, T>(&src, f, &ns),
         }
     };
-    let out: Traced = (fill(n, ray_at), if pol { fill(n, pol_at) } else { vec![] });
+    bf.stage.unmap();
     *cache = Some(bf);
+    let wall = ms_since(t);
+    let [a, b] = ns.map(|n| n.into_inner() as f64);
+    let share = if a + b > 0.0 { a / (a + b) } else { 1.0 };
     add_time(|m| {
-        m.unpack += ms_since(t);
+        m.unpack += wall * share;
+        m.visit += wall * (1.0 - share);
         m.launches += 1;
     });
     Ok(out)
 }
 
-/// `(0..n).map(f).collect()`, written in place across the CPU's threads (no second copy of the results).
-fn fill<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
+/// The read-back of one launch: rays (7 values each), stop codes (2 words each), polarization (`PW` values each, or none).
+struct Src<'a, 'r> {
+    rb: &'a [u8],
+    stb: &'a [u8],
+    pfb: &'a [u8],
+    rays: &'a [(u32, u32, &'r Ray)],
+}
+
+/// Value `i` of `W` words in `b` as a double-double (exact).
+#[inline(always)]
+fn value<const W: usize>(b: &[u8], i: usize) -> (f64, f64) {
+    let word = |k: usize| {
+        let at = 4 * (W * i + k);
+        f32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
+    };
+    match W {
+        1 => (word(0) as f64, 0.0),
+        // the sum of two f32 words, exactly
+        2 => pt_core::hprec::ef64::two_sum(word(0) as f64, word(1) as f64),
+        _ => Qf([word(0), word(1), word(2), word(3)]).to_dd(),
+    }
+}
+
+/// Rays per piece of a block: their records are built together, then visited (the records stay in cache).
+const PIECE: usize = 128;
+
+/// Every ray's records, built and handed to `f`, across the CPU's threads; `ns` sums the
+/// nanoseconds spent building the records and in `f`.
+fn unpack<const W: usize, T: Send>(src: &Src, f: &Visit<T>, ns: &[std::sync::atomic::AtomicU64; 2]) -> Vec<T> {
+    use std::sync::atomic::Ordering::Relaxed;
+    let n = src.rays.len();
     let mut v: Vec<T> = Vec::with_capacity(n);
+    let (rw, pw) = (7 * W * 4, if src.pfb.is_empty() { 0 } else { PW * W * 4 });
     v.spare_capacity_mut()[..n].par_chunks_mut(BLOCK).enumerate().for_each(|(b, ch)| {
-        for (j, slot) in ch.iter_mut().enumerate() {
-            slot.write(f(b * BLOCK + j));
+        let (lo, hi) = (b * BLOCK, b * BLOCK + ch.len());
+        let t0 = std::time::Instant::now();
+        let rb = src.rb[lo * rw..hi * rw].to_vec();
+        let stb = src.stb[lo * 8..hi * 8].to_vec();
+        let pfb = src.pfb[lo * pw..hi * pw].to_vec();
+        let u = |i: usize| u32::from_le_bytes([stb[4 * i], stb[4 * i + 1], stb[4 * i + 2], stb[4 * i + 3]]);
+        let mut recs: Vec<(BatchRay, Option<BatchPol>)> = Vec::with_capacity(PIECE);
+        let (mut t_build, mut t_visit) = (t0.elapsed().as_nanos() as u64, 0u64);
+        for (p, piece) in ch.chunks_mut(PIECE).enumerate() {
+            let t1 = std::time::Instant::now();
+            recs.clear();
+            for i in p * PIECE..p * PIECE + piece.len() {
+                let wv = |j: usize| value::<W>(&rb, 7 * i + j);
+                let ray = BatchRay { stop: Stop::from_code(u(2 * i)), at: u(2 * i + 1) as usize, r: [wv(0), wv(1), wv(2)], k: [wv(3), wv(4), wv(5)], opl: wv(6) };
+                let pol = (pw > 0).then(|| {
+                    let pv = |j: usize| value::<W>(&pfb, PW * i + j);
+                    let v3 = |a: usize| [pv(a), pv(a + 1), pv(a + 2)];
+                    BatchPol {
+                        prt: std::array::from_fn(|j| [pv(2 * j), pv(2 * j + 1)]),
+                        q: std::array::from_fn(|j| pv(18 + j)),
+                        flux: pv(27),
+                        s_in: v3(28),
+                        p_in: v3(31),
+                        s_out: v3(34),
+                        p_out: v3(37),
+                        hit: pv(40).0 > 0.5,
+                    }
+                });
+                recs.push((ray, pol));
+            }
+            let t2 = std::time::Instant::now();
+            for (k, (slot, (ray, pol))) in piece.iter_mut().zip(&recs).enumerate() {
+                let (j, i, _) = src.rays[lo + p * PIECE + k];
+                slot.write(f(j as usize, i as usize, ray, pol.as_ref()));
+            }
+            t_build += (t2 - t1).as_nanos() as u64;
+            t_visit += t2.elapsed().as_nanos() as u64;
         }
+        ns[0].fetch_add(t_build, Relaxed);
+        ns[1].fetch_add(t_visit, Relaxed);
     });
     // SAFETY: the chunks cover 0..n, and every slot of each chunk was written above
     unsafe { v.set_len(n) };

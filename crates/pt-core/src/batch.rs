@@ -1400,6 +1400,39 @@ pub fn trace_cpu_many_pol(jobs: &[(&BatchSystem, &[Ray])], precision: Precision)
     })
 }
 
+/// Trace several systems, each with its own rays, on the CPU at `precision` (with each ray's
+/// polarization if `pol`), handing each traced ray to `f(system, ray index, ray, polarization)`
+/// as it is traced: a caller keeps only what it needs of the records. Per system, the results
+/// in ray order. The GPU backend has the same call (`pt_gpu::trace_many_map`).
+pub fn trace_cpu_many_map<T: Send>(jobs: &[(&BatchSystem, &[Ray])], precision: Precision, pol: bool, f: impl Fn(usize, usize, &BatchRay, Option<&BatchPol>) -> T + Sync) -> Result<Vec<Vec<T>>, String> {
+    if pol {
+        if let Some(why) = jobs.iter().find_map(|j| j.0.pol_unsupported.clone()) {
+            return Err(why);
+        }
+    }
+    type Visit<'f, T> = dyn Fn(usize, usize, &BatchRay, Option<&BatchPol>) -> T + Sync + 'f;
+    fn go<R: Real, T: Send>(jobs: &[(&BatchSystem, &[Ray])], pol: bool, f: &Visit<T>) -> Vec<Vec<T>> {
+        let conv: Vec<Vec<SurfR<R>>> = jobs.iter().map(|(s, _)| s.surfaces.iter().map(SurfR::new).collect()).collect();
+        let flat: Vec<(usize, usize)> = jobs.iter().enumerate().flat_map(|(j, (_, rays))| (0..rays.len()).map(move |i| (j, i))).collect();
+        let all = crate::par::map(&flat, |&(j, i)| {
+            let (a, b) = trace_one(jobs[j].0, &conv[j], &jobs[j].1[i], pol);
+            f(j, i, &a, b.as_ref())
+        });
+        if jobs.len() == 1 {
+            return vec![all];
+        }
+        let mut it = all.into_iter();
+        jobs.iter().map(|(_, rays)| it.by_ref().take(rays.len()).collect()).collect()
+    }
+    Ok(match precision {
+        Precision::F32 => go::<f32, T>(jobs, pol, &f),
+        Precision::Df64 => go::<Df, T>(jobs, pol, &f),
+        Precision::F64 => go::<f64, T>(jobs, pol, &f),
+        Precision::Qf128 => go::<Qf, T>(jobs, pol, &f),
+        Precision::Dd => go::<Dd, T>(jobs, pol, &f),
+    })
+}
+
 /// Trace `rays` on the CPU at `precision`.
 pub fn trace_cpu(sys: &BatchSystem, rays: &[Ray], precision: Precision) -> Vec<BatchRay> {
     match precision {

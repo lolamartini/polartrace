@@ -250,25 +250,33 @@ pub fn aim(prep: &PreparedSystem, launch: &Launch, target: (f64, f64), wl: f64) 
 /// every surface of the aiming system: the tracer [`aim_many`] calls once per round.
 pub type EndTracer<'t> = dyn Fn(&[crate::ray::Ray]) -> Vec<Option<V3>> + 't;
 
-/// The geometric ends of `rays` through `prep` on the CPU (the batch tracer
-/// when it covers the system, else the full tracer), across the CPU's threads.
-pub fn ends_cpu(prep: &PreparedSystem, rays: &[crate::ray::Ray]) -> Vec<Option<V3>> {
+/// Where `ray` ends through `prep` (global frame), `None` unless it passes every surface:
+/// the batch tracer's geometric f64 path when it covers the system, else the full tracer.
+fn end_cpu(prep: &PreparedSystem, ray: &Ray) -> Option<V3> {
     match prep.aimer.get_or_init(|| crate::batch::Aimer::new(prep)) {
-        Some(a) => crate::par::map(rays, |r| a.end(r)),
-        None => crate::par::map(rays, |r| {
-            let path = prep.trace_geometric(r);
+        Some(a) => a.end(ray),
+        None => {
+            let path = prep.trace_geometric(ray);
             if !path.ok() || path.hits.len() != prep.system.surfaces.len() {
                 return None;
             }
             path.hits.last().map(|h| h.r)
-        }),
+        }
     }
+}
+
+/// The geometric ends of `rays` through `prep` on the CPU (the batch tracer
+/// when it covers the system, else the full tracer), across the CPU's threads.
+pub fn ends_cpu(prep: &PreparedSystem, rays: &[crate::ray::Ray]) -> Vec<Option<V3>> {
+    prep.aimer.get_or_init(|| crate::batch::Aimer::new(prep));
+    crate::par::map(rays, |r| end_cpu(prep, r))
 }
 
 /// [`aim`] for many targets at once: the same Newton iteration for every
 /// target, run in lockstep so that each round's trial rays go to `trace` in one
 /// call (across the CPU's threads, or to the GPU). Each target takes exactly the
-/// steps [`aim`] takes, so with [`ends_cpu`] as the tracer the results are [`aim`]'s.
+/// steps [`aim`] takes, so with [`ends_cpu`] as the tracer the results are [`aim`]'s
+/// (with fewer than [`AIM_WARM_MIN`] targets; with more, see [`aim_problems`]).
 pub fn aim_many(prep: &PreparedSystem, launch: &Launch, targets: &[(f64, f64)], wl: f64, trace: &EndTracer) -> Vec<((f64, f64), bool)> {
     let p = AimProblem { prep, launch: *launch, targets, wl };
     aim_problems(&[p], &|req: &[Vec<crate::ray::Ray>]| vec![trace(&req[0])]).pop().unwrap_or_default()
@@ -285,120 +293,483 @@ pub struct AimProblem<'p, 'a> {
 /// Where each problem's rays end: per problem, the ends of its rays in order (see [`EndTracer`]).
 pub type ManyEndTracer<'t> = dyn Fn(&[Vec<crate::ray::Ray>]) -> Vec<Vec<Option<V3>>> + 't;
 
+/// From this many targets on, a problem is aimed from a first guess: a few seed targets
+/// spread over the others are aimed as [`aim`] does, a polynomial fitted to their launch
+/// points gives every other target its start and the step towards it (see [`aim_problems`]).
+pub const AIM_WARM_MIN: usize = 512;
+
+/// The aim's tolerance on the stop (mm).
+const AIM_TOL: f64 = 1e-10;
+/// What a warm-started target's fixed-matrix steps aim for (mm): they converge so fast that the
+/// root itself costs next to nothing more, and a step that no longer gains falls back to [`AIM_TOL`].
+const WARM_TOL: f64 = 1e-12;
+/// Fixed-matrix steps a warm-started target takes before Newton (each must shrink the miss fourfold).
+const AIM_CHORDS: u32 = 3;
+/// Most seeds per problem: one per cell of a `SEED_CELLS`² grid over the targets.
+const SEED_CELLS: usize = 12;
+/// Highest total degree of the fitted map.
+const FIT_DEGREE: usize = 10;
+
+#[derive(Clone, Copy)]
+enum Phase {
+    Start,
+    Jacobian,
+    Step { dx: f64, dy: f64, step: f64, tries: u32 },
+    /// A warm-started target's trial point `(x + dx, y + dy)`, its `n`-th fixed-matrix step.
+    Chord { dx: f64, dy: f64, n: u32 },
+    Done(bool),
+}
+
+/// One target's state in the solve.
+#[derive(Clone, Copy)]
+struct AimState {
+    t: (f64, f64),
+    x: f64,
+    y: f64,
+    f: (f64, f64),
+    it: u32,
+    phase: Phase,
+    /// A warm start's d(launch)/d(target) from the fit (row-major); `None` for a cold solve (as [`aim`]).
+    g: Option<[f64; 4]>,
+}
+
+impl AimState {
+    fn cold(t: (f64, f64)) -> AimState {
+        AimState { t, x: t.0, y: t.1, f: (0.0, 0.0), it: 0, phase: Phase::Start, g: None }
+    }
+    fn done(&self) -> bool {
+        matches!(self.phase, Phase::Done(_))
+    }
+    fn result(&self) -> ((f64, f64), bool) {
+        ((self.x, self.y), matches!(self.phase, Phase::Done(true)))
+    }
+    fn h(&self) -> f64 {
+        1e-6 * (1.0 + self.x.abs().max(self.y.abs()))
+    }
+    fn miss(&self, f: (f64, f64)) -> f64 {
+        (f.0 - self.t.0).hypot(f.1 - self.t.1)
+    }
+    /// The launch points to trace for the current phase (none once done).
+    fn trial(&self) -> [Option<(f64, f64)>; 2] {
+        match self.phase {
+            Phase::Start => [Some((self.x, self.y)), None],
+            Phase::Jacobian => {
+                let h = self.h();
+                [Some((self.x + h, self.y)), Some((self.x, self.y + h))]
+            }
+            Phase::Step { dx, dy, step, .. } => [Some((self.x + step * dx, self.y + step * dy)), None],
+            Phase::Chord { dx, dy, .. } => [Some((self.x + dx, self.y + dy)), None],
+            Phase::Done(_) => [None, None],
+        }
+    }
+    /// A failure: final for a cold solve; a warm start begins again cold, as [`aim`] would.
+    fn fail(&mut self) {
+        if self.g.is_some() {
+            *self = AimState::cold(self.t);
+        } else {
+            self.phase = Phase::Done(false);
+        }
+    }
+    /// The convergence test at the top of an iteration of `aim`'s loop (40 at most).
+    fn next(&mut self) {
+        if self.miss(self.f) < AIM_TOL {
+            self.phase = Phase::Done(true);
+        } else if self.it == 40 {
+            self.fail();
+        } else {
+            self.it += 1;
+            self.phase = Phase::Jacobian;
+        }
+    }
+    /// After the `n`-th accepted point of a warm start: done, another fixed-matrix step, or Newton.
+    fn next_warm(&mut self, n: u32) {
+        let g = self.g.unwrap_or_default();
+        if self.miss(self.f) < WARM_TOL {
+            self.phase = Phase::Done(true);
+        } else if n < AIM_CHORDS {
+            let (ex, ey) = (self.t.0 - self.f.0, self.t.1 - self.f.1);
+            self.phase = Phase::Chord { dx: g[0] * ex + g[1] * ey, dy: g[2] * ex + g[3] * ey, n: n + 1 };
+        } else {
+            self.it = 0;
+            self.next();
+        }
+    }
+    /// Take the stop-frame hits of the trial points [`trial`](Self::trial) gave.
+    fn advance(&mut self, got: [Option<(f64, f64)>; 2]) {
+        match self.phase {
+            Phase::Start => match got[0] {
+                Some(f) => {
+                    self.f = f;
+                    if self.g.is_some() { self.next_warm(0) } else { self.next() }
+                }
+                None => self.fail(),
+            },
+            Phase::Jacobian => {
+                let (Some(fx), Some(fy)) = (got[0], got[1]) else { return self.fail() };
+                let h = self.h();
+                let (ex, ey) = (self.f.0 - self.t.0, self.f.1 - self.t.1);
+                let (pa, pb, pc, pd) = ((fx.0 - self.f.0) / h, (fy.0 - self.f.0) / h, (fx.1 - self.f.1) / h, (fy.1 - self.f.1) / h);
+                let det = pa * pd - pb * pc;
+                if det.abs() < 1e-300 {
+                    return self.fail();
+                }
+                let dx = -(pd * ex - pb * ey) / det;
+                let dy = -(-pc * ex + pa * ey) / det;
+                self.phase = Phase::Step { dx, dy, step: 1.0, tries: 0 };
+            }
+            Phase::Step { dx, dy, step, tries } => match got[0] {
+                Some(nf) => {
+                    self.x += step * dx;
+                    self.y += step * dy;
+                    self.f = nf;
+                    self.next();
+                }
+                None if tries + 1 == 12 => self.fail(),
+                None => self.phase = Phase::Step { dx, dy, step: step * 0.5, tries: tries + 1 },
+            },
+            Phase::Chord { dx, dy, n } => match got[0] {
+                Some(nf) if self.miss(nf) * 4.0 < self.miss(self.f) => {
+                    self.x += dx;
+                    self.y += dy;
+                    self.f = nf;
+                    self.next_warm(n);
+                }
+                // no longer gaining fast: done within the aim's tolerance, else Newton from the last accepted point
+                _ => {
+                    self.it = 0;
+                    self.next();
+                }
+            },
+            Phase::Done(_) => {}
+        }
+    }
+}
+
+/// The stop's frame of each problem (`None`: no image surface, nothing can be aimed).
+fn stop_frames(problems: &[AimProblem]) -> Vec<Option<(M3, V3)>> {
+    problems.iter().map(|p| p.prep.system.image().map(|s| (s.rotation.transpose(), s.origin))).collect()
+}
+
+/// Targets per block of the parallel loops.
+const AIM_BLOCK: usize = 1024;
+
+/// A target's launch point and whether it met the target.
+type Aimed = ((f64, f64), bool);
+
+/// Solve `counts[k]` targets of each problem `k`, target `i` from the state `start(k, i)`, to the end.
+/// With `trace`, in lockstep rounds, each round's trial rays of every problem in one call;
+/// without, on the CPU, each target to its end on its own (the same steps, so the same results).
+fn solve(problems: &[AimProblem], frames: &[Option<(M3, V3)>], counts: &[usize], start: &(dyn Fn(usize, usize) -> AimState + Sync), trace: Option<&ManyEndTracer>) -> Vec<Vec<Aimed>> {
+    let local = |fr: &(M3, V3), e: V3| {
+        let l = fr.0 * (e - fr.1);
+        (l.x, l.y)
+    };
+    // blocks of targets: (problem, first, end)
+    let blocks: Vec<(usize, usize, usize)> = counts.iter().enumerate().flat_map(|(k, n)| (0..*n).step_by(AIM_BLOCK).map(move |lo| (k, lo, (lo + AIM_BLOCK).min(*n)))).collect();
+    let gather = |parts: Vec<Vec<Aimed>>| {
+        let mut out: Vec<Vec<Aimed>> = counts.iter().map(|n| Vec::with_capacity(*n)).collect();
+        for ((k, _, _), v) in blocks.iter().zip(parts) {
+            out[*k].extend(v);
+        }
+        out
+    };
+    // a problem without an image (stop) surface cannot be aimed
+    let first = |k: usize, i: usize| {
+        let a = start(k, i);
+        if frames[k].is_some() { a } else { AimState { phase: Phase::Done(false), ..AimState::cold(a.t) } }
+    };
+    let Some(trace) = trace else {
+        return gather(crate::par::map(&blocks, |&(k, lo, hi)| {
+            let p = &problems[k];
+            (lo..hi)
+                .map(|i| {
+                    let mut a = first(k, i);
+                    while !a.done() {
+                        let fr = frames[k].as_ref().expect("framed");
+                        let got = a.trial().map(|t| t.and_then(|(x, y)| end_cpu(p.prep, &p.launch.ray(x, y, p.wl))).map(|e| local(fr, e)));
+                        a.advance(got);
+                    }
+                    a.result()
+                })
+                .collect()
+        }));
+    };
+    let mut st: Vec<Vec<AimState>> = crate::par::map(&blocks, |&(k, lo, hi)| (lo..hi).map(|i| first(k, i)).collect());
+    let mut live: Vec<usize> = (0..blocks.len()).collect();
+    while !live.is_empty() {
+        // the trial rays of each block, then of each problem in order
+        let rays = crate::par::map(&live, |&b| {
+            let p = &problems[blocks[b].0];
+            st[b].iter().flat_map(|a| a.trial().into_iter().flatten()).map(|(x, y)| p.launch.ray(x, y, p.wl)).collect::<Vec<_>>()
+        });
+        let mut req: Vec<Vec<Ray>> = vec![vec![]; problems.len()];
+        let mut at = vec![0usize; live.len()];
+        for (i, (b, r)) in live.iter().zip(&rays).enumerate() {
+            let k = blocks[*b].0;
+            at[i] = req[k].len();
+            req[k].extend_from_slice(r);
+        }
+        drop(rays);
+        let ends = trace(&req);
+        let work: Vec<(usize, usize)> = live.iter().copied().enumerate().collect();
+        let stepped = crate::par::map(&work, |&(i, b)| {
+            let k = blocks[b].0;
+            let fr = frames[k].as_ref().expect("framed");
+            let mut got = ends[k][at[i]..].iter().map(|e| e.map(|e| local(fr, e)));
+            let mut v = st[b].clone();
+            for a in v.iter_mut() {
+                let want = a.trial();
+                if want[0].is_some() {
+                    let g = want.map(|w| w.and_then(|_| got.next().flatten()));
+                    a.advance(g);
+                }
+            }
+            v
+        });
+        let mut left = vec![];
+        for (b, v) in live.iter().zip(stepped) {
+            if v.iter().any(|a| !a.done()) {
+                left.push(*b);
+            }
+            st[*b] = v;
+        }
+        live = left;
+    }
+    gather(st.into_iter().map(|v| v.iter().map(AimState::result).collect()).collect())
+}
+
+/// Up to `SEED_CELLS`² targets spread over the others: the targets fall into cells of equal
+/// counts along x and along y (so a far stray target does not crowd the rest into one cell),
+/// and each cell gives the one nearest its centre (the first of equals).
+fn seed_targets(targets: &[(f64, f64)]) -> Vec<usize> {
+    let n = targets.len();
+    if n == 0 || targets.iter().any(|t| !(t.0.is_finite() && t.1.is_finite())) {
+        return vec![];
+    }
+    let m = SEED_CELLS;
+    // per axis: each target's cell, and the cells' centres (between their least and greatest values)
+    let axis = |c: fn(&(f64, f64)) -> f64| {
+        let mut order: Vec<usize> = (0..n).collect();
+        order.sort_by(|a, b| c(&targets[*a]).total_cmp(&c(&targets[*b])).then(a.cmp(b)));
+        let mut cell = vec![0usize; n];
+        let mut span = vec![(f64::INFINITY, f64::NEG_INFINITY); m];
+        for (rank, i) in order.iter().enumerate() {
+            let k = rank * m / n;
+            cell[*i] = k;
+            let v = c(&targets[*i]);
+            span[k] = (span[k].0.min(v), span[k].1.max(v));
+        }
+        (cell, span.iter().map(|(lo, hi)| 0.5 * (lo + hi)).collect::<Vec<f64>>())
+    };
+    let (cx, mx) = axis(|t| t.0);
+    let (cy, my) = axis(|t| t.1);
+    let mut best: Vec<Option<(f64, usize)>> = vec![None; m * m];
+    for (i, t) in targets.iter().enumerate() {
+        let d = (t.0 - mx[cx[i]]).hypot(t.1 - my[cy[i]]);
+        let b = &mut best[cy[i] * m + cx[i]];
+        if b.is_none_or(|(bd, _)| d < bd) {
+            *b = Some((d, i));
+        }
+    }
+    best.into_iter().flatten().map(|(_, i)| i).collect()
+}
+
+/// Coefficients of a polynomial of total degree up to [`FIT_DEGREE`]: `c[i][j]` multiplies `u^i v^j`.
+type Poly = [[f64; FIT_DEGREE + 1]; FIT_DEGREE + 1];
+
+/// A polynomial map from stop targets to launch points, fitted to aimed seeds (in coordinates
+/// scaled to their bounding box).
+struct AimFit {
+    centre: (f64, f64),
+    scale: (f64, f64),
+    degree: usize,
+    /// `x` and `y`, and their derivatives along `v` (`j·c[i][j]` at `[i][j − 1]`).
+    cx: Poly,
+    cy: Poly,
+    dx: Poly,
+    dy: Poly,
+}
+
+impl AimFit {
+    /// Least squares on the seeds' launch points (modified Gram–Schmidt, applied twice; a
+    /// monomial the seeds cannot tell apart from the others, as on a line, is left out).
+    fn new(seeds: &[((f64, f64), (f64, f64))]) -> Option<AimFit> {
+        let (mut x0, mut x1, mut y0, mut y1) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
+        for (t, _) in seeds {
+            x0 = x0.min(t.0);
+            x1 = x1.max(t.0);
+            y0 = y0.min(t.1);
+            y1 = y1.max(t.1);
+        }
+        // at least twice as many seeds as coefficients
+        let mut degree = FIT_DEGREE;
+        while degree > 0 && (degree + 1) * (degree + 2) > seeds.len() {
+            degree -= 1;
+        }
+        if degree == 0 {
+            return None;
+        }
+        let half = |lo: f64, hi: f64| if hi > lo { 0.5 * (hi - lo) } else { 1.0 };
+        let zero = [[0.0; FIT_DEGREE + 1]; FIT_DEGREE + 1];
+        let mut fit = AimFit { centre: (0.5 * (x0 + x1), 0.5 * (y0 + y1)), scale: (half(x0, x1), half(y0, y1)), degree, cx: zero, cy: zero, dx: zero, dy: zero };
+        // the monomials u^i v^j by total degree
+        let mono: Vec<(usize, usize)> = (0..=degree).flat_map(|d| (0..=d).rev().map(move |i| (i, d - i))).collect();
+        let uv: Vec<(f64, f64)> = seeds.iter().map(|(t, _)| fit.uv(*t)).collect();
+        let cols: Vec<Vec<f64>> = mono.iter().map(|&(i, j)| uv.iter().map(|(u, v)| u.powi(i as i32) * v.powi(j as i32)).collect()).collect();
+        let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
+        // kept columns: orthonormal q, and r (column k = Σ r[k][j] q_j over kept j)
+        let mut q: Vec<Vec<f64>> = vec![];
+        let mut kept: Vec<(usize, Vec<f64>)> = vec![];
+        for (c, col) in cols.iter().enumerate() {
+            let norm0 = dot(col, col).sqrt();
+            let mut w = col.clone();
+            let mut r = vec![0.0; q.len() + 1];
+            for _ in 0..2 {
+                for (j, qj) in q.iter().enumerate() {
+                    let s = dot(qj, &w);
+                    r[j] += s;
+                    w.iter_mut().zip(qj).for_each(|(a, b)| *a -= s * b);
+                }
+            }
+            let norm = dot(&w, &w).sqrt();
+            if !(norm > 1e-9 * norm0) {
+                continue;
+            }
+            r[q.len()] = norm;
+            w.iter_mut().for_each(|a| *a /= norm);
+            q.push(w);
+            kept.push((c, r));
+        }
+        let solve = |b: &[f64]| -> Option<Poly> {
+            let qb: Vec<f64> = q.iter().map(|qj| dot(qj, b)).collect();
+            let mut z = vec![0.0; kept.len()];
+            for k in (0..kept.len()).rev() {
+                let s: f64 = (k + 1..kept.len()).map(|m| kept[m].1[k] * z[m]).sum();
+                z[k] = (qb[k] - s) / kept[k].1[k];
+            }
+            let mut c = zero;
+            for (k, (col, _)) in kept.iter().enumerate() {
+                let (i, j) = mono[*col];
+                c[i][j] = z[k];
+            }
+            z.iter().all(|x| x.is_finite()).then_some(c)
+        };
+        fit.cx = solve(&seeds.iter().map(|s| s.1 .0).collect::<Vec<_>>())?;
+        fit.cy = solve(&seeds.iter().map(|s| s.1 .1).collect::<Vec<_>>())?;
+        for i in 0..=degree {
+            for j in 1..=degree - i {
+                fit.dx[i][j - 1] = j as f64 * fit.cx[i][j];
+                fit.dy[i][j - 1] = j as f64 * fit.cy[i][j];
+            }
+        }
+        Some(fit)
+    }
+    fn uv(&self, t: (f64, f64)) -> (f64, f64) {
+        ((t.0 - self.centre.0) / self.scale.0, (t.1 - self.centre.1) / self.scale.1)
+    }
+    /// The launch point for target `t`, and its derivative d(x, y)/d(t) (row-major).
+    fn guess(&self, t: (f64, f64)) -> ((f64, f64), [f64; 4]) {
+        let (u, v) = self.uv(t);
+        let n = self.degree;
+        let mut pv = [1.0; FIT_DEGREE + 1];
+        for j in 1..=n {
+            pv[j] = pv[j - 1] * v;
+        }
+        // by powers of u: the rows' sums over v, then Horner in u
+        let (mut x, mut y, mut xu, mut yu, mut xv, mut yv) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+        for i in (0..=n).rev() {
+            let (mut rx, mut ry, mut rdx, mut rdy) = (0.0, 0.0, 0.0, 0.0);
+            for j in 0..=n - i {
+                rx += self.cx[i][j] * pv[j];
+                ry += self.cy[i][j] * pv[j];
+                rdx += self.dx[i][j] * pv[j];
+                rdy += self.dy[i][j] * pv[j];
+            }
+            xu = xu * u + x;
+            yu = yu * u + y;
+            x = x * u + rx;
+            y = y * u + ry;
+            xv = xv * u + rdx;
+            yv = yv * u + rdy;
+        }
+        let (su, sv) = (1.0 / self.scale.0, 1.0 / self.scale.1);
+        ((x, y), [xu * su, xv * sv, yu * su, yv * sv])
+    }
+}
+
 /// [`aim_many`] for several problems at once (systems, launches, wavelengths):
 /// each round, the trial rays of every problem go to `trace` in one call, so a
 /// GPU traces all of them in one launch. Each problem gets what [`aim_many`] gives it with the same tracer.
+///
+/// A problem of fewer than [`AIM_WARM_MIN`] targets is aimed as [`aim`] aims each target.
+/// A larger one first aims up to 144 seed targets spread over the others that way, fits a
+/// polynomial map (total degree up to 10) from target to launch point to them, and starts every
+/// other target at the fitted point, stepping with the fit's derivative (each step must shrink
+/// the miss fourfold; up to three, aiming for 10⁻¹² mm) and then, unless within 10⁻¹⁰ mm, by Newton
+/// as [`aim`] does; a target that fails on this path is aimed again as [`aim`] aims it. Every target
+/// that converges meets its stop target within the same 10⁻¹⁰ mm, and the result does not depend on the threads.
 pub fn aim_problems(problems: &[AimProblem], trace: &ManyEndTracer) -> Vec<Vec<((f64, f64), bool)>> {
-    #[derive(Clone, Copy)]
-    enum Phase {
-        Start,
-        Jacobian,
-        Step { dx: f64, dy: f64, step: f64, tries: u32 },
-        Done(bool),
+    aim_all(problems, Some(trace))
+}
+
+/// [`aim_problems`] traced on the CPU with [`ends_cpu`]'s tracer, each target
+/// solved to its end within a parallel loop (no lockstep rounds): the same results.
+pub fn aim_problems_cpu(problems: &[AimProblem]) -> Vec<Vec<((f64, f64), bool)>> {
+    for p in problems {
+        p.prep.aimer.get_or_init(|| crate::batch::Aimer::new(p.prep));
     }
-    struct A {
-        t: (f64, f64),
-        x: f64,
-        y: f64,
-        f: (f64, f64),
-        it: u32,
-        phase: Phase,
-    }
-    // the convergence test at the top of an iteration of `aim`'s loop (40 at most)
-    let next = |a: &mut A| {
-        if (a.f.0 - a.t.0).hypot(a.f.1 - a.t.1) < 1e-10 {
-            a.phase = Phase::Done(true);
-        } else if a.it == 40 {
-            a.phase = Phase::Done(false);
+    aim_all(problems, None)
+}
+
+fn aim_all(problems: &[AimProblem], trace: Option<&ManyEndTracer>) -> Vec<Vec<Aimed>> {
+    let frames = stop_frames(problems);
+    // the seeds of the large problems, aimed cold (problems often share their targets: picked once for each list)
+    let mut picked: Vec<(*const (f64, f64), usize, std::sync::Arc<Vec<usize>>)> = vec![];
+    let seeds: Vec<std::sync::Arc<Vec<usize>>> = problems
+        .iter()
+        .map(|p| {
+            if p.targets.len() < AIM_WARM_MIN {
+                return Default::default();
+            }
+            let key = (p.targets.as_ptr(), p.targets.len());
+            if let Some((_, _, s)) = picked.iter().find(|(a, n, _)| (*a, *n) == key) {
+                return s.clone();
+            }
+            let s = std::sync::Arc::new(seed_targets(p.targets));
+            picked.push((key.0, key.1, s.clone()));
+            s
+        })
+        .collect();
+    let counts: Vec<usize> = seeds.iter().map(|s| s.len()).collect();
+    let seed_res = if counts.iter().any(|n| *n > 0) { solve(problems, &frames, &counts, &|k, i| AimState::cold(problems[k].targets[seeds[k][i]]), trace) } else { vec![vec![]; problems.len()] };
+    let fits: Vec<Option<AimFit>> = problems
+        .iter()
+        .enumerate()
+        .map(|(k, p)| {
+            let solved: Vec<((f64, f64), (f64, f64))> = seeds[k].iter().zip(&seed_res[k]).filter(|(_, a)| a.1).map(|(i, a)| (p.targets[*i], a.0)).collect();
+            if seeds[k].is_empty() { None } else { AimFit::new(&solved) }
+        })
+        .collect();
+    // every target from the fit's guess, or as `aim` starts
+    let start = |k: usize, i: usize| {
+        let t = problems[k].targets[i];
+        let Some(fit) = &fits[k] else { return AimState::cold(t) };
+        let ((x, y), g) = fit.guess(t);
+        if x.is_finite() && y.is_finite() && g.iter().all(|c| c.is_finite()) {
+            AimState { t, x, y, f: (0.0, 0.0), it: 0, phase: Phase::Start, g: Some(g) }
         } else {
-            a.it += 1;
-            a.phase = Phase::Jacobian;
+            AimState::cold(t)
         }
     };
-    let h_of = |a: &A| 1e-6 * (1.0 + a.x.abs().max(a.y.abs()));
-    // a problem without an image (stop) surface cannot be aimed
-    let frames: Vec<Option<(crate::math::M3, V3)>> = problems.iter().map(|p| p.prep.system.image().map(|s| (s.rotation.transpose(), s.origin))).collect();
-    let mut st: Vec<Vec<A>> = problems
-        .iter()
-        .zip(&frames)
-        .map(|(p, fr)| p.targets.iter().map(|t| A { t: *t, x: t.0, y: t.1, f: (0.0, 0.0), it: 0, phase: if fr.is_some() { Phase::Start } else { Phase::Done(false) } }).collect())
-        .collect();
-    loop {
-        let mut any = false;
-        let req: Vec<Vec<crate::ray::Ray>> = problems
-            .iter()
-            .zip(&st)
-            .map(|(p, sts)| {
-                let mut v = vec![];
-                for a in sts {
-                    match a.phase {
-                        Phase::Start => v.push(p.launch.ray(a.x, a.y, p.wl)),
-                        Phase::Jacobian => {
-                            let h = h_of(a);
-                            v.push(p.launch.ray(a.x + h, a.y, p.wl));
-                            v.push(p.launch.ray(a.x, a.y + h, p.wl));
-                        }
-                        Phase::Step { dx, dy, step, .. } => v.push(p.launch.ray(a.x + step * dx, a.y + step * dy, p.wl)),
-                        Phase::Done(_) => {}
-                    }
-                }
-                any |= !v.is_empty();
-                v
-            })
-            .collect();
-        if !any {
-            break;
-        }
-        let ends = trace(&req);
-        for ((sts, ends), fr) in st.iter_mut().zip(ends).zip(&frames) {
-            let Some((rot_t, origin)) = fr else { continue };
-            let mut got = ends.into_iter().map(|e| e.map(|e| {
-                let l = rot_t * (e - origin);
-                (l.x, l.y)
-            }));
-            for a in sts.iter_mut() {
-                match a.phase {
-                    Phase::Start => match got.next().flatten() {
-                        Some(f) => {
-                            a.f = f;
-                            next(a);
-                        }
-                        None => a.phase = Phase::Done(false),
-                    },
-                    Phase::Jacobian => {
-                        let (fx, fy) = (got.next().flatten(), got.next().flatten());
-                        let (Some(fx), Some(fy)) = (fx, fy) else {
-                            a.phase = Phase::Done(false);
-                            continue;
-                        };
-                        let h = h_of(a);
-                        let (ex, ey) = (a.f.0 - a.t.0, a.f.1 - a.t.1);
-                        let (pa, pb, pc, pd) = ((fx.0 - a.f.0) / h, (fy.0 - a.f.0) / h, (fx.1 - a.f.1) / h, (fy.1 - a.f.1) / h);
-                        let det = pa * pd - pb * pc;
-                        if det.abs() < 1e-300 {
-                            a.phase = Phase::Done(false);
-                            continue;
-                        }
-                        let dx = -(pd * ex - pb * ey) / det;
-                        let dy = -(-pc * ex + pa * ey) / det;
-                        a.phase = Phase::Step { dx, dy, step: 1.0, tries: 0 };
-                    }
-                    Phase::Step { dx, dy, step, tries } => match got.next().flatten() {
-                        Some(nf) => {
-                            a.x += step * dx;
-                            a.y += step * dy;
-                            a.f = nf;
-                            next(a);
-                        }
-                        None if tries + 1 == 12 => a.phase = Phase::Done(false),
-                        None => a.phase = Phase::Step { dx, dy, step: step * 0.5, tries: tries + 1 },
-                    },
-                    Phase::Done(_) => {}
-                }
-            }
+    let counts: Vec<usize> = problems.iter().map(|p| p.targets.len()).collect();
+    let mut out = solve(problems, &frames, &counts, &start, trace);
+    // the seeds keep their own (cold) solve
+    for (k, s) in seeds.iter().enumerate() {
+        for (i, a) in s.iter().zip(&seed_res[k]) {
+            out[k][*i] = *a;
         }
     }
-    st.iter().map(|sts| sts.iter().map(|a| ((a.x, a.y), matches!(a.phase, Phase::Done(true)))).collect()).collect()
+    out
 }
 
 /// Half-extents of the stop's clear aperture (`fallback` if it is unlimited).

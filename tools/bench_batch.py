@@ -170,7 +170,7 @@ def mesh(n, info):
     if info.get("available"):
         runs += [("gpu", p) for p in info["precisions"]]
     print(f"{2 * n * n} triangles")
-    print(f'{"backend":8}{"precision":10}{"rays":>10}{"ms":>10}{"rays/s":>12}{"max |dr| mm":>14}{"fates!=":>8}   GPU ms: pack upload kernel download unpack')
+    print(f'{"backend":8}{"precision":10}{"rays":>10}{"ms":>10}{"rays/s":>12}{"max |dr| mm":>14}{"fates!=":>8}   GPU ms: pack upload kernel download unpack visit')
     for backend, precision in runs:
         req = dict(base, backend=backend, precision=precision)
         res, _ = timed(dict(req, source=dict(base["source"], n=8)), req)
@@ -178,7 +178,7 @@ def mesh(n, info):
             print(f"{backend:8}{precision:10} error: {res['error']}")
             continue
         c, g = res["check"], res.get("gpu_timing")
-        phases = "   " + " ".join(f'{g[k]:.1f}' for k in ("pack", "upload", "kernel", "download", "unpack")) if g else ""
+        phases = "   " + " ".join(f'{g[k]:.1f}' for k in ("pack", "upload", "kernel", "download", "unpack", "visit")) if g else ""
         print(f'{backend:8}{precision:10}{res["n"]:>10}{res["ms"]:>10.1f}{res["rays_per_s"]:>12.3e}{c["max_dr_mm"]:>14.2e}{c["fates_differ"]:>8}' + phases)
 
 
@@ -216,7 +216,7 @@ def main():
         # the rays aimed at the stop on the CPU instead
         runs += [("gpu", "df64", False)]
     print(f'{"backend":8}{"precision":10}{"rays":>10}{"ms":>10}{"rays/s":>12}{"aim ms":>9}{"max |dr| mm":>14}{"max |dopl| mm":>15}{"fates!=":>8}' + (f'{"max |dPRT|":>12}' if pol else "")
-          + "   GPU ms: pack upload kernel download unpack")
+          + "   GPU ms: pack upload kernel download unpack visit")
     for backend, precision, gpu_aim in runs:
         # a warm-up first (device, kernel compiles; on the GPU at full size, so its buffers are
         # allocated too), at slightly other wavelengths, so the timed request aims afresh
@@ -232,7 +232,7 @@ def main():
             continue
         c = r["check"]
         g = r.get("gpu_timing")
-        phases = "   " + " ".join(f'{g[k]:.1f}' for k in ("pack", "upload", "kernel", "download", "unpack")) if g else ""
+        phases = "   " + " ".join(f'{g[k]:.1f}' for k in ("pack", "upload", "kernel", "download", "unpack", "visit")) if g else ""
         print(f'{backend:8}{label:10}{r["n"]:>10}{r["ms"]:>10.1f}{r["rays_per_s"]:>12.3e}{r["ms_rays"]:>9.0f}{c["max_dr_mm"]:>14.2e}{c["max_dopl_mm"]:>15.2e}{c["fates_differ"]:>8}'
               + (f'{c["max_dprt"]:>12.2e}' if pol else "") + phases)
 

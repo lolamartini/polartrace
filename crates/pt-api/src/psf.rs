@@ -194,16 +194,17 @@ fn batch_pupil(sys: &System, prep: &pt_core::system::PreparedSystem, aim_prep: O
             rays
         }
     };
-    let (rs, ps) = crate::batch::trace_jobs_pol(mode, &[(&bs, rays.as_slice())])?.pop().ok_or("nothing traced")?;
     let start = |ray: &Ray, l: &Launch| match l {
         Launch::Collimated { dir, .. } => bs.n_ambient * dir.dot(&ray.r),
         Launch::Point { .. } => 0.0,
     };
-    let end = |i: usize, l: &Launch| -> Option<PupilEnd> {
-        let (b, p) = (&rs[i], &ps[i]);
+    // each ray straight to its end record as it is traced or read back
+    let ends = crate::batch::trace_jobs_map(mode.gpu, mode.precision, &[(&bs, rays.as_slice())], true, |_, i, b, p| -> Option<PupilEnd> {
+        let p = p?;
         if b.stop != pt_core::batch::Stop::Ok || !p.hit {
             return None;
         }
+        let l = if i == 1 { perturbed } else { launch };
         let v = |a: &[(f64, f64); 3]| V3::new(a[0].0 + a[0].1, a[1].0 + a[1].1, a[2].0 + a[2].1);
         // the launch's starting path is exact in f64 against the traced path's high part
         let (hi, lo) = (start(&rays[i], l) + b.opl.0, b.opl.1);
@@ -214,12 +215,16 @@ fn batch_pupil(sys: &System, prep: &pt_core::system::PreparedSystem, aim_prep: O
             prt: CM3::from_fn(|r, c| C::new(p.prt[3 * r + c][0].0 + p.prt[3 * r + c][0].1, p.prt[3 * r + c][1].0 + p.prt[3 * r + c][1].1)),
             flux: p.flux.0 + p.flux.1,
         })
-    };
+    })?
+    .pop()
+    .ok_or("nothing traced")?;
+    let mut ends = ends.into_iter();
+    let (chief, perturbed) = (ends.next().flatten(), ends.next().flatten());
     Ok(BatchPupil {
-        chief: end(0, launch),
-        perturbed: end(1, perturbed),
+        chief,
+        perturbed,
         n_img: bs.surfaces.last().map(|s| s.n_out).unwrap_or(bs.n_ambient),
-        samples: samples.iter().enumerate().map(|(q, &(k, _, _))| (k, rays[q + 2], end(q + 2, launch))).collect(),
+        samples: samples.iter().zip(ends).enumerate().map(|(q, (&(k, _, _), e))| (k, rays[q + 2], e)).collect(),
     })
 }
 

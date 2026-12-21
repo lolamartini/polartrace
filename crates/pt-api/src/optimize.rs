@@ -719,15 +719,51 @@ pub(crate) fn residuals_many(t: &TraceReq, items: &[(Prescription, &Operands)], 
         let pol = need || (!geo && parts.iter().all(|(b, _, _)| b.pol_unsupported.is_none()));
         Ok(Job { su, parts, pol })
     });
+    // what each traced ray becomes as it is traced or read back: where it lands (image frame)
+    // and, traced with its polarization, its figures
+    #[derive(Clone, Copy)]
+    struct Got {
+        land: Option<(f64, f64)>,
+        pq: Option<[f64; 4]>,
+        sq: Option<f64>,
+    }
+    let st = state.unwrap_or((c(1.0, 0.0), c(0.0, 0.0)));
     // two calls at most: the systems traced with polarization, and those without
     let mut traced_pol = vec![];
     let mut traced_geo = vec![];
     for want in [true, false] {
+        // each job's system (item) and the indices of its rays there
+        let ctxs: Vec<(usize, &[usize])> = built
+            .iter()
+            .enumerate()
+            .filter_map(|(k, j)| j.as_ref().ok().filter(|j| j.pol == want).map(|j| (k, j)))
+            .flat_map(|(k, j)| j.parts.iter().map(move |(_, idx, _)| (k, idx.as_slice())))
+            .collect();
         let jobs: Vec<(&pt_core::batch::BatchSystem, &[pt_core::ray::Ray])> = built.iter().flatten().filter(|j| j.pol == want).flat_map(|j| j.parts.iter().map(|(b, _, r)| (b, r.as_slice()))).collect();
         if jobs.is_empty() {
             continue;
         }
-        let r = if want { crate::batch::trace_jobs_pol(mode, &jobs) } else { crate::batch::trace_jobs(mode, &jobs).map(|v| v.into_iter().map(|rs| (rs, vec![])).collect()) };
+        let r = crate::batch::trace_jobs_map(mode.gpu, mode.precision, &jobs, want, |jn, i, r, bp| {
+            let (k, idx) = ctxs[jn];
+            let Ok(job) = &built[k] else { unreachable!("only built systems are traced") };
+            let mut g = Got { land: None, pq: None, sq: None };
+            if let Some(bp) = bp.filter(|b| b.hit && r.stop == pt_core::batch::Stop::Ok) {
+                let pe = PolEnd::from_batch(r, bp);
+                let k0 = &job.su.rays[idx[i]].ray.k;
+                g.pq = Some(ray_pol(&pe, k0, st));
+                if let Some(se) = &items[k].1.state_error {
+                    g.sq = Some(ray_state_err(&pe, k0, st, &se.target));
+                }
+            }
+            if r.stop == pt_core::batch::Stop::Ok {
+                // relative to the image vertex before rounding to f64 (keeps the low words of a dd/qf128 position)
+                let ls = &job.su.ls;
+                let d = V3::new((r.r[0].0 - ls.origin.x) + r.r[0].1, (r.r[1].0 - ls.origin.y) + r.r[1].1, (r.r[2].0 - ls.origin.z) + r.r[2].1);
+                let l = ls.rotation.transpose() * d;
+                g.land = Some((l.x, l.y));
+            }
+            g
+        });
         match r {
             Ok(v) => *(if want { &mut traced_pol } else { &mut traced_geo }) = v,
             Err(e) => return items.iter().map(|_| Err(e.clone())).collect(),
@@ -735,42 +771,31 @@ pub(crate) fn residuals_many(t: &TraceReq, items: &[(Prescription, &Operands)], 
     }
     // hand each system its traced parts (in call order), then finish the systems in parallel
     let (mut it_pol, mut it_geo) = (traced_pol.into_iter(), traced_geo.into_iter());
-    type Traced = Vec<(Vec<pt_core::batch::BatchRay>, Vec<pt_core::batch::BatchPol>)>;
-    let jobs: Vec<Result<(Job, Traced), String>> = built
+    let jobs: Vec<Result<(Job, Vec<Vec<Got>>), String>> = built
         .into_iter()
         .map(|job| {
             job.map(|j| {
-                let parts: Traced = j.parts.iter().map(|_| if j.pol { it_pol.next() } else { it_geo.next() }.unwrap_or_default()).collect();
+                let parts: Vec<Vec<Got>> = j.parts.iter().map(|_| if j.pol { it_pol.next() } else { it_geo.next() }.unwrap_or_default()).collect();
                 (j, parts)
             })
         })
         .collect();
-    let st = state.unwrap_or((c(1.0, 0.0), c(0.0, 0.0)));
     pt_core::par::map_range(items.len(), |k| {
         let (p, ops) = (&items[k].0, items[k].1);
         let (job, parts) = match &jobs[k] {
             Ok(j) => j,
             Err(e) => return Err(e.clone()),
         };
-        let (ls, n) = (&job.su.ls, job.su.rays.len());
+        let n = job.su.rays.len();
         let mut land: Vec<Option<(f64, f64)>> = vec![None; n];
         let mut pq: Vec<Option<[f64; 4]>> = vec![None; n];
         let mut sq: Vec<Option<f64>> = if ops.state_error.is_some() { vec![None; n] } else { vec![] };
-        for ((_, idx, _), (rays, pols)) in job.parts.iter().zip(parts) {
-            for (j, (i, r)) in idx.iter().zip(rays).enumerate() {
-                if let Some(bp) = pols.get(j).filter(|b| b.hit && r.stop == pt_core::batch::Stop::Ok) {
-                    let pe = PolEnd::from_batch(r, bp);
-                    let k0 = &job.su.rays[*i].ray.k;
-                    pq[*i] = Some(ray_pol(&pe, k0, st));
-                    if let Some(se) = &ops.state_error {
-                        sq[*i] = Some(ray_state_err(&pe, k0, st, &se.target));
-                    }
-                }
-                if r.stop == pt_core::batch::Stop::Ok {
-                    // relative to the image vertex before rounding to f64 (keeps the low words of a dd/qf128 position)
-                    let d = V3::new((r.r[0].0 - ls.origin.x) + r.r[0].1, (r.r[1].0 - ls.origin.y) + r.r[1].1, (r.r[2].0 - ls.origin.z) + r.r[2].1);
-                    let l = ls.rotation.transpose() * d;
-                    land[*i] = Some((l.x, l.y));
+        for ((_, idx, _), got) in job.parts.iter().zip(parts) {
+            for (i, g) in idx.iter().zip(got) {
+                land[*i] = g.land;
+                pq[*i] = g.pq;
+                if let Some(s) = sq.get_mut(*i) {
+                    *s = g.sq;
                 }
             }
         }
