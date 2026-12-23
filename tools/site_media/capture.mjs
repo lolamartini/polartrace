@@ -2,8 +2,9 @@
 //
 //   python3 site/build.py                        # builds site/dist/app.html
 //   python3 -m http.server -d site/dist 8765 &
-//   node tools/site_media/capture.mjs shots      # site/img/tolerance.webp, measured.webp, synth.webp, grating.webp, ghosts.webp, elements.webp, nodal.webp, nulltest.webp
+//   node tools/site_media/capture.mjs shots      # site/img/tolerance.webp, measured.webp, synth.webp, grating.webp, ghosts.webp, elements.webp, nodal.webp, nulltest.webp, conoscope.webp
 //   node tools/site_media/capture.mjs depth      # only nodal.webp and nulltest.webp
+//   node tools/site_media/capture.mjs conoscope  # only conoscope.webp
 //   node tools/site_media/capture.mjs videos [workbench|solver|measured]   # site/media/*.mp4 and *_poster.jpg
 //
 // Needs Playwright with Chromium, ffmpeg and Python Pillow (for WebP). Dark theme,
@@ -181,8 +182,28 @@ async function depth() {
   console.log('wrote site/img/nodal.webp, site/img/nulltest.webp');
 }
 
+// conoscope.webp: the conoscopic figure of the liquid-crystal C-plate, as the example opens (Jones pupil at 121 x 121)
+async function conoscope() {
+  const browser = await chromium.launch();
+  const tmp = mkdtempSync(join(tmpdir(), 'pt-shots-'));
+  try {
+    const { ctx, page } = await open(browser, { scale: 1.5 });
+    await app(page, 'example=' + encodeURIComponent('Conoscopic figure: liquid-crystal C-plate'));
+    await page.waitForFunction(() => /11289 rays in/.test(document.querySelector('#tab-pol')?.textContent || ''), null, { timeout: 180000 });
+    await sleep(2500);
+    await page.evaluate(() => document.querySelector('#toast')?.classList.remove('on'));
+    await page.mouse.move(5, 875);
+    await sleep(400);
+    await page.screenshot({ path: join(tmp, 'conoscope.png') });
+    webp(join(tmp, 'conoscope.png'), join(ROOT, 'site/img/conoscope.webp'));
+    await ctx.close();
+  } finally { rmSync(tmp, { recursive: true, force: true }); await browser.close(); }
+  console.log('wrote site/img/conoscope.webp');
+}
+
 const what = process.argv[2];
-if (what === 'shots') { await shots(); await depth(); }
+if (what === 'shots') { await shots(); await depth(); await conoscope(); }
 else if (what === 'depth') await depth();
+else if (what === 'conoscope') await conoscope();
 else if (what === 'videos') { const { videos } = await import('./videos.mjs'); await videos({ open, app, button, selectByLabel, solverToTolerance, sleep, ROOT }); }
-else { console.error('usage: node tools/site_media/capture.mjs shots|depth|videos'); process.exit(1); }
+else { console.error('usage: node tools/site_media/capture.mjs shots|depth|conoscope|videos'); process.exit(1); }

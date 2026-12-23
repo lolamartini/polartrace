@@ -303,7 +303,7 @@
       row('Exit face', null, 15, 'Air', 12, { tz: 0, ap: 'rect', hx: 12, hy: 12, dy: 0 }),
       row('Detector', null, 0, 'Air', 20)] },
     'Conoscopic figure: liquid-crystal C-plate': { wl: 550, field: [0, 0], beam: 14, pattern: 'cross', nrays: 9, ambient: 'Air', pol: { kind: 'lin', angle: 45 },
-      src: { kind: 'point', pos: [0, 0, -10], aim: 7, csv: '' }, show: { tab: 'pol', pol: 'jones', part: 'amp', pn: 61, scale: 'each', tip: 'Polarization → Jones pupil, cross-polarized elements: a 90 µm liquid-crystal film with its axis along the beam, in a cone of NA 0.57, draws the conoscopic interference figure — isochromatic rings crossed by the dark isogyres.' }, rows: [
+      src: { kind: 'point', pos: [0, 0, -10], aim: 7, csv: '' }, show: { tab: 'pol', pol: 'jones', part: 'amp', pn: 121, scale: 'each', tip: 'Polarization → Jones pupil, cross-polarized elements: a 90 µm liquid-crystal film with its axis along the beam, in a cone of NA 0.57, draws the conoscopic interference figure — isochromatic rings crossed by the dark isogyres.' }, rows: [
       row('Cover glass', null, 1, 'Glass n=1.52', 14),
       row('LC film (cemented)', null, 1, 'Glass n=1.52', 14, { coating: 'Liquid-crystal C-plate, 90 µm' }),
       row('Back of cell', null, 8, 'Air', 14),

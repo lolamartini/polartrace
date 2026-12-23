@@ -1599,7 +1599,7 @@
         h('label', { class: 'f' }, 'Recalculate', h('button', { class: 'btn', type: 'button', onclick: computePol }, 'Compute map'))].filter(Boolean));
     } else {
       const pv = isPupilView(v);
-      $('#polForm').replaceChildren(...[fieldSel, select('Pupil samples', String(pol.pn), [['15', '15 × 15'], ['21', '21 × 21'], ['31', '31 × 31'], ['41', '41 × 41'], ['61', '61 × 61']], (x) => { pol.pn = +x; if (pol.m < 2 * pol.pn) pol.m = pol.pn > 63 ? 256 : 128; refreshers.pol(); }, 'pol-pn'),
+      $('#polForm').replaceChildren(...[fieldSel, select('Pupil samples', String(pol.pn), [['15', '15 × 15'], ['21', '21 × 21'], ['31', '31 × 31'], ['41', '41 × 41'], ['61', '61 × 61'], ['91', '91 × 91'], ['121', '121 × 121']], (x) => { pol.pn = +x; if (pol.m < 2 * pol.pn) pol.m = pol.pn > 127 ? 512 : pol.pn > 63 ? 256 : 128; refreshers.pol(); }, 'pol-pn'),
         pv ? null : select('FFT size (padding)', String(pol.m), [64, 128, 256, 512].filter((m) => m >= 2 * pol.pn).map((m) => [String(m), m + ' × ' + m]), (x) => { pol.m = +x; refreshers.pol(); }, 'pol-m'),
         pv || v === 'otm' ? null : select('Image window', String(pol.crop), [['12', '±12 pixels'], ['16', '±16'], ['24', '±24'], ['32', '±32'], ['48', '±48']], (x) => { pol.crop = +x; refreshers.pol(); }, 'pol-crop'),
         scaleSel, h('label', { class: 'f' }, 'Recalculate', h('button', { class: 'btn', type: 'button', onclick: () => computeMat(true) }, 'Compute'))].filter(Boolean));
