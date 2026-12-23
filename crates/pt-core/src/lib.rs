@@ -45,6 +45,7 @@ pub mod riidb;
 pub mod stress;
 pub mod scatter;
 pub mod ray;
+pub mod reduce;
 pub mod surface;
 pub mod system;
 pub mod thinfilm;

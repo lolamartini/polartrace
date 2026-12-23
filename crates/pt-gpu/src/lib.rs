@@ -836,6 +836,348 @@ fn unpack<const W: usize, T: Send>(src: &Src, f: &Visit<T>, ns: &[std::sync::ato
     v
 }
 
+/// Rays per block of the reduce pass (one invocation sums a block).
+pub const REDUCE_BLOCK: usize = 256;
+/// u32 words per block that the reduce pass writes (`RW` in reduce.wgsl).
+const RW: usize = 24;
+
+/// What the reduce pass returns for one block of rays.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct BlockSums {
+    /// Rays by fate, indexed by [`Stop`].
+    pub counts: [u32; 5],
+    /// Rays that got through and landed outside the grid.
+    pub outside: u32,
+    /// The reference point: where the block's first ray that got through landed, as (hi, lo).
+    pub x0: (f64, f64),
+    pub y0: (f64, f64),
+    /// Σ(x − x0), Σ(y − y0), Σ(x − x0)², Σ(y − y0)² over the rays that got through, each (hi, lo).
+    pub s: [(f64, f64); 4],
+}
+
+/// The reduce kernel's source for `w` words per value.
+pub fn reduce_source(w: usize) -> String {
+    format!("const W: u32 = {w}u;\n{}\n{}", include_str!("wgsl/eft.wgsl"), include_str!("wgsl/reduce.wgsl"))
+}
+
+fn reduce_pipeline(g: &Gpu, w: usize) -> Result<wgpu::ComputePipeline, String> {
+    let key = (match w { 1 => "reduce 1", 2 => "reduce 2", _ => "reduce 4" }, false);
+    if let Some(pl) = g.pipelines.lock().unwrap().get(&key) {
+        return Ok(pl.clone());
+    }
+    use Bind::*;
+    let pl = make_pipeline(g, key.0, &reduce_source(w), &[Uniform, Read, Read, Write, Write])?;
+    g.pipelines.lock().unwrap().insert(key, pl.clone());
+    Ok(pl)
+}
+
+/// Rays one plaid launch holds: what the device's largest buffer takes of the widest per-ray
+/// buffer (the traced rays), at most 4M.
+pub fn reduce_chunk_rays(precision: Precision) -> Result<usize, String> {
+    let g = gpu()?;
+    Ok(((g.info.max_buffer / (28 * width(precision)) as u64) as usize).clamp(1, 1 << 22))
+}
+
+/// Bytes of device memory a plaid launch of `n` rays takes (rays in, rays out, fates, block sums).
+pub fn reduce_device_bytes(precision: Precision, n: usize) -> u64 {
+    let w = width(precision) as u64;
+    n as u64 * (24 * w + 28 * w + 8) + (n.div_ceil(REDUCE_BLOCK) * RW * 4) as u64
+}
+
+/// A plaid trace on the GPU: rays are traced (geometry only) and summed on the device, block by
+/// block, and only the block sums are read back, with an optional grid of ray counts kept on
+/// the device until asked for. One per request.
+pub struct Reducer {
+    precision: Precision,
+    trace_pl: wgpu::ComputePipeline,
+    reduce_pl: wgpu::ComputePipeline,
+    grid: Option<pt_core::reduce::Grid>,
+    grid_buf: wgpu::Buffer,
+    /// Rays counted on the device since the grid was last read (a cell is a u32).
+    grid_pending: u64,
+    image: Vec<u64>,
+    params: wgpu::Buffer,
+    red: Option<wgpu::Buffer>,
+    stage: Option<wgpu::Buffer>,
+    /// Packed systems by the caller's key.
+    systems: Vec<(usize, wgpu::Buffer, wgpu::Buffer)>,
+}
+
+impl Reducer {
+    pub fn new(precision: Precision, grid: Option<pt_core::reduce::Grid>) -> Result<Reducer, String> {
+        let g = gpu()?;
+        let w = width(precision);
+        let cells = grid.map_or(1, |g| g.cells().max(1)) as u64;
+        if cells * 4 > g.info.max_buffer {
+            return Err(format!("an image grid of {cells} cells does not fit the GPU's largest buffer ({} MB)", g.info.max_buffer >> 20));
+        }
+        let scope = g.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        let grid_buf = g.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("image grid"),
+            size: (cells * 4).next_multiple_of(16),
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let params = g.device.create_buffer(&wgpu::BufferDescriptor { label: Some("reduce params"), size: 64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        if let Some(e) = pollster::block_on(scope.pop()) {
+            return Err(format!("the GPU has no memory for the image grid: {e}"));
+        }
+        Ok(Reducer {
+            precision,
+            trace_pl: pipeline(g, precision, false)?,
+            reduce_pl: reduce_pipeline(g, w)?,
+            image: vec![0; grid.map_or(0, |g| g.cells())],
+            grid,
+            grid_buf,
+            grid_pending: 0,
+            params,
+            red: None,
+            stage: None,
+            systems: vec![],
+        })
+    }
+
+    /// Trace `rays` through `sys` and hand each block's sums to `visit`, in ray order (blocks of
+    /// [`REDUCE_BLOCK`] rays; a launch's last block may be shorter). `key` names the system: its
+    /// packed form is kept for the next call with the same key.
+    pub fn trace(&mut self, key: usize, sys: &BatchSystem, rays: &[Ray], visit: &mut dyn FnMut(&BlockSums)) -> Result<(), String> {
+        let g = gpu()?;
+        let p = self.precision;
+        if !self.systems.iter().any(|s| s.0 == key) {
+            let t = std::time::Instant::now();
+            let (sc, meta) = pack(&[sys], p);
+            add_time(|m| m.pack += ms_since(t));
+            let t = std::time::Instant::now();
+            let sc_buf = g.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scalars"), contents: &f32s(&sc), usage: wgpu::BufferUsages::STORAGE });
+            let meta_buf = g.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("meta"), contents: &u32s(&meta), usage: wgpu::BufferUsages::STORAGE });
+            add_time(|m| m.upload += ms_since(t));
+            self.systems.push((key, sc_buf, meta_buf));
+        }
+        let chunk = reduce_chunk_rays(p)?;
+        for part in rays.chunks(chunk) {
+            self.launch(g, key, part, visit)?;
+        }
+        Ok(())
+    }
+
+    fn launch(&mut self, g: &Gpu, key: usize, rays: &[Ray], visit: &mut dyn FnMut(&BlockSums)) -> Result<(), String> {
+        let dev = &g.device;
+        let n = rays.len();
+        if n == 0 {
+            return Ok(());
+        }
+        let p = self.precision;
+        let w = width(p);
+        let t = std::time::Instant::now();
+        let rin = pack_rays(n, |i| &rays[i], p);
+        add_time(|m| m.pack += ms_since(t));
+
+        let t = std::time::Instant::now();
+        // the grid's cells are u32: read it back before a cell could overflow
+        if self.grid.is_some() && self.grid_pending + n as u64 > u32::MAX as u64 {
+            self.read_grid(g)?;
+        }
+        let groups = (n as u32).div_ceil(WORKGROUP);
+        let gx = groups.min(g.max_wg.max(1));
+        let gy = groups.div_ceil(gx);
+        let mut params = vec![];
+        for word in [n as u32, 1, 1.0f32.to_bits(), gx * WORKGROUP] {
+            params.extend(word.to_le_bytes());
+        }
+        let blocks = n.div_ceil(REDUCE_BLOCK);
+        let bgroups = (blocks as u32).div_ceil(WORKGROUP);
+        let bx = bgroups.min(g.max_wg.max(1));
+        let by = bgroups.div_ceil(bx);
+        let gr = self.grid;
+        let split = |x: f64| {
+            let hi = x as f32;
+            (hi, if w > 1 { (x - hi as f64) as f32 } else { 0.0 })
+        };
+        let (gx0, gy0) = (split(gr.map_or(0.0, |g| g.x0)), split(gr.map_or(0.0, |g| g.y0)));
+        let mut rp = vec![];
+        for word in [n as u32, REDUCE_BLOCK as u32, 1.0f32.to_bits(), gr.is_some() as u32, gr.map_or(1, |g| g.nx), gr.map_or(1, |g| g.ny), bx * WORKGROUP, 0] {
+            rp.extend(word.to_le_bytes());
+        }
+        for x in [gx0.0, gy0.0, gr.map_or(0.0, |g| g.inv_dx) as f32, gr.map_or(0.0, |g| g.inv_dy) as f32, gx0.1, gy0.1, 0.0, 0.0] {
+            rp.extend(x.to_le_bytes());
+        }
+        let [ob, sb, _] = out_bytes(w, false).map(|b| (b * n) as u64);
+        let rb = (blocks * RW * 4) as u64;
+        let max = g.info.max_buffer;
+        let storage = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC;
+        let scope = dev.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        let mut cache = bufs().lock().unwrap_or_else(|e| e.into_inner());
+        let old = cache.take();
+        let (o_params, o_rin, o_rout, o_sout, o_pout, o_stage) = match old {
+            Some(b) => (Some(b.params), Some(b.rin), Some(b.rout), Some(b.sout), Some(b.pout), Some(b.stage)),
+            None => (None, None, None, None, None, None),
+        };
+        let bf = Bufs {
+            params: grown(dev, o_params, 16, max, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, "params"),
+            rin: grown(dev, o_rin, rin.len() as u64, max, storage, "rays"),
+            rout: grown(dev, o_rout, ob, max, storage, "out"),
+            sout: grown(dev, o_sout, sb, max, storage, "stops"),
+            pout: grown(dev, o_pout, 16, max, storage, "polarization"),
+            stage: grown(dev, o_stage, 16, max, wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, "read back"),
+        };
+        let red = grown(dev, self.red.take(), rb, max, storage, "block sums");
+        let stage = grown(dev, self.stage.take(), rb, max, wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, "block sums read back");
+        if let Some(e) = pollster::block_on(scope.pop()) {
+            return Err(format!("the GPU ran out of memory for {n} rays in one launch: {e}"));
+        }
+        g.queue.write_buffer(&bf.params, 0, &params);
+        g.queue.write_buffer(&bf.rin, 0, &rin);
+        g.queue.write_buffer(&self.params, 0, &rp);
+        let (_, sc, meta) = self.systems.iter().find(|s| s.0 == key).expect("packed above");
+        let bg = dev.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &self.trace_pl.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: bf.params.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: sc.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: meta.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: bf.rin.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 4, resource: bf.rout.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 5, resource: bf.sout.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 6, resource: bf.pout.as_entire_binding() },
+            ],
+        });
+        let bg2 = dev.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &self.reduce_pl.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: self.params.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: bf.rout.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: bf.sout.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: red.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 4, resource: self.grid_buf.as_entire_binding() },
+            ],
+        });
+        add_time(|m| m.upload += ms_since(t));
+
+        let t = std::time::Instant::now();
+        let wait = |what: &str| dev.poll(wgpu::PollType::wait_indefinitely()).map(|_| ()).map_err(|e| format!("GPU {what} failed: {e}"));
+        let mut enc = dev.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+        // every ray in system 0 (the kernel reads its system from `sout`, then writes its fate there)
+        enc.clear_buffer(&bf.sout, 0, Some(sb));
+        {
+            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: None });
+            pass.set_pipeline(&self.trace_pl);
+            pass.set_bind_group(0, &bg, &[]);
+            pass.dispatch_workgroups(gx, gy, 1);
+        }
+        {
+            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: None });
+            pass.set_pipeline(&self.reduce_pl);
+            pass.set_bind_group(0, &bg2, &[]);
+            pass.dispatch_workgroups(bx, by, 1);
+        }
+        enc.copy_buffer_to_buffer(&red, 0, &stage, 0, rb);
+        g.queue.submit([enc.finish()]);
+        wait("wait")?;
+        add_time(|m| m.kernel += ms_since(t));
+        self.grid_pending += n as u64;
+
+        let t = std::time::Instant::now();
+        let slice = stage.slice(..rb);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |r| {
+            let _ = tx.send(r);
+        });
+        wait("read-back")?;
+        rx.recv().map_err(|e| e.to_string())?.map_err(|e| format!("GPU read-back failed: {e}"))?;
+        let bytes = slice.get_mapped_range().map_err(|e| format!("GPU read-back failed: {e}"))?.to_vec();
+        stage.unmap();
+        add_time(|m| m.download += ms_since(t));
+
+        let t = std::time::Instant::now();
+        for b in 0..blocks {
+            let u = |j: usize| {
+                let at = 4 * (RW * b + j);
+                u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+            };
+            let f = |j: usize| f32::from_bits(u(j));
+            let val = |j: usize| match w {
+                1 => (f(j) as f64, 0.0),
+                2 => pt_core::hprec::ef64::two_sum(f(j) as f64, f(j + 1) as f64),
+                _ => Qf([f(j), f(j + 1), f(j + 2), f(j + 3)]).to_dd(),
+            };
+            let pair = |j: usize| pt_core::hprec::ef64::two_sum(f(j) as f64, f(j + 1) as f64);
+            visit(&BlockSums {
+                counts: std::array::from_fn(u),
+                outside: u(5),
+                x0: val(6),
+                y0: val(10),
+                s: std::array::from_fn(|k| pair(14 + 2 * k)),
+            });
+        }
+        add_time(|m| {
+            m.unpack += ms_since(t);
+            m.launches += 1;
+        });
+        *cache = Some(bf);
+        self.red = Some(red);
+        self.stage = Some(stage);
+        Ok(())
+    }
+
+    /// Add the device's grid to the host's counts and zero it.
+    fn read_grid(&mut self, g: &Gpu) -> Result<(), String> {
+        let Some(gr) = self.grid else { return Ok(()) };
+        if self.grid_pending == 0 {
+            return Ok(());
+        }
+        let t = std::time::Instant::now();
+        let dev = &g.device;
+        let size = (gr.cells() * 4) as u64;
+        let stage = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("grid read back"), size: size.next_multiple_of(16), usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let mut enc = dev.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+        enc.copy_buffer_to_buffer(&self.grid_buf, 0, &stage, 0, size);
+        enc.clear_buffer(&self.grid_buf, 0, None);
+        g.queue.submit([enc.finish()]);
+        let slice = stage.slice(..size);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |r| {
+            let _ = tx.send(r);
+        });
+        dev.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| format!("GPU read-back failed: {e}"))?;
+        rx.recv().map_err(|e| e.to_string())?.map_err(|e| format!("GPU read-back failed: {e}"))?;
+        {
+            let view = slice.get_mapped_range().map_err(|e| format!("GPU read-back failed: {e}"))?;
+            for (c, b) in self.image.iter_mut().zip(view.chunks_exact(4)) {
+                *c += u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as u64;
+            }
+        }
+        stage.unmap();
+        self.grid_pending = 0;
+        add_time(|m| m.download += ms_since(t));
+        Ok(())
+    }
+
+    /// Rays per grid cell so far (row-major from the lower-left corner; empty without a grid).
+    pub fn image(&mut self) -> Result<&[u64], String> {
+        self.read_grid(gpu()?)?;
+        Ok(&self.image)
+    }
+}
+
+/// `n` rays as the kernel's words (position, direction: 6 values, W words each), in blocks across the CPU's threads.
+fn pack_rays<'a>(n: usize, at: impl Fn(usize) -> &'a Ray + Sync + Send, p: Precision) -> Vec<u8> {
+    let w = width(p);
+    let mut out = vec![0u8; n * 6 * w * 4];
+    out.par_chunks_mut(BLOCK * 6 * w * 4).enumerate().for_each(|(b, ch)| {
+        for (i, rec) in ch.chunks_exact_mut(6 * w * 4).enumerate() {
+            let r = at(b * BLOCK + i);
+            for (j, x) in [r.r.x, r.r.y, r.r.z, r.k.x, r.k.y, r.k.z].into_iter().enumerate() {
+                for (k, word) in words(p, x)[..w].iter().enumerate() {
+                    rec[4 * (j * w + k)..4 * (j * w + k) + 4].copy_from_slice(&word.to_le_bytes());
+                }
+            }
+        }
+    });
+    out
+}
+
 #[cfg(test)]
 fn read_back(g: &Gpu, buf: &wgpu::Buffer) -> Result<Vec<u8>, String> {
     let slice = buf.slice(..);

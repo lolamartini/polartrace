@@ -1,0 +1,335 @@
+//! A request's source rays, generated a chunk at a time: a large trace never holds its whole
+//! ray list. The rays of one field at one wavelength form a group, and a chunk is a run of
+//! consecutive rays of one group, in the order `TraceReq::rays` lists them.
+use super::*;
+
+/// The pupil samples of `pupil_points(pattern, radius, n)` in the same order, without the
+/// list: any range of them on request.
+pub(crate) struct PupilSeq {
+    pattern: Pat,
+    n: usize,
+    radius: f64,
+    /// Grid: per row, the first column inside the circle and how many follow it.
+    rows: Vec<(u32, u32)>,
+    /// Grid: samples before each row (one more entry than rows).
+    before: Vec<u64>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Pat {
+    FanX,
+    FanY,
+    Cross,
+    Grid,
+}
+
+impl PupilSeq {
+    pub fn new(pattern: &str, radius: f64, n: usize) -> PupilSeq {
+        let n = n.max(1);
+        let pattern = match pattern {
+            "fan_x" => Pat::FanX,
+            "cross" => Pat::Cross,
+            "grid" => Pat::Grid,
+            _ => Pat::FanY,
+        };
+        let mut s = PupilSeq { pattern, n, radius, rows: vec![], before: vec![0] };
+        if pattern == Pat::Grid {
+            // a row's samples inside the circle are consecutive columns: x² is rounded
+            // monotonically in |x|, so the test fails, holds, then fails along the row
+            let lin = |i: usize| if n == 1 { 0.0 } else { radius * (2.0 * i as f64 / (n - 1) as f64 - 1.0) };
+            let inside = |ix: usize, y: f64| {
+                let x = lin(ix);
+                x * x + y * y <= radius * radius * (1.0 + 1e-12)
+            };
+            let (m0, m1) = ((n - 1) / 2, n / 2);
+            for iy in 0..n {
+                let y = lin(iy);
+                let row = if !inside(m0, y) && !inside(m1, y) {
+                    (0, 0)
+                } else {
+                    // first column inside, in 0..=m0 (m1 if only it is inside)
+                    let (mut lo, mut hi) = (0, if inside(m0, y) { m0 } else { m1 });
+                    while lo < hi {
+                        let mid = (lo + hi) / 2;
+                        if inside(mid, y) { hi = mid } else { lo = mid + 1 }
+                    }
+                    let first = lo;
+                    // last column inside, in m1..n (m0 if only it is inside)
+                    let (mut lo, mut hi) = (if inside(m1, y) { m1 } else { m0 }, n - 1);
+                    while lo < hi {
+                        let mid = (lo + hi).div_ceil(2);
+                        if inside(mid, y) { lo = mid } else { hi = mid - 1 }
+                    }
+                    (first as u32, (lo + 1 - first) as u32)
+                };
+                s.rows.push(row);
+                s.before.push(s.before[iy] + row.1 as u64);
+            }
+        }
+        s
+    }
+    #[inline]
+    fn lin(&self, i: usize) -> f64 {
+        if self.n == 1 { 0.0 } else { self.radius * (2.0 * i as f64 / (self.n - 1) as f64 - 1.0) }
+    }
+    /// Number of samples.
+    pub fn len(&self) -> u64 {
+        match self.pattern {
+            Pat::Cross => 2 * self.n as u64,
+            Pat::Grid => *self.before.last().expect("one entry at least"),
+            _ => self.n as u64,
+        }
+    }
+    /// Samples `from..to`.
+    pub fn points(&self, from: u64, to: u64) -> Vec<(f64, f64)> {
+        let mut out = Vec::with_capacity((to - from) as usize);
+        self.each(from, to, |x, y| out.push((x, y)));
+        out
+    }
+    /// Samples `from..to`, in order, to `f(x, y)`.
+    pub fn each(&self, from: u64, to: u64, mut f: impl FnMut(f64, f64)) {
+        match self.pattern {
+            Pat::FanX => (from..to).for_each(|i| f(self.lin(i as usize), 0.0)),
+            Pat::FanY => (from..to).for_each(|i| f(0.0, self.lin(i as usize))),
+            Pat::Cross => (from..to).for_each(|i| if (i as usize) < self.n { f(0.0, self.lin(i as usize)) } else { f(self.lin(i as usize - self.n), 0.0) }),
+            Pat::Grid => {
+                let mut iy = self.before.partition_point(|b| *b <= from) - 1;
+                let mut at = from;
+                while at < to {
+                    let (first, len) = self.rows[iy];
+                    let skip = at - self.before[iy];
+                    let take = (len as u64 - skip).min(to - at);
+                    let y = self.lin(iy);
+                    (0..take).for_each(|j| f(self.lin(first as usize + (skip + j) as usize), y));
+                    at += take;
+                    iy += 1;
+                }
+            }
+        }
+    }
+}
+
+/// A value for every ray of a chunk: the same for all, or one each.
+pub(crate) enum Idx {
+    One(u32),
+    Each(Vec<u32>),
+}
+
+impl Idx {
+    #[inline]
+    pub fn get(&self, i: usize) -> u32 {
+        match self {
+            Idx::One(v) => *v,
+            Idx::Each(v) => v[i],
+        }
+    }
+}
+
+/// Rays to trace next, with each ray's field index and wavelength index (into [`RayStream::wls`]).
+pub(crate) struct Chunk {
+    pub rays: Vec<Ray>,
+    pub field: Idx,
+    pub wl: Idx,
+}
+
+enum Kind {
+    /// Explicit rays (field 0), with each ray's wavelength index.
+    List { rays: Vec<Ray>, wl: Vec<u32> },
+    Pupil {
+        launches: Vec<Launch>,
+        /// The request's wavelengths in order, as indices into `wls` (a wavelength given twice is traced twice).
+        wl_order: Vec<u32>,
+        /// Launch points (not aiming), or stop targets on the unit pupil (aiming).
+        seq: PupilSeq,
+        aim: Option<Aim>,
+    },
+}
+
+struct Aim {
+    sys: System,
+    /// Stop half-extents: the targets are the unit samples scaled by these.
+    ax: f64,
+    ay: f64,
+    gpu: bool,
+}
+
+pub(crate) struct RayStream {
+    /// Distinct wavelengths (µm), in order of first use.
+    pub wls: Vec<f64>,
+    pub n_fields: usize,
+    kind: Kind,
+    /// Where the next chunk starts: group, and ray within it.
+    group: usize,
+    at: u64,
+    /// Milliseconds spent aiming at the stop so far.
+    pub ms_aim: f64,
+}
+
+impl RayStream {
+    pub fn new(t: &TraceReq, sys: &System) -> Result<RayStream, String> {
+        let mut wls: Vec<f64> = vec![];
+        let mut index = |w: f64| match wls.iter().position(|x| *x == w) {
+            Some(i) => i as u32,
+            None => {
+                wls.push(w);
+                wls.len() as u32 - 1
+            }
+        };
+        let src = t.source.as_ref();
+        let kind = if t.kind() == "list" {
+            let mut rays = vec![];
+            let mut wl = vec![];
+            for r in src.map(|s| s.rays.as_slice()).unwrap_or(&[]) {
+                let k = V3::new(r.k[0], r.k[1], r.k[2]);
+                if k.norm() == 0.0 {
+                    return Err("a ray in the list has a zero direction vector".into());
+                }
+                let w = r.wl.filter(|w| *w > 0.0).unwrap_or(t.wl);
+                wl.push(index(w));
+                rays.push(Ray::new(V3::new(r.r[0], r.r[1], r.r[2]), k, w));
+            }
+            Kind::List { rays, wl }
+        } else {
+            if !matches!(t.kind(), "point" | "collimated") {
+                return Err(format!("unknown source kind '{}'", t.kind()));
+            }
+            let launches: Vec<Launch> = t.launches()?.into_iter().map(|l| l.0).collect();
+            let wl_order: Vec<u32> = t.wavelengths().into_iter().map(&mut index).collect();
+            let pattern = src.and_then(|s| s.pattern.clone()).unwrap_or_else(|| t.pattern.clone());
+            let n = src.and_then(|s| s.n).unwrap_or(t.n);
+            match t.aim_stop()? {
+                None => Kind::Pupil { launches, wl_order, seq: PupilSeq::new(&pattern, t.radius(), n), aim: None },
+                Some(stop) => {
+                    let (ax, ay) = analysis::stop_extent(sys, stop, t.radius());
+                    Kind::Pupil { launches, wl_order, seq: PupilSeq::new(&pattern, 1.0, n), aim: Some(Aim { sys: analysis::aiming_system(sys, stop), ax, ay, gpu: t.aim_gpu }) }
+                }
+            }
+        };
+        let n_fields = match &kind {
+            Kind::List { rays, .. } => (!rays.is_empty()) as usize,
+            Kind::Pupil { launches, .. } => launches.len(),
+        };
+        Ok(RayStream { wls, n_fields, kind, group: 0, at: 0, ms_aim: 0.0 })
+    }
+
+    /// Rays in all.
+    pub fn total(&self) -> u64 {
+        match &self.kind {
+            Kind::List { rays, .. } => rays.len() as u64,
+            Kind::Pupil { launches, wl_order, seq, .. } => (launches.len() * wl_order.len()) as u64 * seq.len(),
+        }
+    }
+
+    /// Whether the rays are aimed at the stop (chunk by chunk when streamed).
+    pub fn aimed(&self) -> bool {
+        matches!(&self.kind, Kind::Pupil { aim: Some(_), .. })
+    }
+
+    /// The next rays, at most `max` of them; `None` after the last.
+    pub fn next(&mut self, max: usize) -> Result<Option<Chunk>, String> {
+        let max = max.max(1) as u64;
+        match &self.kind {
+            Kind::List { rays, wl } => {
+                let (from, to) = (self.at as usize, (self.at + max).min(rays.len() as u64) as usize);
+                if from >= to {
+                    return Ok(None);
+                }
+                self.at = to as u64;
+                Ok(Some(Chunk { rays: rays[from..to].to_vec(), field: Idx::One(0), wl: Idx::Each(wl[from..to].to_vec()) }))
+            }
+            Kind::Pupil { launches, wl_order, seq, aim } => {
+                let per = seq.len();
+                if per == 0 || self.group >= launches.len() * wl_order.len() {
+                    return Ok(None);
+                }
+                let (fi, wi) = (self.group / wl_order.len(), wl_order[self.group % wl_order.len()]);
+                let (launch, wl) = (launches[fi], self.wls[wi as usize]);
+                let (from, to) = (self.at, (self.at + max).min(per));
+                let rays = match aim {
+                    None => {
+                        // across the threads, each block its own run of samples
+                        let mut rays = vec![launch.ray(0.0, 0.0, wl); (to - from) as usize];
+                        pt_core::par::fill(&mut rays, 16384, |lo, block| {
+                            let end = from + (lo + block.len()) as u64;
+                            let mut slots = block.iter_mut();
+                            seq.each(from + lo as u64, end, |x, y| {
+                                if let Some(s) = slots.next() {
+                                    *s = launch.ray(x, y, wl);
+                                }
+                            });
+                        });
+                        rays
+                    }
+                    Some(a) => {
+                        let t0 = pt_core::clock::Instant::now();
+                        let targets: Vec<(f64, f64)> = seq.points(from, to).iter().map(|(px, py)| (px * a.ax, py * a.ay)).collect();
+                        let prep = a.sys.prepare(wl);
+                        let solved = solve_aims(&[analysis::AimProblem { prep: &prep, launch, targets: &targets, wl }], a.gpu).pop().unwrap_or_default();
+                        self.ms_aim += t0.elapsed().as_secs_f64() * 1e3;
+                        pt_core::par::map(&solved, |((x, y), _)| launch.ray(*x, *y, wl))
+                    }
+                };
+                self.at = to;
+                if to == per {
+                    self.group += 1;
+                    self.at = 0;
+                }
+                Ok(Some(Chunk { rays, field: Idx::One(fi as u32), wl: Idx::One(wi) }))
+            }
+        }
+    }
+
+    /// A few hundred rays spread over the source (every field and wavelength), to see where the
+    /// rays land before tracing them all.
+    pub fn pilot(&self, t: &TraceReq, sys: &System) -> Result<Vec<Ray>, String> {
+        match &self.kind {
+            Kind::List { rays, .. } => Ok(rays.iter().step_by(rays.len().div_ceil(4096).max(1)).copied().collect()),
+            Kind::Pupil { seq, .. } => {
+                let n = if seq.pattern == Pat::Grid { seq.n.min(33) } else { seq.n.min(1025) };
+                Ok(t.rays(sys, None, false, Some(n))?.into_iter().map(|s| s.ray).collect())
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pupil_sequence_is_the_pupil_list() {
+        for pattern in ["grid", "fan_x", "fan_y", "cross"] {
+            for n in [1, 2, 3, 4, 5, 8, 31, 32, 101, 256] {
+                for radius in [1.0, 0.3, 12.5, 1e-3] {
+                    let want = pupil_points(pattern, radius, n);
+                    let seq = PupilSeq::new(pattern, radius, n);
+                    assert_eq!(seq.len(), want.len() as u64, "{pattern} {n} {radius}");
+                    assert_eq!(seq.points(0, seq.len()), want, "{pattern} {n} {radius}");
+                    // in pieces of awkward sizes
+                    let mut got = vec![];
+                    let mut at = 0;
+                    for step in [1u64, 7, 64, 3, 1000].iter().cycle() {
+                        if at >= seq.len() {
+                            break;
+                        }
+                        let to = (at + step).min(seq.len());
+                        got.extend(seq.points(at, to));
+                        at = to;
+                    }
+                    assert_eq!(got, want, "{pattern} {n} {radius} in pieces");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_huge_grid_is_counted_without_being_listed() {
+        // 10¹⁰ samples on the square: π/4 of them inside the circle
+        let seq = PupilSeq::new("grid", 5.0, 100_000);
+        let frac = seq.len() as f64 / 1e10;
+        assert!((frac - std::f64::consts::FRAC_PI_4).abs() < 1e-4, "{frac}");
+        let last = seq.points(seq.len() - 3, seq.len());
+        assert_eq!(last.len(), 3);
+        assert!(last.iter().all(|p| p.1 > 4.99));
+    }
+}

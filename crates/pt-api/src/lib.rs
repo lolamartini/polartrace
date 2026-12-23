@@ -10,6 +10,9 @@
 use pt_core::analysis::{self, Launch};
 
 mod batch;
+mod mem;
+mod rayfile;
+mod stream;
 pub mod optimize;
 pub mod coatdesign;
 pub mod imagesim;
@@ -1604,6 +1607,7 @@ fn handle_req(req: &Value) -> Result<Value, String> {
         "colour" | "color" => colour::run(&req),
         "eye_rows" => eye::run_rows(&req),
         "illum_design" => illum::run(&req),
+        "parse_rays" if req.get("path").is_some_and(|v| !v.is_null()) => rayfile::parse_path(&req),
         "parse_ies" | "parse_ldt" | "parse_rays" => luminaire::run_parse(&req),
         "eyebox" => eye::run(&req),
         "coating_colour" | "coating_color" => colour::run_coating(&req),

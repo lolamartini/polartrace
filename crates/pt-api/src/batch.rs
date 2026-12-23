@@ -3,16 +3,25 @@
 use super::*;
 use pt_core::batch::{BatchPol, BatchRay, BatchSystem, Stop};
 use pt_core::hprec::Precision;
+use crate::mem::Budget;
+use crate::stream::{Chunk, Idx, RayStream};
 
-/// Most rays one request may trace.
-const MAX_RAYS: usize = 20_000_000;
+/// Most rays one request may trace. Every path is streamed, so the bound is not memory: it
+/// stops a mistyped sample count from starting a trace of days.
+const MAX_RAYS: u64 = 100_000_000_000;
 /// Above this many rays the default output is the summary only.
-const MAX_LISTED: usize = 100_000;
+const MAX_LISTED: u64 = 100_000;
+/// Most rays generated and traced at a time on the CPU (the GPU: what one launch holds).
+const CHUNK_CPU: usize = 1 << 20;
+/// Rays per block of a plaid trace on the CPU: a block is traced and summed on one thread.
+const FOLD_BLOCK: usize = 4096;
+/// Most cells of a plaid image grid (they come back in the response).
+const MAX_IMAGE_CELLS: u64 = 1 << 22;
 
 /// The GPU backend, when this build has it.
 #[cfg(feature = "gpu")]
 mod dev {
-    pub use pt_gpu::{info, packed, prepare, prepare_pol, reset_timing, timing, trace_many_map, PRECISIONS};
+    pub use pt_gpu::{info, packed, prepare, prepare_pol, reduce_chunk_rays, reset_timing, timing, trace_many_map, Reducer, PRECISIONS};
 }
 #[cfg(not(feature = "gpu"))]
 mod dev {
@@ -56,6 +65,28 @@ mod dev {
         (vec![], vec![], vec![], vec![])
     }
     pub fn reset_timing() {}
+    pub fn reduce_chunk_rays(_: Precision) -> Result<usize, String> {
+        Err(NONE.into())
+    }
+    pub struct Reducer;
+    impl Reducer {
+        pub fn new(_: Precision, _: Option<pt_core::reduce::Grid>) -> Result<Reducer, String> {
+            Err(NONE.into())
+        }
+        pub fn trace(&mut self, _: usize, _: &BatchSystem, _: &[Ray], _: &mut dyn FnMut(&BlockSums)) -> Result<(), String> {
+            Err(NONE.into())
+        }
+        pub fn image(&mut self) -> Result<&[u64], String> {
+            Err(NONE.into())
+        }
+    }
+    pub struct BlockSums {
+        pub counts: [u32; 5],
+        pub outside: u32,
+        pub x0: (f64, f64),
+        pub y0: (f64, f64),
+        pub s: [(f64, f64); 4],
+    }
     pub fn timing() -> Timing {
         Timing::default()
     }
@@ -214,31 +245,127 @@ fn residual(v: (f64, f64)) -> f64 {
     (v.0 - s) + v.1
 }
 
+/// The plaid image grid of a request: `image` {nx (256), ny (nx), half_width, half_height (mm;
+/// default half_width), center [x, y]}. Without `half_width`, a few hundred pilot rays are traced
+/// first (CPU, f64) and the grid is a square 10 % larger than the box of where they land.
+fn image_grid(spec: &Value, t: &TraceReq, sys: &System, stream: &RayStream, bsys: &[BatchSystem]) -> Result<pt_core::reduce::Grid, String> {
+    if !spec.is_object() {
+        return Err("image must be an object: {nx, ny, half_width, half_height, center}".into());
+    }
+    let int = |k: &str, d: u64| match spec.get(k).filter(|v| !v.is_null()) {
+        None => Ok(d),
+        Some(v) => v.as_u64().filter(|x| *x >= 1).ok_or(format!("image.{k} must be a positive whole number")),
+    };
+    let len = |k: &str| match spec.get(k).filter(|v| !v.is_null()) {
+        None => Ok(None),
+        Some(v) => v.as_f64().filter(|x| x.is_finite() && *x > 0.0).map(Some).ok_or(format!("image.{k} must be a positive length (mm)")),
+    };
+    let nx = int("nx", 256)?;
+    let ny = int("ny", nx)?;
+    if nx.saturating_mul(ny) > MAX_IMAGE_CELLS {
+        return Err(format!("an image of {nx} × {ny} cells: the most is {MAX_IMAGE_CELLS} cells (2048 × 2048)"));
+    }
+    let center: Option<[f64; 2]> = match spec.get("center").filter(|v| !v.is_null()) {
+        None => None,
+        Some(v) => Some(serde_json::from_value(v.clone()).map_err(|_| "image.center must be [x, y] (mm)".to_string())?),
+    };
+    let (hw, hh) = (len("half_width")?, len("half_height")?);
+    let (c, hw, hh) = match (center, hw) {
+        (Some(c), Some(hw)) => (c, hw, hh.unwrap_or(hw)),
+        _ => {
+            // where a sample of the rays lands
+            let pilot = stream.pilot(t, sys)?;
+            let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+            for (wi, wl) in stream.wls.iter().enumerate() {
+                let rays: Vec<Ray> = pilot.iter().filter(|r| r.wavelength_um == *wl).copied().collect();
+                for r in pt_core::batch::trace_cpu(&bsys[wi], &rays, Precision::F64) {
+                    if r.stop == Stop::Ok {
+                        for j in 0..2 {
+                            lo[j] = lo[j].min(r.r[j].0);
+                            hi[j] = hi[j].max(r.r[j].0);
+                        }
+                    }
+                }
+            }
+            if lo[0] > hi[0] {
+                return Err("no pilot ray reached the image surface, so the image grid cannot be placed: give image.center and image.half_width".into());
+            }
+            let c = center.unwrap_or([(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0]);
+            let reach = (0..2).map(|j| (hi[j] - c[j]).max(c[j] - lo[j])).fold(0.0, f64::max);
+            // a point image still gets a grid: a micrometre, or its position's rounding if that is larger
+            let auto = (1.1 * reach).max(1e-3).max(1e-9 * c[0].abs().max(c[1].abs()));
+            let hw = hw.unwrap_or(auto);
+            (c, hw, hh.unwrap_or(hw))
+        }
+    };
+    Ok(pt_core::reduce::Grid { nx: nx as u32, ny: ny as u32, x0: c[0] - hw, y0: c[1] - hh, inv_dx: nx as f64 / (2.0 * hw), inv_dy: ny as f64 / (2.0 * hh) })
+}
+
 pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
+    use pt_core::reduce::{Moments, Reduced};
+    use std::sync::atomic::AtomicU64;
     let de = |e: serde_json::Error| format!("bad trace_batch request: {e}");
     let mut t: TraceReq = serde_json::from_value(req.clone()).map_err(de)?;
     let backend = req.get("backend").and_then(|v| v.as_str()).unwrap_or("cpu");
     if !matches!(backend, "cpu" | "gpu") {
         return Err(format!("unknown backend '{backend}' (cpu, gpu)"));
     }
-    let precision = Precision::parse(req.get("precision").and_then(|v| v.as_str()).unwrap_or(if backend == "gpu" { "df64" } else { "f64" }))?;
+    let gpu = backend == "gpu";
+    let precision = Precision::parse(req.get("precision").and_then(|v| v.as_str()).unwrap_or(if gpu { "df64" } else { "f64" }))?;
     let check = req.get("check").and_then(|v| v.as_bool()).unwrap_or(false);
     // `polarization`: true or an input polarization (the figures are the system's, not the input's)
     let polar = !matches!(req["polarization"], Value::Null | Value::Bool(false));
+    // `mode` "plaid": geometry only, summed as it is traced, no per-ray output
+    let plaid = match req.get("mode").filter(|v| !v.is_null()) {
+        None => false,
+        Some(v) => match v.as_str() {
+            Some("standard") => false,
+            Some("plaid") => true,
+            _ => return Err(format!("unknown mode {v} (\"standard\", \"plaid\")")),
+        },
+    };
+    if plaid && polar {
+        return Err("mode \"plaid\" traces the geometry only (positions, directions, optical path, fates): leave out polarization, or use the standard mode".into());
+    }
+    if plaid && check {
+        return Err("mode \"plaid\" keeps no ray to compare: run check in the standard mode, on fewer rays".into());
+    }
+    let image_spec = req.get("image").filter(|v| !v.is_null());
+    if image_spec.is_some() && !plaid {
+        return Err("image (a grid of ray counts on the image surface) needs mode \"plaid\"".into());
+    }
     let sys = t.prescription.build();
     // on the GPU the rays are aimed at the stop there too (df64)
-    t.aim_gpu = backend == "gpu" && gpu_aim(req)?;
-    let t_rays = pt_core::clock::Instant::now();
-    let srs = t.rays(&sys, None, false, None)?;
-    let ms_rays = t_rays.elapsed().as_secs_f64() * 1e3;
-    if srs.len() > MAX_RAYS {
-        return Err(format!("{} rays: the most trace_batch takes is {MAX_RAYS}", srs.len()));
+    t.aim_gpu = gpu && gpu_aim(req)?;
+    let mut stream = RayStream::new(&t, &sys)?;
+    let n = stream.total();
+    if n > MAX_RAYS {
+        return Err(format!("{n} rays: the most trace_batch takes is {MAX_RAYS}"));
     }
-    let output = req.get("output").and_then(|v| v.as_str()).unwrap_or(if srs.len() > MAX_LISTED { "summary" } else { "rays" });
-    if !matches!(output, "rays" | "summary") {
-        return Err(format!("unknown output '{output}' (rays, summary)"));
+    let mut output = match (req.get("output").and_then(|v| v.as_str()), plaid) {
+        (None | Some("summary"), true) => "summary",
+        (Some(o), true) => return Err(format!("mode \"plaid\" has no per-ray output (output \"{o}\"): it returns the summary, and an image grid on request")),
+        (None, false) => if n > MAX_LISTED { "summary" } else { "rays" },
+        (Some(o @ ("rays" | "summary" | "file")), false) => o,
+        (Some(o), false) => return Err(format!("unknown output '{o}' (rays, summary, file)")),
+    };
+    let budget = Budget::of(req)?;
+    let more = matches!(precision, Precision::Qf128 | Precision::Dd);
+    // a listed ray as JSON in memory (its object, then its text): roughly this many bytes
+    let listed_bytes: u64 = 1200 + if more { 400 } else { 0 } + if polar { 900 } else { 0 };
+    let mut file_reason = "output \"file\" was asked for".to_string();
+    if output == "rays" && n.saturating_mul(listed_bytes) > budget.bytes {
+        let need = Budget::mb(n.saturating_mul(listed_bytes));
+        if cfg!(target_arch = "wasm32") {
+            return Err(format!("{n} rays as a list need about {need} MB ({}): ask for output \"summary\", or trace fewer rays", budget.describe()));
+        }
+        output = "file";
+        file_reason = format!("{n} rays as a list need about {need} MB, and {}", budget.describe());
     }
-    if backend == "gpu" {
+    if output == "file" && cfg!(target_arch = "wasm32") {
+        return Err("this build of the engine cannot write files: output \"file\" needs the native engine".into());
+    }
+    if gpu {
         // open the device and compile the kernel outside the timing
         if polar {
             dev::prepare_pol(precision)?;
@@ -247,19 +374,58 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
         }
     }
     // one batch system per wavelength
-    let mut wls: Vec<f64> = vec![];
-    for s in &srs {
-        if !wls.contains(&s.ray.wavelength_um) {
-            wls.push(s.ray.wavelength_um);
+    let bsys: Vec<BatchSystem> = stream.wls.iter().map(|wl| BatchSystem::new(&sys.prepare(*wl))).collect::<Result<_, _>>()?;
+    if polar {
+        if let Some(why) = bsys.iter().find_map(|b| b.pol_unsupported.clone()) {
+            return Err(why);
         }
     }
+    let grid = match image_spec {
+        Some(spec) => Some(image_grid(spec, &t, &sys, &stream, &bsys)?),
+        None => None,
+    };
+
+    // rays generated and traced at a time: what the memory budget holds, up to what one GPU
+    // launch takes (or a million on the CPU: more gains nothing)
+    let w: u64 = match precision {
+        Precision::Df64 => 2,
+        Precision::Qf128 => 4,
+        _ => 1,
+    };
+    let per_ray: u64 = if plaid {
+        // the ray and its pupil point; aiming's working arrays; the packed rays and their upload copy
+        72 + if stream.aimed() { 200 } else { 0 } + if gpu { 48 * w } else { 0 }
+    } else {
+        // the source ray, what is kept of the traced one, the GPU's packed rays and read-back, the check's reference
+        200 + 330 + if gpu { 16 + 76 * w + 8 + if polar { 164 * w } else { 0 } } else { 0 } + if check { 136 + if polar { 730 } else { 0 } } else { 0 } + if stream.aimed() { 200 } else { 0 }
+    };
+    let work = if output == "rays" { budget.bytes - n * listed_bytes } else { budget.bytes }.saturating_sub(grid.map_or(0, |g| g.cells() as u64 * 24));
+    let fit = work / per_ray;
+    if fit < n.min(256) {
+        return Err(format!("not enough memory to trace {} rays at a time (about {per_ray} bytes a ray): {}. Free some memory, or raise memory_limit_mb", n.min(256), budget.describe()));
+    }
+    let cap = match req.get("chunk_rays").filter(|v| !v.is_null()) {
+        Some(v) => v.as_u64().filter(|x| *x >= 1).ok_or("chunk_rays must be a positive whole number")?.min(1 << 22) as usize,
+        None if gpu && plaid => dev::reduce_chunk_rays(precision)?,
+        None if gpu => 1 << 22,
+        None => CHUNK_CPU,
+    };
+    let chunk_rays = (cap as u64).min(fit).max(1) as usize;
+    // everything in one chunk: the rays exactly as `rays` makes them (aimed all together, from the aim cache)
+    let single = n <= chunk_rays as u64;
+    let time_limit = match req.get("time_limit_s").filter(|v| !v.is_null()) {
+        None => None,
+        Some(v) => Some(v.as_f64().filter(|x| x.is_finite() && *x > 0.0).ok_or("time_limit_s must be a positive number of seconds")?),
+    };
+
     let listed = output == "rays";
+    let filed = output == "file";
     /// What the response needs of one traced ray, kept as it is traced or read back.
     struct Kept {
         stop: Stop,
         /// Where it landed (x, y; only when it got through).
         xy: (f64, f64),
-        /// The whole record, when the rays are listed.
+        /// The whole record, when the rays are listed or written to a file.
         full: Option<BatchRay>,
         /// Polarization figures (retardance deg, diattenuation, leak, transmission), and the Jones matrix when listed.
         fig: Option<([f64; 4], Option<Value>)>,
@@ -267,105 +433,290 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
         dev: Option<(bool, bool, [f64; 5])>,
     }
     let d = |a: (f64, f64), b: (f64, f64)| ((a.0 - b.0) + (a.1 - b.1)).abs();
-    let mut kept: Vec<Option<Kept>> = (0..srs.len()).map(|_| None).collect();
-    let mut wl_of = vec![0usize; srs.len()];
-    let mut ms = 0.0;
-    let mut ms_ref = 0.0;
+    let nw = stream.wls.len();
+    let groups = stream.n_fields * nw;
+    // plaid: each group's sums, the image's cells (CPU), the device's reducer (GPU)
+    let mut reduced: Vec<Reduced> = vec![Reduced::default(); groups];
+    let cells: Vec<AtomicU64> = if plaid && !gpu { (0..grid.map_or(0, |g| g.cells())).map(|_| AtomicU64::new(0)).collect() } else { vec![] };
+    let mut reducer = if plaid && gpu { Some(dev::Reducer::new(precision, grid)?) } else { None };
+    // standard: fates, landing points per group (all of them in one chunk, their sums when streamed)
+    let mut counts = [0u64; 5];
+    let mut points: Vec<Vec<(f64, f64)>> = vec![vec![]; groups];
+    let mut moments: Vec<Moments> = vec![Moments::default(); groups];
+    // polarization: rays with figures, Σ transmission, Σ diattenuation, Σ retardance², finite retardances
+    let mut pol_sum = (0u64, 0.0f64, 0.0f64, 0.0f64, 0u64);
+    let (mut chk_max, mut chk_differ, mut chk_both) = ([0.0f64; 5], 0u64, 0u64);
+    let mut rays_json: Vec<Value> = vec![];
+    #[cfg(not(target_arch = "wasm32"))]
+    let mut writer = if filed {
+        let path = crate::rayfile::spill_path(req.get("path").and_then(|v| v.as_str()))?;
+        let flags = if polar { crate::rayfile::FLAG_POL } else { 0 } | if more { crate::rayfile::FLAG_LO } else { 0 };
+        Some(crate::rayfile::Writer::create(&path, flags, precision as u32)?)
+    } else {
+        None
+    };
+    let (mut ms, mut ms_rays, mut ms_ref) = (0.0, 0.0, 0.0);
+    let (mut traced, mut chunks) = (0u64, 0u64);
+    let mut complete = true;
+    let wall = pt_core::clock::Instant::now();
     dev::reset_timing();
-    for (wi, wl) in wls.iter().enumerate() {
-        let prep = sys.prepare(*wl);
-        let b = BatchSystem::new(&prep)?;
-        let idx: Vec<usize> = (0..srs.len()).filter(|i| srs[*i].ray.wavelength_um == *wl).collect();
-        let rays: Vec<Ray> = idx.iter().map(|i| srs[*i].ray).collect();
-        if polar {
-            if let Some(why) = &b.pol_unsupported {
-                return Err(why.clone());
+    loop {
+        if let Some(limit) = time_limit {
+            if chunks > 0 && traced < n && wall.elapsed().as_secs_f64() > limit {
+                complete = false;
+                break;
             }
         }
-        let job = [(&b, rays.as_slice())];
-        // the check's reference first (CPU dd, not timed): each ray, and its PRT and flux
-        type Ref = (BatchRay, Option<([[(f64, f64); 2]; 9], (f64, f64))>);
-        let reference: Vec<Ref> = if check {
-            let t1 = pt_core::clock::Instant::now();
-            let r = trace_jobs_map(false, Precision::Dd, &job, polar, |_, _, r, p| (*r, p.map(|p| (p.prt, p.flux))))?.pop().unwrap_or_default();
-            ms_ref += t1.elapsed().as_secs_f64() * 1e3;
-            r
+        let t_rays = pt_core::clock::Instant::now();
+        let chunk = if single {
+            if chunks > 0 {
+                None
+            } else {
+                let srs = t.rays(&sys, None, false, None)?;
+                let wl_of = |w: f64| stream.wls.iter().position(|x| *x == w).expect("a wavelength of the request") as u32;
+                Some(Chunk { field: Idx::Each(srs.iter().map(|s| s.field as u32).collect()), wl: Idx::Each(srs.iter().map(|s| wl_of(s.ray.wavelength_um)).collect()), rays: srs.into_iter().map(|s| s.ray).collect() })
+            }
         } else {
-            vec![]
+            stream.next(chunk_rays)?
         };
-        let visit = |_: usize, i: usize, r: &BatchRay, p: Option<&BatchPol>| -> Kept {
-            let ok = r.stop == Stop::Ok;
-            let fig = p.filter(|p| p.hit && ok).map(|p| {
-                let pe = crate::optimize::PolEnd::from_batch(r, p);
-                (crate::optimize::ray_pol(&pe, &rays[i].k, (c(1.0, 0.0), c(0.0, 0.0))), listed.then(|| super::cm2(&pe.jones())))
-            });
-            let dev = reference.get(i).map(|(w, wp)| {
-                let mut m = [0.0f64; 5];
-                let both = ok && w.stop == Stop::Ok;
-                if both {
-                    for j in 0..3 {
-                        m[0] = m[0].max(d(r.r[j], w.r[j]));
-                        m[1] = m[1].max(d(r.k[j], w.k[j]));
+        ms_rays += t_rays.elapsed().as_secs_f64() * 1e3;
+        let Some(ch) = chunk else { break };
+        chunks += 1;
+        let m = ch.rays.len();
+        traced += m as u64;
+        if plaid {
+            // the chunk's rays by group
+            let parts: Vec<(usize, usize, std::borrow::Cow<[Ray]>)> = match (&ch.field, &ch.wl) {
+                (Idx::One(f), Idx::One(wi)) => vec![(*f as usize, *wi as usize, std::borrow::Cow::Borrowed(&ch.rays[..]))],
+                _ => {
+                    let mut by: std::collections::BTreeMap<(u32, u32), Vec<Ray>> = Default::default();
+                    for (i, r) in ch.rays.iter().enumerate() {
+                        by.entry((ch.field.get(i), ch.wl.get(i))).or_default().push(*r);
                     }
-                    m[2] = d(r.opl, w.opl);
-                    if let (Some(gp), Some((prt, flux))) = (p, wp) {
-                        for j in 0..9 {
-                            m[3] = m[3].max(d(gp.prt[j][0], prt[j][0])).max(d(gp.prt[j][1], prt[j][1]));
+                    by.into_iter().map(|((f, wi), v)| (f as usize, wi as usize, std::borrow::Cow::Owned(v))).collect()
+                }
+            };
+            for (f, wi, rays) in parts {
+                let acc = &mut reduced[f * nw + wi];
+                let t0 = pt_core::clock::Instant::now();
+                match reducer.as_mut() {
+                    Some(rd) => rd.trace(wi, &bsys[wi], &rays, &mut |b| {
+                        for j in 0..5 {
+                            acc.counts[j] += b.counts[j] as u64;
                         }
-                        m[4] = d(gp.flux, *flux);
+                        acc.outside += b.outside as u64;
+                        acc.moments.add_about(b.counts[0] as u64, b.x0, b.y0, b.s);
+                    })?,
+                    None => {
+                        let g = grid.as_ref().map(|g| (g, cells.as_slice()));
+                        for b in pt_core::batch::trace_cpu_fold(&bsys[wi], &rays, precision, FOLD_BLOCK, Reduced::default, |a, _, r| a.add(r, g)) {
+                            acc.merge(&b);
+                        }
                     }
                 }
-                (r.stop != w.stop, both, m)
-            });
-            Kept { stop: r.stop, xy: if ok { (dd(r.r[0]), dd(r.r[1])) } else { (0.0, 0.0) }, full: listed.then_some(*r), fig, dev }
-        };
-        let t0 = pt_core::clock::Instant::now();
-        let got = trace_jobs_map(backend == "gpu", precision, &job, polar, visit)?.pop().unwrap_or_default();
-        ms += t0.elapsed().as_secs_f64() * 1e3;
-        for (i, g) in idx.iter().zip(got) {
-            kept[*i] = Some(g);
-            wl_of[*i] = wi;
+                ms += t0.elapsed().as_secs_f64() * 1e3;
+            }
+            continue;
+        }
+        let mut kept: Vec<Option<Kept>> = (0..m).map(|_| None).collect();
+        for (wi, b) in bsys.iter().enumerate() {
+            let idx: Vec<usize> = (0..m).filter(|i| ch.wl.get(*i) as usize == wi).collect();
+            if idx.is_empty() {
+                continue;
+            }
+            let rays: std::borrow::Cow<[Ray]> = if idx.len() == m { std::borrow::Cow::Borrowed(&ch.rays[..]) } else { std::borrow::Cow::Owned(idx.iter().map(|i| ch.rays[*i]).collect()) };
+            let job = [(b, &rays[..])];
+            // the check's reference first (CPU dd, not timed): each ray, and its PRT and flux
+            type Ref = (BatchRay, Option<([[(f64, f64); 2]; 9], (f64, f64))>);
+            let reference: Vec<Ref> = if check {
+                let t1 = pt_core::clock::Instant::now();
+                let r = trace_jobs_map(false, Precision::Dd, &job, polar, |_, _, r, p| (*r, p.map(|p| (p.prt, p.flux))))?.pop().unwrap_or_default();
+                ms_ref += t1.elapsed().as_secs_f64() * 1e3;
+                r
+            } else {
+                vec![]
+            };
+            let visit = |_: usize, i: usize, r: &BatchRay, p: Option<&BatchPol>| -> Kept {
+                let ok = r.stop == Stop::Ok;
+                let fig = p.filter(|p| p.hit && ok).map(|p| {
+                    let pe = crate::optimize::PolEnd::from_batch(r, p);
+                    (crate::optimize::ray_pol(&pe, &rays[i].k, (c(1.0, 0.0), c(0.0, 0.0))), listed.then(|| super::cm2(&pe.jones())))
+                });
+                let dev = reference.get(i).map(|(w, wp)| {
+                    let mut m = [0.0f64; 5];
+                    let both = ok && w.stop == Stop::Ok;
+                    if both {
+                        for j in 0..3 {
+                            m[0] = m[0].max(d(r.r[j], w.r[j]));
+                            m[1] = m[1].max(d(r.k[j], w.k[j]));
+                        }
+                        m[2] = d(r.opl, w.opl);
+                        if let (Some(gp), Some((prt, flux))) = (p, wp) {
+                            for j in 0..9 {
+                                m[3] = m[3].max(d(gp.prt[j][0], prt[j][0])).max(d(gp.prt[j][1], prt[j][1]));
+                            }
+                            m[4] = d(gp.flux, *flux);
+                        }
+                    }
+                    (r.stop != w.stop, both, m)
+                });
+                Kept { stop: r.stop, xy: if ok { (dd(r.r[0]), dd(r.r[1])) } else { (0.0, 0.0) }, full: (listed || filed).then_some(*r), fig, dev }
+            };
+            let t0 = pt_core::clock::Instant::now();
+            let got = trace_jobs_map(gpu, precision, &job, polar, visit)?.pop().unwrap_or_default();
+            ms += t0.elapsed().as_secs_f64() * 1e3;
+            for (i, g) in idx.iter().zip(got) {
+                kept[*i] = Some(g);
+            }
+        }
+        // the chunk's rays into the summary, in ray order, and into the list or the file
+        for (i, k) in kept.into_iter().enumerate() {
+            let k = k.expect("every ray traced");
+            let (f, wi) = (ch.field.get(i) as usize, ch.wl.get(i) as usize);
+            counts[k.stop as usize] += 1;
+            if k.stop == Stop::Ok {
+                if single {
+                    points[f * nw + wi].push(k.xy);
+                } else {
+                    moments[f * nw + wi].add((k.xy.0, 0.0), (k.xy.1, 0.0));
+                }
+            }
+            if let Some((fig, _)) = &k.fig {
+                pol_sum.0 += 1;
+                pol_sum.1 += fig[3];
+                pol_sum.2 += fig[1];
+                if fig[0].is_finite() {
+                    pol_sum.3 += fig[0] * fig[0];
+                    pol_sum.4 += 1;
+                }
+            }
+            if let Some((dif, bo, dm)) = k.dev {
+                chk_differ += dif as u64;
+                chk_both += bo as u64;
+                for j in 0..5 {
+                    chk_max[j] = chk_max[j].max(dm[j]);
+                }
+            }
+            let wl = ch.rays[i].wavelength_um;
+            if listed {
+                let r = k.full.as_ref().expect("kept when listed");
+                let mut o = json!({
+                    "status": r.stop.name(), "at": r.at,
+                    "r": r.r.map(dd), "k": r.k.map(dd), "opl": dd(r.opl),
+                    "field_index": f, "wl": wl,
+                });
+                if more {
+                    o["r_lo"] = json!(r.r.map(residual));
+                    o["k_lo"] = json!(r.k.map(residual));
+                    o["opl_lo"] = json!(residual(r.opl));
+                }
+                if let Some((fig, j)) = &k.fig {
+                    o["transmission"] = json!(fig[3]);
+                    o["diattenuation"] = json!(fig[1]);
+                    o["retardance_deg"] = json!(fig[0]);
+                    o["jones_cum"] = j.clone().unwrap_or(Value::Null);
+                }
+                rays_json.push(o);
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(wr) = writer.as_mut() {
+                let r = k.full.as_ref().expect("kept when written");
+                let fig = k.fig.as_ref().map_or([f64::NAN; 3], |(g, _)| [g[3], g[1], g[0]]);
+                wr.write(&crate::rayfile::Record {
+                    v: [dd(r.r[0]), dd(r.r[1]), dd(r.r[2]), dd(r.k[0]), dd(r.k[1]), dd(r.k[2]), dd(r.opl), wl],
+                    status: r.stop as u32, at: r.at as u32, field: f as u32, wl_index: wi as u32,
+                    pol: fig,
+                    lo: [residual(r.r[0]), residual(r.r[1]), residual(r.r[2]), residual(r.k[0]), residual(r.k[1]), residual(r.k[2]), residual(r.opl)],
+                })?;
+            }
         }
     }
-    let kept: Vec<Kept> = kept.into_iter().map(|r| r.expect("every ray traced")).collect();
+    let ms_wall = wall.elapsed().as_secs_f64() * 1e3;
 
     // summary: fates, and the RMS spot of each field at each wavelength (x, y about the centroid)
-    let mut counts = [0usize; 5];
-    for r in &kept {
-        counts[r.stop as usize] += 1;
-    }
-    let n_fields = srs.iter().map(|s| s.field).max().map_or(0, |m| m + 1);
-    let mut groups: Vec<Vec<(f64, f64)>> = vec![vec![]; n_fields * wls.len()];
-    for ((s, r), wi) in srs.iter().zip(&kept).zip(&wl_of) {
-        if r.stop == Stop::Ok {
-            groups[s.field * wls.len() + wi].push(r.xy);
+    if plaid {
+        for r in &reduced {
+            for j in 0..5 {
+                counts[j] += r.counts[j];
+            }
         }
     }
     let mut spots = vec![];
-    for f in 0..n_fields {
-        for (wi, wl) in wls.iter().enumerate() {
-            let pts = &groups[f * wls.len() + wi];
-            if pts.is_empty() {
-                continue;
-            }
-            let n = pts.len() as f64;
-            let (cx, cy) = pts.iter().fold((0.0, 0.0), |a, p| (a.0 + p.0 / n, a.1 + p.1 / n));
-            let rms = (pts.iter().map(|p| (p.0 - cx).powi(2) + (p.1 - cy).powi(2)).sum::<f64>() / n).sqrt();
-            spots.push(json!({"field_index": f, "wl": wl, "wl_index": wi, "rays": pts.len(), "centroid": [cx, cy], "rms": rms}));
+    for f in 0..stream.n_fields {
+        for (wi, wl) in stream.wls.iter().enumerate() {
+            let g = f * nw + wi;
+            let (rays, centroid, rms) = if plaid || !single {
+                let mo = if plaid { &reduced[g].moments } else { &moments[g] };
+                let (Some(c), Some(rms)) = (mo.centroid(), mo.rms()) else { continue };
+                (mo.n, c, rms)
+            } else {
+                let pts = &points[g];
+                if pts.is_empty() {
+                    continue;
+                }
+                let n = pts.len() as f64;
+                let (cx, cy) = pts.iter().fold((0.0, 0.0), |a, p| (a.0 + p.0 / n, a.1 + p.1 / n));
+                (pts.len() as u64, (cx, cy), (pts.iter().map(|p| (p.0 - cx).powi(2) + (p.1 - cy).powi(2)).sum::<f64>() / n).sqrt())
+            };
+            spots.push(json!({"field_index": f, "wl": wl, "wl_index": wi, "rays": rays, "centroid": [centroid.0, centroid.1], "rms": rms}));
         }
     }
+    let per_s = |rays: u64, ms: f64| if ms > 0.0 { rays as f64 / (ms / 1e3) } else { 0.0 };
     let mut res = json!({
         "backend": backend,
         "precision": precision.name(),
         "unit_roundoff": precision.eps(),
-        "n": kept.len(),
+        "n": traced,
         "counts": {"ok": counts[0], "missed": counts[1], "vignetted": counts[2], "absorbed": counts[3], "evanescent": counts[4]},
         "spots": spots,
         "ms": ms,
         "ms_rays": ms_rays,
-        "rays_per_s": if ms > 0.0 { kept.len() as f64 / (ms / 1e3) } else { 0.0 },
+        "rays_per_s": per_s(traced, ms),
     });
-    if backend == "gpu" {
+    if !complete {
+        res["complete"] = json!(false);
+        res["n_requested"] = json!(n);
+    }
+    if plaid || !single {
+        // how the trace was cut to fit the memory
+        res["stream"] = json!({
+            "chunks": chunks, "chunk_rays": chunk_rays,
+            "memory_budget_mb": Budget::mb(budget.bytes), "memory_available_mb": budget.available.map(Budget::mb),
+            "aimed_by_chunk": !single && stream.aimed(),
+        });
+    }
+    let gt = dev::timing();
+    if plaid {
+        res["mode"] = json!("plaid");
+        // rays per second of each phase, and of the whole run (generating the rays included)
+        let phase = |ms: f64| json!({"ms": ms, "rays_per_s": per_s(traced, ms)});
+        let mut ph = json!({"generate": phase(ms_rays), "total": phase(ms_wall)});
+        if stream.ms_aim > 0.0 {
+            ph["aim"] = phase(stream.ms_aim);
+        }
+        if gpu {
+            for (k, v) in [("pack", gt.pack), ("upload", gt.upload), ("kernel", gt.kernel), ("download", gt.download), ("reduce", gt.unpack)] {
+                ph[k] = phase(v);
+            }
+        } else {
+            ph["trace"] = phase(ms);
+        }
+        res["phases"] = ph;
+        if let Some(g) = &grid {
+            let (image, outside): (Vec<u64>, u64) = match reducer.as_mut() {
+                Some(rd) => (rd.image()?.to_vec(), reduced.iter().map(|r| r.outside).sum()),
+                None => (cells.iter().map(|c| c.load(std::sync::atomic::Ordering::Relaxed)).collect(), reduced.iter().map(|r| r.outside).sum()),
+            };
+            let (dx, dy) = (1.0 / g.inv_dx, 1.0 / g.inv_dy);
+            res["image"] = json!({
+                "nx": g.nx, "ny": g.ny,
+                "x": [g.x0, g.x0 + g.nx as f64 * dx], "y": [g.y0, g.y0 + g.ny as f64 * dy], "cell_mm": [dx, dy],
+                "inside": image.iter().sum::<u64>(), "outside": outside, "max": image.iter().max().copied().unwrap_or(0),
+                "counts": image.chunks(g.nx as usize).collect::<Vec<_>>(),
+            });
+        }
+    }
+    if gpu {
         res["device"] = gpu_info();
         // where the GPU path's time went (ms; the check's CPU reference is not in it)
         res["gpu_timing"] = gpu_timing();
@@ -373,61 +724,35 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
     // per ray: transmission (unpolarized), diattenuation, retardance (deg), Jones matrix (first hit's s,p → last hit's)
     // (the Jones matrices only when the rays are listed)
     if polar {
-        let ok: Vec<&[f64; 4]> = kept.iter().filter_map(|k| k.fig.as_ref()).map(|f| &f.0).collect();
-        let n = ok.len().max(1) as f64;
-        let rets: Vec<f64> = ok.iter().map(|f| f[0]).filter(|x| x.is_finite()).collect();
+        let n = pol_sum.0.max(1) as f64;
         res["polarization"] = json!({
-            "rays": ok.len(),
-            "transmission_mean": ok.iter().map(|f| f[3]).sum::<f64>() / n,
-            "diattenuation_mean": ok.iter().map(|f| f[1]).sum::<f64>() / n,
-            "retardance_rms_deg": (rets.iter().map(|x| x * x).sum::<f64>() / rets.len().max(1) as f64).sqrt(),
+            "rays": pol_sum.0,
+            "transmission_mean": pol_sum.1 / n,
+            "diattenuation_mean": pol_sum.2 / n,
+            "retardance_rms_deg": (pol_sum.3 / pol_sum.4.max(1) as f64).sqrt(),
         });
     }
     if listed {
-        let more = matches!(precision, Precision::Qf128 | Precision::Dd);
-        res["rays"] = Value::Array(
-            srs.iter()
-                .zip(&kept)
-                .map(|(s, k)| {
-                    let r = k.full.as_ref().expect("kept when listed");
-                    let mut o = json!({
-                        "status": r.stop.name(), "at": r.at,
-                        "r": r.r.map(dd), "k": r.k.map(dd), "opl": dd(r.opl),
-                        "field_index": s.field, "wl": s.ray.wavelength_um,
-                    });
-                    if more {
-                        o["r_lo"] = json!(r.r.map(residual));
-                        o["k_lo"] = json!(r.k.map(residual));
-                        o["opl_lo"] = json!(residual(r.opl));
-                    }
-                    if let Some((f, j)) = &k.fig {
-                        o["transmission"] = json!(f[3]);
-                        o["diattenuation"] = json!(f[1]);
-                        o["retardance_deg"] = json!(f[0]);
-                        o["jones_cum"] = j.clone().unwrap_or(Value::Null);
-                    }
-                    o
-                })
-                .collect(),
-        );
+        res["rays"] = Value::Array(rays_json);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(wr) = writer {
+        let (path, rays) = (wr.path.display().to_string(), wr.count);
+        let flags = if polar { crate::rayfile::FLAG_POL } else { 0 } | if more { crate::rayfile::FLAG_LO } else { 0 };
+        let bytes = wr.finish()?;
+        res["output"] = json!("file");
+        res["file"] = json!({"path": path, "format": "ptrays", "rays": rays, "bytes": bytes, "record_bytes": crate::rayfile::record_len(flags), "reason": file_reason});
     }
     if check {
-        let (mut m, mut differ, mut both) = ([0.0f64; 5], 0usize, 0usize);
-        for (dif, bo, dm) in kept.iter().filter_map(|k| k.dev) {
-            differ += dif as usize;
-            both += bo as usize;
-            for j in 0..5 {
-                m[j] = m[j].max(dm[j]);
-            }
-        }
         res["check"] = json!({
-            "reference": "cpu dd", "rays_compared": both, "fates_differ": differ,
-            "max_dr_mm": m[0], "max_dk": m[1], "max_dopl_mm": m[2], "ms_reference": ms_ref,
+            "reference": "cpu dd", "rays_compared": chk_both, "fates_differ": chk_differ,
+            "max_dr_mm": chk_max[0], "max_dk": chk_max[1], "max_dopl_mm": chk_max[2], "ms_reference": ms_ref,
         });
         if polar {
-            res["check"]["max_dprt"] = json!(m[3]);
-            res["check"]["max_dflux"] = json!(m[4]);
+            res["check"]["max_dprt"] = json!(chk_max[3]);
+            res["check"]["max_dflux"] = json!(chk_max[4]);
         }
     }
+    let _ = file_reason;
     Ok(res)
 }
