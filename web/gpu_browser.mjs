@@ -36,7 +36,11 @@ self.onmessage = async (e) => {
       // split into launches of 300 rays: the same answer
       let chunked = null;
       if (g.n > 1000) { const h = await G.traceBatch(r, { chunk: 300 }); chunked = { launches: h.gpu_timing.launches, same: JSON.stringify([h.counts, h.spots, h.check.max_dr_mm]) === JSON.stringify([g.counts, g.spots, g.check.max_dr_mm]) }; }
-      out.push({ name: r.prescription.name, n: g.n, pol: !!g.polarization, check: g.check, cpu: Object.assign({}, g.cpu, { fates: undefined }), fates: g.check.fates, cpuFates: g.cpu.fates, t: g.gpu_timing, chunked });
+      // the summary straight from the read-back arrays (no records) against the one built from records: identical
+      const sq = Object.assign({}, r, { check: false }), fast = await G.traceBatch(sq, { chunk: 500 }), slow = await G.traceBatch(sq, { records: true });
+      const pick = (x) => JSON.stringify([x.n, x.counts, x.spots, x.polarization || null]);
+      const lean = { used: fast.records === false, same: pick(fast) === pick(slow) };
+      out.push({ name: r.prescription.name, n: g.n, pol: !!g.polarization, check: g.check, cpu: Object.assign({}, g.cpu, { fates: undefined }), fates: g.check.fates, cpuFates: g.cpu.fates, t: g.gpu_timing, chunked, lean });
     } catch (x) {
       let cpuErr = null;
       try { self.PTEngineJS.batch.plan(Object.assign({}, r, { backend: 'gpu' })); } catch (y) { cpuErr = y.message; }
@@ -70,6 +74,7 @@ for (const o of res.out) {
   if (bad) fail++;
   console.log(o.name.padEnd(26), String(o.n).padStart(6), o.pol ? 'yes' : ' no', e(c.max_dr_mm).padStart(8), e(c.max_dopl_mm).padStart(9), e(c.max_dprt).padStart(9), e(o.cpu.max_dr_mm).padStart(12),
     String(c.fates_differ).padStart(8), String(o.cpu.fates_differ).padStart(9), o.t.compile.toFixed(0).padStart(11), bad ? '  <-- ' + JSON.stringify(nonGrazing.slice(0, 3)) : '');
+  if (!o.lean.used || !o.lean.same) { fail++; console.log('   summary without records:', o.lean.used ? 'A DIFFERENT ANSWER' : 'NOT USED'); }
   if (o.chunked) { console.log('   in launches of 300 rays (' + o.chunked.launches + '):', o.chunked.same ? 'the same answer' : 'A DIFFERENT ANSWER'); if (!o.chunked.same) fail++; }
   for (const f of o.fates.concat(o.cpuFates)) if (f.grazing) console.log('   ray', f.ray, 'GPU', f.gpu, '@', f.gpu_at, 'vs', f.ref, '@', f.ref_at, ': grazes an aperture edge');
 }

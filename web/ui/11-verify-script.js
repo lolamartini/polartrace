@@ -87,36 +87,41 @@ for (const n of all) {
   pt.progress(n / 7);
 }
 plot({ x: ns, xlabel: 'Plates', ylabel: 'Worst error across the band (°)', series: [{ name: 'stack', y: worst }] });`],
-    ['gpu', 'GPU experiment: a polarized pupil grid on WebGPU (f32)', `// Trace a pupil grid with the polarization on the GPU (WebGPU, f32 only) and on the CPU (the JavaScript
-// engine, f32), print rays/s and where the GPU's time went, and compare both with the CPU in dd.
-// Needs a browser with WebGPU (Chrome or Edge). Nothing else in the app uses the GPU.
-const N = 256;  // rays across the pupil, per field and wavelength (try 512 on a fast GPU)
+    ['gpu', 'GPU speed test: trace on the graphics card (WebGPU, f32)', `// How much faster is the graphics card than this browser's CPU at tracing rays, and is it as accurate?
+// The script traces a grid of rays through the current design twice: with the polarization, then geometry only
+// (positions and directions). Each runs on the GPU (WebGPU, f32) and on the CPU (the JavaScript engine, f32), and
+// both are checked against a high-precision reference. Needs Chrome or Edge with WebGPU; nothing else in the app
+// uses the GPU. Results can be saved with "Download output", tables as CSV.
+const N = 256;  // rays across the pupil, per field and wavelength (512 or 1024 for a heavier test)
 const dev = await pt.gpu.info();
-print('GPU:', [dev.vendor, dev.architecture, dev.description].filter(Boolean).join(' / ') || '(the browser does not name it)', dev.fallback ? '(software fallback)' : '');
-print('limits: storage binding', (dev.limits.maxStorageBufferBindingSize / 1048576).toFixed(0), 'MB, buffer', (dev.limits.maxBufferSize / 1048576).toFixed(0), 'MB, workgroups per dimension', dev.limits.maxComputeWorkgroupsPerDimension, ', timestamp queries:', dev.timestamp_query);
-const req = (n, extra) => pt.req('trace_batch', Object.assign({ source: Object.assign({}, pt.design.source, { n, pattern: 'grid' }), polarization: true, output: 'summary' }, extra));
-// a small trace first: opens the device and compiles the kernel (reported, not timed below)
-const warm = await pt.gpu.traceBatch(req(8));
-print('device opened in', warm.gpu_timing.open.toFixed(0), 'ms; kernel compiled in', warm.gpu_timing.compile.toFixed(0), 'ms');
-pt.progress(0.1);
-const g = await pt.gpu.traceBatch(req(N), { cpu: true }), T = g.gpu_timing, c = g.cpu;
-print(g.n, 'rays,', T.launches, 'launch(es) of up to', T.chunk_rays, 'rays');
-table([
-  { path: 'GPU f32 (WebGPU)', ms: g.ms, 'rays/s': g.rays_per_s },
-  { path: 'GPU kernel alone', ms: T.kernel_gpu || T.kernel, 'rays/s': g.rays_per_s_kernel },
-  { path: 'CPU f32 (JavaScript)', ms: c.ms, 'rays/s': c.rays_per_s },
-  { path: 'speedup', ms: null, 'rays/s': c.speedup }]);
-table(['pack', 'upload', 'kernel', 'kernel_gpu', 'download', 'unpack'].map((k) => ({ phase: k, ms: T[k] })));
-print('GPU against CPU f32: max |dr|', c.max_dr_mm.toExponential(2), 'mm, |dopl|', c.max_dopl_mm.toExponential(2), 'mm, |dPRT|', c.max_dprt.toExponential(2), ',', c.fates_differ, 'fates differ');
-pt.progress(0.6);
-// against dd, on a smaller grid (the dd reference is slow in JavaScript); the CPU f32 trace for comparison
-const n2 = Math.min(N, 64), gc = await pt.gpu.traceBatch(req(n2, { check: true })), cc = pt.call(req(n2, { check: true, precision: 'f32' }));
-const row = (name, k) => ({ trace: name, 'max |dr| mm': k.max_dr_mm, 'max |dopl| mm': k.max_dopl_mm, 'max |dPRT|': k.max_dprt, 'fates differ': k.fates_differ });
-table([row('GPU f32 − dd', gc.check), row('CPU f32 − dd', cc.check)]);
-for (const f of gc.check.fates) print('ray', f.ray, ': GPU', f.gpu, 'at', f.gpu_at, ', dd', f.ref, 'at', f.ref_at, f.grazing ? '(grazes an aperture edge)' : '(not at an aperture edge)');
+print('Graphics card:', [dev.vendor, dev.architecture, dev.description].filter(Boolean).join(' / ') || '(the browser does not name it)', dev.fallback ? '(software fallback: slow, not a real GPU)' : '');
+const req = (n, pol, extra) => pt.req('trace_batch', Object.assign({ source: Object.assign({}, pt.design.source, { n, pattern: 'grid' }), polarization: pol, output: 'summary' }, extra));
+// small traces first: they open the device and compile both kernels, which happens once and is not timed below
+for (const pol of [true, false]) await pt.gpu.traceBatch(req(8, pol));
+const speed = [], phases = [];
+for (const pol of [true, false]) {
+  const g = await pt.gpu.traceBatch(req(N, pol), { cpu: true }), T = g.gpu_timing;
+  speed.push({ trace: pol ? 'with polarization' : 'geometry only', rays: g.n, 'GPU ms': g.ms, 'CPU ms': g.cpu.ms, 'GPU speedup': g.cpu.speedup,
+    'GPU rays/s': g.rays_per_s, 'kernel alone rays/s': g.rays_per_s_kernel });
+  phases.push(Object.assign({ trace: pol ? 'with polarization' : 'geometry only' }, ...['pack', 'upload', 'kernel', 'kernel_gpu', 'download', 'unpack', 'figures'].map((k) => ({ [k + ' ms']: T[k] }))));
+  pt.progress(pol ? 0.35 : 0.6);
+}
+print('Speed (' + N + ' × ' + N + ' grid; ms = time to trace and read the results back):');
+table(speed);
+print('Where the GPU time goes (pack and upload: preparing the rays; kernel: the tracing; download and unpack: reading the results; figures: transmission, diattenuation and retardance per ray, on the CPU and not counted in ms, as on the CPU path):');
+table(phases);
+// accuracy against double-double (about 32 digits), on a smaller grid because the reference is slow in JavaScript
+const n2 = Math.min(N, 64), gc = await pt.gpu.traceBatch(req(n2, true, { check: true })), cc = pt.call(req(n2, true, { check: true, precision: 'f32' }));
+const row = (name, k) => ({ trace: name, 'max position error (mm)': k.max_dr_mm, 'max path error (mm)': k.max_dopl_mm, 'max polarization matrix error': k.max_dprt, 'rays with another fate': k.fates_differ });
+print('Accuracy against the high-precision reference (' + gc.n + ' rays):');
+table([row('GPU f32', gc.check), row('CPU f32', cc.check)]);
+for (const f of gc.check.fates) print('ray', f.ray, ': GPU', f.gpu, 'at row', f.gpu_at, ', reference', f.ref, 'at row', f.ref_at, f.grazing ? '(it grazes an aperture edge: expected in f32)' : '(not at an aperture edge: worth reporting)');
 pt.progress(0.9);
 const pr = await pt.gpu.probe();
-print('two_sum/two_prod probe over', pr.pairs, 'pairs:', pr.two_sum_inexact, 'and', pr.two_prod_inexact, 'inexact.', pr.verdict);`],
+const s0 = speed[0], s1 = speed[1];
+print('In short: the GPU traced ' + s0['GPU speedup'].toFixed(1) + '× faster than this browser’s CPU with the polarization and ' + s1['GPU speedup'].toFixed(1) + '× faster geometry only. ' +
+  'f32 places rays to about ' + gc.check.max_dr_mm.toExponential(0) + ' mm, ' + (gc.check.max_dr_mm <= 3 * cc.check.max_dr_mm + 1e-6 ? 'as well as the CPU in f32 does.' : 'less well than the CPU in f32 (' + cc.check.max_dr_mm.toExponential(0) + ' mm).') +
+  ' Extended-precision check of this GPU’s arithmetic: ' + (pr.exact ? 'exact on every test pair.' : 'not exact (' + (pr.two_sum_inexact + pr.two_prod_inexact) + ' failures).'));`],
   ];
   const scr = { running: false, worker: null, out: [], t0: 0, progress: 0 };
   function buildScript() {

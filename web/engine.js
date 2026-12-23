@@ -12789,6 +12789,8 @@
     }
   }
   // trace_batch in two halves around the tracing, for the browser's WebGPU driver (web/gpu.js)
-  const api = { call, name: 'js', planParts, costUnits, batch: { plan: (req) => traceBatchPlan(req, true), finish: traceBatchFinish } };
+  const api = { call, name: 'js', planParts, costUnits, batch: { plan: (req) => traceBatchPlan(req, true), finish: traceBatchFinish,
+    // one ray's polarization figures (retardance deg, diattenuation, …, transmission) from its end state, as finish computes them
+    figure: (pe, k) => rayPol(pe, unit(k), [[1, 0], [0, 0]]), cross } };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.PTEngineJS = api;
 })(typeof self !== 'undefined' ? self : this);

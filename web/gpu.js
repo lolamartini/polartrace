@@ -246,6 +246,9 @@
     const scBuf = mk(sc, storage), metaBuf = mk(meta, storage);
     T.upload += performance.now() - t;
     const N = flat.length, chunk = Math.max(1, Math.min(opts.chunk > 0 ? opts.chunk | 0 : Infinity, chunkRays(D, plan.polar)));
+    // lean: a summary without the check goes straight from the read-back arrays to the answer, with no record per
+    // ray (building them costs more than the kernel on a fast GPU); opts.records: true forces the records
+    const lean = !opts.records && plan.output === 'summary' && !plan.check, views = [];
     const recs = new Array(N), maxWg = D.info.limits.maxComputeWorkgroupsPerDimension;
     const qs = D.info.timestamp_query ? device.createQuerySet({ type: 'timestamp', count: 2 }) : null;
     const qBuf = qs ? device.createBuffer({ size: 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC }) : null;
@@ -287,18 +290,35 @@
         const tsb = new BigUint64Array(await readBack(device, qBuf, 16));
         if (tsb[1] > tsb[0]) T.kernel_gpu += Number(tsb[1] - tsb[0]) / 1e6;
       }
-      t = performance.now();
-      unpack(new Float32Array(bytes, 0, 7 * n), new Uint32Array(bytes, size16(ob), 2 * n), pb ? new Float32Array(bytes, size16(ob) + size16(sb), PW * n) : null, n, recs, from);
-      T.unpack += performance.now() - t;
+      const view = { from, n, rout: new Float32Array(bytes, 0, 7 * n), sout: new Uint32Array(bytes, size16(ob), 2 * n), pout: pb ? new Float32Array(bytes, size16(ob) + size16(sb), PW * n) : null };
+      if (lean) views.push(view);
+      else {
+        t = performance.now();
+        unpack(view.rout, view.sout, view.pout, n, recs, from);
+        T.unpack += performance.now() - t;
+      }
       T.launches++;
       for (const b of [pBuf, rinBuf, rout, sout, pout, stage]) b.destroy();
     }
     const msWall = performance.now() - tGpu0;
     scBuf.destroy(); metaBuf.destroy();
     if (qs) { qs.destroy(); qBuf.destroy(); }
+    let res;
+    if (lean) {
+      t = performance.now();
+      let msFig;
+      [res, msFig] = summarize(plan, views, starts, E);
+      // the polarization figures are not in `ms`, as on the CPU (trace_batch's ms is the tracing)
+      T.figures = msFig;
+      T.unpack += performance.now() - t - msFig;
+      // the records only for the CPU comparison, outside the timing
+      if (opts.cpu) for (const v of views) unpack(v.rout, v.sout, v.pout, v.n, recs, v.from);
+    }
     const outs = plan.jobs.map((job, j) => recs.slice(starts[j], starts[j] + job.rays.length));
     const ms = T.pack + T.upload + T.kernel + T.download + T.unpack;
-    const res = E.batch.finish(plan, outs, ms);
+    if (lean) Object.assign(res, { ms, rays_per_s: ms > 0 ? N / (ms / 1e3) : 0 });
+    else res = E.batch.finish(plan, outs, ms);
+    res.records = !lean;
     for (const k of Object.keys(T)) if (typeof T[k] === 'number') T[k] = +T[k].toFixed(3);
     T.chunk_rays = chunk;
     T.wall = +msWall.toFixed(3);
@@ -325,6 +345,53 @@
       res.cpu = Object.assign({ precision: 'f32', ms: msCpu, rays_per_s: msCpu > 0 ? N / (msCpu / 1e3) : 0, speedup: ms > 0 ? msCpu / ms : null }, c, { fates: fates(cpu) });
     }
     return res;
+  }
+  /** trace_batch's summary (counts, spots, polarization means) straight from the read-back arrays, summed in the
+   * order traceBatchFinish sums them, so it gives the same numbers without a record per ray. */
+  function summarize(plan, views, starts, E) {
+    const { srs, wls, jobs, A, polar } = plan, n = srs.length, pos = new Int32Array(n);
+    jobs.forEach((job, j) => job.idx.forEach((i, m) => { pos[i] = starts[j] + m; }));
+    // flat ray index → its chunk and place there
+    const vOf = new Int32Array(n);
+    views.forEach((v, k) => vOf.fill(k, v.from, v.from + v.n));
+    const at = (f) => { const v = views[vOf[f]]; return [v, f - v.from]; };
+    const counts = { ok: 0, missed: 0, vignetted: 0, absorbed: 0, evanescent: 0 };
+    const nFields = srs.reduce((m, b) => Math.max(m, b.field + 1), 0), groups = new Map();
+    const figs = [];
+    let msFig = 0;
+    for (let i = 0; i < n; i++) {
+      const [v, q] = at(pos[i]), stop = STOPS[v.sout[2 * q]] || 'absorbed';
+      counts[stop]++;
+      if (stop !== 'ok') continue;
+      const key = srs[i].field * wls.length + wls.indexOf(srs[i].wl);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push([v.rout[7 * q], v.rout[7 * q + 1]]);
+      if (polar && v.pout && v.pout[PW * q + 40] > 0.5) {
+        const p = v.pout, b = PW * q, s3 = (a) => [p[b + a], p[b + a + 1], p[b + a + 2]];
+        const basis = (sv, pv) => ({ s: sv, p: pv, k: E.batch.cross(sv, pv) });
+        const pe = { prt: [0, 1, 2].map((r) => [0, 1, 2].map((c) => [p[b + 2 * (3 * r + c)], p[b + 2 * (3 * r + c) + 1]])), q: [0, 1, 2].map((r) => [0, 1, 2].map((c) => p[b + 18 + 3 * r + c])),
+          first: basis(s3(28), s3(31)), last: basis(s3(34), s3(37)), flux: p[b + 27], kEnd: [v.rout[7 * q + 3], v.rout[7 * q + 4], v.rout[7 * q + 5]] };
+        const t0 = performance.now();
+        figs.push(E.batch.figure(pe, srs[i].k));
+        msFig += performance.now() - t0;
+      }
+    }
+    const spots = [];
+    for (let fi = 0; fi < nFields; fi++) wls.forEach((wl, wi) => {
+      const pts = groups.get(fi * wls.length + wi);
+      if (!pts) return;
+      const m = pts.length; let cx = 0, cy = 0;
+      for (const p of pts) { cx += p[0] / m; cy += p[1] / m; }
+      const rms = Math.sqrt(pts.reduce((a, p) => a + (p[0] - cx) ** 2 + (p[1] - cy) ** 2, 0) / m);
+      spots.push({ field_index: fi, wl, wl_index: wi, rays: m, centroid: [cx, cy], rms });
+    });
+    const res = { backend: plan.backend, precision: A.name, unit_roundoff: A.EPS, n, counts, spots, ms: 0, ms_rays: plan.msRays, rays_per_s: 0 };
+    if (polar) {
+      const k = Math.max(figs.length, 1), rets = figs.map((f) => f[0]).filter((x) => Number.isFinite(x));
+      res.polarization = { rays: figs.length, transmission_mean: figs.reduce((a, f) => a + f[3], 0) / k, diattenuation_mean: figs.reduce((a, f) => a + f[1], 0) / k,
+        retardance_rms_deg: Math.sqrt(rets.reduce((a, x) => a + x * x, 0) / Math.max(rets.length, 1)) };
+    }
+    return [res, msFig];
   }
   // the largest deviations between two traces of the same rays (per job, records as batchTrace gives)
   function compare(a, b) {
