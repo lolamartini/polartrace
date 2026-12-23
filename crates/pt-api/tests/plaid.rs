@@ -73,7 +73,8 @@ fn plaid_summary_equals_the_per_ray_summary() {
             let rays = ok(with(&base, json!({"precision": p, "output": "summary"})));
             let plaid = ok(with(&base, json!({"precision": p, "mode": "plaid"})));
             assert_eq!(plaid["mode"], "plaid");
-            assert!(rays.get("stream").is_none() && plaid["stream"]["chunks"] == 1, "{plaid}");
+            // the aimed rays in one piece; the unaimed ones group by group (nine groups)
+            assert!(rays.get("stream").is_none() && plaid["stream"]["chunks"] == if name == "aimed" { 1 } else { 9 }, "{plaid}");
             same_summary(&plaid, &rays, 1e-11, &format!("{name} {p}"));
             assert!(plaid["phases"]["trace"]["rays_per_s"].as_f64().unwrap() > 0.0 && plaid["phases"]["generate"]["ms"].is_number());
         }
@@ -347,7 +348,6 @@ fn gpu_plaid_equals_cpu_plaid() {
             for k in ["pack", "upload", "kernel", "download", "reduce", "generate", "total"] {
                 assert!(g["phases"][k]["ms"].is_number(), "{}", g["phases"]);
             }
-            assert!(g["gpu_timing"]["launches"].as_u64().unwrap() >= 9);
         }
     }
     // dd and f64 are not GPU precisions

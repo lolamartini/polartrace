@@ -393,11 +393,13 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
         _ => 1,
     };
     let per_ray: u64 = if plaid {
-        // the ray and its pupil point; aiming's working arrays; the packed rays and their upload copy
-        72 + if stream.aimed() { 200 } else { 0 } + if gpu { 48 * w } else { 0 }
+        // the ray and its pupil point; aiming's working arrays; the packed rays and the driver's copies of
+        // them on their way to the device (measured: about 200 bytes a ray in f32)
+        72 + if stream.aimed() { 200 } else { 0 } + if gpu { 130 * w } else { 0 }
     } else {
-        // the source ray, what is kept of the traced one, the GPU's packed rays and read-back, the check's reference
-        200 + 330 + if gpu { 16 + 76 * w + 8 + if polar { 164 * w } else { 0 } } else { 0 } + if check { 136 + if polar { 730 } else { 0 } } else { 0 } + if stream.aimed() { 200 } else { 0 }
+        // the source ray and what is kept of the traced one (measured: about 850 bytes a ray with the
+        // allocator's overhead), the GPU's packed rays and read-back, the check's reference
+        850 + if gpu { 16 + 76 * w + 8 + if polar { 164 * w } else { 0 } } else { 0 } + if check { 136 + if polar { 730 } else { 0 } } else { 0 } + if stream.aimed() { 200 } else { 0 }
     };
     let work = if output == "rays" { budget.bytes - n * listed_bytes } else { budget.bytes }.saturating_sub(grid.map_or(0, |g| g.cells() as u64 * 24));
     let fit = work / per_ray;
@@ -413,6 +415,8 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
     let chunk_rays = (cap as u64).min(fit).max(1) as usize;
     // everything in one chunk: the rays exactly as `rays` makes them (aimed all together, from the aim cache)
     let single = n <= chunk_rays as u64;
+    // (a plaid trace that does not aim takes its rays from the stream even then: the same rays, made faster)
+    let legacy = single && (!plaid || stream.aimed());
     let time_limit = match req.get("time_limit_s").filter(|v| !v.is_null()) {
         None => None,
         Some(v) => Some(v.as_f64().filter(|x| x.is_finite() && *x > 0.0).ok_or("time_limit_s must be a positive number of seconds")?),
@@ -468,7 +472,7 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
             }
         }
         let t_rays = pt_core::clock::Instant::now();
-        let chunk = if single {
+        let chunk = if legacy {
             if chunks > 0 {
                 None
             } else {
@@ -682,7 +686,7 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
         res["stream"] = json!({
             "chunks": chunks, "chunk_rays": chunk_rays,
             "memory_budget_mb": Budget::mb(budget.bytes), "memory_available_mb": budget.available.map(Budget::mb),
-            "aimed_by_chunk": !single && stream.aimed(),
+            "aimed_by_chunk": !legacy && stream.aimed(),
         });
     }
     let gt = dev::timing();

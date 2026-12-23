@@ -141,7 +141,7 @@ enum Kind {
         wl_order: Vec<u32>,
         /// Launch points (not aiming), or stop targets on the unit pupil (aiming).
         seq: PupilSeq,
-        aim: Option<Aim>,
+        aim: Option<Box<Aim>>,
     },
 }
 
@@ -201,7 +201,7 @@ impl RayStream {
                 None => Kind::Pupil { launches, wl_order, seq: PupilSeq::new(&pattern, t.radius(), n), aim: None },
                 Some(stop) => {
                     let (ax, ay) = analysis::stop_extent(sys, stop, t.radius());
-                    Kind::Pupil { launches, wl_order, seq: PupilSeq::new(&pattern, 1.0, n), aim: Some(Aim { sys: analysis::aiming_system(sys, stop), ax, ay, gpu: t.aim_gpu }) }
+                    Kind::Pupil { launches, wl_order, seq: PupilSeq::new(&pattern, 1.0, n), aim: Some(Box::new(Aim { sys: analysis::aiming_system(sys, stop), ax, ay, gpu: t.aim_gpu })) }
                 }
             }
         };

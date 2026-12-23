@@ -1,0 +1,188 @@
+# Large traces: plaid mode, chunks and ray files
+
+This page is for anyone who wants to send more rays through a system than a spot diagram
+needs: ten million for a smooth irradiance map, a billion to see what a rare ray does to the
+statistics. It explains what `trace_batch` does with such a request, which mode to pick, what
+the limits are, and what the engine does so that a large request ends with an answer or a
+clear message, never with the machine out of memory. The algorithms are in the
+[technical reference](technical-reference.md), section 15.4; the request fields are in the
+[agent spec](agent-spec.md).
+
+## Which mode
+
+`trace_batch` traces rays through the sequential system with the batch tracer, on the CPU or
+on a GPU. What differs between its modes is what comes back, and that decides the speed.
+
+| You want | Ask for | What comes back |
+|---|---|---|
+| Every ray: where it ended, its direction, optical path, fate | `output: "rays"` (the default up to 100 000 rays) | a list in the response |
+| Every ray of a trace too large to list | `output: "file"` | a binary file on disk, and the summary |
+| Polarization figures (transmission, diattenuation, retardance) or a check against the reference precision | `polarization: true`, `check: true`, `output: "summary"` | the summary, the polarization means, the check's worst deviations |
+| Only the statistics: how many rays got through, each field's centroid and RMS spot, an image of where they landed | **`mode: "plaid"`** | the summary, an optional image grid, the speed of each phase |
+
+Plaid mode traces the geometry only (position, direction, optical path, fate) and sums the
+rays as they are traced. Nothing is stored per ray, so it is the fastest path and the only one
+whose memory use does not grow with the number of rays. Use it when the answer is a number or
+an image. Use the standard mode when you need the rays themselves or the polarization.
+
+```python
+import polartrace as pt
+
+with pt.Engine() as eng:
+    d = eng.design_start(kind="triplet", efl=50, fno=4, field_deg=20)
+    r = eng.trace_batch(
+        prescription=d["prescription"], wl=d["wl"], wavelengths=d["wavelengths"],
+        source=dict(d["source"], pattern="grid", n=3760, aim="first", radius=5.0),  # 10⁸ rays
+        mode="plaid", backend="gpu", precision="f32",
+        image={"nx": 512},                    # optional: a 512 × 512 grid of ray counts
+    )
+    print(r["n"], r["counts"])                # rays traced, and their fates
+    print(r["spots"][0])                      # field 0, first wavelength: rays, centroid, rms (mm)
+    print(r["phases"])                        # milliseconds and rays per second of each phase
+```
+
+The same request as one line of JSON goes to `pt api`, and to the browser engine for small runs.
+
+### What a plaid answer holds
+
+* `n`, `counts`: rays traced, and how many ended `ok`, `missed`, `vignetted`, `absorbed`, `evanescent`.
+* `spots`: for each field and wavelength, the rays that reached the image, their centroid and
+  their RMS distance from it (mm), exactly as the standard summary gives them.
+* `image` (if asked for): `counts[row][column]`, the rays that landed in each cell, rows from
+  the lowest y; `x` and `y` are the grid's edges in mm, `cell_mm` the cell size, `outside` the
+  rays that got through but missed the grid. Give `center` and `half_width` to place the grid;
+  without them a few hundred pilot rays are traced first and the grid is a square 10 % larger
+  than the box they land in.
+* `phases`: for each phase its milliseconds and the rays per second it alone would allow:
+  `generate` (making the rays), `aim` (aiming them at the stop, when the source asks for it),
+  on the CPU `trace` (tracing and summing), on the GPU `pack`, `upload`, `kernel`, `download`
+  and `reduce`; `total` is the whole run.
+* `stream`: how the trace was cut: `chunks`, `chunk_rays`, and the memory figures behind that choice.
+
+### How the sums stay accurate
+
+A billion landing points a few micrometres apart, at a field height of tens of millimetres,
+cannot be summed naively: Σx² and (Σx)²/n agree in their first ten digits and the spot size is
+in the difference. The engine keeps Σx, Σy, Σx², Σy² as double-doubles (two f64 words, about
+32 digits), so the RMS spot has f64 accuracy at any ray count. On the GPU each block of 256
+rays is summed on the device about a point inside the spot, in double-float arithmetic, and
+the host adds the blocks in double-double. A test compares the plaid summary with the per-ray
+summary on the same rays in every precision.
+
+## Limits
+
+| | |
+|---|---|
+| Rays per request | 10¹¹. The bound is not memory; it stops a mistyped count from starting a trace of days. `time_limit_s` ends a run early with what it has (`complete: false`). |
+| What plaid mode traces | geometry only. `polarization`, `check` and per-ray output are refused with a message that says which mode has them. |
+| Surfaces | those of the batch tracer (the agent spec lists them); anything else is refused before tracing. |
+| Precision | CPU: f32, df64, f64, qf128, dd. GPU: f32, df64, qf128. |
+| Image grid | 2048 × 2048 cells; a cell counts rays (no weighting by transmission). On the GPU the cell of a ray is found in f32, so a ray within rounding of a cell edge may be counted next door. |
+| Aiming at the stop | When the trace is cut into chunks, each chunk is aimed on its own. Every ray is still within the aim's 10⁻¹⁰ mm at the stop, but not bit for bit where aiming all at once puts it. Aiming runs on the CPU at about half a million rays per second, far slower than plaid tracing, so launch large traces from the first surface (`aim: "first"`) unless the stop sampling matters. |
+| Browser engine | plaid mode for up to 20 million rays, made in one piece, on the CPU; no files. |
+
+## What keeps a large trace safe
+
+**Rays are made as they are needed.** The source is never expanded into a list. The number of
+rays is counted from the pupil pattern, and the rays of one chunk are generated, traced and
+summed before the next chunk exists. A plaid trace of 10⁸ rays on the CPU peaks at about 70 MB.
+
+**Chunks are sized from the memory that is free.** When a request starts, the engine measures
+free RAM (within the container's limit, if there is one) and allows itself half of it. A chunk
+is as many rays as that budget holds, up to a million on the CPU and up to what one launch
+takes on the GPU (four million, or less if the device's largest buffer is smaller). `stream`
+in the answer reports the budget and the chunk size. Two fields override the choice:
+`memory_limit_mb` sets the budget, `chunk_rays` the chunk size. The budget covers the
+request's working arrays; the process itself and the GPU driver add some tens of megabytes.
+
+**A ray list that does not fit goes to disk.** `output: "rays"` puts every ray in the response,
+which takes about 1 to 2.5 kB a ray in memory. If that exceeds the budget, the rays are written
+to a `.ptrays` file instead and the answer says so:
+
+```json
+{"output": "file",
+ "file": {"path": "/tmp/polartrace/trace_batch-7803-1798031283004-0.ptrays", "format": "ptrays",
+          "rays": 9975825, "bytes": 798066064, "record_bytes": 80,
+          "reason": "9975825 rays as a list need about 11416.4 MB, and memory_limit_mb allows 2000 MB"}}
+```
+
+The summary is in the same answer. `output: "file"` asks for the file outright; `path` names
+it, or a directory to put it in (default: `polartrace` in the system's temporary directory).
+The engine does not delete these files. If the disk fills, the partial file is removed and the
+error names it.
+
+**Too little memory is an error, not a crash.** If the budget cannot hold even 256 rays, the
+request is refused: `not enough memory to trace 256 rays at a time (about 72 bytes a ray):
+memory_limit_mb allows 0.000999 MB. Free some memory, or raise memory_limit_mb`. If the GPU
+runs out of its own memory, the launch fails with a message; lower `chunk_rays` or use the CPU.
+The engine cannot ask a GPU how much memory is free, only how large a buffer may be.
+
+Not covered: a source of kind `list` is in the request itself, so it is in memory before the
+engine sees it. The other commands that use the batch tracer (`optimize`, `tolerance`, `mtf`, …)
+trace modest ray counts and are unchanged.
+
+## The ray file
+
+A `.ptrays` file is little-endian: a 64-byte header, then one fixed-length record per ray, in
+trace order (field, then wavelength, then pupil sample).
+
+| Header bytes | |
+|---|---|
+| 0–7 | the text `PTRAYS1` and a zero byte |
+| 8–11 | u32: header length (64) |
+| 12–15 | u32: record length (80; plus 24 with polarization figures; plus 56 with low words) |
+| 16–23 | u64: number of rays |
+| 24–27 | u32: flags. 1 = polarization figures, 2 = low words |
+| 28–31 | u32: precision. 0 f32, 1 df64, 2 f64, 3 qf128, 4 dd |
+| 32–63 | zero |
+
+| Record | |
+|---|---|
+| 8 × f64 | x, y, z (mm), direction kx, ky, kz, optical path (mm), wavelength (µm) |
+| 4 × u32 | status (0 ok, 1 missed, 2 vignetted, 3 absorbed, 4 evanescent), row where the ray stopped, field index, wavelength index |
+| 3 × f64, with flag 1 | transmission, diattenuation, retardance (deg); NaN for a ray that has none |
+| 7 × f64, with flag 2 | what to add to x, y, z, kx, ky, kz and the optical path for the full qf128 or dd value |
+
+Three ways to read it:
+
+* **NumPy**, without loading the file: `rays = polartrace.arrays.read_rays(path)` gives a
+  memory-mapped structured array with fields `x`, `y`, `z`, `kx`, `ky`, `kz`, `opl`, `wl`,
+  `status`, `at`, `field_index`, `wl_index` (and the optional ones).
+* **The engine**: `parse_rays` with `path`, `offset` and `limit` returns that part of the file
+  as `[x, y, z, l, m, n, power, wavelength]` rows, the rays that got through only, in the form
+  a ray-file source takes. It refuses a `limit` that would not fit in memory.
+* **Anything else**: the tables above are the whole format.
+
+## How fast
+
+Rays per second depend on the machine. `tools/bench_batch.py --plaid` prints this table for
+yours: a Cooke triplet, three fields and three wavelengths, f32, each row timed after a warm-up.
+On a 4-core cloud machine without a GPU (the "GPU" rows run Mesa's software Vulkan driver on
+the same four cores, so they show that the path works, not what a graphics card does):
+
+| Rays | Backend | Mode | Seconds | Rays/s, whole request | Rays/s, tracing alone |
+|---|---|---|---|---|---|
+| 993 564 | CPU | polarization on | 1.03 | 0.96 M | 1.31 M |
+| 993 564 | CPU | polarization off | 0.61 | 1.63 M | 3.35 M |
+| 993 564 | CPU | plaid | 0.20 | 4.99 M | 5.55 M |
+| 993 564 | software Vulkan | polarization on | 1.05 | 0.95 M | 1.29 M |
+| 993 564 | software Vulkan | polarization off | 0.47 | 2.12 M | 5.39 M |
+| 993 564 | software Vulkan | plaid | 0.15 | 6.74 M | 7.81 M |
+| 9 975 825 | CPU | polarization on | 8.96 | 1.11 M | 1.47 M |
+| 9 975 825 | CPU | polarization off | 5.31 | 1.88 M | 3.23 M |
+| 9 975 825 | CPU | plaid | 1.74 | 5.74 M | 6.50 M |
+| 9 975 825 | software Vulkan | polarization on | 10.53 | 0.95 M | 1.21 M |
+| 9 975 825 | software Vulkan | polarization off | 3.87 | 2.58 M | 5.84 M |
+| 9 975 825 | software Vulkan | plaid | 1.17 | 8.50 M | 10.28 M |
+| 99 931 869 | CPU | polarization on | 95.31 | 1.05 M | 1.36 M |
+| 99 931 869 | CPU | polarization off | 52.89 | 1.89 M | 3.23 M |
+| 99 931 869 | CPU | plaid | 17.20 | 5.81 M | 6.57 M |
+| 99 931 869 | software Vulkan | polarization on | 104.97 | 0.95 M | 1.23 M |
+| 99 931 869 | software Vulkan | polarization off | 48.81 | 2.05 M | 3.78 M |
+| 99 931 869 | software Vulkan | plaid | 14.84 | 6.74 M | 7.74 M |
+
+Read it as: what you ask for costs more than how you trace it. With the polarization, every
+ray carries a 3 × 3 complex matrix through every coating. Without it, the standard summary
+still builds a record per ray on the host. Plaid mode does neither. On a real GPU the kernel
+is many times faster than here, and the phases show what then limits the run: generating the
+rays on the CPU and packing them for the device.

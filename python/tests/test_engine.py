@@ -86,6 +86,26 @@ def test_image_sim_arrays(eng):
     assert 0 < r["contrast"] <= 1
 
 
+def test_plaid_and_ray_file(tmp_path, eng):
+    np = pytest.importorskip("numpy")
+    from polartrace import arrays
+    req = dict(prescription=achromat(), wl=0.5876, source=pt.collimated(8.0, n=41, pattern="grid"))
+    listed = eng.trace_batch(output="rays", **req)
+    # plaid mode: the same summary with no ray kept, in chunks of 300 rays
+    plaid = eng.trace_batch(mode="plaid", chunk_rays=300, **req)
+    assert plaid["mode"] == "plaid" and plaid["stream"]["chunks"] > 1
+    assert plaid["counts"] == listed["counts"]
+    assert abs(plaid["spots"][0]["rms"] - listed["spots"][0]["rms"]) < 1e-12
+    # the rays to a file, read back as an array
+    filed = eng.trace_batch(output="file", path=str(tmp_path), **req)
+    rays = arrays.read_rays(filed["file"]["path"])
+    assert len(rays) == listed["n"] == filed["file"]["rays"]
+    k = len(rays) // 2
+    assert [rays["x"][k], rays["y"][k], rays["z"][k]] == listed["rays"][k]["r"]
+    assert arrays.RAY_STATUS[rays["status"][k]] == listed["rays"][k]["status"]
+    assert int((rays["status"] == 0).sum()) == listed["counts"]["ok"]
+
+
 def test_load_request(tmp_path, eng):
     req = {"format": "polartrace-request", "version": "0.23", "design": "x", "prescription": achromat(), "wl": 0.5876,
            "wavelengths": [0.5876], "source": pt.collimated(5.0, n=5)}

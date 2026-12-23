@@ -12434,7 +12434,120 @@
       return out;
     });
   }
+  /** `mode` of a trace_batch request: true for "plaid" (trace_batch in batch.rs gives the same refusals). */
+  function batchPlaidMode(req) {
+    const polar = !(req.polarization === undefined || req.polarization === null || req.polarization === false);
+    let plaid = false;
+    if (req.mode !== undefined && req.mode !== null) {
+      if (req.mode === 'plaid') plaid = true;
+      else if (req.mode !== 'standard') throw new Error('unknown mode ' + JSON.stringify(req.mode) + ' ("standard", "plaid")');
+    }
+    if (plaid && polar) throw new Error('mode "plaid" traces the geometry only (positions, directions, optical path, fates): leave out polarization, or use the standard mode');
+    if (plaid && req.check === true) throw new Error('mode "plaid" keeps no ray to compare: run check in the standard mode, on fewer rays');
+    if (req.image !== undefined && req.image !== null && !plaid) throw new Error('image (a grid of ray counts on the image surface) needs mode "plaid"');
+    return plaid;
+  }
+  /** Σ1, Σx, Σy, Σx², Σy² of landing points in double-double (reduce.rs Moments). */
+  function plaidMoments() {
+    const D = BATCH_ARITH.dd, two = (v) => D.add([v[0], 0], [v[1], 0]);
+    const m = { n: 0, sx: [0, 0], sy: [0, 0], sxx: [0, 0], syy: [0, 0] };
+    m.add = (x, y) => {
+      const X = two(x), Y = two(y);
+      m.n++; m.sx = D.add(m.sx, X); m.sy = D.add(m.sy, Y); m.sxx = D.add(m.sxx, D.mul(X, X)); m.syy = D.add(m.syy, D.mul(Y, Y));
+    };
+    m.centroid = () => { const n = [m.n, 0]; return [D.div(m.sx, n)[0], D.div(m.sy, n)[0]]; };
+    m.rms = () => {
+      const n = [m.n, 0], cx = D.div(m.sx, n), cy = D.div(m.sy, n);
+      return Math.sqrt(Math.max(D.sub(D.sub(D.div(D.add(m.sxx, m.syy), n), D.mul(cx, cx)), D.mul(cy, cy))[0], 0));
+    };
+    return m;
+  }
+  /** The plaid image grid of a request (image_grid in batch.rs): { nx, ny, x0, y0, invDx, invDy }. */
+  function plaidImageGrid(spec, req, plan) {
+    if (typeof spec !== 'object' || Array.isArray(spec)) throw new Error('image must be an object: {nx, ny, half_width, half_height, center}');
+    const given = (k) => spec[k] !== undefined && spec[k] !== null;
+    const int = (k, d) => { if (!given(k)) return d; if (!(Number.isInteger(spec[k]) && spec[k] >= 1)) throw new Error('image.' + k + ' must be a positive whole number'); return spec[k]; };
+    const len = (k) => { if (!given(k)) return null; if (!(typeof spec[k] === 'number' && Number.isFinite(spec[k]) && spec[k] > 0)) throw new Error('image.' + k + ' must be a positive length (mm)'); return spec[k]; };
+    const nx = int('nx', 256), ny = int('ny', nx);
+    if (nx * ny > 4194304) throw new Error('an image of ' + nx + ' × ' + ny + ' cells: the most is 4194304 cells (2048 × 2048)');
+    let c = null;
+    if (given('center')) { c = spec.center; if (!(Array.isArray(c) && c.length === 2 && c.every((x) => typeof x === 'number'))) throw new Error('image.center must be [x, y] (mm)'); }
+    let hw = len('half_width'), hh = len('half_height');
+    if (!(c && hw !== null)) {
+      // where a sample of the rays lands (CPU, f64)
+      let pilot;
+      if (srcKind(req) === 'list') { const step = Math.max(1, Math.ceil(plan.srs.length / 4096)); pilot = plan.srs.filter((b, i) => i % step === 0); }
+      else {
+        const src = req.source || {}, n = Math.max(1, (src.n !== undefined && src.n !== null ? src.n : req.n || 0) | 0);
+        const pattern = src.pattern !== undefined && src.pattern !== null ? src.pattern : req.pattern || '', m = Math.min(n, pattern === 'grid' ? 33 : 1025);
+        pilot = sourceRays(Object.assign({}, req, { n: m, source: req.source ? Object.assign({}, req.source, { n: m }) : req.source }), buildSystem(req.prescription), null, false);
+      }
+      const lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
+      plan.wls.forEach((wl, wi) => {
+        const rays = pilot.filter((b) => b.wl === wl).map((b) => ({ r: b.r, k: unit(b.k) }));
+        for (const r of batchTrace(plan.jobs[wi].bsys, rays, BATCH_ARITH.f64, false)) if (r.stop === 'ok') for (let j = 0; j < 2; j++) { lo[j] = Math.min(lo[j], r.r[j][0]); hi[j] = Math.max(hi[j], r.r[j][0]); }
+      });
+      if (lo[0] > hi[0]) throw new Error('no pilot ray reached the image surface, so the image grid cannot be placed: give image.center and image.half_width');
+      if (!c) c = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2];
+      let reach = 0;
+      for (let j = 0; j < 2; j++) reach = Math.max(reach, Math.max(hi[j] - c[j], c[j] - lo[j]));
+      const auto = Math.max(1.1 * reach, 1e-3, 1e-9 * Math.max(Math.abs(c[0]), Math.abs(c[1])));
+      if (hw === null) hw = auto;
+    }
+    if (hh === null) hh = hw;
+    return { nx, ny, x0: c[0] - hw, y0: c[1] - hh, invDx: nx / (2 * hw), invDy: ny / (2 * hh) };
+  }
+  /** trace_batch with mode "plaid": the geometry only, summed as it is traced (fates, spot moments in
+   * double-double, an optional image grid of ray counts); no record is kept per ray. The JavaScript engine makes
+   * the rays in one piece (up to BATCH_MAX_RAYS) and traces them a few thousand at a time. */
+  function traceBatchPlaid(req) {
+    if (typeof req.output === 'string' && req.output !== 'summary') throw new Error('mode "plaid" has no per-ray output (output "' + req.output + '"): it returns the summary, and an image grid on request');
+    const t0 = Date.now();
+    const plan = traceBatchPlan(Object.assign({}, req, { output: 'summary', mode: undefined, image: undefined }), false);
+    const { srs, wls, jobs, A, msRays } = plan, nw = wls.length;
+    const grid = req.image !== undefined && req.image !== null ? plaidImageGrid(req.image, req, plan) : null;
+    const nFields = srs.reduce((m, b) => Math.max(m, b.field + 1), 0);
+    const mom = [], counts = { ok: 0, missed: 0, vignetted: 0, absorbed: 0, evanescent: 0 };
+    for (let g = 0; g < nFields * nw; g++) mom.push(plaidMoments());
+    const image = grid ? new Array(grid.nx * grid.ny).fill(0) : null;
+    let outside = 0, ms = 0;
+    const STEP = 8192;
+    jobs.forEach((job, wi) => {
+      for (let a = 0; a < job.rays.length; a += STEP) {
+        const t1 = Date.now();
+        const recs = plan.trace(job.bsys, job.rays.slice(a, a + STEP), A);
+        recs.forEach((r, m) => {
+          counts[r.stop]++;
+          if (r.stop !== 'ok') return;
+          mom[srs[job.idx[a + m]].field * nw + wi].add(r.r[0], r.r[1]);
+          if (grid) {
+            const u = (r.r[0][0] + r.r[0][1] - grid.x0) * grid.invDx, v = (r.r[1][0] + r.r[1][1] - grid.y0) * grid.invDy;
+            if (u >= 0 && v >= 0 && u < grid.nx && v < grid.ny) image[Math.floor(v) * grid.nx + Math.floor(u)]++; else outside++;
+          }
+        });
+        ms += Date.now() - t1;
+      }
+    });
+    const spots = [];
+    for (let fi = 0; fi < nFields; fi++) wls.forEach((wl, wi) => {
+      const m = mom[fi * nw + wi];
+      if (m.n) spots.push({ field_index: fi, wl, wl_index: wi, rays: m.n, centroid: m.centroid(), rms: m.rms() });
+    });
+    const n = srs.length, perS = (t) => (t > 0 ? n / (t / 1e3) : 0), phase = (t) => ({ ms: t, rays_per_s: perS(t) });
+    const res = { backend: plan.backend, precision: A.name, unit_roundoff: A.EPS, n, counts, spots, ms, ms_rays: msRays, rays_per_s: perS(ms),
+      stream: { chunks: 1, chunk_rays: n, memory_budget_mb: null, memory_available_mb: null, aimed_by_chunk: false },
+      mode: 'plaid', phases: { generate: phase(msRays), total: phase(Date.now() - t0), trace: phase(ms) } };
+    if (grid) {
+      const dx = 1 / grid.invDx, dy = 1 / grid.invDy, rows = [];
+      for (let iy = 0; iy < grid.ny; iy++) rows.push(image.slice(iy * grid.nx, (iy + 1) * grid.nx));
+      res.image = { nx: grid.nx, ny: grid.ny, x: [grid.x0, grid.x0 + grid.nx * dx], y: [grid.y0, grid.y0 + grid.ny * dy], cell_mm: [dx, dy],
+        inside: image.reduce((a, b) => a + b, 0), outside, max: image.reduce((a, b) => Math.max(a, b), 0), counts: rows };
+    }
+    return res;
+  }
   function traceBatchCmd(req) {
+    if (batchPlaidMode(req)) return traceBatchPlaid(req);
+    if (req.output === 'file') throw new Error('this build of the engine cannot write files: output "file" needs the native engine');
     const plan = traceBatchPlan(req, false), outs = [];
     let ms = 0;
     plan.jobs.forEach((job, j) => { const t0 = Date.now(); outs.push(plan.cpu(j, plan.A)); ms += Date.now() - t0; });
@@ -12457,7 +12570,7 @@
     const msRays = Date.now() - tRays;
     if (srs.length > BATCH_MAX_RAYS) throw new Error(srs.length + ' rays: the most trace_batch takes is ' + BATCH_MAX_RAYS);
     const output = typeof req.output === 'string' ? req.output : srs.length > BATCH_MAX_LISTED ? 'summary' : 'rays';
-    if (output !== 'rays' && output !== 'summary') throw new Error("unknown output '" + output + "' (rays, summary)");
+    if (output !== 'rays' && output !== 'summary') throw new Error("unknown output '" + output + "' (rays, summary, file)");
     const wls = [], jobs = [];
     for (const b of srs) if (!wls.includes(b.wl)) wls.push(b.wl);
     for (const wl of wls) {

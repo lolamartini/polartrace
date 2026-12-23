@@ -117,6 +117,7 @@ available as `pt api` on the command line). Two interchangeable back ends:
 
 * [Workflow tutorials](docs/tutorials/README.md): ten step-by-step jobs, from a specification to a released design, and the release checklist.
 * [Technical reference](docs/technical-reference.md): every algorithm and assumption, with formulas, validation cases and references.
+* [Large traces](docs/large-traces.md): plaid mode for 10⁸–10¹⁰ rays, what the limits are, how memory is kept safe, and the binary ray file.
 * [Agent spec](docs/agent-spec.md): the request format and every command, compactly.
 * [Polartrace for AI agents](docs/agents/README.md): the MCP server, the Python workspace and the [lens-design playbook](docs/agents/lens-design-playbook.md).
 * [Python package](python/README.md).

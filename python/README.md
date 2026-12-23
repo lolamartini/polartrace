@@ -89,7 +89,11 @@ with pt.Engine() as eng:
   `eng.pupil_decompose(**pt.load_request("lens.request.json"), n=21)`.
 * `polartrace.arrays` (NumPy): `image(result)` → 2-D image and extent of an
   `image_sim` result, `stokes_images`, `mueller_psf(result)` → (4, 4, n, n),
-  `jones(z)` → complex arrays.
+  `jones(z)` → complex arrays, `read_rays(path)` → the rays of a `.ptrays`
+  file as a memory-mapped structured array.
+* Many rays: `eng.trace_batch(..., mode="plaid")` returns fates, spots and an
+  optional image grid for 10⁸–10¹⁰ rays without keeping one; `output="file"`
+  writes every ray to disk. See `docs/large-traces.md`.
 
 The request and response fields of each command are described in the
 repository README and in the doc comments of `crates/pt-api/src`.

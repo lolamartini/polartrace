@@ -49,3 +49,37 @@ def jones(z):
     np = _np()
     a = np.asarray(z, dtype=float)
     return a[..., 0] + 1j * a[..., 1]
+
+
+#: Names of a traced ray's fate, by the status code stored in a ``.ptrays`` file.
+RAY_STATUS = ("ok", "missed", "vignetted", "absorbed", "evanescent")
+
+
+def read_rays(path):
+    """The rays of a ``.ptrays`` file (``trace_batch`` with ``output="file"``) as a NumPy structured
+    array, memory-mapped: the file is not loaded, so it may be larger than the memory.
+
+    Fields: ``x, y, z`` (mm), ``kx, ky, kz``, ``opl`` (mm), ``wl`` (µm), ``status`` (an index into
+    :data:`RAY_STATUS`), ``at`` (the row where the ray stopped), ``field_index``, ``wl_index``; with
+    the polarization ``transmission, diattenuation, retardance_deg`` (NaN for a ray without them);
+    in qf128 and dd also ``x_lo … opl_lo``, what to add for the full value.
+
+        rays = arrays.read_rays(result["file"]["path"])
+        through = rays[rays["status"] == 0]
+        print(through["x"].mean(), through["y"].std())
+    """
+    np = _np()
+    import struct
+    with open(path, "rb") as f:
+        head = f.read(64)
+    if len(head) < 64 or head[:8] != b"PTRAYS1\0":
+        raise ValueError("%s is not a .ptrays file" % path)
+    header, record, count, flags = struct.unpack_from("<IIQI", head, 8)
+    names = ["x", "y", "z", "kx", "ky", "kz", "opl", "wl"]
+    fields = [(n, "<f8") for n in names] + [(n, "<u4") for n in ("status", "at", "field_index", "wl_index")]
+    if flags & 1:
+        fields += [(n, "<f8") for n in ("transmission", "diattenuation", "retardance_deg")]
+    if flags & 2:
+        fields += [(n + "_lo", "<f8") for n in names[:7]]
+    dtype = np.dtype({"names": [n for n, _ in fields], "formats": [t for _, t in fields], "itemsize": record})
+    return np.memmap(path, dtype=dtype, mode="r", offset=header, shape=(count,))

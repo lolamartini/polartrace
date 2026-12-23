@@ -12,6 +12,10 @@
     python3 tools/bench_batch.py --global 16           # differential evolution (population 60, 30 generations), 16 × 16 rays per field
     python3 tools/bench_batch.py --mtf 255             # the MTF (three wavelengths, through focus) from a 255 × 255 pupil
     python3 tools/bench_batch.py --mesh 200            # a lens whose front is a mesh of 2 × 200 × 200 triangles, 256 × 256 rays
+    python3 tools/bench_batch.py --plaid               # polarization on, off and plaid mode at 1e6, 1e7 and 1e8 rays, CPU and GPU
+    python3 tools/bench_batch.py --plaid 1e6 1e9       # the same at the ray counts given
+    python3 tools/bench_batch.py --plaid --precision df64 1e7   # in another precision (default f32)
+    python3 tools/bench_batch.py --plaid --only plaid 1e9 1e10  # only some rows: any of pol, geo, plaid, cpu, gpu
 
 Set WGPU_ADAPTER_NAME to part of an adapter's name to pick one GPU among several.
 """
@@ -182,8 +186,57 @@ def mesh(n, info):
         print(f'{backend:8}{precision:10}{res["n"]:>10}{res["ms"]:>10.1f}{res["rays_per_s"]:>12.3e}{c["max_dr_mm"]:>14.2e}{c["fates_differ"]:>8}' + phases)
 
 
+def plaid(d, sizes, info, precision, only):
+    """Rays per second with the polarization, without it, and in plaid mode, on each backend, at each ray count."""
+    backends = ["cpu"] + (["gpu"] if info.get("available") else [])
+    modes = [("pol", "polarization on", {"polarization": True, "output": "summary"}),
+             ("geo", "polarization off", {"output": "summary"}),
+             ("plaid", "plaid", {"mode": "plaid"})]
+    # a collimated beam on the first surface: nine groups (three fields, three wavelengths) of an n × n grid each
+    src = dict(d["source"], pattern="grid", aim="first", radius=5.0)
+    groups = len(src.get("fields") or [0]) * len(d["wavelengths"])
+    print(f"design: Cooke triplet 50 mm f/4, {groups} groups (fields × wavelengths), precision {precision}; a quarter-wave MgF2 coating on every surface for the polarization rows")
+    print("end to end: the whole request (rays generated, traced, summed); trace: the tracing alone; GPU phases in ms")
+    print(f'{"rays":>12} {"backend":8}{"mode":18}{"s":>8}{"end to end rays/s":>19}{"trace rays/s":>14}   phases (ms)')
+    for size in sizes:
+        n = max(2, round((size / groups * 4 / 3.141592653589793) ** 0.5))
+        for backend in backends:
+            for key, label, extra in modes:
+                if only and not ({key, backend} >= only if len(only & {"cpu", "gpu"}) and len(only - {"cpu", "gpu"}) else (key in only or backend in only)):
+                    continue
+                base = {"cmd": "trace_batch", "prescription": coat(d["prescription"]) if key == "pol" else d["prescription"], "wl": d["wl"],
+                        "wavelengths": d["wavelengths"], "source": dict(src, n=n), "backend": backend, "precision": precision}
+                warm = dict(base, source=dict(src, n=64), **extra)
+                r, dt = timed(warm, dict(base, **extra))
+                if "error" in r:
+                    print(f'{size:>12.0e} {backend:8}{label:18} error: {r["error"]}')
+                    continue
+                if key == "plaid":
+                    ph = r["phases"]
+                    phases = " ".join(f'{k} {ph[k]["ms"]:.0f}' for k in ("generate", "pack", "upload", "kernel", "download", "reduce", "trace") if k in ph)
+                    phases += f'; {r["stream"]["chunks"]} chunks of {r["stream"]["chunk_rays"]}'
+                else:
+                    g = r.get("gpu_timing")
+                    phases = f'generate {r["ms_rays"]:.0f}' + ("".join(f' {k} {g[k]:.0f}' for k in ("pack", "upload", "kernel", "download", "unpack", "visit")) if g else f' trace {r["ms"]:.0f}')
+                print(f'{r["n"]:>12} {backend:8}{label:18}{dt:>8.2f}{r["n"] / dt:>19.3e}{r["rays_per_s"]:>14.3e}   {phases}', flush=True)
+
+
 def main():
-    args = [a for a in sys.argv[1:] if a not in ("--optimize", "--pol", "--tolerance", "--spots", "--global", "--mtf", "--mesh")]
+    flags = ("--optimize", "--pol", "--tolerance", "--spots", "--global", "--mtf", "--mesh", "--plaid")
+    opts = {}
+    argv = sys.argv[1:]
+    for name in ("--precision", "--only"):
+        if name in argv:
+            i = argv.index(name)
+            opts[name] = argv[i + 1]
+            del argv[i:i + 2]
+    args = [a for a in argv if a not in flags]
+    if "--plaid" in sys.argv:
+        d = call([{"cmd": "design_start", "kind": "triplet", "efl": 50, "fno": 4, "field_deg": 20}])[0]
+        info = call([{"cmd": "gpu_info"}])[0]
+        print("GPU:", f'{info["name"]} ({info["backend"]}, exact float ops: {info["exact"]})' if info.get("available") else info.get("reason"))
+        plaid(d, [float(a) for a in args] or [1e6, 1e7, 1e8], info, opts.get("--precision", "f32"), set(opts.get("--only", "").split(",")) - {""})
+        return
     pol = "--pol" in sys.argv
     n = int(args[0]) if args else (48 if "--optimize" in sys.argv else 256)
     d = call([{"cmd": "design_start", "kind": "triplet", "efl": 50, "fno": 4, "field_deg": 20}])[0]

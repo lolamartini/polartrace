@@ -19,6 +19,8 @@
 //! | 4 × u32 | status (0 ok, 1 missed, 2 vignetted, 3 absorbed, 4 evanescent), surface row where it stopped, field index, wavelength index |
 //! | 3 × f64, flag 1 | transmission, diattenuation, retardance (deg); NaN for a ray without them |
 //! | 7 × f64, flag 2 | what to add to x, y, z, kx, ky, kz and the optical path for the full qf128 or dd value |
+// (the WebAssembly build has no files: it keeps only the refusal)
+#![cfg_attr(target_arch = "wasm32", allow(dead_code, unused_imports))]
 use serde_json::{json, Value};
 
 pub(crate) const MAGIC: &[u8; 8] = b"PTRAYS1\0";

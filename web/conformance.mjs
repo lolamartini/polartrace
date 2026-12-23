@@ -309,6 +309,14 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
   for (const precision of ['f32', 'df64', 'f64', 'qf128', 'dd']) reqs.push({ cmd: 'trace_batch', prescription: cooke, wl: 0.5876, wavelengths: W3, source: aimC({ pattern: 'grid' }), precision, check: precision === 'df64', output: 'rays' });
   for (const p of [asphere, cass, tir, fold, wedge]) reqs.push({ cmd: 'trace_batch', prescription: p, wl: 0.55, beam_radius: 3, pattern: 'grid', n: 5, precision: 'qf128', output: 'rays' });
   reqs.push({ cmd: 'trace_batch', prescription: cooke, wl: 0.5876, source: aimC(), output: 'summary' });
+  // plaid mode: fates, spot moments (double-double sums) and an image grid, with no per-ray output
+  // (stream and phases, the memory figures and timings, are skipped in the comparison)
+  for (const precision of ['f32', 'df64', 'f64', 'qf128', 'dd']) reqs.push({ cmd: 'trace_batch', prescription: cooke, wl: 0.5876, wavelengths: W3, source: aimC({ pattern: 'grid', n: 9 }), precision, mode: 'plaid' });
+  reqs.push({ cmd: 'trace_batch', prescription: cooke, wl: 0.5876, wavelengths: [0.4861, 0.6563], source: { kind: 'collimated', fields: [[0, 0], [2, 14]], radius: 8, pattern: 'grid', n: 21 }, mode: 'plaid', image: { nx: 12, ny: 9, center: [0.013, 6.007], half_width: 3.1, half_height: 8.3 } });
+  reqs.push({ cmd: 'trace_batch', prescription: cooke, wl: 0.5876, source: aimC({ fields: [[0, 0], [0, 10]], pattern: 'grid', n: 15 }), mode: 'plaid', image: { nx: 16 } });
+  reqs.push({ cmd: 'trace_batch', prescription: tir, wl: 0.55, beam_radius: 3, pattern: 'cross', n: 9, precision: 'f32', mode: 'plaid' });
+  reqs.push({ cmd: 'trace_batch', prescription: cooke, wl: 0.5876, source: aimC(), mode: 'plaid', polarization: true });
+  reqs.push({ cmd: 'trace_batch', prescription: cooke, wl: 0.5876, source: aimC(), image: { nx: 4 } });
   // enough targets that aiming starts from the map fitted to seed targets (analysis::aim_problems)
   reqs.push({ cmd: 'trace_batch', prescription: cooke, wl: 0.5876, wavelengths: [0.4861, 0.6563], source: aimC({ fields: [[0, 0], [2, 18]], pattern: 'grid', n: 27 }), precision: 'f64', output: 'rays' });
   // a mesh surface: Möller–Trumbore over the BVH in each precision (rays on shared edges and vertices included)
@@ -1089,6 +1097,7 @@ reqs.push({ cmd: 'material', material: parsed, from: 0.2, to: 2.0, steps: 30 });
 rust.push(JSON.parse(execFileSync(new URL('../target/release/pt', import.meta.url).pathname, ['api'], { input: JSON.stringify(reqs[reqs.length - 1]) + '\n' }).toString()));
 
 function diff(a, b, path, st) {
+  if (/^trace_batch\.(stream|phases)\./.test(path)) return; // how the trace was cut to the memory, and its timings
   if (typeof a === 'number' && typeof b === 'number') {
     if (/^trace_batch\.(ms|ms_rays|rays_per_s|check\.ms_reference)$/.test(path)) return; // timings
     let d = Math.abs(a - b) / (1 + Math.abs(a));
