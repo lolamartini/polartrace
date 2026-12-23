@@ -871,6 +871,64 @@ fn reduce_pipeline(g: &Gpu, w: usize) -> Result<wgpu::ComputePipeline, String> {
     Ok(pl)
 }
 
+/// The generate kernel's source: the rays of a pupil grid, made on the device.
+pub fn gen_source(p: Precision) -> Result<String, String> {
+    Ok(format!("{}\n{}\n{}", prelude(p)?, include_str!("wgsl/eft.wgsl"), include_str!("wgsl/gen.wgsl")))
+}
+
+fn gen_pipeline(g: &Gpu, p: Precision) -> Result<wgpu::ComputePipeline, String> {
+    let key = (match width(p) { 1 => "generate 1", 2 => "generate 2", _ => "generate 4" }, false);
+    if let Some(pl) = g.pipelines.lock().unwrap().get(&key) {
+        return Ok(pl.clone());
+    }
+    use Bind::*;
+    let pl = make_pipeline(g, key.0, &gen_source(p)?, &[Uniform, Read, Read, Write])?;
+    g.pipelines.lock().unwrap().insert(key, pl.clone());
+    Ok(pl)
+}
+
+/// Consecutive rays of a pupil grid, for the device to generate: each ray is a column and a
+/// row of the grid, and its coordinates are the column's and the row's value.
+/// Collimated beam: `r = (cols[c], row value, fixed[0])`, `k = fixed[1..4]`, exactly the ray the
+/// host would pack. Point source: `r = fixed[0..3]`, `k = (cols[c], row value, fixed[3])`
+/// normalised on the device in the kernel's arithmetic (the host's ray to a unit of it).
+pub struct DeviceRays<'a> {
+    pub point: bool,
+    pub fixed: [f64; 4],
+    /// One value per column of the grid.
+    pub cols: &'a [f64],
+    /// The rows these rays lie in, in order: the row's value, the index one past its last ray,
+    /// and the column its ray would have at index 0 (wrapping: column = that + index).
+    pub rows: &'a [(f64, u32, u32)],
+}
+
+impl DeviceRays<'_> {
+    /// Number of rays.
+    pub fn len(&self) -> usize {
+        self.rows.last().map_or(0, |r| r.1 as usize)
+    }
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+    /// Ray `i` as the host makes it (for tests, and to see what the device is asked for).
+    pub fn ray(&self, i: usize, wl: f64) -> Ray {
+        let j = self.rows.partition_point(|r| r.1 as usize <= i);
+        let (x, y) = (self.cols[self.rows[j].2.wrapping_add(i as u32) as usize], self.rows[j].0);
+        let f = self.fixed;
+        if self.point {
+            Ray::new(pt_core::V3::new(f[0], f[1], f[2]), pt_core::V3::new(x, y, f[3]), wl)
+        } else {
+            Ray { r: pt_core::V3::new(x, y, f[0]), k: pt_core::V3::new(f[1], f[2], f[3]), wavelength_um: wl }
+        }
+    }
+}
+
+/// Where a launch's rays come from.
+enum From<'a> {
+    Host(&'a [Ray]),
+    Device(&'a DeviceRays<'a>),
+}
+
 /// Rays one plaid launch holds: what the device's largest buffer takes of the widest per-ray
 /// buffer (the traced rays), at most 4M.
 pub fn reduce_chunk_rays(precision: Precision) -> Result<usize, String> {
@@ -899,6 +957,10 @@ pub struct Reducer {
     params: wgpu::Buffer,
     red: Option<wgpu::Buffer>,
     stage: Option<wgpu::Buffer>,
+    /// The generate pass, once rays are made on the device: its kernel, parameters, tables and rows.
+    gen: Option<(wgpu::ComputePipeline, wgpu::Buffer)>,
+    gen_tab: Option<wgpu::Buffer>,
+    gen_rows: Option<wgpu::Buffer>,
     /// Packed systems by the caller's key.
     systems: Vec<(usize, wgpu::Buffer, wgpu::Buffer)>,
 }
@@ -933,6 +995,9 @@ impl Reducer {
             params,
             red: None,
             stage: None,
+            gen: None,
+            gen_tab: None,
+            gen_rows: None,
             systems: vec![],
         })
     }
@@ -942,34 +1007,71 @@ impl Reducer {
     /// packed form is kept for the next call with the same key.
     pub fn trace(&mut self, key: usize, sys: &BatchSystem, rays: &[Ray], visit: &mut dyn FnMut(&BlockSums)) -> Result<(), String> {
         let g = gpu()?;
-        let p = self.precision;
-        if !self.systems.iter().any(|s| s.0 == key) {
-            let t = std::time::Instant::now();
-            let (sc, meta) = pack(&[sys], p);
-            add_time(|m| m.pack += ms_since(t));
-            let t = std::time::Instant::now();
-            let sc_buf = g.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scalars"), contents: &f32s(&sc), usage: wgpu::BufferUsages::STORAGE });
-            let meta_buf = g.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("meta"), contents: &u32s(&meta), usage: wgpu::BufferUsages::STORAGE });
-            add_time(|m| m.upload += ms_since(t));
-            self.systems.push((key, sc_buf, meta_buf));
-        }
-        let chunk = reduce_chunk_rays(p)?;
+        self.system(g, key, sys);
+        let chunk = reduce_chunk_rays(self.precision)?;
         for part in rays.chunks(chunk) {
-            self.launch(g, key, part, visit)?;
+            self.launch(g, key, From::Host(part), visit)?;
         }
         Ok(())
     }
 
-    fn launch(&mut self, g: &Gpu, key: usize, rays: &[Ray], visit: &mut dyn FnMut(&BlockSums)) -> Result<(), String> {
+    /// As [`Reducer::trace`], on rays the device generates itself: nothing per ray is made,
+    /// packed or uploaded by the host. At most [`reduce_chunk_rays`] rays a call.
+    pub fn trace_device(&mut self, key: usize, sys: &BatchSystem, rays: &DeviceRays, visit: &mut dyn FnMut(&BlockSums)) -> Result<(), String> {
+        let g = gpu()?;
+        let most = reduce_chunk_rays(self.precision)?;
+        if rays.len() > most {
+            return Err(format!("{} rays in one launch: the GPU takes {most}", rays.len()));
+        }
+        if self.gen.is_none() {
+            let params = g.device.create_buffer(&wgpu::BufferDescriptor { label: Some("generate params"), size: 32, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+            self.gen = Some((gen_pipeline(g, self.precision)?, params));
+        }
+        self.system(g, key, sys);
+        self.launch(g, key, From::Device(rays), visit)
+    }
+
+    fn system(&mut self, g: &Gpu, key: usize, sys: &BatchSystem) {
+        if self.systems.iter().any(|s| s.0 == key) {
+            return;
+        }
+        let t = std::time::Instant::now();
+        let (sc, meta) = pack(&[sys], self.precision);
+        add_time(|m| m.pack += ms_since(t));
+        let t = std::time::Instant::now();
+        let sc_buf = g.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scalars"), contents: &f32s(&sc), usage: wgpu::BufferUsages::STORAGE });
+        let meta_buf = g.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("meta"), contents: &u32s(&meta), usage: wgpu::BufferUsages::STORAGE });
+        add_time(|m| m.upload += ms_since(t));
+        self.systems.push((key, sc_buf, meta_buf));
+    }
+
+    fn launch(&mut self, g: &Gpu, key: usize, src: From, visit: &mut dyn FnMut(&BlockSums)) -> Result<(), String> {
         let dev = &g.device;
-        let n = rays.len();
+        let n = match &src {
+            From::Host(rays) => rays.len(),
+            From::Device(d) => d.len(),
+        };
         if n == 0 {
             return Ok(());
         }
         let p = self.precision;
         let w = width(p);
         let t = std::time::Instant::now();
-        let rin = pack_rays(n, |i| &rays[i], p);
+        // the rays as words, or the tables the device makes them from
+        let (rin, tab, rows) = match &src {
+            From::Host(rays) => (pack_rays(n, |i| &rays[i], p), vec![], vec![]),
+            From::Device(d) => {
+                let mut tab = Vec::with_capacity((4 + d.cols.len() + d.rows.len()) * w * 4);
+                for x in d.fixed.iter().chain(d.cols).chain(d.rows.iter().map(|r| &r.0)) {
+                    for word in &words(p, *x)[..w] {
+                        tab.extend(word.to_le_bytes());
+                    }
+                }
+                let rows: Vec<u8> = d.rows.iter().flat_map(|r| [r.1, r.2]).flat_map(|x| x.to_le_bytes()).collect();
+                (vec![], tab, rows)
+            }
+        };
+        let rin_bytes = (n * 6 * w * 4) as u64;
         add_time(|m| m.pack += ms_since(t));
 
         let t = std::time::Instant::now();
@@ -1014,7 +1116,7 @@ impl Reducer {
         };
         let bf = Bufs {
             params: grown(dev, o_params, 16, max, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, "params"),
-            rin: grown(dev, o_rin, rin.len() as u64, max, storage, "rays"),
+            rin: grown(dev, o_rin, rin_bytes, max, storage, "rays"),
             rout: grown(dev, o_rout, ob, max, storage, "out"),
             sout: grown(dev, o_sout, sb, max, storage, "stops"),
             pout: grown(dev, o_pout, 16, max, storage, "polarization"),
@@ -1022,12 +1124,42 @@ impl Reducer {
         };
         let red = grown(dev, self.red.take(), rb, max, storage, "block sums");
         let stage = grown(dev, self.stage.take(), rb, max, wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, "block sums read back");
+        let read = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
+        let gen_bufs = match &src {
+            From::Host(_) => None,
+            From::Device(_) => Some((grown(dev, self.gen_tab.take(), tab.len() as u64, max, read, "generate tables"), grown(dev, self.gen_rows.take(), rows.len() as u64, max, read, "generate rows"))),
+        };
         if let Some(e) = pollster::block_on(scope.pop()) {
             return Err(format!("the GPU ran out of memory for {n} rays in one launch: {e}"));
         }
         g.queue.write_buffer(&bf.params, 0, &params);
-        g.queue.write_buffer(&bf.rin, 0, &rin);
         g.queue.write_buffer(&self.params, 0, &rp);
+        let groups_row = gx * WORKGROUP;
+        let gen_bg = match (&src, &gen_bufs, &self.gen) {
+            (From::Device(d), Some((tb, rw)), Some((pl, gp))) => {
+                let mut words = vec![];
+                for word in [n as u32, d.rows.len() as u32, d.cols.len() as u32, d.point as u32, groups_row, 1.0f32.to_bits(), 0, 0] {
+                    words.extend(word.to_le_bytes());
+                }
+                g.queue.write_buffer(gp, 0, &words);
+                g.queue.write_buffer(tb, 0, &tab);
+                g.queue.write_buffer(rw, 0, &rows);
+                Some(dev.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: None,
+                    layout: &pl.get_bind_group_layout(0),
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: gp.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 1, resource: tb.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 2, resource: rw.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 3, resource: bf.rin.as_entire_binding() },
+                    ],
+                }))
+            }
+            _ => {
+                g.queue.write_buffer(&bf.rin, 0, &rin);
+                None
+            }
+        };
         let (_, sc, meta) = self.systems.iter().find(|s| s.0 == key).expect("packed above");
         let bg = dev.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
@@ -1060,6 +1192,12 @@ impl Reducer {
         let mut enc = dev.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
         // every ray in system 0 (the kernel reads its system from `sout`, then writes its fate there)
         enc.clear_buffer(&bf.sout, 0, Some(sb));
+        if let (Some(bg), Some((pl, _))) = (&gen_bg, &self.gen) {
+            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: None });
+            pass.set_pipeline(pl);
+            pass.set_bind_group(0, bg, &[]);
+            pass.dispatch_workgroups(gx, gy, 1);
+        }
         {
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: None });
             pass.set_pipeline(&self.trace_pl);
@@ -1118,6 +1256,10 @@ impl Reducer {
         *cache = Some(bf);
         self.red = Some(red);
         self.stage = Some(stage);
+        if let Some((tb, rw)) = gen_bufs {
+            self.gen_tab = Some(tb);
+            self.gen_rows = Some(rw);
+        }
         Ok(())
     }
 
@@ -1228,7 +1370,7 @@ mod tests {
         for i in -20..=20 {
             for j in -20..=20 {
                 let (x, y) = (i as f64 * 0.6, j as f64 * 0.6);
-                v.push(Ray { r: V3::new(x, y, -10.0), k: V3::new(0.0, 0.03f64.sin(), 0.03f64.cos()), wavelength_um: 0.5876 });
+                v.push(Ray { r: pt_core::V3::new(x, y, -10.0), k: pt_core::V3::new(0.0, 0.03f64.sin(), 0.03f64.cos()), wavelength_um: 0.5876 });
             }
         }
         v

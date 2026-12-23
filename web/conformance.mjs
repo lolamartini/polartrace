@@ -316,6 +316,11 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
   reqs.push({ cmd: 'trace_batch', prescription: cooke, wl: 0.5876, source: aimC({ fields: [[0, 0], [0, 10]], pattern: 'grid', n: 15 }), mode: 'plaid', image: { nx: 16 } });
   reqs.push({ cmd: 'trace_batch', prescription: tir, wl: 0.55, beam_radius: 3, pattern: 'cross', n: 9, precision: 'f32', mode: 'plaid' });
   reqs.push({ cmd: 'trace_batch', prescription: cooke, wl: 0.5876, source: aimC(), mode: 'plaid', polarization: true });
+  // generate: who makes the rays (a GPU can make them itself; on the CPU the host does)
+  reqs.push({ cmd: 'trace_batch', prescription: cooke, wl: 0.5876, source: { kind: 'collimated', fields: [[0, 0], [2, 14]], radius: 8, pattern: 'grid', n: 13 }, mode: 'plaid', generate: 'host' });
+  reqs.push({ cmd: 'trace_batch', prescription: cooke, wl: 0.5876, source: { kind: 'collimated', radius: 8, pattern: 'grid', n: 13 }, mode: 'plaid', generate: 'device' });
+  reqs.push({ cmd: 'trace_batch', prescription: cooke, wl: 0.5876, source: { kind: 'collimated', radius: 8, pattern: 'grid', n: 13 }, generate: 'device' });
+  reqs.push({ cmd: 'trace_batch', prescription: cooke, wl: 0.5876, source: aimC(), mode: 'plaid', generate: 'fast' });
   reqs.push({ cmd: 'trace_batch', prescription: cooke, wl: 0.5876, source: aimC(), image: { nx: 4 } });
   // enough targets that aiming starts from the map fitted to seed targets (analysis::aim_problems)
   reqs.push({ cmd: 'trace_batch', prescription: cooke, wl: 0.5876, wavelengths: [0.4861, 0.6563], source: aimC({ fields: [[0, 0], [2, 18]], pattern: 'grid', n: 27 }), precision: 'f64', output: 'rays' });

@@ -354,3 +354,39 @@ fn gpu_plaid_equals_cpu_plaid() {
     let e = call(with(&base, json!({"mode": "plaid", "backend": "gpu", "precision": "f64"})));
     assert!(e["error"].as_str().unwrap_or_default().contains("GPU"), "{e}");
 }
+
+/// On the GPU the rays of an un-aimed pupil grid are made on the device: for a collimated beam
+/// they are the host's rays to the last bit, for a point source to a unit of the kernel's precision.
+#[test]
+fn the_device_makes_the_hosts_rays() {
+    let base = triplet(61, false);
+    // not without a GPU, a plaid trace and a grid; names are checked
+    for extra in [json!({"mode": "plaid", "generate": "device"}), json!({"backend": "gpu", "generate": "device"})] {
+        let e = call(with(&base, extra));
+        assert!(e["error"].as_str().unwrap_or_default().contains("generate \"device\" needs"), "{e}");
+    }
+    let e = call(with(&base, json!({"mode": "plaid", "generate": "gpu"})));
+    assert!(e["error"].as_str().unwrap_or_default().contains("unknown generate"), "{e}");
+    assert_eq!(ok(with(&base, json!({"mode": "plaid", "generate": "host"})))["generated"], "host");
+    assert_eq!(ok(with(&base, json!({"mode": "plaid"})))["generated"], "host");
+    if !gpu() {
+        return;
+    }
+    let mut point = base.clone();
+    point["source"] = json!({"kind": "point", "pattern": "grid", "n": 61, "aim": "first", "radius": 9.0, "points": [[0, 0, -500], [0, -80, -500], [30, -120, -400]]});
+    let spec = json!({"nx": 24, "ny": 16});
+    for (p, tol_point) in [("f32", 1e-3), ("df64", 1e-10), ("qf128", 1e-12)] {
+        for chunk in [json!(null), json!(777)] {
+            let on = |b: &Value, generate: &str| ok(with(b, json!({"mode": "plaid", "backend": "gpu", "precision": p, "image": spec, "chunk_rays": chunk, "generate": generate})));
+            let (host, device) = (on(&base, "host"), on(&base, "auto"));
+            assert_eq!((host["generated"].as_str(), device["generated"].as_str()), (Some("host"), Some("device")));
+            same_summary(&device, &host, 0.0, &format!("device rays {p}"));
+            assert_eq!(device["image"], host["image"], "device rays {p}");
+            let (host, device) = (on(&point, "host"), on(&point, "device"));
+            same_summary(&device, &host, tol_point, &format!("device rays from a point {p}"));
+        }
+    }
+    // an aimed grid stays with the host
+    let aimed = ok(with(&triplet(31, true), json!({"mode": "plaid", "backend": "gpu", "precision": "df64"})));
+    assert_eq!(aimed["generated"], "host");
+}

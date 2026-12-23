@@ -21,7 +21,7 @@ const MAX_IMAGE_CELLS: u64 = 1 << 22;
 /// The GPU backend, when this build has it.
 #[cfg(feature = "gpu")]
 mod dev {
-    pub use pt_gpu::{info, packed, prepare, prepare_pol, reduce_chunk_rays, reset_timing, timing, trace_many_map, Reducer, PRECISIONS};
+    pub use pt_gpu::{info, packed, prepare, prepare_pol, reduce_chunk_rays, reset_timing, timing, trace_many_map, DeviceRays, Reducer, PRECISIONS};
 }
 #[cfg(not(feature = "gpu"))]
 mod dev {
@@ -76,9 +76,19 @@ mod dev {
         pub fn trace(&mut self, _: usize, _: &BatchSystem, _: &[Ray], _: &mut dyn FnMut(&BlockSums)) -> Result<(), String> {
             Err(NONE.into())
         }
+        pub fn trace_device(&mut self, _: usize, _: &BatchSystem, _: &DeviceRays, _: &mut dyn FnMut(&BlockSums)) -> Result<(), String> {
+            Err(NONE.into())
+        }
         pub fn image(&mut self) -> Result<&[u64], String> {
             Err(NONE.into())
         }
+    }
+    #[allow(dead_code)]
+    pub struct DeviceRays<'a> {
+        pub point: bool,
+        pub fixed: [f64; 4],
+        pub cols: &'a [f64],
+        pub rows: &'a [(f64, u32, u32)],
     }
     pub struct BlockSums {
         pub counts: [u32; 5],
@@ -327,6 +337,16 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
     if plaid && polar {
         return Err("mode \"plaid\" traces the geometry only (positions, directions, optical path, fates): leave out polarization, or use the standard mode".into());
     }
+    // `generate`: who makes a plaid trace's rays, the host or the GPU itself (when it can: `auto`)
+    let generate = match req.get("generate").filter(|v| !v.is_null()) {
+        None => None,
+        Some(v) => match v.as_str() {
+            Some("auto") => None,
+            Some("host") => Some(false),
+            Some("device") => Some(true),
+            _ => return Err(format!("unknown generate {v} (\"auto\", \"host\", \"device\")")),
+        },
+    };
     if plaid && check {
         return Err("mode \"plaid\" keeps no ray to compare: run check in the standard mode, on fewer rays".into());
     }
@@ -349,6 +369,11 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
         (Some(o @ ("rays" | "summary" | "file")), false) => o,
         (Some(o), false) => return Err(format!("unknown output '{o}' (rays, summary, file)")),
     };
+    // a GPU makes the rays of an un-aimed pupil grid itself: nothing per ray on the host
+    let on_device = plaid && gpu && stream.device_ok() && generate != Some(false);
+    if generate == Some(true) && !on_device {
+        return Err("generate \"device\" needs mode \"plaid\", backend \"gpu\" and a pupil grid that is not aimed at the stop (pattern \"grid\", aim \"first\"); leave generate out to let the engine choose".into());
+    }
     let budget = Budget::of(req)?;
     let more = matches!(precision, Precision::Qf128 | Precision::Dd);
     // a listed ray as JSON in memory (its object, then its text): roughly this many bytes
@@ -395,7 +420,8 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
     let per_ray: u64 = if plaid {
         // the ray and its pupil point; aiming's working arrays; the packed rays and the driver's copies of
         // them on their way to the device (measured: about 200 bytes a ray in f32)
-        72 + if stream.aimed() { 200 } else { 0 } + if gpu { 130 * w } else { 0 }
+        // (rays made on the device: only the driver's share, which a software device takes from the same memory)
+        if on_device { 8 + 56 * w } else { 72 + if stream.aimed() { 200 } else { 0 } + if gpu { 130 * w } else { 0 } }
     } else {
         // the source ray and what is kept of the traced one (measured: about 850 bytes a ray with the
         // allocator's overhead), the GPU's packed rays and read-back, the check's reference
@@ -472,6 +498,24 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
             }
         }
         let t_rays = pt_core::clock::Instant::now();
+        if on_device {
+            let Some(dc) = stream.next_device(chunk_rays) else { break };
+            ms_rays += t_rays.elapsed().as_secs_f64() * 1e3;
+            chunks += 1;
+            traced += dc.n as u64;
+            let (wi, acc) = (dc.wl as usize, &mut reduced[dc.field as usize * nw + dc.wl as usize]);
+            let t0 = pt_core::clock::Instant::now();
+            let rays = dev::DeviceRays { point: dc.point, fixed: dc.fixed, cols: &dc.cols, rows: &dc.rows };
+            reducer.as_mut().expect("a GPU plaid trace").trace_device(wi, &bsys[wi], &rays, &mut |b| {
+                for j in 0..5 {
+                    acc.counts[j] += b.counts[j] as u64;
+                }
+                acc.outside += b.outside as u64;
+                acc.moments.add_about(b.counts[0] as u64, b.x0, b.y0, b.s);
+            })?;
+            ms += t0.elapsed().as_secs_f64() * 1e3;
+            continue;
+        }
         let chunk = if legacy {
             if chunks > 0 {
                 None
@@ -692,6 +736,7 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
     let gt = dev::timing();
     if plaid {
         res["mode"] = json!("plaid");
+        res["generated"] = json!(if on_device { "device" } else { "host" });
         // rays per second of each phase, and of the whole run (generating the rays included)
         let phase = |ms: f64| json!({"ms": ms, "rays_per_s": per_s(traced, ms)});
         let mut ph = json!({"generate": phase(ms_rays), "total": phase(ms_wall)});

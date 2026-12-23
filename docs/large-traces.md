@@ -58,6 +58,23 @@ The same request as one line of JSON goes to `pt api`, and to the browser engine
   on the CPU `trace` (tracing and summing), on the GPU `pack`, `upload`, `kernel`, `download`
   and `reduce`; `total` is the whole run.
 * `stream`: how the trace was cut: `chunks`, `chunk_rays`, and the memory figures behind that choice.
+* `generated`: `"host"` or `"device"`, who made the rays (next section).
+
+### Rays made on the GPU
+
+On the GPU a plaid trace of a pupil grid that is not aimed at the stop (`pattern: "grid"`,
+`aim: "first"`) needs nothing per ray from the host: a first compute pass writes each chunk's
+rays into the kernel's ray buffer on the device, from one table value per grid column and one
+per row. The host then neither lists, packs nor uploads rays, and the run is as fast as the
+kernel. For a collimated beam the device's rays are the host's to the last bit, in every
+precision. For a point source the direction is normalised on the device in the kernel's own
+arithmetic, so a ray can differ from the host's by one unit of that precision (in f32 a few
+10⁻⁸ in direction; in df64 and qf128 far below anything measurable).
+
+This happens by itself (`generate: "auto"`). `generate: "host"` makes the rays on the host as
+everywhere else, for a comparison; `generate: "device"` is an error where the device cannot
+make them (the CPU, another mode, fans, a ray list, rays aimed at the stop: aiming is a
+search per ray and stays on the host).
 
 ### How the sums stay accurate
 
@@ -167,22 +184,24 @@ the same four cores, so they show that the path works, not what a graphics card 
 | 993 564 | CPU | plaid | 0.20 | 4.99 M | 5.55 M |
 | 993 564 | software Vulkan | polarization on | 1.05 | 0.95 M | 1.29 M |
 | 993 564 | software Vulkan | polarization off | 0.47 | 2.12 M | 5.39 M |
-| 993 564 | software Vulkan | plaid | 0.15 | 6.74 M | 7.81 M |
+| 993 564 | software Vulkan | plaid | 0.12 | 8.13 M | 8.22 M |
 | 9 975 825 | CPU | polarization on | 8.96 | 1.11 M | 1.47 M |
 | 9 975 825 | CPU | polarization off | 5.31 | 1.88 M | 3.23 M |
 | 9 975 825 | CPU | plaid | 1.74 | 5.74 M | 6.50 M |
 | 9 975 825 | software Vulkan | polarization on | 10.53 | 0.95 M | 1.21 M |
 | 9 975 825 | software Vulkan | polarization off | 3.87 | 2.58 M | 5.84 M |
-| 9 975 825 | software Vulkan | plaid | 1.17 | 8.50 M | 10.28 M |
+| 9 975 825 | software Vulkan | plaid | 0.91 | 10.99 M | 11.01 M |
 | 99 931 869 | CPU | polarization on | 95.31 | 1.05 M | 1.36 M |
 | 99 931 869 | CPU | polarization off | 52.89 | 1.89 M | 3.23 M |
 | 99 931 869 | CPU | plaid | 17.20 | 5.81 M | 6.57 M |
 | 99 931 869 | software Vulkan | polarization on | 104.97 | 0.95 M | 1.23 M |
 | 99 931 869 | software Vulkan | polarization off | 48.81 | 2.05 M | 3.78 M |
-| 99 931 869 | software Vulkan | plaid | 14.84 | 6.74 M | 7.74 M |
+| 99 931 869 | software Vulkan | plaid | 12.73 | 7.85 M | 7.85 M |
 
 Read it as: what you ask for costs more than how you trace it. With the polarization, every
 ray carries a 3 × 3 complex matrix through every coating. Without it, the standard summary
-still builds a record per ray on the host. Plaid mode does neither. On a real GPU the kernel
-is many times faster than here, and the phases show what then limits the run: generating the
-rays on the CPU and packing them for the device.
+still builds a record per ray on the host. Plaid mode does neither. In the GPU plaid rows the
+rays are made on the device too (see above), so the whole request runs at the speed of the
+kernel; on a real GPU the kernel is many times faster than here. When the host makes the rays
+(an aimed source, `generate: "host"`), the phases show what then limits the run: generating
+the rays on the CPU and packing them for the device.

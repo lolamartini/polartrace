@@ -80,6 +80,29 @@ impl PupilSeq {
             _ => self.n as u64,
         }
     }
+    /// Whether the samples are a grid's (a column and a row each).
+    pub fn is_grid(&self) -> bool {
+        self.pattern == Pat::Grid
+    }
+    /// The grid's coordinate of column or row `i`.
+    pub fn coord(&self, i: usize) -> f64 {
+        self.lin(i)
+    }
+    /// Grid: the rows that samples `from..to` lie in, in order, each as (row, index from `from`
+    /// one past its last sample, the column its sample at index 0 would have, wrapping).
+    pub fn rows_of(&self, from: u64, to: u64) -> Vec<(usize, u32, u32)> {
+        let mut out = vec![];
+        let mut iy = self.before.partition_point(|b| *b <= from) - 1;
+        while iy < self.rows.len() && self.before[iy] < to {
+            let (first, len) = self.rows[iy];
+            if len > 0 && self.before[iy + 1] > from {
+                let end = self.before[iy + 1].min(to) - from;
+                out.push((iy, end as u32, (first as i64 + from as i64 - self.before[iy] as i64) as u32));
+            }
+            iy += 1;
+        }
+        out
+    }
     /// Samples `from..to`.
     pub fn points(&self, from: u64, to: u64) -> Vec<(f64, f64)> {
         let mut out = Vec::with_capacity((to - from) as usize);
@@ -130,6 +153,18 @@ pub(crate) struct Chunk {
     pub rays: Vec<Ray>,
     pub field: Idx,
     pub wl: Idx,
+}
+
+/// Rays for the device to generate: consecutive rays of one group of a pupil grid
+/// (see `pt_gpu::DeviceRays`).
+pub(crate) struct DeviceChunk {
+    pub field: u32,
+    pub wl: u32,
+    pub n: usize,
+    pub point: bool,
+    pub fixed: [f64; 4],
+    pub cols: Vec<f64>,
+    pub rows: Vec<(f64, u32, u32)>,
 }
 
 enum Kind {
@@ -223,6 +258,39 @@ impl RayStream {
     /// Whether the rays are aimed at the stop (chunk by chunk when streamed).
     pub fn aimed(&self) -> bool {
         matches!(&self.kind, Kind::Pupil { aim: Some(_), .. })
+    }
+
+    /// Whether a GPU can generate the rays itself: an un-aimed pupil grid.
+    pub fn device_ok(&self) -> bool {
+        matches!(&self.kind, Kind::Pupil { aim: None, seq, .. } if seq.is_grid())
+    }
+
+    /// As [`RayStream::next`], for the device to generate (at most 2³² − 1 rays).
+    pub fn next_device(&mut self, max: usize) -> Option<DeviceChunk> {
+        let Kind::Pupil { launches, wl_order, seq, aim: None } = &self.kind else { return None };
+        let per = seq.len();
+        if per == 0 || self.group >= launches.len() * wl_order.len() {
+            return None;
+        }
+        let (fi, wi) = (self.group / wl_order.len(), wl_order[self.group % wl_order.len()]);
+        let (launch, wl) = (launches[fi], self.wls[wi as usize]);
+        let (from, to) = (self.at, (self.at + (max.clamp(1, u32::MAX as usize) as u64)).min(per));
+        // each coordinate as the launch itself gives it
+        let (point, fixed, col, row): (bool, [f64; 4], Box<dyn Fn(f64) -> f64>, Box<dyn Fn(f64) -> f64>) = match launch {
+            Launch::Collimated { .. } => {
+                let r = launch.ray(0.0, 0.0, wl);
+                (false, [r.r.z, r.k.x, r.k.y, r.k.z], Box::new(move |x| launch.ray(x, 0.0, wl).r.x), Box::new(move |y| launch.ray(0.0, y, wl).r.y))
+            }
+            Launch::Point { p } => (true, [p.x, p.y, p.z, 0.0 - p.z], Box::new(move |x| x - p.x), Box::new(move |y| y - p.y)),
+        };
+        let cols = (0..seq.n).map(|i| col(seq.coord(i))).collect();
+        let rows = seq.rows_of(from, to).into_iter().map(|(iy, end, c0)| (row(seq.coord(iy)), end, c0)).collect();
+        self.at = to;
+        if to == per {
+            self.group += 1;
+            self.at = 0;
+        }
+        Some(DeviceChunk { field: fi as u32, wl: wi, n: (to - from) as usize, point, fixed, cols, rows })
     }
 
     /// The next rays, at most `max` of them; `None` after the last.
@@ -320,6 +388,56 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// What the device is asked to generate is the stream's own rays, bit for bit: collimated
+    /// beams from the tables alone, point sources once the direction is normalised.
+    #[test]
+    fn device_chunks_are_the_streams_rays() {
+        let d: Value = serde_json::from_str(&crate::call(&json!({"cmd": "design_start", "kind": "triplet", "efl": 50, "fno": 4, "field_deg": 20}).to_string())).unwrap();
+        let mut collimated = d["source"].clone();
+        collimated["aim"] = json!("first");
+        collimated["radius"] = json!(9.0);
+        let point = json!({"kind": "point", "aim": "first", "radius": 7.5, "points": [[0, 0, -500], [3, -80, -500], [30, -120, -400]]});
+        for mut src in [collimated, point] {
+            src["pattern"] = json!("grid");
+            for n in [1, 2, 9, 40] {
+                src["n"] = json!(n);
+                let t: TraceReq = serde_json::from_value(json!({"prescription": d["prescription"], "wl": d["wl"], "wavelengths": d["wavelengths"], "source": src})).unwrap();
+                let sys = t.prescription.build();
+                for max in [1usize, 7, 50, 100_000] {
+                    let (mut host, mut dev) = (RayStream::new(&t, &sys).unwrap(), RayStream::new(&t, &sys).unwrap());
+                    assert!(dev.device_ok());
+                    let mut chunks = 0;
+                    while let Some(h) = host.next(max).unwrap() {
+                        let c = dev.next_device(max).expect("as many chunks");
+                        assert_eq!((c.n, c.field, c.wl), (h.rays.len(), h.field.get(0), h.wl.get(0)));
+                        assert_eq!(c.rows.last().unwrap().1 as usize, c.n);
+                        assert_eq!(c.cols.len(), n);
+                        for (i, want) in h.rays.iter().enumerate() {
+                            let j = c.rows.partition_point(|r| r.1 as usize <= i);
+                            let (x, y) = (c.cols[c.rows[j].2.wrapping_add(i as u32) as usize], c.rows[j].0);
+                            let f = c.fixed;
+                            let (r, k) = if c.point { (V3::new(f[0], f[1], f[2]), V3::new(x, y, f[3]).normalize()) } else { (V3::new(x, y, f[0]), V3::new(f[1], f[2], f[3])) };
+                            assert!(r == want.r && k == want.k, "n {n} max {max} ray {i}: {r:?} {k:?} vs {want:?}");
+                        }
+                        chunks += 1;
+                    }
+                    let more = dev.next_device(max);
+                    assert!(more.is_none() && (chunks > 0 || host.total() == 0), "n {n} max {max}: {chunks} chunks, then {:?}", more.map(|c| (c.n, c.field, c.wl)));
+                }
+            }
+        }
+        // aimed rays and fans are the host's
+        let mut aimed = d["source"].clone();
+        aimed["pattern"] = json!("grid");
+        let t: TraceReq = serde_json::from_value(json!({"prescription": d["prescription"], "wl": d["wl"], "source": aimed})).unwrap();
+        let sys = t.prescription.build();
+        if t.aim_stop().unwrap().is_some() {
+            assert!(!RayStream::new(&t, &sys).unwrap().device_ok());
+        }
+        let t: TraceReq = serde_json::from_value(json!({"prescription": d["prescription"], "wl": d["wl"], "source": {"pattern": "fan_y", "aim": "first", "n": 9}})).unwrap();
+        assert!(!RayStream::new(&t, &sys).unwrap().device_ok());
     }
 
     #[test]

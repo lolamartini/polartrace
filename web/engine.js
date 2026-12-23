@@ -12443,6 +12443,8 @@
       else if (req.mode !== 'standard') throw new Error('unknown mode ' + JSON.stringify(req.mode) + ' ("standard", "plaid")');
     }
     if (plaid && polar) throw new Error('mode "plaid" traces the geometry only (positions, directions, optical path, fates): leave out polarization, or use the standard mode');
+    // who makes a plaid trace's rays: only a GPU makes them itself, and this engine has none
+    if (req.generate !== undefined && req.generate !== null && !['auto', 'host', 'device'].includes(req.generate)) throw new Error('unknown generate ' + JSON.stringify(req.generate) + ' ("auto", "host", "device")');
     if (plaid && req.check === true) throw new Error('mode "plaid" keeps no ray to compare: run check in the standard mode, on fewer rays');
     if (req.image !== undefined && req.image !== null && !plaid) throw new Error('image (a grid of ray counts on the image surface) needs mode "plaid"');
     return plaid;
@@ -12504,6 +12506,7 @@
     if (typeof req.output === 'string' && req.output !== 'summary') throw new Error('mode "plaid" has no per-ray output (output "' + req.output + '"): it returns the summary, and an image grid on request');
     const t0 = Date.now();
     const plan = traceBatchPlan(Object.assign({}, req, { output: 'summary', mode: undefined, image: undefined }), false);
+    batchGenerateCheck(req);
     const { srs, wls, jobs, A, msRays } = plan, nw = wls.length;
     const grid = req.image !== undefined && req.image !== null ? plaidImageGrid(req.image, req, plan) : null;
     const nFields = srs.reduce((m, b) => Math.max(m, b.field + 1), 0);
@@ -12536,7 +12539,7 @@
     const n = srs.length, perS = (t) => (t > 0 ? n / (t / 1e3) : 0), phase = (t) => ({ ms: t, rays_per_s: perS(t) });
     const res = { backend: plan.backend, precision: A.name, unit_roundoff: A.EPS, n, counts, spots, ms, ms_rays: msRays, rays_per_s: perS(ms),
       stream: { chunks: 1, chunk_rays: n, memory_budget_mb: null, memory_available_mb: null, aimed_by_chunk: false },
-      mode: 'plaid', phases: { generate: phase(msRays), total: phase(Date.now() - t0), trace: phase(ms) } };
+      mode: 'plaid', generated: 'host', phases: { generate: phase(msRays), total: phase(Date.now() - t0), trace: phase(ms) } };
     if (grid) {
       const dx = 1 / grid.invDx, dy = 1 / grid.invDy, rows = [];
       for (let iy = 0; iy < grid.ny; iy++) rows.push(image.slice(iy * grid.nx, (iy + 1) * grid.nx));
@@ -12545,8 +12548,12 @@
     }
     return res;
   }
+  function batchGenerateCheck(req) {
+    if (req.generate === 'device') throw new Error('generate "device" needs mode "plaid", backend "gpu" and a pupil grid that is not aimed at the stop (pattern "grid", aim "first"); leave generate out to let the engine choose');
+  }
   function traceBatchCmd(req) {
     if (batchPlaidMode(req)) return traceBatchPlaid(req);
+    batchGenerateCheck(req);
     if (req.output === 'file') throw new Error('this build of the engine cannot write files: output "file" needs the native engine');
     const plan = traceBatchPlan(req, false), outs = [];
     let ms = 0;
