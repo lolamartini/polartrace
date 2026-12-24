@@ -44,7 +44,7 @@ Switch the view to **Measured Mueller data: import and fit**. The **Data** list 
 - `key: value` lines above the header become metadata (a `Tilt axis (deg): 0` line sets the plane of incidence for every row);
 - without a header, 4 × 4 blocks of numbers or lines of 16 numbers, with `Wavelength: 633 nm`-style lines setting their variables.
 
-The defaults are tab, comma, semicolon or space delimiters, UTF-8 or UTF-16 text. A negative tilt means the opposite plane. Matrices are normalised by M11 (an unnormalised M11 or a transmittance column is kept as m00). Axometrics does not publish its export layout, so check the column report under the table the first time. If your instrument uses the opposite handedness for S₃, choose **Circular sign: Flip**. If its x axis is not this engine's, enter the angle in **Instrument x axis from ours**.
+The defaults are tab, comma, semicolon or space delimiters, UTF-8 or UTF-16 text. A negative tilt means the opposite plane. Matrices are normalized by M11 (an unnormalized M11 or a transmittance column is kept as m00). Axometrics does not publish its export layout, so check the column report under the table the first time. If your instrument uses the opposite handedness for S₃, choose **Circular sign: Flip**. If its x axis is not this engine's, enter the angle in **Instrument x axis from ours**.
 
 A file with x and y columns is an image: open it in **Mueller imaging map (measured)** for maps and a Zernike fit (Tutorial 9).
 
@@ -56,7 +56,7 @@ Choose the example *Three 4 × 4 matrices*. Every matrix is decomposed (Lu–Chi
 
 Choose *Retardation film, tilt scan* (25 points, −60° to 60° about x, 550 nm). The model is **Retardation film**: a biaxial film with in-plane retardance R₀ = (nₓ − n\_y)d, thickness retardance R\_th = ((nₓ + n\_y)/2 − n\_z)d and a slow axis. It is computed with the extended Jones method: the film's two eigenwaves, matched at both faces including their Fresnel losses. Enter the film's mean index (1.52) and thickness (80 µm); they matter only weakly.
 
-Result: **R₀ = 137.506 ± 0.025 nm, R\_th = 94.88 ± 0.13 nm, slow axis 11.994 ± 0.004°**, residual RMS 0.00135 over 375 normalised elements, the size of the simulated noise (0.0015). The true values were 137.5 nm, 95 nm and 12°. Switch the plot to *Linear retardance (nm)*: the parabola from 137.5 nm at normal incidence to 175 nm at ±60° is what R\_th does. Untick **R\_th** (forcing a C-plate-free film) and the residual jumps 30-fold to 0.040, with R₀ wandering to the wrong order: the tilt scan really measures R\_th.
+Result: **R₀ = 137.506 ± 0.025 nm, R\_th = 94.88 ± 0.13 nm, slow axis 11.994 ± 0.004°**, residual RMS 0.00135 over 375 normalized elements, the size of the simulated noise (0.0015). The true values were 137.5 nm, 95 nm and 12°. Switch the plot to *Linear retardance (nm)*: the parabola from 137.5 nm at normal incidence to 175 nm at ±60° is what R\_th does. Untick **R\_th** (forcing a C-plate-free film) and the residual jumps 30-fold to 0.040, with R₀ wandering to the wrong order: the tilt scan really measures R\_th.
 
 The uncertainties are 1σ from the fit's covariance (residual variance × (JᵀJ)⁻¹). They assume uncorrelated noise; with systematic errors, compare fits to the retarder block only (**Fit to**) and to all elements.
 

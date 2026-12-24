@@ -11,8 +11,8 @@ readable file sizes):
 |---|---|
 | `00-head.html`, `01-style.css` | the head and all of the page's CSS |
 | `02-nav-hero-demos.html` | the header, the section rail, the title and the demo carousel's markup |
-| `03-sections.html` | the sections from the workbench to the tutorials |
-| `04-contact-footer.html` | contact, footer, and the opening of the script |
+| `03-sections.html` | the sections from the workbench to the tutorials: plain words (`#why`), validation, the feature sections, Python (`#script`), gallery, playground, tutorials |
+| `04-contact-footer.html` | who made it (`#about`), contact, footer, and the opening of the script |
 | `05-bench.js` | the polarizer-and-waveplate demo |
 | `06-demos-optics.js`, `07-demos-more.js` | the other demos |
 | `08-physics.js` | the "The physics" explainers |
@@ -23,7 +23,27 @@ current workbench. The website's copy leaves the material database and the store
 cases in `dist/data/`, fetched only when needed, so the app opens quickly; the
 standalone `web/dist/index.html` keeps everything in one file for offline use.
 
+## Documentation pages and search engines
+
+`docs.py` (called by `build.py`) renders `docs/tutorials/*.md`, `docs/technical-reference.md` and
+`docs/validation.md` to pages under `dist/docs/`, one clean address each
+(`/docs/tutorials/01-achromatic-doublet/`), styled by `docs.css`. Links between the Markdown files become
+links between the pages, links to other files in the repository go to GitHub, and ```` ```latex ````
+blocks are typeset at build time with the KaTeX in `vendor/katex/` (needs node; without it they stay as
+source). It needs `pip install markdown`. A new tutorial `docs/tutorials/NN-name.md` is picked up by itself;
+add it to the list on the landing page (`03-sections.html`) and to `docs/tutorials/README.md`.
+
+`build.py` also writes `robots.txt`, `sitemap.xml` (the landing page and every documentation page) and
+`404.html`. The landing page's head (`00-head.html`) carries the description, the link-preview tags and the
+structured data (JSON-LD: the software, its author, the source). `img/og.jpg` is the link-preview picture
+(1200 x 630: the logo, the title and the workbench).
+
+Numbers quoted on the page (477 validation cases, 651 conformance requests, 1,660 glasses, 3,576 database
+pages) are written by hand in `02-nav-hero-demos.html` and `03-sections.html`: search for
+the old number when one changes.
+
 ```bash
+pip install markdown       # once
 python3 site/build.py      # writes site/dist/, ready to serve
 python3 -m http.server -d site/dist 8000
 node site/check.mjs        # browser checks of site/dist (needs Playwright)

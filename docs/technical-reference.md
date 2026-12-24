@@ -1,31 +1,31 @@
 # Polartrace: technical reference
 
-Nov 21, 2026 · @Lola Martinez
+Lola Rosa Martinez · 21 November 2026
 
-> **Looking for step-by-step workflows?** The nine tutorials and the release checklist now have their own document, one tab per tutorial: [Polartrace workflow tutorials](tutorials/README.md). This document is the reference behind them: every algorithm, formula and assumption.
+> **Looking for step-by-step workflows?** The ten tutorials and the release checklist are separate pages: [Polartrace workflow tutorials](tutorials/README.md). This document is the reference behind them: every algorithm and assumption, with its formulas, validation cases and references.
 
 Polartrace traces rays with full polarization (3×3 polarization ray-tracing matrices) through lenses, mirrors, thin films, crystals and gratings. Two engines (Rust and a line-for-line JavaScript port) implement every algorithm below and are checked against each other. This tab states every model, formula and assumption; the second tab (Workflow tutorials) shows how an optical engineer uses them.
 
 ## Contents
 
-1. [Conventions, units and the request model](#mmp23yf6fnz.461)
-2. [Materials](#mmp23yf6fnz.3858)
-3. [Surfaces and geometry](#mmp23yf6fnz.8791)
-4. [Geometric ray tracing](#mmp23yf6fnz.11228)
-5. [Polarization ray tracing](#mmp23yf6fnz.15217)
-6. [Thin films](#mmp23yf6fnz.19488)
-7. [Birefringent, optically active and stressed media](#mmp23yf6fnz.23646)
-8. [Gratings and diffractive surfaces](#mmp23yf6fnz.27253)
-9. [Image-quality analysis](#mmp23yf6fnz.30703)
-10. [Beams and physical optics](#mmp23yf6fnz.37049)
-11. [Non-sequential tracing, scatter, illumination and colour](#mmp23yf6fnz.40008)
-12. [Ultrafast pulses, partial coherence and sensors](#mmp23yf6fnz.44552)
-13. [Optimisation](#mmp23yf6fnz.47954)
-14. [Tolerancing](#mmp23yf6fnz.52731)
-15. [Numerical robustness, parallel execution and determinism](#mmp23yf6fnz.55783)
-16. [Verification](#mmp23yf6fnz.58902)
-17. [Assumptions and limitations](#mmp23yf6fnz.62656)
-18. [References](#mmp23yf6fnz.65414)
+1. [Conventions, units and the request model](#1-conventions-units-and-the-request-model)
+2. [Materials](#2-materials)
+3. [Surfaces and geometry](#3-surfaces-and-geometry)
+4. [Geometric ray tracing](#4-geometric-ray-tracing)
+5. [Polarization ray tracing](#5-polarization-ray-tracing)
+6. [Thin films](#6-thin-films)
+7. [Birefringent, optically active and stressed media](#7-birefringent-optically-active-and-stressed-media)
+8. [Gratings and diffractive surfaces](#8-gratings-and-diffractive-surfaces)
+9. [Image-quality analysis](#9-image-quality-analysis)
+10. [Beams and physical optics](#10-beams-and-physical-optics)
+11. [Non-sequential tracing, scatter, illumination and color](#11-non-sequential-tracing-scatter-illumination-and-color)
+12. [Ultrafast pulses, partial coherence and sensors](#12-ultrafast-pulses-partial-coherence-and-sensors)
+13. [Optimization](#13-optimization)
+14. [Tolerancing](#14-tolerancing)
+15. [Numerical robustness, parallel execution and determinism](#15-numerical-robustness-parallel-execution-and-determinism)
+16. [Verification](#16-verification)
+17. [Assumptions and limitations](#17-assumptions-and-limitations)
+18. [References](#18-references)
 
 The workflow tutorials are in the second tab.
 
@@ -38,8 +38,8 @@ Every calculation uses the same units and sign conventions in both engines, so a
 | Lengths (radii, thicknesses, positions, spot sizes) | mm (spot and wavefront results also given in µm and waves) |
 | Wavelength in the engine | µm, in vacuum (the app shows nm) |
 | Angles in requests | degrees; internally radians |
-| Optical axis | +z; light enters travelling toward +z |
-| Radius sign | positive when the centre of curvature lies at +z of the vertex (local frame) |
+| Optical axis | +z; light enters traveling toward +z |
+| Radius sign | positive when the center of curvature lies at +z of the vertex (local frame) |
 | Thickness | distance along the local z axis to the next vertex; negative after a mirror |
 | Plane-wave phase | exp\[i(k·r − ωt)\] |
 | Complex index | N = n + iκ, κ ≥ 0 for absorption |
@@ -51,7 +51,7 @@ Every calculation uses the same units and sign conventions in both engines, so a
 
 A design is an ordered list of rows. Each row is a surface plus the medium after it. A running frame starts at the global origin with axes x, y, z. At each row:
 
-1. The frame is decentred by (dx, dy) and then rotated by R = Rx·Ry·Rz (tilts about local x, y, z).
+1. The frame is decenterd by (dx, dy) and then rotated by R = Rx·Ry·Rz (tilts about local x, y, z).
 2. The surface sits at the frame's origin, with its local z along the frame's z.
 3. `follow` decides how the running axis continues: `None` (default: only this surface is moved; later vertices stay on the old axis), `Tilt` (a coordinate break: later rows live in the moved frame) or `Fold` (the tilt is applied twice, as for a fold mirror or a TIR face; thicknesses after it are negative).
 4. The vertex of the next row lies `thickness` along the running z.
@@ -79,13 +79,13 @@ A material returns one complex index N(λ) = n + iκ at a vacuum wavelength λ i
 | Constant | N = n + iκ |
 | Sellmeier | n² − 1 = Σᵢ Bᵢλ² / (λ² − Cᵢ), Cᵢ in µm² |
 | Cauchy | n = A + B/λ² + C/λ⁴ |
-| Built-in catalogue | SCHOTT Sellmeier coefficients for N-BK7, N-SF11, N-SK16 and N-F2, plus SiO₂, MgF₂, Al₂O₃, AIR (n = 1) and calcite and quartz (o, e) |
-| Zemax glass catalogue (.agf) | formulas 1–13 (below); κ from the internal-transmittance lines |
+| Built-in catalog | SCHOTT Sellmeier coefficients for N-BK7, N-SF11, N-SK16 and N-F2, plus SiO₂, MgF₂, Al₂O₃, AIR (n = 1) and calcite and quartz (o, e) |
+| Zemax glass catalog (.agf) | formulas 1–13 (below); κ from the internal-transmittance lines |
 | refractiveindex.info | formulas 1–9 and tables (below), one or more blocks per page |
 | Offset | the base material with n + Δn (melt deviations, index tolerances) |
 | Thermal | the base material at ΔT from its reference (2.3) |
 
-The Zemax catalogue formulas, with coefficients aᵢ in `CD` order:
+The Zemax catalog formulas, with coefficients aᵢ in `CD` order:
 
 | # | Name | n² (or n) |
 | --- | --- | --- |
@@ -99,7 +99,7 @@ The Zemax catalogue formulas, with coefficients aᵢ in `CD` order:
 | 9 | Sellmeier 4 | A + Bλ²/(λ² − C) + Dλ²/(λ² − E) |
 | 10, 12, 13 | Extended 1–3 | polynomials in even powers of λ up to λ⁻¹² (12 adds λ⁴ and λ⁶) |
 
-The extinction coefficient of a catalogue glass comes from its internal transmittance τ over a thickness d (mm), interpolated linearly in λ:
+The extinction coefficient of a catalog glass comes from its internal transmittance τ over a thickness d (mm), interpolated linearly in λ:
 
 ```latex
 \kappa(\lambda) = -\frac{\lambda\,\ln\tau}{4\pi d}\qquad(\lambda\ \text{and}\ d\ \text{in the same unit})
@@ -144,7 +144,7 @@ All 3 576 pages of `catalog-nk.yml` (commit e6d15e3 of the CC0 refractiveindex.i
 - **Checks at build time:** every value is round-tripped against the YAML. Both engines also evaluate every page identically to their own YAML importer (35 760 sample values).
 - **Use:** the material `{"RiiDb": {"page": "shelf/book/page"}}`. The data is inflated on first use, and each page is decoded once and cached inside the material.
 - **Refusals:** pages that give only k (19 pages) are refused as refracting media. A published k < 0 (9 pages, measurement noise) is used as published, with a warning.
-- **Zemax import:** when a glass is in neither the loaded catalogue nor the built-in one, the importer takes the supplier page whose name matches. When several suppliers share the name, the one whose n\_d is closest to the n\_d on the GLAS line wins.
+- **Zemax import:** when a glass is in neither the loaded catalog nor the built-in one, the importer takes the supplier page whose name matches. When several suppliers share the name, the one whose n\_d is closest to the n\_d on the GLAS line wins.
 
 ## 3. Surfaces and geometry
 
@@ -163,12 +163,12 @@ z_{\mathrm{conic}}(r) = \frac{c\,r^2}{1+\sqrt{1-(1+k)\,c^2 r^2}},\qquad z_{\math
 | `standard` | even asphere a₄r⁴ + a₆r⁶ + … |
 | `biconic` | z = (cₓx² + c\_yy²)/(1 + √(1 − (1+kₓ)cₓ²x² − (1+k\_y)c\_y²y²)); a cylinder when one radius is flat |
 | `polynomial` | Σ aᵢⱼ xⁱ yʲ on the conic base |
-| Zernike | Σ aⱼ Zⱼ(ρ, θ), ρ = r/r\_norm; Fringe (37 terms, unnormalised, Z₄ = 2ρ² − 1) or Standard (Noll order and normalisation) |
+| Zernike | Σ aⱼ Zⱼ(ρ, θ), ρ = r/r\_norm; Fringe (37 terms, unnormalized, Z₄ = 2ρ² − 1) or Standard (Noll order and normalization) |
 | Q-con (Forbes 2007) | u⁴ Σ aₘ Qₘᶜᵒⁿ(u²), u = r/r\_norm, Qₘᶜᵒⁿ(x) = Pₘ^(0,4)(2x − 1) |
 | `mesh` | triangles; flat-facet normals |
 | Deformation (STOP) | Fringe or Standard Zernike sag over r\_norm, added to any shape |
 
-The normalisation radius r\_norm defaults to the semi-diameter. The surface normal is η̂ = (−∂z/∂x, −∂z/∂y, 1)/|…| from the analytic derivatives.
+The normalization radius r\_norm defaults to the semi-diameter. The surface normal is η̂ = (−∂z/∂x, −∂z/∂y, 1)/|…| from the analytic derivatives.
 
 ### 3.2 Ray–surface intersection
 
@@ -226,11 +226,11 @@ A ray exactly tangent to a surface (cos θᵢ = 0) carries no power: F = 0, the 
 
 The optical path length accumulates n·L over each segment, with n the real index of the medium the ray is in. A grating or phase surface adds its phase as an optical path (section 8). OPD is measured against a reference sphere (section 9.2).
 
-Bulk absorption is applied along every straight path inside a medium: a segment of length L in a medium of index n + iκ multiplies the ray's flux by the internal transmittance exp(−4πκL/λ) (Beer–Lambert, α = 4πκ/λ). It enters `flux_factor`, so transmission, PSFs, polarization maps and the illumination tools all include it. κ comes from the material: tabulated n,k data, Zemax glass catalogues (their `IT` lines) or a constant index; the built-in Sellmeier glasses have κ = 0. Non-sequential runs report losses at absorbing surfaces, coatings and evanescent orders.
+Bulk absorption is applied along every straight path inside a medium: a segment of length L in a medium of index n + iκ multiplies the ray's flux by the internal transmittance exp(−4πκL/λ) (Beer–Lambert, α = 4πκ/λ). It enters `flux_factor`, so transmission, PSFs, polarization maps and the illumination tools all include it. κ comes from the material: tabulated n,k data, Zemax glass catalogs (their `IT` lines) or a constant index; the built-in Sellmeier glasses have κ = 0. Non-sequential runs report losses at absorbing surfaces, coatings and evanescent orders.
 
 ### 4.4 Launching rays and aiming at the stop
 
-A launch is parameterised by the point (x, y) where the straight, unrefracted ray crosses z = 0. A collimated launch at field angles (θₓ, θ\_y) starts a fixed distance back along its direction; a point source launches from the object point toward (x, y, 0).
+A launch is parameterized by the point (x, y) where the straight, unrefracted ray crosses z = 0. A collimated launch at field angles (θₓ, θ\_y) starts a fixed distance back along its direction; a point source launches from the object point toward (x, y, 0).
 
 With `aim: "stop"`, each ray is iterated so that it meets the stop at its requested pupil coordinate:
 
@@ -248,7 +248,7 @@ f = -\frac{h}{u},\qquad \mathrm{BFL} = -\frac{w_0\cdot\hat y_{\mathrm{exit}}}{u}
 
 Here w₀ is the transverse offset between the two rays at the plane through the axial ray's end. BFL is measured from the last surface (the image plane), so the paraxial focus lies BFL beyond it. The image of an on-axis object point comes from a near-axis ray at slope 10⁻⁵.
 
-The entrance pupil (object at infinity) comes from real rays aimed at the stop. Its diameter is 2y₁/10⁻³, where y₁ is the launch height of an axial ray aimed at 0.1 % of the stop height. Its axial position is where a chief ray at 10⁻⁴ rad, aimed at the stop centre, crosses the axis in object space. f/# = f/EPD.
+The entrance pupil (object at infinity) comes from real rays aimed at the stop. Its diameter is 2y₁/10⁻³, where y₁ is the launch height of an axial ray aimed at 0.1 % of the stop height. Its axial position is where a chief ray at 10⁻⁴ rad, aimed at the stop center, crosses the axis in object space. f/# = f/EPD.
 
 In spot diagrams the image-space NA is n\_image × the largest sin of the angle between a ray and the reference direction. The Airy radius quoted beside every spot is 0.61λ/NA at the primary wavelength.
 
@@ -312,7 +312,7 @@ S=\begin{pmatrix}|E_s|^2+|E_p|^2\\ |E_s|^2-|E_p|^2\\ 2\,\mathrm{Re}(E_sE_p^{*})\
 
 ### 5.6 Depolarizing surfaces
 
-- **Depolarizer at a surface:** a measured or modelled Mueller matrix is converted to its coherency matrix H (Cloude). H's spectral decomposition H = Σ λₖ vₖvₖ† (λₖ ≥ 0, tr H = 2m₀₀) gives up to four Jones matrices (coherent modes), each traced as its own branch with weight λₖ.
+- **Depolarizer at a surface:** a measured or modeled Mueller matrix is converted to its coherency matrix H (Cloude). H's spectral decomposition H = Σ λₖ vₖvₖ† (λₖ ≥ 0, tr H = 2m₀₀) gives up to four Jones matrices (coherent modes), each traced as its own branch with weight λₖ.
 - **Partially correlated surface:** two rays meeting the surface a distance d apart share
 
 ```latex
@@ -323,11 +323,11 @@ The mean ⟨J⟩ = μI is the specular part that stays coherent at any distance;
 
 ### 5.7 The Poincaré sphere
 
-Poincaré trajectories follow one ray surface by surface. The state after each surface is the normalised Stokes vector of J\_cum Eᵢₙ in that surface's exit basis, with the geometric rotation removed as in 5.2.
+Poincaré trajectories follow one ray surface by surface. The state after each surface is the normalized Stokes vector of J\_cum Eᵢₙ in that surface's exit basis, with the geometric rotation removed as in 5.2.
 
 ### 5.8 Polarization synthesis: solving for retarders
 
-The command `pol_synth` inverts the calculus above: it finds waveplate, variable-retarder (LCVR) and rotator settings that produce a wanted state or a wanted operator. A non-depolarizing, non-diattenuating element is a rotation R ∈ SO(3) of the normalised Stokes vector s. With this engine's conventions:
+The command `pol_synth` inverts the calculus above: it finds waveplate, variable-retarder (LCVR) and rotator settings that produce a wanted state or a wanted operator. A non-depolarizing, non-diattenuating element is a rotation R ∈ SO(3) of the normalized Stokes vector s. With this engine's conventions:
 
 ```latex
 R_{\text{lin}}(\theta,\delta) = \mathrm{Rot}\big(\hat f,\,-\delta\big),\quad \hat f=(\cos2\theta,\sin2\theta,0);\qquad R_{\text{rot}}(\rho)=\mathrm{Rot}(\hat s_3,\,2\rho);\qquad R=R_n\cdots R_1
@@ -385,7 +385,7 @@ A fixed sequence of linear retarders (retardance δₖ, fast axis θₖ) and rot
 - θₖ → θₖ + ε tₐ,ₖ (rotators: ρₖ → ρₖ + ε tₐ,ₖ);
 - δₖ → δₖ (1 + ε′ t\_r,ₖ / 100),
 
-with ε, ε′ standard normal (Box–Muller, √(−2 ln(1 − u₁)) cos 2πu₂) or uniform on \[−1, 1\], drawn from mulberry32 seeded by item\_seed(seed, t), so every trial is reproducible and identical in both engines. With `adjust`, the named axes (or retardances) are then re-optimised by Levenberg–Marquardt to the goal, as on a bench with a rotation mount.
+with ε, ε′ standard normal (Box–Muller, √(−2 ln(1 − u₁)) cos 2πu₂) or uniform on \[−1, 1\], drawn from mulberry32 seeded by item\_seed(seed, t), so every trial is reproducible and identical in both engines. With `adjust`, the named axes (or retardances) are then re-optimized by Levenberg–Marquardt to the goal, as on a bench with a rotation mount.
 
 The error of a trial is
 
@@ -405,7 +405,7 @@ and e\_RMS ≈ √(Σₖ σₖ²); the share of source k is σₖ² / Σ σ². T
 
 ### 5.10 Importing measured Mueller matrices (`mueller_data`, mode `parse`)
 
-Exports are read by column name, not by a fixed layout (Axometrics does not publish the AxoScan export format). The first line with at least nine Mueller-element names (M11…M44, m00…m33, MM11, M12/M11, units in brackets ignored) is the header; other columns are recognised as wavelength, angle of incidence (tilt), plane of incidence (or tilt axis, plane = axis + 90°), sample rotation, x, y and transmittance; every other numeric column is kept as reported. Without a header, 4 × 4 blocks or 16-number lines are matrices, preceded by optional `key: value` variables. Then, per matrix:
+Exports are read by column name, not by a fixed layout (Axometrics does not publish the AxoScan export format). The first line with at least nine Mueller-element names (M11…M44, m00…m33, MM11, M12/M11, units in brackets ignored) is the header; other columns are recognized as wavelength, angle of incidence (tilt), plane of incidence (or tilt axis, plane = axis + 90°), sample rotation, x, y and transmittance; every other numeric column is kept as reported. Without a header, 4 × 4 blocks or 16-number lines are matrices, preceded by optional `key: value` variables. Then, per matrix:
 
 1. transpose (column-major exports, `transpose`);
 2. M ← M / m₁₁ (the original m₁₁, or a transmittance column, is kept as m₀₀);
@@ -413,7 +413,7 @@ Exports are read by column name, not by a fixed layout (Axometrics does not publ
 4. `frame_rotation_deg` a: M ← P M Pᵀ, P rotating (S₁, S₂) by 2a;
 5. a negative angle of incidence θ becomes |θ| in the plane φ + 180°.
 
-**Realizability.** Cloude's coherency matrix H (§ depolarization) of the normalised matrix has eigenvalues λᵢ normalised to Σλ = 1. M is physical (a convex sum of non-depolarizing Mueller matrices) when λ\_min ≥ −τ (τ = `physical_tol`, default 0.005, for measurement noise); negativity = max(0, −λ\_min). When some λ < 0 the nearest physical matrix sets those eigenvalues to zero and renormalises (Cloude filtering). Example: diag(1, a, a, a) has λ = (1 + 3a)/4 and three of (1 − a)/4, so a gain error a = 1.04 gives negativity 0.01 (MEA-5).
+**Realizability.** Cloude's coherency matrix H (§ depolarization) of the normalized matrix has eigenvalues λᵢ normalized to Σλ = 1. M is physical (a convex sum of non-depolarizing Mueller matrices) when λ\_min ≥ −τ (τ = `physical_tol`, default 0.005, for measurement noise); negativity = max(0, −λ\_min). When some λ < 0 the nearest physical matrix sets those eigenvalues to zero and renormalizes (Cloude filtering). Example: diag(1, a, a, a) has λ = (1 + 3a)/4 and three of (1 − a)/4, so a gain error a = 1.04 gives negativity 0.01 (MEA-5).
 
 **Decomposition.** Lu–Chipman per point; the slow axis is the linear fast axis + 90° (instruments for retardation films usually report the slow axis); with a wavelength the linear retardance is also given in nm, Γ = δ\_lin λ / 360°.
 
@@ -421,7 +421,7 @@ Exports are read by column name, not by a fixed layout (Axometrics does not publ
 
 **Sequence.** Elements in `pol_synth` syntax with free parameters, R(λ) = Rₙ⋯R₁ with linear retardances scaled λ₀/λ (zero-order plates) or constant; a sample rotation adds to every linear axis; normal incidence.
 
-**Retardation film (extended Jones method).** A biaxial film of thickness d with principal indices nₓ (slow, in the film plane at azimuth ψ), n\_y and n\_z (normal), parametrised by
+**Retardation film (extended Jones method).** A biaxial film of thickness d with principal indices nₓ (slow, in the film plane at azimuth ψ), n\_y and n\_z (normal), parametrized by
 
 R₀ = (nₓ − n\_y) d, R\_th = ((nₓ + n\_y)/2 − n\_z) d, n̄ = (nₓ + n\_y + n\_z)/3,
 
@@ -439,17 +439,17 @@ J = R(φ) T\_out diag(e^{+iΔ/2}, e^{−iΔ/2}) T\_in R(φ)ᵀ, Δ = 2π d (q₁
 
 in the (p, s) basis, R(φ) the rotation into the lab frame; M = jones\_to\_mueller(J)/m₁₁. The faces' Fresnel diattenuation is included. At normal incidence the model is a linear retarder of 360° R₀/λ (MEA-1); a negative C-plate tilted by θ gives the exact o/e phase 2πd(√(n\_o² − sin²θ) − (n\_o/n\_e)√(n\_e² − sin²θ))/λ (MEA-2); an isotropic film at 60° has the two faces' Fresnel diattenuation (T\_p² − T\_s²)/(T\_p² + T\_s²), T = t\_in t\_out (MEA-7).
 
-**Fit.** Residuals r = M\_model − M\_data over all 15 normalised elements (or the 9 of the retarder block) of every point; Levenberg–Marquardt with central differences of step 10⁻⁵ max(1, |x|) (the film model differences nearly equal wave numbers, so absolute steps of 10⁻⁶ would be dominated by round-off), stopping when a step lowers Σr² by less than 10⁻¹⁴ of it. Starts: for the film, R₀ from the most normal point's Lu–Chipman retardance and its order neighbours λ − R₀, λ + R₀, times R\_th ∈ {0, ±100, ±300} nm, slow axis from the same point; for a sequence, 12 + 4P Halton starts. The lowest cost wins (ties broken by the smaller parameters). Uncertainties: σᵢ = √(s² \[(JᵀJ)⁻¹\]ᵢᵢ), s² = Σr²/(N − P), valid for uncorrelated noise. MEA-4 recovers R₀, R\_th and the slow axis of a simulated noisy tilt scan within 1.1σ; MEA-6 the retardance and axis of a zero-order plate from a spectral scan.
+**Fit.** Residuals r = M\_model − M\_data over all 15 normalized elements (or the 9 of the retarder block) of every point; Levenberg–Marquardt with central differences of step 10⁻⁵ max(1, |x|) (the film model differences nearly equal wave numbers, so absolute steps of 10⁻⁶ would be dominated by round-off), stopping when a step lowers Σr² by less than 10⁻¹⁴ of it. Starts: for the film, R₀ from the most normal point's Lu–Chipman retardance and its order neighbors λ − R₀, λ + R₀, times R\_th ∈ {0, ±100, ±300} nm, slow axis from the same point; for a sequence, 12 + 4P Halton starts. The lowest cost wins (ties broken by the smaller parameters). Uncertainties: σᵢ = √(s² \[(JᵀJ)⁻¹\]ᵢᵢ), s² = Σr²/(N − P), valid for uncorrelated noise. MEA-4 recovers R₀, R\_th and the slow axis of a simulated noisy tilt scan within 1.1σ; MEA-6 the retardance and axis of a zero-order plate from a spectral scan.
 
-**Simulate.** The model at given points, with Gaussian noise σ on every normalised element except m₁₁ (mulberry32, `seed`), as JSON or as CSV in the AxoScan layout (title, tilt-axis line, wavelength and tilt columns, M11…M44 to six decimals).
+**Simulate.** The model at given points, with Gaussian noise σ on every normalized element except m₁₁ (mulberry32, `seed`), as JSON or as CSV in the AxoScan layout (title, tilt-axis line, wavelength and tilt columns, M11…M44 to six decimals).
 
 ### 5.12 Sharing a design
 
-The design (without its version history) is serialised as JSON, compressed with raw DEFLATE (the browser's CompressionStream) where available and base64url-encoded, prefixed `z` (compressed) or `j` (plain). It travels as `#s=<code>&view=…` in a link or as `PT1:<code>`; the older `#design=<base64url JSON>` links still open. Nothing is sent to a server.
+The design (without its version history) is serialized as JSON, compressed with raw DEFLATE (the browser's CompressionStream) where available and base64url-encoded, prefixed `z` (compressed) or `j` (plain). It travels as `#s=<code>&view=…` in a link or as `PT1:<code>`; the older `#design=<base64url JSON>` links still open. Nothing is sent to a server.
 
 ### 5.13 Liquid-crystal cells (`lc_cell`)
 
-The director n = (cos θ cos φ, cos θ sin φ, sin θ) through a nematic layer of thickness d minimises the Oseen–Frank energy at constant applied voltage V. The layer is cut into N slices (default 40; the validation uses 200) with tilt θᵢ and twist φᵢ, the boundary values fixed by the pretilt and rubbing directions.
+The director n = (cos θ cos φ, cos θ sin φ, sin θ) through a nematic layer of thickness d minimizes the Oseen–Frank energy at constant applied voltage V. The layer is cut into N slices (default 40; the validation uses 200) with tilt θᵢ and twist φᵢ, the boundary values fixed by the pretilt and rubbing directions.
 
 ```latex
 F = \int_0^d \Big[\tfrac12 f(\theta)\,\theta'^2 + \tfrac12 g(\theta)\,\varphi'^2 - q_0\,h(\theta)\,\varphi'\Big]dz \; - \; \tfrac12 \frac{\varepsilon_0 V^2}{\int_0^d dz/\varepsilon_{zz}(\theta)}
@@ -457,7 +457,7 @@ F = \int_0^d \Big[\tfrac12 f(\theta)\,\theta'^2 + \tfrac12 g(\theta)\,\varphi'^2
 
 Here f = k₁₁cos²θ + k₃₃sin²θ, g = cos²θ(k₂₂cos²θ + k₃₃sin²θ), h = k₂₂cos²θ, q₀ = 2π/p for a chiral dopant, and ε\_zz = ε⊥ + Δε sin²θ. The field term is the electrostatic energy at fixed voltage, so the field is not assumed uniform.
 
-- **Solver.** Newton's method on (θᵢ, φᵢ) with a banded Hessian (half-width 3) assembled by finite differences in 2w + 1 colour groups, a banded Cholesky factorisation, Levenberg damping and a backtracking line search. Voltages are solved in order of |V|, each from the previous solution; the first starts from a 0.02 sin(πz/d) bump so the symmetric state is not a false minimum.
+- **Solver.** Newton's method on (θᵢ, φᵢ) with a banded Hessian (half-width 3) assembled by finite differences in 2w + 1 color groups, a banded Cholesky factorization, Levenberg damping and a backtracking line search. Voltages are solved in order of |V|, each from the previous solution; the first starts from a 0.02 sin(πz/d) bump so the symmetric state is not a false minimum.
 - **Thresholds.** Fréedericksz: V\_s = π√(k₁₁/ε₀Δε) (splay), V\_b with k₃₃ (bend) and the twisted-cell value V\_th = π√((k₁₁ + (k₃₃ − 2k₂₂)(φ\_t/π)²)/ε₀Δε).
 - **Optics.** Each slice is a uniaxial plate with the axis along n; ordinary and extraordinary modes in closed form (extended Jones matrices), so oblique light is exact for a stack of plates. Ideal O-type polarizers sit in glass of index n\_g; transmittance is relative to parallel polarizers, with CIE x, y under D65 when `colour` is on.
 - **Viewing cone.** For the bright and dark voltages the stack is traced at each angle of incidence and azimuth in the glass; contrast = T\_bright/T\_dark, optionally photopic-weighted.
@@ -473,12 +473,12 @@ A polarimeter takes intensities I = W s (Stokes) or I = W m (Mueller, m the 16 e
 ```
 
 - **Instruments.** `rotating_retarder`: retarder δ at angles θₖ before a fixed analyzer (Stokes). `drr`: dual rotating retarders turning in a ratio (default 1 : 5) between a fixed polarizer and analyzer (Mueller; N ≥ 25 needed, default 36). `lcvr`: two liquid-crystal retarders at fixed axes with variable retardances (Stokes).
-- **Design.** κ and EWV from the eigenvalues of WᵀW (Jacobi). With `optimize`, the settings move by Nelder–Mead from Halton starts to minimise κ. The best a four-state Stokes polarimeter can reach is κ = √3, at δ ≈ 132° and the angles ±15.1°, ±51.7°.
+- **Design.** κ and EWV from the eigenvalues of WᵀW (Jacobi). With `optimize`, the settings move by Nelder–Mead from Halton starts to minimize κ. The best a four-state Stokes polarimeter can reach is κ = √3, at δ ≈ 132° and the angles ±15.1°, ±51.7°.
 - **Measure.** s = W⁺ I by least squares; refused when κ ≥ 1e8.
 - **Calibrate.** Reference samples (air, polarizers at 0° and 45°, a known retarder) give intensities; Levenberg–Marquardt fits the system parameters (retardances, retarder offsets, analyzer angle, polarizer angle, a retardance scale) and the source intensity, with 1σ from the Jacobian.
 - **Simulate.** Intensities with Gaussian noise from a seeded generator; `trials` gives Monte Carlo spread to compare with the predicted variances.
 
-Checks: PMT-1 κ = √3 for the optimised four-state rotating retarder, PMT-2 the spread of Stokes estimates from 20 000 noisy measurements against the predicted variances, PMT-3 an arbitrary Mueller matrix recovered by a 1 : 5 dual rotating retarder (Azzam 1978), PMT-4 a calibration recovering known retardance, offset and analyzer errors.
+Checks: PMT-1 κ = √3 for the optimized four-state rotating retarder, PMT-2 the spread of Stokes estimates from 20 000 noisy measurements against the predicted variances, PMT-3 an arbitrary Mueller matrix recovered by a 1 : 5 dual rotating retarder (Azzam 1978), PMT-4 a calibration recovering known retardance, offset and analyzer errors.
 
 ### 5.15 Form birefringence and geometric-phase elements (`form_birefringence`)
 
@@ -506,15 +506,15 @@ Checks: FB-1 Rytov → EMT0 as Λ/λ → 0 and the EMT2 error falling as (Λ/λ)
 
 Points with x and y (mm) and a Mueller matrix each, from an imaging polarimeter export or a list, are placed on the grid of their distinct x and y values. Every point is checked (Cloude) and decomposed (Lu–Chipman), giving maps of retardance, fast and slow axis, diattenuation, depolarization index and negativity.
 
-The linear retardance is fitted as a vector, R(cos 2θ, sin 2θ), with Fringe Zernike terms over the circle that holds the points (centre and radius reported): each term has a cos 2θ part and a sin 2θ part, so radial stress birefringence reads as defocus with astigmatism Z5, Z6 and a wedge as tilt. Statistics: mean, RMS, min, max, PV, and the mean fast axis from the doubled-angle resultant (null when the resultant is below 1e-9 of Σ|g|, since no common direction exists).
+The linear retardance is fitted as a vector, R(cos 2θ, sin 2θ), with Fringe Zernike terms over the circle that holds the points (center and radius reported): each term has a cos 2θ part and a sin 2θ part, so radial stress birefringence reads as defocus with astigmatism Z5, Z6 and a wedge as tilt. Statistics: mean, RMS, min, max, PV, and the mean fast axis from the doubled-angle resultant (null when the resultant is below 1e-9 of Σ|g|, since no common direction exists).
 
 Check: MEA-8, a simulated 15 × 15 image of a disc under radial stress (retardance 40°·r²/R², fast axis radial) whose maps and Zernike terms come back exactly.
 
 ### 5.17 Fitting a design to measurements (`mueller_data`, modes `fit_design`, `simulate_design`)
 
-Variables are paths into the prescription (`rows/1/coating/items/0/Layer/thickness/Nm`, `rows/2/tilt/0`, `rows/0/crystal/euler/0`). For a point at angle of incidence α in the plane at azimuth ψ, the source field is α(cos ψ, sin ψ) and the model is the chief ray of a 3 × 3 Jones pupil of the whole design (polarization ray tracing through every coating, interface and crystal), as a Mueller matrix normalised by m₀₀.
+Variables are paths into the prescription (`rows/1/coating/items/0/Layer/thickness/Nm`, `rows/2/tilt/0`, `rows/0/crystal/euler/0`). For a point at angle of incidence α in the plane at azimuth ψ, the source field is α(cos ψ, sin ψ) and the model is the chief ray of a 3 × 3 Jones pupil of the whole design (polarization ray tracing through every coating, interface and crystal), as a Mueller matrix normalized by m₀₀.
 
-Levenberg–Marquardt minimises the element residuals (all 15 normalised elements, or the retarder block) from the start values, with relative finite-difference Jacobians, and reports each value with 1σ = √(diag (JᵀJ)⁻¹ · χ²/(n − p)), the RMS residual before and after, and the fitted prescription. Collimated sources only. A normalised Mueller matrix of a lens near normal incidence carries little information; mirrors, crystals and oblique coatings are well determined.
+Levenberg–Marquardt minimizes the element residuals (all 15 normalized elements, or the retarder block) from the start values, with relative finite-difference Jacobians, and reports each value with 1σ = √(diag (JᵀJ)⁻¹ · χ²/(n − p)), the RMS residual before and after, and the fitted prescription. Collimated sources only. A normalized Mueller matrix of a lens near normal incidence carries little information; mirrors, crystals and oblique coatings are well determined.
 
 Check: MEA-9, the overcoat of a protected-silver fold mirror recovered from nine noisy simulated measurements (−8° … 8°, 633 nm, noise 0.0005) within its 1σ of the true 93 nm.
 
@@ -589,7 +589,7 @@ Tangential E and H are carried through the stack with the same characteristic ma
 |E|^2_s = |a+b|^2,\qquad |E|^2_p = |a+b|^2 + \left|\frac{\alpha}{q}\right|^2|a-b|^2
 ```
 
-The field is normalised to the incident wave. Each layer reports its peak |E|² and absorbed fraction (the drop in Re(E·H\*) across it over the incident flux). With intrinsic damage thresholds F, the coating fails first where F/|E|²\_peak is smallest; the threshold scales as √(τ/τ\_ref) with pulse length.
+The field is normalized to the incident wave. Each layer reports its peak |E|² and absorbed fraction (the drop in Re(E·H\*) across it over the incident flux). With intrinsic damage thresholds F, the coating fails first where F/|E|²\_peak is smallest; the threshold scales as √(τ/τ\_ref) with pulse length.
 
 ### 6.5 Coating thickness across a surface
 
@@ -639,7 +639,7 @@ The glass after a row stays isotropic for ray directions; along each segment the
 
 - `uniform`: b everywhere, slow axis at a given angle from local x.
 - `radial`: b(r) = b₀ (r/R)^power, slow axis radial for b > 0 and tangential for b < 0 (an annealed or edge-clamped disc).
-- A thermal gradient Δ between centre and edge is converted to a radial pattern with b = −K·10⁻¹² · (αEΔ/2)·10⁷, from the glass's expansion α, Young's modulus E (82 GPa default) and stress-optic coefficient K (2.77×10⁻¹² Pa⁻¹ default).
+- A thermal gradient Δ between center and edge is converted to a radial pattern with b = −K·10⁻¹² · (αEΔ/2)·10⁷, from the glass's expansion α, Young's modulus E (82 GPa default) and stress-optic coefficient K (2.77×10⁻¹² Pa⁻¹ default).
 
 A segment of length L is cut into 8 parts. Each is the 3×3 retarder below, at the part's midpoint, and the parts multiply in order. The mean phase is unchanged, so the optical path is too.
 
@@ -689,7 +689,7 @@ Here Z = \[\[ε\]\]⁻¹ (Laurent's rule for field components tangential to the 
 - **Stable boundary solve:** backward modes are referred to z = d, so only e^{iqd} (|·| ≤ 1) appears and thick gratings are stable.
 - **Same arithmetic in both engines:** Householder reduction to Hessenberg form, shifted QR (Wilkinson shift) to Schur form, eigenvectors by back substitution, and Gaussian elimination with partial pivoting, all written out on (re, im) pairs in the same operation order.
 - **Birefringent ridges and liquid-crystal polarization gratings:** these use the tensor form of the factorization rules. For a polarization grating, the director rotates with x.
-- **Groove profiles:** `blazed` (sawtooth), `sinusoidal` and `slanted` gratings are cut into `slices` lamellar layers (default 16), a staircase approximation of the profile. Slice j (u = (j + ½)/S from the tip) has ridge fraction u against the wall at x = −Λ/2 for a sawtooth, arccos(1 − 2u)/π for a sinusoid, and for slanted ridges the fill with its centre moved by (½ − u)·h·tan(slant). A ridge moved by sΛ has Fourier coefficients c_m e^{−2πims}. The slices are joined by the enhanced transmittance-matrix recursion (Moharam et al., JOSA A 12, 1077, 1995): from the substrate up, the admittance Y below each layer gives its backward-to-forward ratio r = (V + YW)⁻¹(V − YW)X and the fields at its top F = W(I + Xr), G = V(I − Xr), then Y = GF⁻¹; the incident side is solved as for one layer and the forward amplitudes carried down, c_{l+1} = F_{l+1}⁻¹W_l(X_l + r_l)c_l. Only e^{iqd} with |·| ≤ 1 appears, so deep profiles stay stable. Sliced profiles need isotropic media. Validation GRT-11 to GRT-13: a uniformly sliced grating reproduces the single layer to 10⁻¹⁵, a 20 µm sawtooth matches scalar blaze theory to O(λ/Λ), and power is conserved.
+- **Groove profiles:** `blazed` (sawtooth), `sinusoidal` and `slanted` gratings are cut into `slices` lamellar layers (default 16), a staircase approximation of the profile. Slice j (u = (j + ½)/S from the tip) has ridge fraction u against the wall at x = −Λ/2 for a sawtooth, arccos(1 − 2u)/π for a sinusoid, and for slanted ridges the fill with its center moved by (½ − u)·h·tan(slant). A ridge moved by sΛ has Fourier coefficients c_m e^{−2πims}. The slices are joined by the enhanced transmittance-matrix recursion (Moharam et al., JOSA A 12, 1077, 1995): from the substrate up, the admittance Y below each layer gives its backward-to-forward ratio r = (V + YW)⁻¹(V − YW)X and the fields at its top F = W(I + Xr), G = V(I − Xr), then Y = GF⁻¹; the incident side is solved as for one layer and the forward amplitudes carried down, c_{l+1} = F_{l+1}⁻¹W_l(X_l + r_l)c_l. Only e^{iqd} with |·| ≤ 1 appears, so deep profiles stay stable. Sliced profiles need isotropic media. Validation GRT-11 to GRT-13: a uniformly sliced grating reproduces the single layer to 10⁻¹⁵, a 20 µm sawtooth matches scalar blaze theory to O(λ/Λ), and power is conserved.
 - **Energy check:** for a lossless grating each polarization's efficiencies sum to 1; the Rayleigh anomalies (an order exactly grazing) are guarded (validation ROB-5).
 
 Efficiency of order m in reflection or transmission is the ratio of the order's normal Poynting flux to the incident one. Each traced ray gets the order's s/p Jones matrix (field amplitudes divided by √flux), so polarization and power follow the PRT calculus of section 5. Solutions are cached per surface and incidence.
@@ -708,7 +708,7 @@ Efficiency models: `ideal` (100 % into the traced order), `kinoform` (scalar bla
 
 ## 9. Image-quality analysis
 
-Every image-quality figure starts from real rays traced at normalised pupil coordinates (pₓ, p\_y) ∈ \[−1, 1\]². These coordinates lie on the stop when ray aiming is on, and on the first vertex plane otherwise.
+Every image-quality figure starts from real rays traced at normalized pupil coordinates (pₓ, p\_y) ∈ \[−1, 1\]². These coordinates lie on the stop when ray aiming is on, and on the first vertex plane otherwise.
 
 ### 9.1 Spot diagrams and best focus
 
@@ -722,13 +722,13 @@ Sums from separate ray batches simply add, which is how the parallel workers mer
 
 ### 9.2 Ray fans, OPD and the reference sphere
 
-Transverse aberration (εₓ, ε\_y) is the landing point minus that of the primary-wavelength chief ray, so lateral colour appears as an offset. OPD is the optical path to a reference sphere minus the chief ray's. The sphere is centred on the chief ray's image point and passes through the exit pupil. The exit pupil sits where the chief ray crosses the chief ray of a slightly displaced field; if the two are parallel (telecentric), the radius is set to 10⁵ mm. The path from a ray's end point p along k̂ to the sphere (centre c, radius |s|) takes the root nearer the exit-pupil side:
+Transverse aberration (εₓ, ε\_y) is the landing point minus that of the primary-wavelength chief ray, so lateral color appears as an offset. OPD is the optical path to a reference sphere minus the chief ray's. The sphere is centerd on the chief ray's image point and passes through the exit pupil. The exit pupil sits where the chief ray crosses the chief ray of a slightly displaced field; if the two are parallel (telecentric), the radius is set to 10⁵ mm. The path from a ray's end point p along k̂ to the sphere (center c, radius |s|) takes the root nearer the exit-pupil side:
 
 ```latex
 t = -\,(\mathbf p-\mathbf c)\!\cdot\!\hat k \;-\; \operatorname{sgn}(s)\sqrt{\big((\mathbf p-\mathbf c)\!\cdot\!\hat k\big)^2 - |\mathbf p-\mathbf c|^2 + s^2},\qquad \mathrm{OPD} = \big(\mathrm{OPL} + n' t\big) - \big(\mathrm{OPL} + n' t\big)_{\text{chief}}
 ```
 
-Through-focus scans move the centre by dz along the chief ray (radius s − dz) and recompute OPD from the stored ray ends, without tracing again.
+Through-focus scans move the center by dz along the chief ray (radius s − dz) and recompute OPD from the stored ray ends, without tracing again.
 
 ### 9.3 Third-order (Seidel) sums
 
@@ -741,7 +741,7 @@ S_I=-A^2y\,\Delta\!\left(\tfrac{u}{n}\right),\; S_{II}=-A\bar A y\,\Delta\!\left
 - **Aspheric terms:** with b = κc³/8 + a₄, δS\_I = 8by⁴Δn, and δS\_II, δS\_III, δS\_V scale by ȳ/y, (ȳ/y)², (ȳ/y)³.
 - **Chromatic terms:** C\_I = AyΔ(δn/n) and C\_II = ĀyΔ(δn/n), with δn taken between the extreme wavelengths. Mirrors flip the index sign.
 - **Wavefront coefficients:** W₀₄₀ = S\_I/8, W₁₃₁ = S\_II/2, W₂₂₂ = S\_III/2, W₂₂₀ = S\_IV/4 and W₃₁₁ = S\_V/2.
-- **Transverse aberrations:** with this engine's sign (n′u′ < 0 for a converging beam), ε = S/(2n′u′). Multiply by 3 for tangential coma and by 2 for astigmatism and colour.
+- **Transverse aberrations:** with this engine's sign (n′u′ < 0 for a converging beam), ε = S/(2n′u′). Multiply by 3 for tangential coma and by 2 for astigmatism and color.
 - **Foci and distortion:** the S and T foci sit −(S\_III + S\_IV)/(2n′u′²) and −(3S\_III + S\_IV)/(2n′u′²) from the paraxial image, and edge distortion is −S\_V/(2H).
 
 The validation suite checks all of these against real rays.
@@ -760,10 +760,10 @@ The n × n pupil is zero-padded to m × m (a power of two) and transformed one e
 \mathrm{ARM}(\mathbf x)=\frac1N\sum_{\mathbf p} J(\mathbf p)\,e^{+2\pi i\,\mathbf x\cdot\mathbf p/m},\qquad \Delta x=\frac{\lambda}{n_{\text{img}}\,m\,\Delta\alpha},\qquad \mathrm{MPSF}=\mathcal M(\mathrm{ARM}),\qquad \mathrm{OTM}=\frac{\mathcal F\{\mathrm{MPSF}\}}{\mathrm{OTM}_{00}(0)}
 ```
 
-Here N is the number of transmitted samples, so a perfect, lossless pupil gives ARM = I at the centre. Δα is the image-space direction-cosine step per pupil sample, fitted from the rays. ℳ(·) is the Jones-to-Mueller map M = A(J ⊗ J\*)A⁻¹. Depolarizing surfaces add their components incoherently.
+Here N is the number of transmitted samples, so a perfect, lossless pupil gives ARM = I at the center. Δα is the image-space direction-cosine step per pupil sample, fitted from the rays. ℳ(·) is the Jones-to-Mueller map M = A(J ⊗ J\*)A⁻¹. Depolarizing surfaces add their components incoherently.
 
 - **Unpolarized PSF and Strehl:** the unpolarized PSF is m₀₀ = ½Σ|ARMᵢⱼ|². The Strehl ratio is |Σ aᵢe^{iφᵢ}|²/(Σaᵢ)² over the samples. Pure defocus checks against \[sin(πw)/(πw)\]² (PSF-9).
-- **Polychromatic MTF:** each wavelength is traced against the primary wavelength's reference sphere, so lateral and axial colour appear as tilt and defocus. Each wavelength's OTM is resampled to a common frequency axis and combined as Σw\_λT\_λOTM\_λ / Σw\_λT\_λ, with T\_λ the pupil throughput. Tangential means frequencies along y. The reference curve repeats the calculation with zero wavefront. The cutoff is 2NA/λ.
+- **Polychromatic MTF:** each wavelength is traced against the primary wavelength's reference sphere, so lateral and axial color appear as tilt and defocus. Each wavelength's OTM is resampled to a common frequency axis and combined as Σw\_λT\_λOTM\_λ / Σw\_λT\_λ, with T\_λ the pupil throughput. Tangential means frequencies along y. The reference curve repeats the calculation with zero wavefront. The cutoff is 2NA/λ.
 - **Encircled energy:** each PSF is integrated over discs about the reference point, out to at least 5 Airy radii. The geometric curve counts power-weighted ray landings.
 - **Gil–Bernabeu depolarization index:** √(Σmᵢⱼ² − m₀₀²)/(√3·m₀₀).
 - **Sampling.** The image-plane step is Δx = λ/(n\_img·m·Δα), and the PSF covers m·Δx. An n-sample pupil zero-padded to m ≥ 2n samples the PSF at least at the Nyquist rate of its intensity, whose spectrum, the OTF, reaches twice the pupil's extent. Below that, the PSF aliases.
@@ -773,14 +773,14 @@ Here N is the number of transmitted samples, so a perfect, lossless pupil gives 
 
 Two bases are available:
 
-- **Fringe:** the 37-term Fringe set, unnormalised.
+- **Fringe:** the 37-term Fringe set, unnormalized.
 - **Standard:** Noll ordering, with each term of unit RMS.
 
 Both are fitted to the OPD at transmitted samples by least squares (normal equations). The Jones pupil is expanded on the Pauli matrices, J = Σc\_kσ\_k with c\_k = tr(Jσ\_k)/2, after the wavefront is removed. Each complex map c\_k(p) is then fitted with the same basis.
 
 ### 9.6a Full-field aberrations and nodal aberration theory (`nodal_aberrations`)
 
-Seidel sums assume a rotationally symmetric system. Once an element is tilted or decentred, the aberration field is no longer centred on the axis: each surface's contribution is centred on its own point σ in the field. Shack and Thompson showed that, to third order, the total stays a polynomial in the normalised complex field H = (H\_x + iH\_y)/H\_max, with the zeros ("nodes") moved off axis (K. P. Thompson, JOSA A 22, 1389 (2005)).
+Seidel sums assume a rotationally symmetric system. Once an element is tilted or decenterd, the aberration field is no longer centerd on the axis: each surface's contribution is centerd on its own point σ in the field. Shack and Thompson showed that, to third order, the total stays a polynomial in the normalized complex field H = (H\_x + iH\_y)/H\_max, with the zeros ("nodes") moved off axis (K. P. Thompson, JOSA A 22, 1389 (2005)).
 
 The command measures this directly from real rays:
 
@@ -793,29 +793,29 @@ C(H)=d_0+d_1H,\qquad A(H)=c_0+c_1H+c_2H^2,\qquad Z_4=e_0+e_xH_x+e_yH_y+e_2|H|^2
 
 3. **Nodes.**
    - Coma vanishes at one node, H = −d₀/d₁.
-   - Astigmatism vanishes at the two roots of the quadratic. A centred system has a double node at the origin. Tilts usually split it into two ("binodal astigmatism").
+   - Astigmatism vanishes at the two roots of the quadratic. A centerd system has a double node at the origin. Tilts usually split it into two ("binodal astigmatism").
    - The image surface is a paraboloid in field whose vertex sits at −(e\_x + ie\_y)/(2e₂): a tilted, displaced Petzval surface.
 
-Two checks link the fits to § 9.3. For a centred system, c₀ = c₁ = d₀ = 0, c₂ = −W₂₂₂/2 and d₁ = −W₁₃₁/3. The minus sign comes from the OPD convention (ray path minus reference). The checks agree to 0.03 % and 0.5 % at f/38 (NAT-1, NAT-2). At f/9.5 and 3°, coma differs from the Seidel value by 12 %, which is fifth-order coma. Turning the whole system rigidly about the stop moves every node by the same angle the other way (NAT-4).
+Two checks link the fits to § 9.3. For a centerd system, c₀ = c₁ = d₀ = 0, c₂ = −W₂₂₂/2 and d₁ = −W₁₃₁/3. The minus sign comes from the OPD convention (ray path minus reference). The checks agree to 0.03 % and 0.5 % at f/38 (NAT-1, NAT-2). At f/9.5 and 3°, coma differs from the Seidel value by 12 %, which is fifth-order coma. Turning the whole system rigidly about the stop moves every node by the same angle the other way (NAT-4).
 
-- **Image plane at best focus.** The reference sphere is centred on the chief ray's landing point. Far from focus, the asymmetry of the cone about an oblique chief ray adds a coma-like term proportional to the defocus. In the test singlet, 4.4 mm of defocus halved the fitted coma, so fit at focus.
+- **Image plane at best focus.** The reference sphere is centerd on the chief ray's landing point. Far from focus, the asymmetry of the cone about an oblique chief ray adds a coma-like term proportional to the defocus. In the test singlet, 4.4 mm of defocus halved the fitted coma, so fit at focus.
 
 ### 9.7 Image simulation
 
-The isoplanatic mode convolves the scene with the Mueller PSF by FFT: S\_out,k = Σⱼ MPSF\_kⱼ ⊗ (scene·S\_in,j), and I = a·S\_out, where a is the analyser's first Mueller row. The field mode works differently:
+The isoplanatic mode convolves the scene with the Mueller PSF by FFT: S\_out,k = Σⱼ MPSF\_kⱼ ⊗ (scene·S\_in,j), and I = a·S\_out, where a is the analyzer's first Mueller row. The field mode works differently:
 
 - PSFs are computed on an nₓ × n\_y grid of fields and wavelengths.
-- Each PSF is placed at its chief ray, so distortion and lateral colour shift the image.
+- Each PSF is placed at its chief ray, so distortion and lateral color shift the image.
 - PSFs are splatted onto pixels while conserving energy.
 - The images are blended bilinearly across the field.
 
-Contrast is (max − min)/(max + min) near the centre. Both modes compare it with an aberration-free, non-polarizing reference.
+Contrast is (max − min)/(max + min) near the center. Both modes compare it with an aberration-free, non-polarizing reference.
 
 ### 9.8 Interferometric null tests (`null_test`)
 
-A concave mirror is usually tested at its centre of curvature. The focus F of a Fizeau or Twyman–Green interferometer sends out a spherical wave, and light returns to F only where it meets the surface along a normal. A sphere returns all of it. An asphere returns a wavefront that departs from a sphere, and once the fringes get too dense to count, the test needs a null corrector.
+A concave mirror is usually tested at its center of curvature. The focus F of a Fizeau or Twyman–Green interferometer sends out a spherical wave, and light returns to F only where it meets the surface along a normal. A sphere returns all of it. An asphere returns a wavefront that departs from a sphere, and once the fringes get too dense to count, the test needs a null corrector.
 
-**Departure.** F is placed at the centre of the sphere through the vertex and the edge, and the surface point at height r is P(r). The double-pass wavefront is then
+**Departure.** F is placed at the center of the sphere through the vertex and the edge, and the surface point at height r is P(r). The double-pass wavefront is then
 
 ```latex
 W(r)=\frac{2}{\lambda}\Big(|P(r)-F|-R_{\text{bfs}}\Big)
@@ -846,21 +846,21 @@ Not covered: CGH substrate and writing errors, alignment fiducials, and the othe
 
 ### 10.1 Gaussian beams
 
-A (possibly elliptical, M² > 1) Gaussian beam is carried with the complex beam parameter. The ABCD matrices come from real rays traced next to the beam's central ray, offset in position and in angle along each transverse direction. Tilted, decentred and folded systems therefore work. Reduced slopes n·u keep det = 1:
+A (possibly elliptical, M² > 1) Gaussian beam is carried with the complex beam parameter. The ABCD matrices come from real rays traced next to the beam's central ray, offset in position and in angle along each transverse direction. Tilted, decenterd and folded systems therefore work. Reduced slopes n·u keep det = 1:
 
 ```latex
 \tilde q' = \frac{A\tilde q + B}{C\tilde q + D},\qquad \tilde q = q/n,\qquad q = z + i z_R,\qquad z_R = \frac{\pi n w_0^2}{M^2\lambda},\qquad \frac1q = \frac1R - \frac{i M^2\lambda}{\pi n w^2}
 ```
 
-### 10.2 Fibre coupling
+### 10.2 Fiber coupling
 
-The beam is sampled at a start plane and traced as rays to a plane perpendicular to the fibre axis. Amplitude comes from ray density and phase from k₀·OPL. The coupling efficiency is the overlap with the fibre mode F, backed up to that plane:
+The beam is sampled at a start plane and traced as rays to a plane perpendicular to the fiber axis. Amplitude comes from ray density and phase from k₀·OPL. The coupling efficiency is the overlap with the fiber mode F, backed up to that plane:
 
 ```latex
 \eta = \frac{\big|\sum \sqrt{I\,dA\,dA'}\,(\hat e\cdot\mathbf E)\,e^{i\varphi}F^*\big|^2}{P\int |F|^2 dA'},\qquad dA' = \left|\frac{\partial(X,Y)}{\partial(u,v)}\right| dA
 ```
 
-E is the PRT field times √(flux factor). A single-mode fibre sums its two polarization modes; a polarization-maintaining fibre reports the slow and fast axes and the extinction ratio.
+E is the PRT field times √(flux factor). A single-mode fiber sums its two polarization modes; a polarization-maintaining fiber reports the slow and fast axes and the extinction ratio.
 
 ### 10.3 Physical optics propagation (POP)
 
@@ -879,7 +879,7 @@ U(x,y,z+d) = \mathcal F^{-1}\!\left\{\mathcal F\{U\}\,e^{\,i d\sqrt{k^2-k_x^2-k_
   - the aperture mask;
   - the normal-incidence transmittance of the coating.
 
-Tilts and decentres are not supported.
+Tilts and decenters are not supported.
 
 **Far-zone error.** The direction-cosine form is the leading term of a stationary-phase expansion. Its next-order relative error is
 
@@ -889,9 +889,9 @@ Tilts and decentres are not supported.
 
 This is negligible for slow beams but about θ²/2 just past the switch for fast ones. The run reports the largest value as `far_zone_error_est` and warns when it is significant; the remedy is a larger `near` (with larger n and width).
 
-**Outputs:** per-plane power, D4σ radii (2√ of the second moments), peak and axis irradiance, final irradiance and exact fibre-overlap coupling.
+**Outputs:** per-plane power, D4σ radii (2√ of the second moments), peak and axis irradiance, final irradiance and exact fiber-overlap coupling.
 
-## 11. Non-sequential tracing, scatter, illumination and colour
+## 11. Non-sequential tracing, scatter, illumination and color
 
 ### 11.1 Scene and ray splitting
 
@@ -924,7 +924,7 @@ Detectors absorb and bin power into irradiance maps (power/mm²), split into thr
 
 ### 11.3 Scatter models
 
-At a surface with a `scatter` model, a fraction TIS of the specular power on the scattering side is taken from the specular branch. It is spread over a polar grid of cells in the direction-cosine plane β of the tangent frame. Each cell gets the weight BSDF·cosθ·dΩ = BSDF·dA\_β, normalised over the propagating cells (|β| < 1), so the scattered power is exactly TIS:
+At a surface with a `scatter` model, a fraction TIS of the specular power on the scattering side is taken from the specular branch. It is spread over a polar grid of cells in the direction-cosine plane β of the tangent frame. Each cell gets the weight BSDF·cosθ·dΩ = BSDF·dA\_β, normalized over the propagating cells (|β| < 1), so the scattered power is exactly TIS:
 
 ```latex
 \text{Lambertian: } \mathrm{BSDF}=\text{const};\qquad \text{Gaussian: } \mathrm{BSDF}\propto e^{-|\beta-\beta_0|^2/2\sigma^2};\qquad \text{Harvey: } \mathrm{BSDF}\propto\Big(1+\big(|\beta-\beta_0|/l\big)^2\Big)^{s/2}
@@ -934,12 +934,12 @@ Here σ = sin(`sigma_deg`), s < 0 is the Harvey slope and l the roll-off (defaul
 
 - **The housing as a stray-light surface.** `nsc_trace` can trace the barrel, spacers and retainers that the CAD export builds: each is a closed polygon in (r, z) turned about the lens axis into a 64-sided triangle mesh. Each part becomes a non-sequential absorbing surface. A fraction `reflectance` (default 0.05, typical of black paint) is scattered back in a Lambertian lobe and the rest is absorbed. Light that grazes the bore, reflects off a spacer edge or bounces between retainers then reaches the detector as scatter, and the power each part absorbs is reported. With a black tube (R = L) and a point source at its mouth, the power reaching the far end matches 1 − L/√(L² + R²) (HSG-1).
 
-### 11.4 Photometry and colour
+### 11.4 Photometry and color
 
 - **Luminous quantities:** luminous flux is 683 lm/W × ȳ(λ) (CIE 1931 2°), which gives illuminance in lux on detectors and candela in the far field.
 - **Tristimulus values:** spectra are sampled at 380–780 nm in 5 nm steps. For reflectance and transmittance, X = kΣSρx̄ and so on, with k = 100/ΣSȳ under D65, A or E.
 - **Chromaticity:** x = X/(X+Y+Z) and u′ = 4X/(X+15Y+3Z); sRGB follows IEC 61966-2-1.
-- **Colour temperature:** McCamy's correlated colour temperature, CCT = −449n³ + 3525n² − 6823.3n + 5520.33 with n = (x − 0.3320)/(y − 0.1858).
+- **Color temperature:** McCamy's correlated color temperature, CCT = −449n³ + 3525n² − 6823.3n + 5520.33 with n = (x − 0.3320)/(y − 0.1858).
 
 ### 11.5 Inverse illumination design
 
@@ -1005,7 +1005,7 @@ I_\theta=\tfrac12\big[(q+r)S_0+(q-r)(S_1\cos2\theta+S_2\sin2\theta)\big],\quad S
 
 DoLP = √(S₁² + S₂²)/S₀ and AoLP = ½ atan2(S₂, S₁) are compared with the input's values.
 
-## 13. Optimisation
+## 13. Optimization
 
 ### 13.1 Merit function
 
@@ -1050,9 +1050,9 @@ The JavaScript engine performs the same operations in the same order, so both en
 
 The global search runs in three stages:
 
-1. A local DLS optimisation of the design as given.
-2. Glass substitution: for each listed row in turn, every candidate glass is tried, the design is re-optimised, and the best candidate is kept if it lowers M. This repeats for `passes` passes.
-3. Multi-start: each start perturbs every variable of the best design so far by spread·(2U − 1)·max(0.3|x|, s), clamps it and optimises locally. Any improvement becomes the new centre.
+1. A local DLS optimization of the design as given.
+2. Glass substitution: for each listed row in turn, every candidate glass is tried, the design is re-optimized, and the best candidate is kept if it lowers M. This repeats for `passes` passes.
+3. Multi-start: each start perturbs every variable of the best design so far by spread·(2U − 1)·max(0.3|x|, s), clamps it and optimizes locally. Any improvement becomes the new center.
 
 U comes from mulberry32, so both engines follow the same sequence.
 
@@ -1064,17 +1064,17 @@ U comes from mulberry32, so both engines follow the same sequence.
 
 Targets (R, T, A, R\_s, R\_p, T\_s, T\_p, retardance, diattenuation) are given at single wavelengths and angles or sampled over bands (11 points per range). Each target is an equality, a maximum or a minimum. Residuals are r = w(q − value)/√N, with retardance in units of 100°. Retardance on reflection is defined as arg r\_p − arg r\_s + 180°, so a bare mirror at normal incidence reads 0.
 
-The variables are layer thicknesses (scale 10 nm, ≥ 0), solved by the same LM algorithm until ΔM < 10⁻⁹·M or M < 10⁻²⁴. Layers thinner than `remove_below_nm` are then deleted, neighbours of the same medium are merged, and the optimisation restarts, for at most 10 rounds.
+The variables are layer thicknesses (scale 10 nm, ≥ 0), solved by the same LM algorithm until ΔM < 10⁻⁹·M or M < 10⁻²⁴. Layers thinner than `remove_below_nm` are then deleted, neighbors of the same medium are merged, and the optimization restarts, for at most 10 rounds.
 
 ### 13.5 Stock-lens matching
 
-The generic catalogue is built by formula:
+The generic catalog is built by formula:
 
 - **Singlets:** plano-convex, equi-biconvex and plano-concave N-BK7.
 - **Achromats:** N-BK7 + N-SF11 cemented achromats, using the thin-lens achromatic condition at F and C.
-- **Sizes:** diameters of 6, 12.7, 25.4 and 50.8 mm. Radii are rounded to 0.01 mm, and centre thickness is set from a 1.5 mm edge (2 mm for doublets).
+- **Sizes:** diameters of 6, 12.7, 25.4 and 50.8 mm. Radii are rounded to 0.01 mm, and center thickness is set from a 1.5 mm edge (2 mm for doublets).
 
-`stock_match` keeps candidates within ±tolerance (25 %) of the element's paraxial focal length that are at least as large as its clear aperture. The nearest 10 are tried in both orientations; the air spaces are re-optimised for RMS spot with the EFL held, and the results are ranked by final RMS. Catalogue entries from Zemax files can be added.
+`stock_match` keeps candidates within ±tolerance (25 %) of the element's paraxial focal length that are at least as large as its clear aperture. The nearest 10 are tried in both orientations; the air spaces are re-optimized for RMS spot with the EFL held, and the results are ranked by final RMS. Catalog entries from Zemax files can be added.
 
 ### 13.6 Design assistant
 
@@ -1090,9 +1090,9 @@ The generic catalogue is built by formula:
 - **Cooke triplet:** the classic SK16/F2 design, scaled to the focal length.
 - **Paraboloidal mirror.**
 
-Thicknesses follow an edge rule: edge ≥ max(1 mm, 4 % of the diameter) and centre ≥ max(1 mm, 3 % of the diameter). Curvatures and the image distance are then optimised for polychromatic RMS with the EFL held. Apertures are set from the paraxial marginal and chief ray heights, and the image is refocused.
+Thicknesses follow an edge rule: edge ≥ max(1 mm, 4 % of the diameter) and center ≥ max(1 mm, 3 % of the diameter). Curvatures and the image distance are then optimized for polychromatic RMS with the EFL held. Apertures are set from the paraxial marginal and chief ray heights, and the image is refocused.
 
-`design_review` reports findings, each with a severity and, where possible, a one-click fix. It checks focus, f-number and diffraction limit, vignetting, the dominant Seidel term against the Airy radius, field curvature against the depth of focus ±2λN², edge and centre thickness, intersecting surfaces, oversize apertures, and uncoated surfaces reflecting more than 1 %.
+`design_review` reports findings, each with a severity and, where possible, a one-click fix. It checks focus, f-number and diffraction limit, vignetting, the dominant Seidel term against the Airy radius, field curvature against the depth of focus ±2λN², edge and center thickness, intersecting surfaces, oversize apertures, and uncoated surfaces reflecting more than 1 %.
 
 ### 13.7 Output polarization state and pose variables
 
@@ -1108,7 +1108,7 @@ Check: SYN-14, a bare metal fold mirror (n = 1.4 + 7.6i) with 45° linear input 
 
 ### 13.8 Requirements and design comparison (`metrics`, `compare`)
 
-`metrics` gathers the numbers a design is judged by from existing analyses at `wl`: EFL, BFL, working f-number EFL/(2r) for a collimated beam of radius r, total track Σ|t|, RMS spot (mean and worst field, at the image plane and refocused), best-focus shift, Airy radius 0.61λ/NA, worst RMS/Airy, transmission (rays through / launched), distortion of the chief ray against EFL·tan θ (worst field), and from the first field's Jones pupil the RMS wavefront, Strehl and, with `polarization`, peak retardance and diattenuation.
+`metrics` gathers the numbers a design is judged by from existing analyzes at `wl`: EFL, BFL, working f-number EFL/(2r) for a collimated beam of radius r, total track Σ|t|, RMS spot (mean and worst field, at the image plane and refocused), best-focus shift, Airy radius 0.61λ/NA, worst RMS/Airy, transmission (rays through / launched), distortion of the chief ray against EFL·tan θ (worst field), and from the first field's Jones pupil the RMS wavefront, Strehl and, with `polarization`, peak retardance and diattenuation.
 
 A requirement is {metric, op, value} with op ≤, <, ≥, >, or = with `tol`, or {metric, min, max}. Its margin is signed so that ≥ 0 passes: target − value for upper limits, value − target for lower ones, tol − |value − target| for equality, and the distance to the nearer bound for a range (strict ops need a margin above 0). `compare` computes the metrics and requirements of two prescriptions, each metric's Δ and Δ %, and every prescription value that differs row by row (numbers equal within 1e-12 relative count as equal).
 
@@ -1128,7 +1128,7 @@ Per row, the perturbations are:
 
 - radius R → R(1 ± f\_R) (flats excluded);
 - thickness ±t;
-- decentre x and y ±d;
+- decenter x and y ±d;
 - tilt about x and y ±θ;
 - index ±Δn, at all wavelengths;
 - coating thickness scaled by 1 ± f\_c;
@@ -1144,11 +1144,11 @@ Each is applied with both signs. The table lists both changes and the worse of t
 
 Each trial draws every perturbation at once, uniformly in ±tolerance or normally with σ = tolerance/2. In the Monte Carlo the stress axis azimuth is drawn uniformly. Trial k uses its own generator, mulberry32(item\_seed(seed, k)), so the results do not depend on thread count or order (section 15). Statistics reported are the mean, standard deviation, minimum, p50, p90, p98 and maximum.
 
-Compensators are variables re-optimised after every perturbation (DLS, 5 iterations by default, on a 7 × 7 ray grid). A compensator with a `step` simulates assembly shims: after optimisation it is snapped to x₀ + round((x − x₀)/step)·step, and the build is then evaluated.
+Compensators are variables re-optimized after every perturbation (DLS, 5 iterations by default, on a 7 × 7 ray grid). A compensator with a `step` simulates assembly shims: after optimization it is snapped to x₀ + round((x − x₀)/step)·step, and the build is then evaluated.
 
 ### 14.4 Cost-aware allocation
 
-The linear sensitivity is sᵢ = max(Δᵢ, 0)/tᵢ⁰. A reciprocal cost law c(t) = c₀t₀/t is minimised subject to an RSS budget B. By Lagrange multipliers:
+The linear sensitivity is sᵢ = max(Δᵢ, 0)/tᵢ⁰. A reciprocal cost law c(t) = c₀t₀/t is minimized subject to an RSS budget B. By Lagrange multipliers:
 
 ```latex
 \min_t \sum_i \frac{b_i}{t_i}\;\;\text{s.t.}\;\sqrt{\sum_i (s_i t_i)^2}=B \;\Rightarrow\; t_i=\kappa\left(\frac{b_i}{s_i^2}\right)^{1/3},\quad \kappa = B\Big/\sqrt{\textstyle\sum_i s_i^2 (b_i/s_i^2)^{2/3}}
@@ -1158,7 +1158,7 @@ Here bᵢ = c₀t₀. Tolerances that hit their manufacturable limits \[t\_min, 
 
 ### 14.5 STOP analysis
 
-FEA surface displacements (x, y, dz) are fitted with Fringe or standard Zernike terms by modified Gram–Schmidt QR. Piston and tilt (and optionally power) are fitted, reported and removed. Load cases combine Zernike sag, rigid-body decentre, tilt and dz, and an optional uniform temperature soak (dn/dT and expansion, section 2).
+FEA surface displacements (x, y, dz) are fitted with Fringe or standard Zernike terms by modified Gram–Schmidt QR. Piston and tilt (and optionally power) are fitted, reported and removed. Load cases combine Zernike sag, rigid-body decenter, tilt and dz, and an optional uniform temperature soak (dn/dT and expansion, section 2).
 
 For each case the analysis reports the RMS spot, boresight shift, best-focus shift and RMS at best focus, RMS wavefront and Strehl.
 
@@ -1167,7 +1167,7 @@ For each case the analysis reports the RMS spot, boresight shift, best-focus shi
 At each soak temperature T the prescription's `thermal` block is set (T, reference t\_ref, mount expansion α\_m) and the design is rebuilt as in section 2.3: glasses with thermal data take the Schott dn/dT model and expand with their own α (radii, thicknesses, aspheres), air spaces grow with the mount. Two loads scale with ΔT = T − t\_ref:
 
 - `mount_stress` per row: radial stress birefringence b = c·|ΔT| (nm/cm at the semi-diameter, r² profile), with c (nm/cm/K) from a mount model or a measurement;
-- `gradient` per row: an edge-to-centre temperature difference g·ΔT, turned into stress birefringence as in section 7.4.
+- `gradient` per row: an edge-to-center temperature difference g·ΔT, turned into stress birefringence as in section 7.4.
 
 Reported per temperature: EFL, BFL, best-focus shift from the nominal image plane (least squares over all fields) and its change from t\_ref, RMS spot at the fixed image plane and refocused, and with any stress (or `polarization`) the RMS and peak retardance and RMS wavefront over the first field's pupil. Summary: least-squares slopes d ln f/dT (ppm/K) and focus drift (µm/K), the largest focus change, the depth of focus ±λ/(2NA²) and `athermal` when the focus stays within it.
 
@@ -1175,11 +1175,11 @@ Reported per temperature: EFL, BFL, best-focus shift from the nominal image plan
 \frac{1}{f}\frac{df}{dT} = \alpha_g - \frac{dn/dT}{n-1}
 ```
 
-Checks: TSW-1 the EFL slope of a thin N-BK7 singlet against this thin-lens formula (4.437 vs 4.419 ppm/K, the 0.4 % from thickness), TSW-2 the same lens in a mount whose α\_m equals that slope holding focus (0.0016 µm/K against −1.915 in aluminium), TSW-3 mount stress on a 5 mm window giving 360°·b·t/λ at the rim.
+Checks: TSW-1 the EFL slope of a thin N-BK7 singlet against this thin-lens formula (4.437 vs 4.419 ppm/K, the 0.4 % from thickness), TSW-2 the same lens in a mount whose α\_m equals that slope holding focus (0.0016 µm/K against −1.915 in aluminum), TSW-3 mount stress on a 5 mm window giving 360°·b·t/λ at the rim.
 
 ### 14.7 Laser ghost focus (`ghost_focus`)
 
-The beam is a Gaussian of 1/e² radius w and quality M² with its waist `waist_z` before the first surface; the system is taken on axis (centred and refracting). The reduced complex beam parameter q̂ = q/n, 1/q = 1/R − iM²λ/(πnw²), is carried by reduced ABCD matrices: transfer \[\[1, d/n\], \[0, 1\]\], refraction \[\[1, 0\], \[−(n₂ − n₁)c, 1\]\] and an unfolded reflection \[\[1, 0\], \[2nc·s, 1\]\] with s = ±1 the direction of travel.
+The beam is a Gaussian of 1/e² radius w and quality M² with its waist `waist_z` before the first surface; the system is taken on axis (centerd and refracting). The reduced complex beam parameter q̂ = q/n, 1/q = 1/R − iM²λ/(πnw²), is carried by reduced ABCD matrices: transfer \[\[1, d/n\], \[0, 1\]\], refraction \[\[1, 0\], \[−(n₂ − n₁)c, 1\]\] and an unfolded reflection \[\[1, 0\], \[2nc·s, 1\]\] with s = ±1 the direction of travel.
 
 A ghost (i, j) runs to surface j, reflects, returns to i, reflects and runs to the image. On each segment the waist is where Re q = 0, z\* = −n Re q̂, with w₀² = −M²λ/(π Im(1/q̂)); otherwise the smaller end. The smallest beam on the path gives the concentration C = (w\_in/w\_min)² and the ghost's peak fluence
 
@@ -1215,10 +1215,10 @@ Surface sags are evaluated analytically for standard, conic and even-asphere sur
 
 ### 14.9 Housing: barrel, spacers, sleeves and retainer
 
-The **Housing** button on the Elements tab builds the mechanical parts around the coaxial lenses, in a coordinate u along the axis of the first lens. A lens whose frame is tilted or decentred relative to that axis, or a mirror, is left out, with a note.
+The **Housing** button on the Elements tab builds the mechanical parts around the coaxial lenses, in a coordinate u along the axis of the first lens. A lens whose frame is tilted or decenterd relative to that axis, or a mirror, is left out, with a note.
 
 - **Loading direction.** Bores may not grow toward the closed end, so the bore at lens i is the largest lens radius from i to the closed end, plus the radial clearance. *Automatic* picks the end with fewer lenses narrower than their bore.
-- **Centring sleeves.** A lens more than 0.25 mm narrower than its bore gets a centring sleeve. Below that, the app suggests a shim or an RTV bead.
+- **Centering sleeves.** A lens more than 0.25 mm narrower than its bore gets a centering sleeve. Below that, the app suggests a shim or an RTV bead.
 - **Contact radius.** Each lens is touched at rc = min(CA + margin, R − chamfer − 0.1 mm). If there is no room, it is touched at the clear-aperture edge and the app warns.
 - **Spacers.** A spacer's ends start at the contact radius of the lens on each side. They follow the glass, offset by 0.1 mm, wherever the glass bulges past the contact plane. These ends come from where each lens's closed (r, u) profile crosses each radius. If the two contact radii differ, the spacer bore is stepped halfway along.
 - **Stop diaphragm.** An aperture-stop row in the air gap adds a 0.5 mm diaphragm lip, whose inner radius is the stop semi-diameter.
@@ -1239,10 +1239,10 @@ The drawing panel shows an assembly half-section with the overall length and Ø.
 
 **STEP solids.**
 
-Each element and housing part is written as a MANIFOLD\_SOLID\_BREP in an AP214 file: millimetres, global coordinates, and colours as styled items. One face is made per run of the half-profile: an edge belongs to the feature named at its end point.
+Each element and housing part is written as a MANIFOLD\_SOLID\_BREP in an AP214 file: millimeters, global coordinates, and colors as styled items. One face is made per run of the half-profile: an edge belongs to the feature named at its end point.
 
 - **Straight runs** become a PLANE (constant z), a CYLINDRICAL\_SURFACE (constant r) or a CONICAL\_SURFACE (semi-angle atan |Δr/Δz|, with the axis chosen so the radius grows along it).
-- **Spherical optical surfaces** become exact SPHERICAL\_SURFACEs, centred on the axis at the vertex + R.
+- **Spherical optical surfaces** become exact SPHERICAL\_SURFACEs, centerd on the axis at the vertex + R.
 - **Aspheres, conics and freeform cuts** become a SURFACE\_OF\_REVOLUTION of a clamped cubic B-spline through the sampled profile.
 
 Faces meet at shared circular edges, one vertex each. Each loop's orientation is chosen so the face lies to the left of the edge, seen along the outward normal. same\_sense compares the surface's natural normal with the outward normal of the profile. Faces of revolution carry their profile curve as a seam edge, used once in each direction, with a vertex at the pole where they reach the axis.
@@ -1253,9 +1253,9 @@ In the engine's own STEP writer an aspheric face is a SURFACE\_OF\_REVOLUTION bo
 
 **Flat-faced prisms** are built as convex polyhedra from their optical planes. Three cases qualify: flat faces joined by total internal reflection (a right-angle prism, a Fresnel rhomb), a pair of flat faces that meet inside the outline (each half of a beamsplitter cube), and a flat pair with a rectangular outline (a plate, a wedge). Each optical plane bounds the solid on its glass side: the side the axis arrives from, or for the first face the side it leaves into. The side walls are the convex hull of the two end faces for a reflection run (each end face its aperture rectangle, a round aperture its circumscribed square), and otherwise the outline of the face square to the axis, drawn along that axis. The corners are the intersections of every three planes that satisfy all the others; faces are ordered anticlockwise from outside, and the export stops unless every edge is used once in each direction. The same solid is written as exact PLANE faces in STEP and as triangles in the meshes. A `chamfers` entry adds one bevel plane per edge, on the bisector of the two face normals and cutting the given width on each face. The right-angle prism (20 mm legs) is 4000 mm³ and the rhomb 20·20·(2L₁ + D·cos(180° − 2θ)), exactly (validation CAD-7).
 
-Every other element (tilted or decentred lenses, cylindrical lenses, freeforms, curved prisms) is written as a solid with B-spline or plane faces:
+Every other element (tilted or decenterd lenses, cylindrical lenses, freeforms, curved prisms) is written as a solid with B-spline or plane faces:
 
-- **Faces.** Each optical surface is sampled on a net in the element's frame: over a rectangular aperture from 32 cells along the longer side, or 128 angles × 24 radii over a round one. A flat net becomes an exact PLANE (also when the face is tilted); a curved one becomes a bicubic B\_SPLINE\_SURFACE that interpolates the samples (uniform parameters u = i/(n − 1), averaged knots (j + 1)/(n − 1), a pivoted solve along each direction). The B-spline is then sampled at the centre of every cell and compared with the true surface along the axis; while the largest departure exceeds 10 nm the net is doubled (to 128 cells, or 96 radii). The export reports it as `spline_fit` (the examples' freeform mirror, cylindrical lens and grating faces are within 0.4 nm at the first net). A round face beyond its clear aperture continues as a ruled annulus to the edge.
+- **Faces.** Each optical surface is sampled on a net in the element's frame: over a rectangular aperture from 32 cells along the longer side, or 128 angles × 24 radii over a round one. A flat net becomes an exact PLANE (also when the face is tilted); a curved one becomes a bicubic B\_SPLINE\_SURFACE that interpolates the samples (uniform parameters u = i/(n − 1), averaged knots (j + 1)/(n − 1), a pivoted solve along each direction). The B-spline is then sampled at the center of every cell and compared with the true surface along the axis; while the largest departure exceeds 10 nm the net is doubled (to 128 cells, or 96 radii). The export reports it as `spline_fit` (the examples' freeform mirror, cylindrical lens and grating faces are within 0.4 nm at the first net). A round face beyond its clear aperture continues as a ruled annulus to the edge.
 - **Walls.** A rectangular outline gets four planar walls; a corner where the two faces meet shares one vertex, and a wall of zero height is dropped. A round outline gets a cylinder with a seam line.
 - **Check.** Faces that cross inside the outline, or a coaxial lens whose faces meet before its edge, cannot make a solid, so the STEP export stops with an error; the mesh formats warn.
 
@@ -1268,11 +1268,11 @@ Checked with Open CASCADE, every solid the engine writes for the 46 examples is 
 **Mesh formats.** STL (binary or text), 3MF and OBJ come from one exporter in the engine, so the app, Python and the CLI write the same files. Every part is a separate closed body: one `solid` block per body in STL, a named object in 3MF and OBJ. Each body is checked for its signed volume and wound outward.
 
 - **Round elements** are revolved from the edge profile of the Elements tab (chamfers, bores, flats) when the app exports them, or built by the engine from the two surfaces: a polar grid on each face out to the clear aperture, a flat annulus to the edge, and a cylindrical wall.
-- **Rectangular elements** (prisms, cubes) use a grid over the aperture rectangle on each face. The second face is found along the axis of the element's square face, so a 45° hypotenuse closes against its neighbour: the two halves of a 24 mm cube are 6912 mm³ each, half of 24³.
+- **Rectangular elements** (prisms, cubes) use a grid over the aperture rectangle on each face. The second face is found along the axis of the element's square face, so a 45° hypotenuse closes against its neighbor: the two halves of a 24 mm cube are 6912 mm³ each, half of 24³.
 - **Extras:** the housing parts (revolved), the traced rays as 8-sided tubes (0.2 mm), a stop plate (an annulus from the stop semi-diameter outward) and a detector plate at the image surface.
-- **Options:** mesh quality (segments and rings, or a chord tolerance), millimetres or inches, global coordinates or each part in its own frame, and one file or a zip with a file per part. 3MF stores the unit in the file; the other formats are unitless.
+- **Options:** mesh quality (segments and rings, or a chord tolerance), millimeters or inches, global coordinates or each part in its own frame, and one file or a zip with a file per part. 3MF stores the unit in the file; the other formats are unitless.
 
-**Zemax export** (File → Export Zemax) writes a sequential .zmx: the wavelengths and primary, the fields and entrance pupil from the ray source, and per surface the type (STANDARD, EVENASPH, FZERNSAG or SZERNSAG, XPOLYNOM, BINARY\_2, DGRATING), curvature, conic, terms, semi-diameter or a rectangular (SQAP) or elliptical (ELAP) aperture, stop, glass (catalogue name with n_d and V_d, or a model glass) and coating name. Shapes a .zmx has no type for are fitted: a Q-con or an asphere with terms past r¹⁶ to EVENASPH (r⁴…r¹⁶, least squares over 48 radii), a cylinder, biconic or freeform to XPOLYNOM (even monomials to degree 14 over a 25 × 25 grid); the largest deviation on a finer grid is in the warnings. A radial diffractive phase becomes BINARY\_2 (the same ρ²ⁱ series in radians) and a ruled grating DGRATING (lines per µm and order, turned by coordinate breaks when its lines do not run along x). The ambient medium is the object surface's glass; a global placement becomes a dummy surface and coordinate breaks; a total-internal-reflection fold is written as a mirror tagged `[TIR]` in its comment, which the importer turns back into an air-backed fold. The header lists the glass catalogues used (GCAT) and names the coating file (COFN). A tilt that later surfaces follow is a coordinate break before the surface; a tilt on its own is a break, the surface and the inverse break; a fold mirror is break, mirror, break. Exporting an aspheric doublet with a fold mirror and a tilted plate and importing it again gives the same spot centroids and RMS radii at three fields. What a .zmx cannot hold (crystals, gratings, non-sequential rows, global placement, rectangular apertures) is listed in the warnings. Every coating used is written to a companion coating file, `<file>_coatings.dat`, in Zemax's COATING.DAT syntax: a `MATE` table of n and k (k negative for absorbing media) for each layer and substrate material over 0.35–1.8 µm, and a `COAT` block of layers in µm. Exported with the .zmx (as a zip in the app), it lets Zemax load the coatings themselves, not just their names; a metal mirror and a multilayer survive the round trip to 1e-9 in transmission with constant indices.
+**Zemax export** (File → Export Zemax) writes a sequential .zmx: the wavelengths and primary, the fields and entrance pupil from the ray source, and per surface the type (STANDARD, EVENASPH, FZERNSAG or SZERNSAG, XPOLYNOM, BINARY\_2, DGRATING), curvature, conic, terms, semi-diameter or a rectangular (SQAP) or elliptical (ELAP) aperture, stop, glass (catalog name with n_d and V_d, or a model glass) and coating name. Shapes a .zmx has no type for are fitted: a Q-con or an asphere with terms past r¹⁶ to EVENASPH (r⁴…r¹⁶, least squares over 48 radii), a cylinder, biconic or freeform to XPOLYNOM (even monomials to degree 14 over a 25 × 25 grid); the largest deviation on a finer grid is in the warnings. A radial diffractive phase becomes BINARY\_2 (the same ρ²ⁱ series in radians) and a ruled grating DGRATING (lines per µm and order, turned by coordinate breaks when its lines do not run along x). The ambient medium is the object surface's glass; a global placement becomes a dummy surface and coordinate breaks; a total-internal-reflection fold is written as a mirror tagged `[TIR]` in its comment, which the importer turns back into an air-backed fold. The header lists the glass catalogs used (GCAT) and names the coating file (COFN). A tilt that later surfaces follow is a coordinate break before the surface; a tilt on its own is a break, the surface and the inverse break; a fold mirror is break, mirror, break. Exporting an aspheric doublet with a fold mirror and a tilted plate and importing it again gives the same spot centroids and RMS radii at three fields. What a .zmx cannot hold (crystals, gratings, non-sequential rows, global placement, rectangular apertures) is listed in the warnings. Every coating used is written to a companion coating file, `<file>_coatings.dat`, in Zemax's COATING.DAT syntax: a `MATE` table of n and k (k negative for absorbing media) for each layer and substrate material over 0.35–1.8 µm, and a `COAT` block of layers in µm. Exported with the .zmx (as a zip in the app), it lets Zemax load the coatings themselves, not just their names; a metal mirror and a multilayer survive the round trip to 1e-9 in transmission with constant indices.
 
 The importer reads `COAT` by name, first against the request's `coatings`, then against a coating file passed with the .zmx (`MATE` and `COAT` blocks; relative thicknesses are waves of optical thickness at the primary wavelength; ideal and table coatings are skipped with a warning). It reads `MNUM` by keeping the base configuration. Exporting and importing the examples gives identical ray paths for all but the two calcite designs, whose crystals a sequential .zmx cannot hold (validation ZMX-5 checks seven designs: Q-con, cylinder, hybrid diffractive, metalens, off-axis mirror, a lens in water and a Fresnel rhomb). The formats follow the OpticStudio manual; the files have been read back by Polartrace but not opened in OpticStudio itself.
 
@@ -1280,8 +1280,8 @@ The importer reads `COAT` by name, first against the request's `coatings`, then 
 
 ### 14.11 Working conditions
 
-- **Units and number format** (File → Units). Lengths can be shown in mm or inches, with a decimal point or comma. Any field labelled “(mm, …)” becomes “(in, …)”, shows the value ÷ 25.4 and stores the typed value × 25.4. Tiles whose unit begins with mm are converted. So are the status bar, the surface list, the layout scale bar, and the element and assembly drawings. Designs are always stored in mm. Number fields accept either separator, and with a decimal comma CSV exports use semicolons.
-- **Background runs.** Spots, ghost and stray-light searches, the analyses, tolerancing and non-sequential Monte Carlo run in the Web Worker pool (§15.2). After 1.5 s the status bar shows the elapsed time and a **Stop** button (Ctrl+.). Stop terminates the busy workers, whose runs answer “Cancelled”; fresh workers start with the next request.
+- **Units and number format** (File → Units). Lengths can be shown in mm or inches, with a decimal point or comma. Any field labeled “(mm, …)” becomes “(in, …)”, shows the value ÷ 25.4 and stores the typed value × 25.4. Tiles whose unit begins with mm are converted. So are the status bar, the surface list, the layout scale bar, and the element and assembly drawings. Designs are always stored in mm. Number fields accept either separator, and with a decimal comma CSV exports use semicolons.
+- **Background runs.** Spots, ghost and stray-light searches, the analyzes, tolerancing and non-sequential Monte Carlo run in the Web Worker pool (§15.2). After 1.5 s the status bar shows the elapsed time and a **Stop** button (Ctrl+.). Stop terminates the busy workers, whose runs answer “Canceled”; fresh workers start with the next request.
 - **Recent designs and drag-and-drop.** A design opened from a file or link, or one with edits, is kept (up to 12, in IndexedDB) when another design replaces it. Dropping a .ptdesign.json, .json, .zmx or shortcuts file on the page opens it.
 - **Keyboard.** One registry of commands, each with up to two shortcuts: combos, two-key sequences (G then a letter), and keys that apply on one tab only. Only changes are stored. The editor detects conflicts within a scope, between global and tab keys, and with sequence prefixes. It refuses browser-reserved keys, and imports, exports and prints the set.
 - **Phones** (≤ 640 px) get a bottom bar of the four tab groups plus Search. Each opens a sheet of its tabs; dialogs fill the screen, and touch targets are at least 40 px on coarse pointers.
@@ -1306,7 +1306,7 @@ One `ray_table` request traces a square grid over the entrance pupil, with the s
 - groups the hits by surface, in each surface's own frame;
 - counts, per field, the rays whose status is `ok` at the end.
 
-The footprint plot shows the hits coloured by field, with the surface's semi-diameter as a solid circle, plus the clear aperture used by the layout (dashed) when it differs. The table gives per field: the fraction of the pupil that gets through, the footprint centre and half-widths, the largest radius, and its share of the semi-diameter.
+The footprint plot shows the hits colored by field, with the surface's semi-diameter as a solid circle, plus the clear aperture used by the layout (dashed) when it differs. The table gives per field: the fraction of the pupil that gets through, the footprint center and half-widths, the largest radius, and its share of the semi-diameter.
 
 The curve shows that fraction, and the same fraction relative to the axis, against the field. This is geometric vignetting: the cos⁴ and pupil-distortion terms of relative illumination are not included.
 
@@ -1316,7 +1316,7 @@ Three grades set defaults that any field can override:
 
 |  | Commercial | Precision | High precision |
 | --- | --- | --- | --- |
-| Centre thickness | ±0.1 mm | ±0.05 mm | ±0.025 mm |
+| Center thickness | ±0.1 mm | ±0.05 mm | ±0.025 mm |
 | Diameter | +0/−0.1 mm | +0/−0.05 mm | +0/−0.025 mm |
 | 3/ power (irregularity), fringes at 546 nm | 5 (1) | 3 (0.5) | 1 (0.25) |
 | 4/ wedge | 3′ | 1′ | 0.5′ |
@@ -1327,11 +1327,11 @@ Three grades set defaults that any field can override:
 
 The callouts are written into the drawing's data table and its SVG.
 
-The cost model (2026 USD) is a rough guide for comparing options, labelled as such in the app. It adds up these items per part:
+The cost model (2026 USD) is a rough guide for comparing options, labeled as such in the app. It adds up these items per part:
 
 - **Blank:** a disc 1.5 mm larger in radius and 2 mm thicker than the part, priced by glass family per kg, × 1.6 for cutting waste.
 - **Surfacing:** 18 × (1 + (D/25 mm)^1.3) per surface, × the grade factor (1, 1.9 or 3.6), × 0.8 for a flat, and × 8 for an asphere.
-- **Centring and edging:** 12 × (1 + D/50), × the grade factor (1, 1.5 or 2.2).
+- **Centering and edging:** 12 × (1 + D/50), × the grade factor (1, 1.5 or 2.2).
 - **Coating:** 10 × (1 + D/50) per coated face.
 - **Set-up and tooling:** 400 per lot, plus 150 per spherical surface, 60 per flat and 1,500 per asphere, divided over the quantity.
 
@@ -1403,15 +1403,15 @@ Every case states its tolerance and the reason for it.
 | Group(s) | Cases | What is checked |
 | --- | --- | --- |
 | TRC, RAY, AST, GO, FF | 36 | real-ray tracing, first-order data, stop aiming, freeforms |
-| MAT, RII, AGF, THM, CRF | 31 | dispersion formulas, catalogue and database data, thermal model |
+| MAT, RII, AGF, THM, CRF | 31 | dispersion formulas, catalog and database data, thermal model |
 | FRE, ISO, ANI, COR | 40 | Fresnel, isotropic and anisotropic thin films, the coherent/incoherent environment |
 | PRT, POL, DEC, DEP, POI, PAU | 49 | PRT calculus, Lu–Chipman decomposition, depolarization, Poincaré sphere |
 | BIR, STR, ACT | 20 | crystals, stress birefringence, optical activity |
 | GRT, DOE, SLM | 16 | RCWA energy balance, efficiencies against literature, diffractive and phase surfaces |
 | ANA, PSF, ZRN, IMG, PCI | 34 | fans, Seidel, PSF, MTF, Strehl, Zernike fits, image simulation, partial coherence |
-| GB, POP, FC, PUL, SEN | 18 | Gaussian beams, POP, fibre coupling, pulses, sensors |
-| NSC, SPL, SCT, LUM, ILL, COL | 26 | non-sequential power balance, scatter, photometry, illumination design, colour |
-| OPT, CDS, TOL, COST, ASM, STOP, CF, ZMX, CAD, EYE | 34 | optimiser, coating designer, tolerancing and allocation, shims, STOP, import and export |
+| GB, POP, FC, PUL, SEN | 18 | Gaussian beams, POP, fiber coupling, pulses, sensors |
+| NSC, SPL, SCT, LUM, ILL, COL | 26 | non-sequential power balance, scatter, photometry, illumination design, color |
+| OPT, CDS, TOL, COST, ASM, STOP, CF, ZMX, CAD, EYE | 34 | optimizer, coating designer, tolerancing and allocation, shims, STOP, import and export |
 | ROB, CLS, PAR, MODE | 27 | robustness at domain edges, literature classics, parallel = serial, auto-mode choice |
 | SWP | 23 | continuity sweeps against closed forms: Fresnel (dielectric, internal, metal) and Airy over every angle or wavelength sample, Sellmeier glasses over their full range, conic mirrors through the paraboloid, lens bending through a flat surface, real rays converging onto third-order theory |
 | XIM | 8 | thin films against a separately written characteristic-matrix code, through both the isotropic and the anisotropic solver, on 300 random stacks |
@@ -1421,7 +1421,7 @@ Every case states its tolerance and the reason for it.
 
 ### 16.2 Two-engine conformance
 
-`web/conformance.mjs` sends the same JSON requests to the Rust engine and the JavaScript port and compares every number in the responses. The current run gives 651/651 requests in agreement, with a worst relative deviation of 6.8 × 10⁻⁹. Optimiser outputs are compared at 10⁻⁴ (worst 8.1 × 10⁻⁵), because an iteration-count tie can end one step apart. The app's Verify tab replays 439 of these cases on the user's own device.
+`web/conformance.mjs` sends the same JSON requests to the Rust engine and the JavaScript port and compares every number in the responses. The current run gives 651/651 requests in agreement, with a worst relative deviation of 6.8 × 10⁻⁹. Optimizer outputs are compared at 10⁻⁴ (worst 8.1 × 10⁻⁵), because an iteration-count tie can end one step apart. The app's Verify tab replays 439 of these cases on the user's own device.
 
 ### 16.3 What each check guarantees
 
@@ -1436,14 +1436,14 @@ None of these checks shows that a model fits a particular physical situation. Se
 
 | Area | Assumption or limitation | Consequence / what to do |
 | --- | --- | --- |
-| Ray model | Geometrical optics between surfaces; diffraction only in the wave-optics analyses (PSF, MTF, POP, RCWA) | Features near λ in size need POP or RCWA |
+| Ray model | Geometrical optics between surfaces; diffraction only in the wave-optics analyzes (PSF, MTF, POP, RCWA) | Features near λ in size need POP or RCWA |
 | Media | Gradient index as a polynomial in r² and z with the base glass's dispersion; no wavelength-dependent gradient terms | Fit a wavelength-dependent profile at each wavelength as separate prescriptions |
-| Absorption | Bulk absorption follows the material's κ; the built-in Sellmeier glasses carry κ = 0 | Load a Zemax catalogue or n,k data to get a glass's internal transmittance |
+| Absorption | Bulk absorption follows the material's κ; the built-in Sellmeier glasses carry κ = 0 | Load a Zemax catalog or n,k data to get a glass's internal transmittance |
 | Temperature | Glass dn/dT (Schott model) and expansion are temperature dependent; the ambient air index is not | Air-spaced designs over large temperature ranges are slightly optimistic |
 | Coatings | Locally plane-parallel stacks; thickness may taper across a lens by the stated deposition model; thick substrates incoherent through the environment model | Measure the real taper on a witness part and enter it as the profile |
 | Gratings | Blazed, sinusoidal and slanted profiles are staircases of lamellar slices (isotropic media only); diffractive surfaces use the locally periodic approximation | Raise `slices` until the efficiencies settle; very fast diffractive zones lose accuracy |
 | Scatter | BSDF models keep the specular Jones matrix; depolarization is a single fraction per surface, not a full Mueller BSDF | Use a depolarizing surface where a measured Mueller BSDF matters |
-| Seidel sums | Coaxial systems only (no tilts or decentres) | Use `nodal_aberrations` (fitted from real-ray wavefronts) for tilted and decentred systems |
+| Seidel sums | Coaxial systems only (no tilts or decenters) | Use `nodal_aberrations` (fitted from real-ray wavefronts) for tilted and decenterd systems |
 | Nodal fit | Third-order field dependence (astigmatism ∝ H², coma ∝ H) fitted over the sampled field; higher-order field terms land in the fit residual | Sample fields inside the region of interest |
 | Null test design | Rotationally symmetric concave mirrors; one on-axis CGH in double pass with an ideal first-order phase | Add CGH substrate errors, alignment zones and fabrication error separately |
 | Housing stray light | Housing parts are revolved meshes with Lambertian scatter of one reflectance; no threads, vane edges or measured BRDFs | Enter vanes as extra non-sequential parts |
@@ -1454,8 +1454,8 @@ None of these checks shows that a model fits a particular physical situation. Se
 | Stress birefringence | Uniform or the stated stress model; slow axis fixed per element | Use FEA STOP cases for detailed stress maps |
 | Tolerancing | RSS assumes independent, small, linear changes; Monte Carlo has no such assumption | Trust the Monte Carlo for yield; RSS for ranking |
 | Cost model | Reciprocal cost law with generic commercial tolerances | Replace c₀, t₀ and limits with your vendor's numbers |
-| Stock lenses | Generic formula-built catalogue, not any vendor's data | Import vendor Zemax files as a user catalogue before ordering |
-| Optimiser | Local DLS with finite-difference Jacobian; global search is multi-start and glass substitution, not exhaustive | Run several seeds; inspect the starts list |
+| Stock lenses | Generic formula-built catalog, not any vendor's data | Import vendor Zemax files as a user catalog before ordering |
+| Optimizer | Local DLS with finite-difference Jacobian; global search is multi-start and glass substitution, not exhaustive | Run several seeds; inspect the starts list |
 | Engines | The browser runs the JavaScript port or the WebAssembly build of the Rust engine; both are checked against the native engine | Numbers agree to \~10⁻⁸ relative |
 | Polarization synthesis | Ideal elements: pure retarders and rotators (no diattenuation, no depolarization, no reflections between plates); zero-order or order-m plates scale as 1/λ unless a crystal Δn(λ) is given; rotators achromatic; compensate uses the chief ray only | Check the chosen stack in the full system (Poincaré sphere, Jones pupil) with real plate models; the pupil residual shows what one uniform compensator cannot remove |
 

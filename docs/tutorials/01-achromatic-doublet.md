@@ -24,7 +24,7 @@ p, src, wls, wl = d["prescription"], d["source"], d["wavelengths"], d["wl"]
 base = dict(wl=wl, source=src, wavelengths=wls)
 ```
 
-The assistant splits the power with the thin-lens achromat condition, φ\_a/V₁ + φ\_b/V₂ = 0. For N-BK7 (V = 64.17) and N-F2 (V = 36.43), that gives a crown of +23.1 D and a flint of −13.1 D. It then optimises the three curvatures and the image distance for polychromatic RMS spot, with f held, and sets the apertures from the paraxial ray heights.
+The assistant splits the power with the thin-lens achromat condition, φ\_a/V₁ + φ\_b/V₂ = 0. For N-BK7 (V = 64.17) and N-F2 (V = 36.43), that gives a crown of +23.1 D and a flint of −13.1 D. It then optimizes the three curvatures and the image distance for polychromatic RMS spot, with f held, and sets the apertures from the paraxial ray heights.
 
 Result: f = 100.006 mm, RMS 3.7 / 4.4 / 5.6 µm on axis / 0.7° / 1°, against an Airy radius of about 3.0 µm. This is close, but not diffraction-limited at the edge.
 
@@ -36,10 +36,10 @@ The review reports:
 
 - f/4.94 and a depth of focus of ±2λN² = ±0.029 mm;
 - an RMS spot up to 1.9× the Airy radius;
-- third-order axial colour of 4.8× the Airy radius (largest at row 2) and coma of 3.3×, partly balanced by higher orders;
+- third-order axial color of 4.8× the Airy radius (largest at row 2) and coma of 3.3×, partly balanced by higher orders;
 - two uncoated surfaces losing 9.6 % to reflection.
 
-The colour term points at the glass pair, not the curvatures: the design is already at a local optimum for these glasses.
+The color term points at the glass pair, not the curvatures: the design is already at a local optimum for these glasses.
 
 ## Step 3: improve it: glass substitution plus a global search
 
@@ -65,9 +65,9 @@ g = eng.global_optimize(prescription=p, variables=V, operands=ops,
         glass={"rows": [0, 1], "candidates": cands, "passes": 2}, starts=8, seed=1, **base)
 ```
 
-The run takes 0.95 s. The ranked list for the flint row reads N-SF5 (merit 6.02), N-SF2 (7.31), N-F2 (21.6), N-SF11 (93.3). N-BK7 stays the best crown. The merit falls from 21.6 to 6.0, and the field-average RMS from 4.6 to 2.45 µm. The new prescription is R = 61.23 / −45.11 / −132.79 mm, centre thicknesses 3.80 / 1.00 mm, and a back distance of 97.54 mm.
+The run takes 0.95 s. The ranked list for the flint row reads N-SF5 (merit 6.02), N-SF2 (7.31), N-F2 (21.6), N-SF11 (93.3). N-BK7 stays the best crown. The merit falls from 21.6 to 6.0, and the field-average RMS from 4.6 to 2.45 µm. The new prescription is R = 61.23 / −45.11 / −132.79 mm, center thicknesses 3.80 / 1.00 mm, and a back distance of 97.54 mm.
 
-## Step 4: coat and re-analyse
+## Step 4: coat and re-analyze
 
 Apply the review's fix (**Coat those surfaces**), or add the coating in Python:
 
@@ -88,7 +88,7 @@ Save a version named "N-SF5, coated".
 
 ## Step 5: tolerance it
 
-**App:** Tolerance → set ±0.5 % radius, ±0.1 mm thickness, ±0.05 mm decentre, ±0.05° tilt, ±0.001 index → Monte Carlo 500 trials, seed 7 → Run.
+**App:** Tolerance → set ±0.5 % radius, ±0.1 mm thickness, ±0.05 mm decenter, ±0.05° tilt, ±0.001 index → Monte Carlo 500 trials, seed 7 → Run.
 
 **Python:**
 
@@ -103,10 +103,10 @@ Nominal (at best focus): 2.30 µm. The largest sensitivities are:
 | --- | --- | --- |
 | 3 | tilt about x | 0.33 µm |
 | 3 | tilt about y | 0.26 µm |
-| 2 (cemented) | decentre | 0.20 µm |
+| 2 (cemented) | decenter | 0.20 µm |
 | 2 | radius | 0.12 µm |
 
-The RSS estimate is +0.56 µm. The Monte Carlo gives median 2.63, p90 3.23, p98 3.71 and maximum 4.18 µm. The back face's tilt is the driver: specify the wedge of the flint, not just the decentre.
+The RSS estimate is +0.56 µm. The Monte Carlo gives median 2.63, p90 3.23, p98 3.71 and maximum 4.18 µm. The back face's tilt is the driver: specify the wedge of the flint, not just the decenter.
 
 ## Step 6: allocate tolerances by cost
 
@@ -115,7 +115,7 @@ The RSS estimate is +0.56 µm. The Monte Carlo gives median 2.63, p90 3.23, p98 
 | Item | Before | After |
 | --- | --- | --- |
 | Back-face tilt | ±0.050° | ±0.028° (x), ±0.032° (y) |
-| Cemented-face decentre | ±0.050 mm | ±0.039–±0.043 mm |
+| Cemented-face decenter | ±0.050 mm | ±0.039–±0.043 mm |
 | Cost (units) | 23.0 | 14.8 |
 
 The insensitive items are opened up to pay for this. The verification Monte Carlo puts 53 % of builds within 2.80 µm.
@@ -124,7 +124,7 @@ If you need a higher yield, lower the budget and re-run; always judge by the Mon
 
 ## Step 7: document
 
-File → Design report gives an HTML report with the prescription, analyses and tolerance table. In Python, use `pt.report(eng, {"prescription": p, **base}, "doublet.html")`. Then use File → Element drawings and Export CAD (STEP) for the mechanical team.
+File → Design report gives an HTML report with the prescription, analyzes and tolerance table. In Python, use `pt.report(eng, {"prescription": p, **base}, "doublet.html")`. Then use File → Element drawings and Export CAD (STEP) for the mechanical team.
 
 ## Going further
 
@@ -152,7 +152,7 @@ AR = pt.coating("MgF2 AR", [pt.layer(pt.catalog("MGF2"), qwot_um=0.55)])
 
 
 def apply(p, result):
-    """Copy an optimiser's variables (and chosen glasses) into a prescription."""
+    """Copy an optimizer's variables (and chosen glasses) into a prescription."""
     p = copy.deepcopy(p)
     for v in result["variables"]:
         r = p["rows"][v["row"]]
@@ -171,7 +171,7 @@ def um(mm):
 
 
 with pt.Engine() as eng:
-    # Step 1: start from first principles (thin-lens achromat, then a local optimisation)
+    # Step 1: start from first principles (thin-lens achromat, then a local optimization)
     d = eng.design_start(kind="achromat", efl=100, fno=5, field_deg=1.0)
     p, base = d["prescription"], dict(wl=d["wl"], source=d["source"], wavelengths=d["wavelengths"])
     print("Step 1  f = %.3f mm, RMS spot %s µm" % (d["first_order"]["efl"], [round(s["rms_um"], 1) for s in d["spots"]]))

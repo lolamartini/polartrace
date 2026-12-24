@@ -109,7 +109,7 @@
     };
   });
 
-  // 11. nodal aberration theory: astigmatism and coma of a two-mirror telescope with a decentred secondary ──────
+  // 11. nodal aberration theory: astigmatism and coma of a two-mirror telescope with a decenterd secondary ──────
   demo('na', (d) => {
     const A_P = 1.6, A_S = -0.6, C_P = 1, C_S = -1; // illustrative W222 and W131 of the primary and secondary (aplanatic: the comas cancel)
     let sg = sliderBind('na-s', (v) => v.toFixed(2), (v) => { sg = v; redraw(d); });
@@ -158,7 +158,7 @@
       g.textAlign = 'left'; g.fillStyle = INK2; g.font = '12' + FONT;
       g.fillText(what === 'astig' ? 'astigmatism: line length = size, line angle = axis    ✕ node   ○ secondary’s axis' : 'coma: comet size and direction    ○ secondary’s axis', x0, y0 - 14);
       const fmtH = (H) => Math.hypot(H.re, H.im).toFixed(2) + ' ∠ ' + ((Math.atan2(H.im, H.re) / D + 360) % 360).toFixed(0) + '°';
-      $('#na-n').textContent = sg === 0 ? 'both at the centre' : fmtH(nodes[0]) + ', ' + fmtH(nodes[1]);
+      $('#na-n').textContent = sg === 0 ? 'both at the center' : fmtH(nodes[0]) + ', ' + fmtH(nodes[1]);
       $('#na-a0').textContent = (Math.abs(A_S) * sg * sg).toFixed(3) + ' W₂₂₂';
       $('#na-c').textContent = (Math.abs(C_S) * sg).toFixed(2) + ' W₁₃₁';
     };

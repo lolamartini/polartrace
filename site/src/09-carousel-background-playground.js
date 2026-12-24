@@ -28,7 +28,7 @@
   $('#dprev').addEventListener('click', () => goTo(cur - 1)); $('#dnext').addEventListener('click', () => goTo(cur + 1));
   dots.forEach((b) => b.addEventListener('click', () => goTo(+b.dataset.i)));
   track.addEventListener('keydown', (e) => { if (e.target !== track) return; if (e.key === 'ArrowRight') { e.preventDefault(); goTo(cur + 1); } if (e.key === 'ArrowLeft') { e.preventDefault(); goTo(cur - 1); } });
-  track.addEventListener('click', (e) => { // neighbours are inert, so a click on one lands on the track: bring that one in
+  track.addEventListener('click', (e) => { // neighbors are inert, so a click on one lands on the track: bring that one in
     if (e.target !== track) return;
     const k = slides.findIndex((s) => { const r = s.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right; });
     if (k >= 0 && k !== cur) goTo(k);

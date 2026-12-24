@@ -39,6 +39,29 @@ const exNames = new Set([...ui.slice(exStart, exStart + 2e6).matchAll(/^    '([^
 for (const n of new Set([...page.matchAll(/data-open="([^"]*)"/g)].map((m) => m[1]).filter((n) => n && !/['+]/.test(n))))
   check(exNames.has(n.replace(/&amp;/g, '&')), 'example "' + n + '" exists in the playground');
 
+// the documentation pages (site/docs.py): every page linked from the landing page or the sitemap exists, and so does
+// every page and heading the documentation links to within the site
+const docLinks = new Set([...page.matchAll(/href="(docs\/[^"#?]*)"/g)].map((m) => '/' + m[1]));
+const sitemap = fs.readFileSync(path.join(dist, 'sitemap.xml'), 'utf8');
+for (const m of sitemap.matchAll(/<loc>https:\/\/polartrace\.studio(\/docs\/[^<]*)<\/loc>/g)) docLinks.add(m[1]);
+check(docLinks.size >= 13, 'the sitemap and the page list the documentation (' + docLinks.size + ' pages)');
+const docFile = (u) => path.join(dist, u, 'index.html');
+let docBad = 0, docSeen = 0;
+for (const u of docLinks) {
+  if (!fs.existsSync(docFile(u))) { check(false, 'documentation page ' + u + ' exists'); continue; }
+  const html = fs.readFileSync(docFile(u), 'utf8');
+  for (const m of html.matchAll(/href="(\/docs\/[^"#]*|)(?:#([^"]*))?"/g)) {
+    if (!m[1] && !m[2]) continue;
+    docSeen++;
+    const target = m[1] ? docFile(m[1]) : docFile(u);
+    const ok = fs.existsSync(target) && (!m[2] || fs.readFileSync(target, 'utf8').includes('id="' + decodeURIComponent(m[2]) + '"'));
+    if (!ok) { docBad++; check(false, u + ' links to ' + m[1] + (m[2] ? '#' + m[2] : '') + ', which exists'); }
+  }
+}
+check(docBad === 0 && docSeen > 0, 'links between the documentation pages resolve (' + docSeen + ')');
+for (const f of ['robots.txt', '404.html']) check(fs.existsSync(path.join(dist, f)), 'file ' + f + ' exists');
+check(/"@type": ?"SoftwareApplication"/.test(page), 'the page describes the software for search engines (JSON-LD)');
+
 // ── a static server for site/dist ──
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.png': 'image/png', '.mp4': 'video/mp4', '.woff2': 'font/woff2', '.json': 'application/json', '.bin': 'application/octet-stream' };
 const server = http.createServer((req, res) => {

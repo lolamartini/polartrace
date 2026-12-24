@@ -1,6 +1,6 @@
 # Tutorial 9: specify, stress-test and hand over a design
 
-This tutorial takes the coated doublet from a specification to a reviewed design: requirements checked on every edit, the design over temperature and under a laser, a comparison with an earlier version, a pin board of views from several designs, a notebook that records the study, and the specialised polarization tools. It takes about 45 minutes.
+This tutorial takes the coated doublet from a specification to a reviewed design: requirements checked on every edit, the design over temperature and under a laser, a comparison with an earlier version, a pin board of views from several designs, a notebook that records the study, and the specialized polarization tools. It takes about 45 minutes.
 
 ## 9.1 Write the requirements first
 
@@ -19,7 +19,7 @@ The requirements are stored in the design: they are in the saved file, in a shar
 
 ## 9.3 Check the design over temperature
 
-1. Open **Thermal & laser → Thermal sweep**. The default runs −20 … 60 °C in an aluminium mount.
+1. Open **Thermal & laser → Thermal sweep**. The default runs −20 … 60 °C in an aluminum mount.
 2. The chart shows how far best focus moves from where it is at 20 °C, with the depth of focus ±λ/(2NA²) dashed. For the doublet it moves about −1.3 µm/K, 58 µm over the range, beyond the ±35 µm depth of focus: the tile says **Passively athermal: no**.
 3. Switch the mount to **Titanium** and then **Stainless steel**. The focus drift is f(α\_lens − α\_mount) to first order, so the mount whose expansion matches the lens's thermal coefficient holds focus; read the drift for each.
 4. Pick **Mount stress on: Surface 1** with 0.2 nm/cm per K and switch the view to **Peak retardance**: the retardance grows with |ΔT| from zero at the reference. Use a measured or FEA value for the coefficient on a real cell.
@@ -48,7 +48,7 @@ Open the **Polarization** tab and its view menu:
 - **Mueller imaging map (measured)**: open an imaging-polarimeter export with x and y columns, or use the stressed-window example: retardance, axes, diattenuation and depolarization as maps, with fast-axis lines and a Zernike fit of the retardance vector.
 - **Fit the design to measurements**: tick prescription values (coating layers, thicknesses, tilts, crystal angles), use the Measured Mueller data view's file or simulated measurements, and fit; **Apply the fitted values** keeps the previous design in the version history. Try it on **Examples → Fold mirror: tune the overcoat to cancel retardance** with the overcoat layer ticked: a lens near normal incidence says little about its coatings, a fold mirror says a lot.
 
-In **Optimize**, tick **Output polarization state**, pick a target (for example right circular) and free a tilt, a decentre or a crystal's angle in the new columns of the variables table; the State error tile shows the mean angle on the Poincaré sphere.
+In **Optimize**, tick **Output polarization state**, pick a target (for example right circular) and free a tilt, a decenter or a crystal's angle in the new columns of the variables table; the State error tile shows the mean angle on the Poincaré sphere.
 
 ## 9.7 Record the study and hand it over
 

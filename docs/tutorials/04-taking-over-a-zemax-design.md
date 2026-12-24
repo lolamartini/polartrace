@@ -1,6 +1,6 @@
 # Tutorial 4: taking over an existing Zemax design
 
-**Situation:** a colleague's design arrives as a `.zmx` file, possibly with glasses from another catalogue. You need to:
+**Situation:** a colleague's design arrives as a `.zmx` file, possibly with glasses from another catalog. You need to:
 
 1. reproduce its performance;
 2. confirm the glass data;
@@ -16,8 +16,8 @@ The importer reads the following:
 - lens units (MM, CM, IN, METER), scaled to mm;
 - wavelengths (`WAVM`, or `WAVL` with `PWAV`) and fields (angle or object height);
 - the entrance-pupil diameter (`ENPD`), with the source aimed at the stop;
-- `STANDARD` and `EVENASPH` surfaces (r⁴… terms) and `COORDBRK` decentres and tilts;
-- per surface: curvature, thickness, conic, semi-diameter, stop, name and glass; `MIRROR` surfaces become aluminium mirrors.
+- `STANDARD` and `EVENASPH` surfaces (r⁴… terms) and `COORDBRK` decenters and tilts;
+- per surface: curvature, thickness, conic, semi-diameter, stop, name and glass; `MIRROR` surfaces become aluminum mirrors.
 
 Other surface types are imported as standard surfaces with a warning, so read the warnings and check the layout before trusting a number.
 
@@ -25,22 +25,22 @@ Other surface types are imported as standard surfaces with a warning, so read th
 
 Each `GLAS` line names a glass and, usually, its n\_d and V\_d. The importer looks the name up in this order:
 
-1. glasses passed with the request (`glasses`, for example a catalogue read with `parse_agf` from Materials → Import glass catalogue (.agf));
-2. the built-in catalogue;
+1. glasses passed with the request (`glasses`, for example a catalog read with `parse_agf` from Materials → Import glass catalog (.agf));
+2. the built-in catalog;
 3. the supplier glasses of the embedded refractiveindex.info database, taking the closest n\_d when several suppliers share a name.
 
 If none matches, the glass becomes a two-term Cauchy model, n = A + B/λ², fitted to the n\_d and V\_d on the `GLAS` line. Check each row in the Materials tab:
 
 - **Dispersion plot:** n(λ) over the band.
 - **Valid range:** the formula's valid range, with a warning if your band leaves it.
-- **Source:** which page or catalogue the data came from.
+- **Source:** which page or catalog the data came from.
 - **Model glasses:** replace any model glass with the real one from the database. Search by name (`rii_catalog`, for example `S-LAH79` or `H-ZF7LA`), and check that n\_d and V\_d match the file's.
 
 The example *Material database: achromat in OHARA S-BSL7 / S-TIM2* is a ready-made case.
 
 ## Step 3: reproduce the performance
 
-Run the same analyses the original report shows: first-order data, spots and fans, MTF, distortion, field curves. Differences come from three places:
+Run the same analyzes the original report shows: first-order data, spots and fans, MTF, distortion, field curves. Differences come from three places:
 
 - glass data (model glass against the real melt);
 - ray aiming (turn on aiming at the stop for wide-angle designs);
@@ -64,7 +64,7 @@ For the Tutorial 1 doublet (f = 100 mm, clear aperture 21.4 mm, design RMS 2.45 
 | PCX N-BK7 f100 D25.4 | 51.6 |
 | BCX N-BK7 f100 D25.4 | 56.8 |
 
-Each candidate's air spaces were re-optimised with the EFL held. So a stock achromat costs a factor of four in spot size here; whether that is acceptable is a system decision. The generic catalogue is formula-built. Before ordering, load the vendor's own Zemax files as a user catalogue (`catalog: [{name, rows}]`) and re-run, so the radii and glasses are the real part's.
+Each candidate's air spaces were re-optimized with the EFL held. So a stock achromat costs a factor of four in spot size here; whether that is acceptable is a system decision. The generic catalog is formula-built. Before ordering, load the vendor's own Zemax files as a user catalog (`catalog: [{name, rows}]`) and re-run, so the radii and glasses are the real part's.
 
 ## Step 5: keep a history
 
@@ -72,7 +72,7 @@ File → Version history keeps named snapshots, plus automatic ones before large
 
 ## Going further
 
-- **Give each candidate lens a version.** Save a version for the imported design, one for each stock candidate, and one for the re-optimised result. *Compare designs* then works as a change log you can paste into a design review.
+- **Give each candidate lens a version.** Save a version for the imported design, one for each stock candidate, and one for the re-optimized result. *Compare designs* then works as a change log you can paste into a design review.
 - **Share exactly what you looked at.** File → *Share this design* puts the whole design in a link. Adding `&view=mtf` (or any view) to an app address with `#example=` opens a colleague straight on the plot you mean.
 - **Leave notes for the next owner.** The comments button in the header attaches notes to a surface or a view; they travel with the design and print in the report.
 

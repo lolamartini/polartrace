@@ -1,4 +1,4 @@
-# polartrace (Python)
+# polartrace-studio (Python)
 
 A Python interface to the Polartrace polarization ray tracer. The Rust
 engine is linked into Python (`polartrace._native`, built with pyo3 from
@@ -12,10 +12,15 @@ engine's native speed. No dependencies; NumPy is optional (`polartrace.arrays`).
 
 ## Install
 
+From a clone of the repository (the build needs a Rust toolchain; pip fetches maturin itself):
+
 ```bash
-pip install maturin
-pip install -e python            # builds the native module with maturin (needs a Rust toolchain)
+pip install ./python             # or `pip install -e python` to work on the package
 ```
+
+The distribution is named **`polartrace-studio`**, after [polartrace.studio](https://polartrace.studio), and is
+imported as `polartrace`. It is not on PyPI yet. The package called `polartrace` on PyPI is unrelated software,
+so `pip install polartrace` does not install this.
 
 `pt.Engine()` uses the native module; `pt.Engine(backend="process")` (or
 `binary=...`) uses the executable instead, which `cargo build --release` puts in
