@@ -644,7 +644,7 @@ fn summary(m: &M4, wl: Option<f64>) -> Value {
                 "diattenuation": v["diattenuation"], "polarizance": v["polarizance"],
                 "retardance_deg": v["retardance_deg"], "linear_retardance_deg": v["linear_retardance_deg"],
                 "fast_axis_deg": fast.map(axis180), "slow_axis_deg": fast.map(|f| axis180(f + 90.0)),
-                "circular_retardance_deg": lc.rotation.is_finite().then(|| 2.0 * lc.rotation / D2R),
+                "circular_retardance_deg": lc.rotation.is_finite().then_some(2.0 * lc.rotation / D2R),
                 "depolarization_index": v["depolarization_index"], "depolarization_power": v["depolarization_power"],
             });
             if let (Some(l), Some(w)) = (lin, wl) {
