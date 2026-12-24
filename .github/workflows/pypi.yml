@@ -1,0 +1,66 @@
+# Builds the Python package (polartrace-studio) for Linux, Windows and macOS and uploads it to PyPI.
+# It runs only when started by hand: Actions → "Publish to PyPI" → Run workflow.
+# Needs one repository secret, PYPI_API_TOKEN (Settings → Secrets and variables → Actions).
+# The version comes from python/pyproject.toml; PyPI refuses a version that is already there.
+name: Publish to PyPI
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: "Upload to PyPI (untick to only build and check the packages)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  wheels:
+    name: Build ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64, os: ubuntu-latest, target: x86_64, manylinux: auto }
+          - { name: linux-aarch64, os: ubuntu-latest, target: aarch64, manylinux: auto }
+          - { name: windows-x64, os: windows-latest, target: x64, manylinux: "off" }
+          - { name: macos-x86_64, os: macos-13, target: x86_64, manylinux: "off" }
+          - { name: macos-arm64, os: macos-14, target: aarch64, manylinux: "off" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: PyO3/maturin-action@v1
+        with:
+          working-directory: python
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux }}
+          args: --release --out dist
+      - name: Install the package and run it
+        if: matrix.name == 'linux-x86_64' || matrix.name == 'windows-x64' || matrix.name == 'macos-arm64'
+        shell: bash
+        run: |
+          pip install --find-links python/dist --no-index polartrace-studio
+          cd "$RUNNER_TEMP" && python -c "import polartrace; print(polartrace.Engine().call({'cmd': 'version'}))"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels-${{ matrix.name }}
+          path: python/dist
+
+  publish:
+    name: Upload to PyPI
+    needs: wheels
+    if: inputs.upload
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheels-*
+          merge-multiple: true
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_API_TOKEN }}
