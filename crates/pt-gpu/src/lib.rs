@@ -873,6 +873,43 @@ fn gen_pipeline(g: &Gpu, p: Precision) -> Result<wgpu::ComputePipeline, String> 
     Ok(pl)
 }
 
+/// The aim kernel's source: the rays of a pupil grid, aimed at the stop on the device.
+pub fn aim_source(p: Precision) -> Result<String, String> {
+    Ok(format!("{}\n{}\n{}", prelude(p)?, include_str!("wgsl/eft.wgsl"), include_str!("wgsl/aim.wgsl")))
+}
+
+fn aim_pipeline(g: &Gpu, p: Precision) -> Result<wgpu::ComputePipeline, String> {
+    let key = (match width(p) { 1 => "aim 1", 2 => "aim 2", _ => "aim 4" }, false);
+    if let Some(pl) = g.pipelines.lock().unwrap().get(&key) {
+        return Ok(pl.clone());
+    }
+    use Bind::*;
+    let pl = make_pipeline(g, key.0, &aim_source(p)?, &[Uniform, Read, Read, Write, Read, Write, Read, Read])?;
+    g.pipelines.lock().unwrap().insert(key, pl.clone());
+    Ok(pl)
+}
+
+/// How the device aims the rays of a [`DeviceRays`] at the stop: the columns' and rows' values
+/// are then stop targets (mm, in the stop's frame), and each ray starts at the map's launch
+/// point and takes `steps` steps with the map's derivative, tracing to the stop through `sys`.
+pub struct DeviceAim<'a> {
+    /// The system up to the stop without apertures, and the caller's key for it (as
+    /// [`Reducer::trace`]'s; distinct from the keys of the systems traced in full).
+    pub key: usize,
+    pub sys: &'a BatchSystem,
+    pub map: &'a pt_core::analysis::AimMap,
+    /// Point source: its position, then three unused. Collimated beam: where the ray through
+    /// (0, 0) on z = 0 starts, then the direction.
+    pub launch: [f64; 6],
+    /// Traces to the stop per ray (one correction each).
+    pub steps: u32,
+}
+
+/// Words of aiming state per ray (aim.wgsl's SW).
+fn aim_state_words(w: usize) -> usize {
+    2 * w + 8
+}
+
 /// Consecutive rays of a pupil grid, for the device to generate: each ray is a column and a
 /// row of the grid, and its coordinates are the column's and the row's value.
 /// Collimated beam: `r = (cols[c], row value, fixed[0])`, `k = fixed[1..4]`, exactly the ray the
@@ -886,6 +923,8 @@ pub struct DeviceRays<'a> {
     /// The rows these rays lie in, in order: the row's value, the index one past its last ray,
     /// and the column its ray would have at index 0 (wrapping: column = that + index).
     pub rows: &'a [(f64, u32, u32)],
+    /// Aim the rays at the stop (`fixed` is then unused).
+    pub aim: Option<DeviceAim<'a>>,
 }
 
 impl DeviceRays<'_> {
@@ -972,6 +1011,11 @@ pub fn reduce_device_bytes(precision: Precision, n: usize) -> u64 {
     n as u64 * (24 * w + 28 * w + 8) + (n.div_ceil(REDUCE_BLOCK) * RW * 4) as u64
 }
 
+/// Bytes of device memory the aiming state of `n` rays takes, on top of [`reduce_device_bytes`].
+pub fn aim_device_bytes(precision: Precision, n: usize) -> u64 {
+    (n * aim_state_words(width(precision)) * 4) as u64
+}
+
 /// A plaid trace on the GPU: rays are traced (geometry only) and summed on the device, block by
 /// block, and only the block sums are read back, with an optional grid of ray counts kept on
 /// the device until asked for. One per request.
@@ -994,6 +1038,10 @@ pub struct Reducer {
     gen: Option<(wgpu::ComputePipeline, wgpu::Buffer)>,
     gen_tab: Option<wgpu::Buffer>,
     gen_rows: Option<wgpu::Buffer>,
+    /// The aim pass, once rays are aimed on the device: its kernel, the parameters of its
+    /// first and of its later passes, the map and the rays' state.
+    aim: Option<(wgpu::ComputePipeline, wgpu::Buffer, wgpu::Buffer, wgpu::Buffer)>,
+    aim_state: Option<wgpu::Buffer>,
     /// Packed systems by the caller's key.
     systems: Vec<(usize, wgpu::Buffer, wgpu::Buffer)>,
 }
@@ -1032,6 +1080,8 @@ impl Reducer {
             gen: None,
             gen_tab: None,
             gen_rows: None,
+            aim: None,
+            aim_state: None,
             systems: vec![],
         })
     }
@@ -1059,7 +1109,14 @@ impl Reducer {
         if rays.len() > most {
             return Err(format!("{} rays in one launch: the GPU takes {most}", rays.len()));
         }
-        if self.gen.is_none() {
+        if let Some(a) = &rays.aim {
+            if self.aim.is_none() {
+                let buf = |label, size, usage| g.device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false });
+                let uniform = wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST;
+                self.aim = Some((aim_pipeline(g, self.precision)?, buf("aim first", 32, uniform), buf("aim step", 32, uniform), buf("aim map", 4 * 246, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST)));
+            }
+            self.system(g, a.key, a.sys);
+        } else if self.gen.is_none() {
             let params = g.device.create_buffer(&wgpu::BufferDescriptor { label: Some("generate params"), size: 32, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
             self.gen = Some((gen_pipeline(g, self.precision)?, params));
         }
@@ -1130,8 +1187,13 @@ impl Reducer {
         let (rin, tab, rows) = match &src {
             From::Host(rays) => (pack_rays(n, |i| &rays[i], p), vec![], vec![]),
             From::Device(d) => {
-                let mut tab = Vec::with_capacity((4 + d.cols.len() + d.rows.len()) * w * 4);
-                for x in d.fixed.iter().chain(d.cols).chain(d.rows.iter().map(|r| &r.0)) {
+                let mut tab = Vec::with_capacity((16 + d.cols.len() + d.rows.len()) * w * 4);
+                // the shared values: four of the launch, or the aim's sixteen (launch, stop frame)
+                let shared: Vec<f64> = match &d.aim {
+                    None => d.fixed.to_vec(),
+                    Some(a) => a.launch.iter().chain(&a.map.frame).copied().chain([0.0]).collect(),
+                };
+                for x in shared.iter().chain(d.cols).chain(d.rows.iter().map(|r| &r.0)) {
                     for word in &words(p, *x)[..w] {
                         tab.extend(word.to_le_bytes());
                     }
@@ -1196,6 +1258,11 @@ impl Reducer {
         let si = self.pending.as_ref().map_or(0, |p| 1 - p.stage);
         let stage = grown(dev, self.stages[si].take(), rb, max, wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, "block sums read back");
         let read = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
+        let aim = match &src {
+            From::Device(DeviceRays { aim: Some(a), .. }) => Some(a),
+            _ => None,
+        };
+        let state = aim.map(|_| grown(dev, self.aim_state.take(), (n * aim_state_words(w) * 4) as u64, max, storage, "aim state"));
         let gen_bufs = match &src {
             From::Host(_) => None,
             From::Device(_) => Some((grown(dev, self.gen_tab.take(), tab.len() as u64, max, read, "generate tables"), grown(dev, self.gen_rows.take(), rows.len() as u64, max, read, "generate rows"))),
@@ -1206,7 +1273,44 @@ impl Reducer {
         g.queue.write_buffer(&bf.params, 0, &params);
         g.queue.write_buffer(&self.params, 0, &rp);
         let groups_row = gx * WORKGROUP;
+        // the aim pass: its first run, and its later ones
+        let aim_bgs = match (&src, &gen_bufs, &self.aim, &state, aim) {
+            (From::Device(d), Some((tb, rw)), Some((pl, first, step, map)), Some(st), Some(a)) => {
+                let m = a.map;
+                let mut fit: Vec<u8> = vec![];
+                for x in [m.center.0, m.center.1, 1.0 / m.scale.0, 1.0 / m.scale.1].iter().chain(&m.cx).chain(&m.cy) {
+                    fit.extend((*x as f32).to_le_bytes());
+                }
+                g.queue.write_buffer(map, 0, &fit);
+                g.queue.write_buffer(tb, 0, &tab);
+                g.queue.write_buffer(rw, 0, &rows);
+                let group = |params: &wgpu::Buffer, first: bool| {
+                    let mut words = vec![];
+                    for word in [n as u32, d.rows.len() as u32, d.cols.len() as u32, d.point as u32 | if first { 2 } else { 0 }, groups_row, 1.0f32.to_bits(), m.degree as u32, 0] {
+                        words.extend(word.to_le_bytes());
+                    }
+                    g.queue.write_buffer(params, 0, &words);
+                    dev.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: None,
+                        layout: &pl.get_bind_group_layout(0),
+                        entries: &[
+                            wgpu::BindGroupEntry { binding: 0, resource: params.as_entire_binding() },
+                            wgpu::BindGroupEntry { binding: 1, resource: tb.as_entire_binding() },
+                            wgpu::BindGroupEntry { binding: 2, resource: rw.as_entire_binding() },
+                            wgpu::BindGroupEntry { binding: 3, resource: bf.rin.as_entire_binding() },
+                            wgpu::BindGroupEntry { binding: 4, resource: map.as_entire_binding() },
+                            wgpu::BindGroupEntry { binding: 5, resource: st.as_entire_binding() },
+                            wgpu::BindGroupEntry { binding: 6, resource: bf.rout.as_entire_binding() },
+                            wgpu::BindGroupEntry { binding: 7, resource: bf.sout.as_entire_binding() },
+                        ],
+                    })
+                };
+                Some((group(first, true), group(step, false)))
+            }
+            _ => None,
+        };
         let gen_bg = match (&src, &gen_bufs, &self.gen) {
+            (From::Device(DeviceRays { aim: Some(_), .. }), _, _) => None,
             (From::Device(d), Some((tb, rw)), Some((pl, gp))) => {
                 let mut words = vec![];
                 for word in [n as u32, d.rows.len() as u32, d.cols.len() as u32, d.point as u32, groups_row, 1.0f32.to_bits(), 0, 0] {
@@ -1227,24 +1331,30 @@ impl Reducer {
                 }))
             }
             _ => {
-                g.queue.write_buffer(&bf.rin, 0, &rin);
+                if matches!(src, From::Host(_)) {
+                    g.queue.write_buffer(&bf.rin, 0, &rin);
+                }
                 None
             }
         };
-        let (_, sc, meta) = self.systems.iter().find(|s| s.0 == key).expect("packed above");
-        let bg = dev.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &self.trace_pl.get_bind_group_layout(0),
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: bf.params.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: sc.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: meta.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 3, resource: bf.rin.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 4, resource: bf.rout.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 5, resource: bf.sout.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 6, resource: bf.pout.as_entire_binding() },
-            ],
-        });
+        let trace_bg = |key: usize| {
+            let (_, sc, meta) = self.systems.iter().find(|s| s.0 == key).expect("packed above");
+            dev.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &self.trace_pl.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: bf.params.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: sc.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 2, resource: meta.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 3, resource: bf.rin.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 4, resource: bf.rout.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 5, resource: bf.sout.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 6, resource: bf.pout.as_entire_binding() },
+                ],
+            })
+        };
+        let bg = trace_bg(key);
+        let aim_trace_bg = aim.map(|a| trace_bg(a.key));
         let bg2 = dev.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &self.reduce_pl.get_bind_group_layout(0),
@@ -1262,6 +1372,26 @@ impl Reducer {
         let mut enc = dev.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
         // every ray in system 0 (the kernel reads its system from `sout`, then writes its fate there)
         enc.clear_buffer(&bf.sout, 0, Some(sb));
+        if let (Some((first, step)), Some((pl, ..)), Some(to_stop), Some(a)) = (&aim_bgs, &self.aim, &aim_trace_bg, aim) {
+            // start at the map's point, then `steps` times: trace to the stop, correct
+            for round in 0..=a.steps.max(1) {
+                {
+                    let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: None });
+                    pass.set_pipeline(pl);
+                    pass.set_bind_group(0, if round == 0 { first } else { step }, &[]);
+                    pass.dispatch_workgroups(gx, gy, 1);
+                }
+                if round > 0 {
+                    enc.clear_buffer(&bf.sout, 0, Some(sb));
+                }
+                if round < a.steps.max(1) {
+                    let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: None });
+                    pass.set_pipeline(&self.trace_pl);
+                    pass.set_bind_group(0, to_stop, &[]);
+                    pass.dispatch_workgroups(gx, gy, 1);
+                }
+            }
+        }
         if let (Some(bg), Some((pl, _))) = (&gen_bg, &self.gen) {
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: None });
             pass.set_pipeline(pl);
@@ -1300,6 +1430,7 @@ impl Reducer {
             self.gen_tab = Some(tb);
             self.gen_rows = Some(rw);
         }
+        self.aim_state = state;
         // the device is tracing this launch: meanwhile, the sums of the one before
         let before = self.pending.replace(Pending { tag, stage: si, bytes: rb, index, mapped });
         match before {
@@ -1625,7 +1756,14 @@ mod tests {
     #[test]
     fn browser_kernels_match() {
         let build = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/build.py");
-        for (key, pol) in [("geo", false), ("pol", true)] {
+        let ours = [
+            ("geo", shader_source(Precision::F32, false).unwrap()),
+            ("pol", shader_source(Precision::F32, true).unwrap()),
+            ("reduce", reduce_source(1)),
+            ("gen", gen_source(Precision::F32).unwrap()),
+            ("aim", aim_source(Precision::F32).unwrap()),
+        ];
+        for (key, source) in ours {
             let out = match std::process::Command::new("python3").arg(&build).args(["--print-wgsl", key]).output() {
                 Ok(o) if o.status.success() => o.stdout,
                 Ok(o) => panic!("web/build.py --print-wgsl {key}: {}", String::from_utf8_lossy(&o.stderr)),
@@ -1634,7 +1772,7 @@ mod tests {
                     return;
                 }
             };
-            assert!(String::from_utf8(out).unwrap() == shader_source(Precision::F32, pol).unwrap(), "the browser's {key} kernel differs from shader_source(F32, {pol})");
+            assert!(String::from_utf8(out).unwrap() == source, "the browser's {key} kernel differs from this crate's");
         }
     }
 
@@ -1647,6 +1785,15 @@ mod tests {
             naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
                 .validate(&module)
                 .unwrap_or_else(|e| panic!("{}: {e:?}", p.name()));
+        }
+        // the plaid passes
+        for p in PRECISIONS {
+            for (what, src) in [("reduce", reduce_source(width(p))), ("generate", gen_source(p).unwrap()), ("aim", aim_source(p).unwrap())] {
+                let module = naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{what} {}: {}", p.name(), e.emit_to_string(&src)));
+                naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
+                    .validate(&module)
+                    .unwrap_or_else(|e| panic!("{what} {}: {e:?}", p.name()));
+            }
         }
         assert!(shader_source(Precision::F64, false).is_err());
     }

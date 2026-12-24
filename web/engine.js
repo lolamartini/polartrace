@@ -2274,7 +2274,7 @@
     const dx = zero(), dy = zero();
     for (let i = 0; i <= deg; i++) for (let j = 1; j <= deg - i; j++) { dx[i][j - 1] = j * cx[i][j]; dy[i][j - 1] = j * cy[i][j]; }
     // the launch point for target t, and d(x, y)/d(t) (row-major)
-    return (t) => {
+    const guess = (t) => {
       const [u, v] = uv(t), pv = [1];
       for (let j = 1; j <= deg; j++) pv[j] = pv[j - 1] * v;
       let x = 0, y = 0, xu = 0, yu = 0, xv = 0, yv = 0;
@@ -2286,6 +2286,75 @@
       const su = 1 / scale[0], sv = 1 / scale[1];
       return [[x, y], [xu * su, xv * sv, yu * su, yv * sv]];
     };
+    // (the map itself, for aimMap)
+    return Object.assign(guess, { center, scale, degree: deg, cx, cy });
+  }
+  /** A polynomial map from stop targets to launch points for one launch and wavelength, over (±half) × the unit
+   * disc (analysis::aim_map): about 450 seed targets aimed as aim() does, 64 more to measure the fit. What a GPU
+   * aims the rays of a pupil grid from. null when a seed cannot be aimed or the fit fails. */
+  function aimMap(prep, L, half) {
+    const stop = imageSurf(prep.sys);
+    if (!stop) return null;
+    const ts = [], N = 23;
+    for (let iy = 0; iy < N; iy++) for (let ix = 0; ix < N; ix++) { const x = 2 * ix / (N - 1) - 1, y = 2 * iy / (N - 1) - 1; if (x * x + y * y <= 1) ts.push([x, y]); }
+    for (let k = 0; k < 32; k++) { const a = 2 * Math.PI * (k + 0.5) / 32; ts.push([Math.cos(a), Math.sin(a)]); }
+    const nSeeds = ts.length;
+    for (let k = 0; k < 64; k++) { const r = Math.sqrt((k + 0.5) / 64), a = 2.399963229728653 * k; ts.push([r * Math.cos(a), r * Math.sin(a)]); }
+    const scaled = ts.map((t) => [t[0] * half[0], t[1] * half[1]]), aimed = scaled.map((t) => aim(prep, L, t));
+    if (aimed.some((a) => !a.ok)) return null;
+    const fit = aimFit(scaled.slice(0, nSeeds).map((t, i) => [t, [aimed[i].x, aimed[i].y]]));
+    if (!fit) return null;
+    let residual = 0;
+    for (let i = nSeeds; i < scaled.length; i++) { const g = fit(scaled[i])[0]; residual = Math.max(residual, Math.hypot(g[0] - aimed[i].x, g[1] - aimed[i].y)); }
+    if (!Number.isFinite(residual)) return null;
+    const rt = stop.rotT, flat = (c) => { const out = []; for (let i = 0; i <= FIT_DEGREE; i++) for (let j = 0; j <= FIT_DEGREE; j++) out.push(c[i][j]); return out; };
+    return { center: fit.center, scale: fit.scale, degree: fit.degree, cx: flat(fit.cx), cy: flat(fit.cy), residual, frame: [...rt[0], ...rt[1], ...stop.origin] };
+  }
+  /** Steps a GPU takes from an aim map to the stop target, each one a trace to the stop (stream.rs
+   * device_aim_steps), or null when the map is too rough to step from. `wide`: aim to 1e-12 mm, else to what f32 resolves. */
+  function deviceAimSteps(map, wide) {
+    const s = Math.max(map.scale[0], map.scale[1]), rho = Math.max(100 * map.residual / s, 1e-6);
+    if (!(rho <= 0.05)) return null;
+    let e = Math.max(map.residual, 1e-7 * s), k = 0;
+    const tol = wide ? 1e-12 : 6e-8 * s;
+    while (e > tol) { e *= rho; k++; }
+    return k <= 5 ? Math.max(k + 1, wide ? 3 : 2) : null;
+  }
+  /** The samples of a pupil grid as runs of columns, row by row, without listing them (stream.rs PupilSeq): the
+   * same points in the same order as pupilPoints('grid', radius, n). */
+  function pupilSeq(radius, n) {
+    n = Math.max(1, n | 0);
+    const lin = (i) => (n === 1 ? 0 : radius * (2 * i / (n - 1) - 1));
+    const inside = (ix, y) => { const x = lin(ix); return x * x + y * y <= radius * radius * (1 + 1e-12); };
+    const m0 = (n - 1) >> 1, m1 = n >> 1, rows = [], before = [0];
+    for (let iy = 0; iy < n; iy++) {
+      const y = lin(iy);
+      let row = [0, 0];
+      if (inside(m0, y) || inside(m1, y)) {
+        // first column inside, in 0..=m0 (m1 if only it is inside); last column inside, in m1..n
+        let lo = 0, hi = inside(m0, y) ? m0 : m1;
+        while (lo < hi) { const mid = (lo + hi) >> 1; if (inside(mid, y)) hi = mid; else lo = mid + 1; }
+        const first = lo;
+        lo = inside(m1, y) ? m1 : m0; hi = n - 1;
+        while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (inside(mid, y)) lo = mid; else hi = mid - 1; }
+        row = [first, lo + 1 - first];
+      }
+      rows.push(row);
+      before.push(before[iy] + row[1]);
+    }
+    /** The rows that samples from..to lie in: [row, index from `from` one past its last sample, the column its
+     * sample at index 0 would have (as a u32, wrapping)]. */
+    const rowsOf = (from, to) => {
+      const out = [];
+      let lo = 0, hi = before.length;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (before[mid] <= from) lo = mid + 1; else hi = mid; }
+      for (let iy = lo - 1; iy < rows.length && before[iy] < to; iy++) {
+        const [first, len] = rows[iy];
+        if (len > 0 && before[iy + 1] > from) out.push([iy, Math.min(before[iy + 1], to) - from, (first + from - before[iy]) >>> 0]);
+      }
+      return out;
+    };
+    return { n, len: before[n], coord: lin, rowsOf };
   }
   // from a fitted start: fixed-matrix steps, then Newton (as aim); null if that fails
   function aimWarm(prep, L, t, x, y, g) {
@@ -12457,6 +12526,16 @@
       const X = two(x), Y = two(y);
       m.n++; m.sx = D.add(m.sx, X); m.sy = D.add(m.sy, Y); m.sxx = D.add(m.sxx, D.mul(X, X)); m.syy = D.add(m.syy, D.mul(Y, Y));
     };
+    // n points by their sums about (x0, y0): Σ(x − x0), Σ(y − y0), Σ(x − x0)², Σ(y − y0)², each [hi, lo]
+    // (reduce.rs add_about: what the GPU's reduce pass returns for a block of rays)
+    m.addAbout = (n, x0, y0, q) => {
+      if (!n) return;
+      const nn = [n, 0], X = two(x0), Y = two(y0), [dx, dy, dxx, dyy] = q.map(two), tw = [2, 0];
+      m.n += n;
+      m.sx = D.add(D.add(m.sx, D.mul(nn, X)), dx); m.sy = D.add(D.add(m.sy, D.mul(nn, Y)), dy);
+      m.sxx = D.add(D.add(D.add(m.sxx, D.mul(nn, D.mul(X, X))), D.mul(D.mul(tw, X), dx)), dxx);
+      m.syy = D.add(D.add(D.add(m.syy, D.mul(nn, D.mul(Y, Y))), D.mul(D.mul(tw, Y), dy)), dyy);
+    };
     m.centroid = () => { const n = [m.n, 0]; return [D.div(m.sx, n)[0], D.div(m.sy, n)[0]]; };
     m.rms = () => {
       const n = [m.n, 0], cx = D.div(m.sx, n), cy = D.div(m.sy, n);
@@ -12531,25 +12610,93 @@
         ms += Date.now() - t1;
       }
     });
+    return plaidResponse({ backend: plan.backend, A, n: srs.length, counts, mom, wls, nFields, grid, image, outside, ms, msRays, msTotal: Date.now() - t0,
+      stream: { chunks: 1, chunk_rays: srs.length, memory_budget_mb: null, memory_available_mb: null, aimed_by_chunk: false }, generated: 'host' });
+  }
+  /** A plaid trace's response from its sums (trace_batch in batch.rs): `mom` one plaidMoments per field and
+   * wavelength, `image` the grid's counts row-major (or null). */
+  function plaidResponse(o) {
+    const { backend, A, n, counts, mom, wls, nFields, grid, image, outside, ms, msRays, msTotal, stream, generated } = o, nw = wls.length;
     const spots = [];
     for (let fi = 0; fi < nFields; fi++) wls.forEach((wl, wi) => {
       const m = mom[fi * nw + wi];
       if (m.n) spots.push({ field_index: fi, wl, wl_index: wi, rays: m.n, centroid: m.centroid(), rms: m.rms() });
     });
-    const n = srs.length, perS = (t) => (t > 0 ? n / (t / 1e3) : 0), phase = (t) => ({ ms: t, rays_per_s: perS(t) });
-    const res = { backend: plan.backend, precision: A.name, unit_roundoff: A.EPS, n, counts, spots, ms, ms_rays: msRays, rays_per_s: perS(ms),
-      stream: { chunks: 1, chunk_rays: n, memory_budget_mb: null, memory_available_mb: null, aimed_by_chunk: false },
-      mode: 'plaid', generated: 'host', phases: { generate: phase(msRays), total: phase(Date.now() - t0), trace: phase(ms) } };
+    const perS = (t) => (t > 0 ? n / (t / 1e3) : 0), phase = (t) => ({ ms: t, rays_per_s: perS(t) });
+    const res = { backend, precision: A.name, unit_roundoff: A.EPS, n, counts, spots, ms, ms_rays: msRays, rays_per_s: perS(ms),
+      stream, mode: 'plaid', generated, phases: { generate: phase(msRays), total: phase(msTotal), trace: phase(ms) } };
     if (grid) {
       const dx = 1 / grid.invDx, dy = 1 / grid.invDy, rows = [];
-      for (let iy = 0; iy < grid.ny; iy++) rows.push(image.slice(iy * grid.nx, (iy + 1) * grid.nx));
-      res.image = { nx: grid.nx, ny: grid.ny, x: [grid.x0, grid.x0 + grid.nx * dx], y: [grid.y0, grid.y0 + grid.ny * dy], cell_mm: [dx, dy],
-        inside: image.reduce((a, b) => a + b, 0), outside, max: image.reduce((a, b) => Math.max(a, b), 0), counts: rows };
+      let inside = 0, max = 0;
+      for (let i = 0; i < image.length; i++) { inside += image[i]; if (image[i] > max) max = image[i]; }
+      for (let iy = 0; iy < grid.ny; iy++) rows.push(Array.from(image.slice(iy * grid.nx, (iy + 1) * grid.nx)));
+      res.image = { nx: grid.nx, ny: grid.ny, x: [grid.x0, grid.x0 + grid.nx * dx], y: [grid.y0, grid.y0 + grid.ny * dy], cell_mm: [dx, dy], inside, outside, max, counts: rows };
     }
     return res;
   }
+  /** What the browser's GPU driver (web/gpu.js) needs of a plaid trace_batch request, checked as trace_batch
+   * checks it: the batch systems (one per wavelength), the image grid, and the rays either for the device to
+   * make itself (`device`: a pupil grid, aimed at the stop or not, as stream.rs next_device gives it) or from
+   * the host (`host()`: the plan of batch.plan, every ray in memory). */
+  function traceBatchPlaidPlan(req) {
+    if (!batchPlaidMode(req)) throw new Error('not a plaid request (mode "plaid")');
+    if (typeof req.output === 'string' && req.output !== 'summary') throw new Error('mode "plaid" has no per-ray output (output "' + req.output + '"): it returns the summary, and an image grid on request');
+    if (req.precision !== undefined && req.precision !== null && req.precision !== 'f32') throw new Error("the browser's GPU path traces in f32 only (WebGPU cannot keep df64 or qf128 arithmetic exact)");
+    const A = batchPrecision('f32'), sys = buildSystem(req.prescription), at = prepCache(sys);
+    const kind = srcKind(req), src = req.source || {};
+    const pattern = src.pattern !== undefined && src.pattern !== null ? src.pattern : req.pattern || '';
+    const n = src.n !== undefined && src.n !== null ? src.n : req.n || 0;
+    const cannot = 'generate "device" needs mode "plaid", backend "gpu" and a pupil grid (pattern "grid"); leave generate out to let the engine choose';
+    const hostReq = Object.assign({}, req, { backend: 'gpu', precision: 'f32', output: 'summary', mode: undefined, image: undefined, generate: undefined });
+    let device = null, wls, nFields, bsys, msAim = 0, hostPlan = null;
+    const host = () => hostPlan || (hostPlan = traceBatchPlan(hostReq, true));
+    if ((kind === 'point' || kind === 'collimated') && pattern === 'grid' && req.generate !== 'host') {
+      const ls = launches(req), stop = aimStop(req), order = wavelengths(req);
+      wls = [];
+      for (const w of order) if (!wls.includes(w)) wls.push(w);
+      nFields = ls.length;
+      bsys = wls.map((wl) => batchSystem(at(wl)));
+      const seq = pupilSeq(stop === null ? srcRadius(req) : 1, n), groups = [];
+      ls.forEach((l, fi) => order.forEach((wl) => groups.push({ field: fi, wi: wls.indexOf(wl), wl, L: l.L, aim: null })));
+      let ok = true, aimSys = null, ext = null;
+      if (stop !== null) {
+        // each group's aim map, fitted now: one the device cannot step from sends the whole trace to the host
+        const t0 = Date.now(), asys = aimingSystem(sys, stop), preps = wls.map((wl) => prepare(asys, wl));
+        ext = stopExtent(sys, stop, srcRadius(req));
+        try { aimSys = preps.map((p) => batchSystem(p)); } catch (e) { ok = false; }
+        for (const g of groups) {
+          if (!ok) break;
+          const map = aimMap(preps[g.wi], g.L, ext), steps = map ? deviceAimSteps(map, false) : null;
+          if (steps === null) { ok = false; break; }
+          const r0 = launchRay(g.L, 0, 0);
+          g.aim = { map, steps, launch: g.L.dir ? [...r0.r, ...unit(r0.k)] : [...g.L.p, 0, 0, 0] };
+        }
+        msAim = Date.now() - t0;
+        if (!ok && req.generate === 'device') throw new Error('generate "device": the GPU cannot aim these rays at the stop (a seed ray could not be aimed, or the aim is too irregular for a fitted map); leave generate out, and the host aims them');
+      }
+      if (ok) {
+        /** Rays from..to of group g for the device: { point, shared, cols, rows: [[value, end, column at 0], …], aim } */
+        const tables = (g, from, to) => {
+          const L = g.L, point = !L.dir;
+          let shared, col, row;
+          if (g.aim) { shared = [...g.aim.launch, ...g.aim.map.frame, 0]; col = (x) => x * ext[0]; row = (y) => y * ext[1]; }
+          else if (point) { shared = [L.p[0], L.p[1], L.p[2], 0 - L.p[2]]; col = (x) => x - L.p[0]; row = (y) => y - L.p[1]; }
+          else { const r0 = launchRay(L, 0, 0), k = unit(r0.k); shared = [r0.r[2], k[0], k[1], k[2]]; col = (x) => launchRay(L, x, 0).r[0]; row = (y) => launchRay(L, 0, y).r[1]; }
+          const cols = [];
+          for (let i = 0; i < seq.n; i++) cols.push(col(seq.coord(i)));
+          return { point, shared, cols, rows: seq.rowsOf(from, to).map(([iy, end, c0]) => [row(seq.coord(iy)), end, c0]), aim: g.aim };
+        };
+        device = { per: seq.len, groups, tables, aimed: stop !== null, aimSys };
+      }
+    } else if (req.generate === 'device') throw new Error(cannot);
+    if (!device) { const plan = host(); wls = plan.wls; nFields = plan.srs.reduce((m, b) => Math.max(m, b.field + 1), 0); bsys = plan.jobs.map((j) => j.bsys); }
+    const total = device ? device.per * device.groups.length : host().srs.length;
+    if (total > 1e11) throw new Error(total + ' rays: the most trace_batch takes is 100000000000');
+    const grid = req.image !== undefined && req.image !== null ? plaidImageGrid(req.image, req, { srs: device ? [] : host().srs, wls, jobs: bsys.map((b) => ({ bsys: b })) }) : null;
+    return { A, wls, nFields, bsys, grid, device, host, total, msAim, moments: plaidMoments, finish: (o) => plaidResponse(Object.assign({ backend: 'gpu', A, wls, nFields, grid }, o)) };
+  }
   function batchGenerateCheck(req) {
-    if (req.generate === 'device') throw new Error('generate "device" needs mode "plaid", backend "gpu" and a pupil grid that is not aimed at the stop (pattern "grid", aim "first"); leave generate out to let the engine choose');
+    if (req.generate === 'device') throw new Error('generate "device" needs mode "plaid", backend "gpu" and a pupil grid (pattern "grid"); leave generate out to let the engine choose');
   }
   function traceBatchCmd(req) {
     if (batchPlaidMode(req)) return traceBatchPlaid(req);
@@ -12909,7 +13056,7 @@
     }
   }
   // trace_batch in two halves around the tracing, for the browser's WebGPU driver (web/gpu.js)
-  const api = { call, name: 'js', planParts, costUnits, batch: { plan: (req) => traceBatchPlan(req, true), finish: traceBatchFinish,
+  const api = { call, name: 'js', planParts, costUnits, batch: { plan: (req) => traceBatchPlan(req, true), finish: traceBatchFinish, plaid: traceBatchPlaidPlan,
     // one ray's polarization figures (retardance deg, diattenuation, …, transmission) from its end state, as finish computes them
     figure: (pe, k) => rayPol(pe, unit(k), [[1, 0], [0, 0]]), cross } };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.PTEngineJS = api;

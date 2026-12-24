@@ -49,7 +49,49 @@ self.onmessage = async (e) => {
   }
   let probe = null;
   try { probe = await G.probe(); } catch (x) { probe = { error: x.message }; }
-  self.postMessage({ info, out, probe });
+  // plaid mode: traced and summed on the device, the rays made (and aimed) there or by the host
+  const plaid = [];
+  try {
+    const E = self.PTEngineJS, d = E.call({ cmd: 'design_start', kind: 'triplet', efl: 50, fno: 4, field_deg: 20 });
+    const base = { cmd: 'trace_batch', prescription: d.prescription, wl: d.wl, wavelengths: d.wavelengths, mode: 'plaid', image: { nx: 24, ny: 16 } };
+    const grid = (extra) => Object.assign({}, d.source, { pattern: 'grid', n: 61 }, extra);
+    const point = (aim) => ({ kind: 'point', pattern: 'grid', n: 61, aim, radius: 5, points: [[0, 0, -500], [0, -60, -500], [20, -100, -400]] });
+    const list = { kind: 'list', rays: Array.from({ length: 300 }, (_, i) => ({ r: [((i % 20) - 9.5) * 0.4, (Math.floor(i / 20) - 7) * 0.4, -20], k: [0, 0.05, 1], wl: i % 2 ? 0.55 : 0.6 })) };
+    const cases = [['collimated grid', grid({ aim: 'first', radius: 9 }), 'device', 0], ['collimated grid, aimed at the stop', grid({}), 'device', 3], ['point source grid', point('first'), 'device', 0],
+      ['point source grid, aimed at the stop', point('stop'), 'device', 3], ['fan (host rays)', Object.assign({}, d.source, { pattern: 'fan_y', n: 2001 }), 'host', 0], ['ray list (host rays)', list, 'host', 0]];
+    // the greatest differences of two summaries: fate counts and rays per spot, centroids (mm), RMS (relative), image cells
+    const diff = (a, b) => {
+      let counts = 0, mm = 0, rms = 0, cells = 0;
+      for (const k of Object.keys(a.counts)) counts = Math.max(counts, Math.abs(a.counts[k] - b.counts[k]));
+      if (a.spots.length !== b.spots.length) return { counts: Infinity, mm: Infinity, rms: Infinity, cells: Infinity };
+      a.spots.forEach((s, i) => { const q = b.spots[i]; counts = Math.max(counts, Math.abs(s.rays - q.rays)); mm = Math.max(mm, Math.abs(s.centroid[0] - q.centroid[0]), Math.abs(s.centroid[1] - q.centroid[1])); rms = Math.max(rms, Math.abs(s.rms - q.rms) / q.rms); });
+      if (a.image && b.image) a.image.counts.forEach((row, y) => row.forEach((c, x) => { cells += Math.abs(c - b.image.counts[y][x]); }));
+      return { counts, mm, rms, cells };
+    };
+    for (const [name, source, want, slack] of cases) {
+      try {
+        const r = Object.assign({}, base, { source }), g = await G.traceBatch(r), cpu = E.call(Object.assign({}, r, { precision: 'f64' }));
+        const row = { name, n: g.n, generated: g.generated, want, slack, aim: g.aim || null, cpu: cpu.error ? { error: cpu.error } : diff(g, cpu), launches: g.gpu_timing.launches, rays_per_s: g.phases.total.rays_per_s };
+        if (g.generated === 'device') row.host = diff(g, await G.traceBatch(Object.assign({}, r, { generate: 'host' })));
+        // in launches of 777 rays: the same sums
+        const h = await G.traceBatch(Object.assign({}, r, { chunk_rays: 777 }));
+        row.chunked = Object.assign(diff(g, h), { launches: h.gpu_timing.launches });
+        plaid.push(row);
+      } catch (x) { plaid.push({ name, error: x.message }); }
+    }
+    // many rays, none of them on the host
+    try {
+      const big = await G.traceBatch(Object.assign({}, base, { image: undefined, source: grid({ aim: 'first', radius: 5, n: e.data.bigN || 700 }) }));
+      plaid.push({ name: 'speed', n: big.n, generated: big.generated, phases: big.phases, launches: big.gpu_timing.launches });
+    } catch (x) { plaid.push({ name: 'speed', error: x.message }); }
+    // refusals, as the engine words them
+    for (const [what, extra] of [['polarization', { polarization: true }], ['per-ray output', { output: 'rays' }], ['df64', { precision: 'df64' }], ['generate device, fan', { generate: 'device', source: Object.assign({}, d.source, { pattern: 'fan_y' }) }]]) {
+      let msg = null;
+      try { await G.traceBatch(Object.assign({}, base, { source: grid({}) }, extra)); } catch (x) { msg = x.message; }
+      plaid.push({ name: 'refuses ' + what, refused: msg });
+    }
+  } catch (x) { plaid.push({ name: 'plaid', error: x.message }); }
+  self.postMessage({ info, out, probe, plaid });
 };`;
   const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
   return new Promise((resolve) => { w.onmessage = (e) => resolve(e.data); w.onerror = (e) => resolve({ none: 'worker error: ' + e.message }); w.postMessage(reqs); });
@@ -80,6 +122,25 @@ for (const o of res.out) {
 }
 const p = res.probe;
 console.log('probe:', p.error ? p.error : `${p.pairs} pairs, two_sum inexact ${p.two_sum_inexact}, two_prod inexact ${p.two_prod_inexact}: ${p.verdict}`);
+
+// plaid mode on the device: against the CPU (f64) within what f32 resolves, device rays against host rays, chunks
+console.log('\nplaid mode'.padEnd(40), 'rays'.padStart(9), 'rays from', ' vs cpu f64: fates', 'centroid mm', 'rms rel', 'cells', ' vs host rays: mm', ' chunked: mm');
+for (const o of res.plaid) {
+  if (o.error) { fail++; console.log(o.name.padEnd(39), 'ERROR:', o.error.split('\n')[0]); continue; }
+  if ('refused' in o) { if (!o.refused) fail++; console.log(o.name.padEnd(39), o.refused ? 'refused: ' + o.refused.slice(0, 90) : 'NOT REFUSED'); continue; }
+  if (o.name === 'speed') {
+    const ph = o.phases, mps = (x) => (x.rays_per_s / 1e6).toFixed(1) + ' M rays/s';
+    console.log(`speed: ${o.n} rays (${o.generated}) in ${o.launches} launches, ${(ph.total.ms / 1e3).toFixed(2)} s end to end = ${mps(ph.total)}; phases ms: ` + ['pack', 'upload', 'kernel', 'download', 'reduce'].map((k) => k + ' ' + ph[k].ms.toFixed(0)).join(' '));
+    if (o.generated !== 'device') fail++;
+    continue;
+  }
+  const c = o.cpu, h = o.host, k = o.chunked;
+  // f32 against f64: 10⁻³ mm; a ray on the stop's rim or a cell's edge may fall either side
+  const bad = o.generated !== o.want || c.error || !(c.counts <= o.slack + 2 && c.mm < 1e-3 && c.rms < 1e-3) || (h && !(h.counts <= o.slack && h.mm < 1e-3 && h.rms < 1e-3)) || !(k.counts === 0 && k.mm < 1e-9 && k.cells === 0 && k.launches >= o.launches);
+  if (bad) fail++;
+  console.log(o.name.padEnd(39), String(o.n).padStart(9), o.generated.padEnd(9), String(c.counts).padStart(18), e(c.mm).padStart(11), e(c.rms).padStart(7), String(c.cells).padStart(5), (h ? e(h.mm) : '-').padStart(17), e(k.mm).padStart(13),
+    o.aim ? ' aimed on the device in ' + o.aim.steps + ' steps' : '', bad ? '  <-- ' + JSON.stringify(o) : '');
+}
 
 // the Script panel's GPU example in the app (a smaller grid: a software adapter is slow)
 const N = process.env.PT_GPU_N || '32';

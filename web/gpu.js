@@ -224,6 +224,7 @@
     opts = opts || {};
     const E = root.PTEngineJS;
     if (!E || !E.batch) throw new Error('the GPU path needs the JavaScript engine (PTEngineJS) in the same worker');
+    if (request && request.mode === 'plaid') return tracePlaid(request, opts, E);
     const req = JSON.parse(JSON.stringify(request));
     req.backend = 'gpu';
     if (req.precision === undefined) req.precision = 'f32';
@@ -422,6 +423,238 @@
     if (ap.Elliptical) return { Elliptical: { half_x: ap.Elliptical.half_x * f, half_y: ap.Elliptical.half_y * f } };
     return ap;
   }
+  // ───────── plaid mode: traced and summed on the device ─────────
+  // words per block of the reduce pass, rays per block (pt-gpu's RW and REDUCE_BLOCK), words of aiming state per ray
+  const RW = 24, RBLOCK = 256, AIM_SW = 10;
+  const REDUCE_BINDS = ['uniform', 'read-only-storage', 'read-only-storage', 'storage', 'storage'];
+  const GEN_BINDS = ['uniform', 'read-only-storage', 'read-only-storage', 'storage'];
+  const AIM_BINDS = ['uniform', 'read-only-storage', 'read-only-storage', 'storage', 'read-only-storage', 'storage', 'read-only-storage', 'read-only-storage'];
+
+  /** The reduce pass's blocks of one launch (RW words each: fate counts, rays outside the grid, the block's
+   * reference point, Σ(x − x0), Σ(y − y0) and their squares as two-word sums) as one set of sums about the
+   * launch's first reference point, in f64: every term is spot-sized, so f64 keeps them. */
+  function sumBlocks(buf, blocks) {
+    const u = new Uint32Array(buf, 0, RW * blocks), f = new Float32Array(buf, 0, RW * blocks);
+    const counts = [0, 0, 0, 0, 0];
+    let outside = 0, n = 0, X = 0, Y = 0, sx = 0, sy = 0, sxx = 0, syy = 0, have = false;
+    for (let b = 0; b < blocks; b++) {
+      const o = RW * b, m = u[o];
+      for (let j = 0; j < 5; j++) counts[j] += u[o + j];
+      outside += u[o + 5];
+      if (!m) continue;
+      const x0 = f[o + 6], y0 = f[o + 10];
+      if (!have) { have = true; X = x0; Y = y0; }
+      const ax = x0 - X, ay = y0 - Y, dx = f[o + 14] + f[o + 15], dy = f[o + 16] + f[o + 17];
+      n += m;
+      sx += dx + m * ax; sy += dy + m * ay;
+      sxx += f[o + 18] + f[o + 19] + 2 * ax * dx + m * ax * ax;
+      syy += f[o + 20] + f[o + 21] + 2 * ay * dy + m * ay * ay;
+    }
+    return { counts, outside, n, X, Y, s: [[sx, 0], [sy, 0], [sxx, 0], [syy, 0]] };
+  }
+
+  /**
+   * trace_batch with mode "plaid" on the GPU, in f32: the geometry only, traced and summed on the device (fate
+   * counts, spot moments, an optional grid of ray counts); only block sums come back, never a ray. The rays of
+   * a pupil grid are made on the device too, and aimed at the stop there (`generated: "device"`), so the ray
+   * count is not held by memory: each launch takes `chunk_rays` rays (what the largest buffer holds, 4M at
+   * most). The same request and response as the engine's plaid trace_batch, with `device` and `gpu_timing`.
+   * opts: { chunk: n } caps the rays per launch; { progress(done, total) } is called after each launch.
+   */
+  async function tracePlaid(request, opts, E) {
+    const tAll = performance.now();
+    const req = JSON.parse(JSON.stringify(request));
+    req.backend = 'gpu';
+    const P = E.batch.plaid(req);
+    const K = kernels();
+    if (!K || !K.reduce) throw new Error('this build has no WebGPU kernel (web/build.py embeds it)');
+    const limit = req.time_limit_s === undefined || req.time_limit_s === null ? null : req.time_limit_s;
+    if (limit !== null && !(typeof limit === 'number' && Number.isFinite(limit) && limit > 0)) throw new Error('time_limit_s must be a positive number of seconds');
+    const cap = req.chunk_rays === undefined || req.chunk_rays === null ? (opts.chunk > 0 ? opts.chunk | 0 : Infinity) : req.chunk_rays;
+    if (!(Number.isInteger(cap) && cap >= 1) && cap !== Infinity) throw new Error('chunk_rays must be a positive whole number');
+    const D = await open(), device = D.device;
+    const T = { open: D.ms_open, compile: 0, pack: 0, upload: 0, kernel: 0, download: 0, reduce: 0, launches: 0 };
+    D.ms_open = 0;
+    const kernel = async (key, code, binds) => { const [p, ms] = await compile(D, key, code, binds); T.compile += ms; return p; };
+    const dev = P.device, PT = await kernel('f32', K.geo, TRACE_BINDS), PR = await kernel('f32 reduce', K.reduce, REDUCE_BINDS);
+    const PG = dev && !dev.aimed ? await kernel('f32 generate', K.gen, GEN_BINDS) : null, PA = dev && dev.aimed ? await kernel('f32 aim', K.aim, AIM_BINDS) : null;
+    let t = performance.now();
+    const storage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC, uniform = GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST;
+    const made = [];
+    const buf = (bytes, usage) => { const b = device.createBuffer({ size: size16(bytes), usage }); made.push(b); return b; };
+    const mk = (data, usage) => { const b = buf(data.byteLength, usage); device.queue.writeBuffer(b, 0, data); return b; };
+    // one packed system per wavelength (each launch traces one), and the systems up to the stop for the aim
+    const tables = (systems) => systems.map((b) => { const p = pack([b]); return [mk(p.sc, storage), mk(p.meta, storage)]; });
+    const sysBufs = tables(P.bsys), aimBufs = PA ? tables(dev.aimSys) : null;
+    T.pack += performance.now() - t;
+    const total = P.total, chunk = Math.max(1, Math.min(cap, chunkRays(D, false), total || 1));
+    const blocksMax = Math.ceil(chunk / RBLOCK), grid = P.grid, cells = grid ? grid.nx * grid.ny : 1;
+    const max = Math.min(D.info.limits.maxStorageBufferBindingSize, D.info.limits.maxBufferSize);
+    if (cells * 4 > max) throw new Error('an image grid of ' + cells + ' cells does not fit the GPU\'s largest buffer (' + Math.floor(max / 1048576) + ' MB)');
+    device.pushErrorScope('out-of-memory');
+    const params = buf(16, uniform), rparams = buf(64, uniform), rin = buf(24 * chunk, storage), rout = buf(28 * chunk, storage), sout = buf(8 * chunk, storage), pout = buf(16, storage);
+    const red = buf(4 * RW * blocksMax, storage), gridBuf = buf(4 * cells, storage);
+    const stages = [0, 1].map(() => buf(4 * RW * blocksMax, GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST));
+    const nCols = dev ? dev.tables(dev.groups[0], 0, 0).cols.length : 0;
+    const gparams = dev ? [buf(32, uniform), buf(32, uniform)] : null, tab = dev ? buf(4 * (16 + 2 * nCols), storage) : null, rowsBuf = dev ? buf(8 * Math.max(nCols, 1), storage) : null;
+    const fit = PA ? buf(4 * 246, storage) : null, state = PA ? buf(4 * AIM_SW * chunk, storage) : null;
+    const oom = await device.popErrorScope();
+    if (oom) { for (const b of made) b.destroy(); throw new Error('the GPU has no memory for ' + chunk + ' rays in one launch: ' + oom.message + ' (try a smaller chunk_rays)'); }
+    const bind = (Pl, bufs) => device.createBindGroup({ layout: Pl.bgl, entries: bufs.map((buffer, binding) => ({ binding, resource: { buffer } })) });
+    const traceBg = sysBufs.map(([sc, meta]) => bind(PT, [params, sc, meta, rin, rout, sout, pout]));
+    const aimTraceBg = aimBufs ? aimBufs.map(([sc, meta]) => bind(PT, [params, sc, meta, rin, rout, sout, pout])) : null;
+    const reduceBg = bind(PR, [rparams, rout, sout, red, gridBuf]);
+    const genBg = PG ? bind(PG, [gparams[0], tab, rowsBuf, rin]) : null;
+    const aimBg = PA ? gparams.map((gp) => bind(PA, [gp, tab, rowsBuf, rin, fit, state, rout, sout])) : null;
+    T.upload += performance.now() - t;
+
+    const nw = P.wls.length, mom = [], counts = [0, 0, 0, 0, 0], image = grid ? new Float64Array(cells) : null;
+    for (let g = 0; g < P.nFields * nw; g++) mom.push(P.moments());
+    let outside = 0, traced = 0, chunks = 0, gridPending = 0, pending = null, aimSteps = 0, complete = true, deviceRays = 0;
+    const maxWg = Math.max(1, D.info.limits.maxComputeWorkgroupsPerDimension), one = bits(1);
+    // the sums of a launch, once the device is done with it (meanwhile it traces the next one)
+    const collect = async (p) => {
+      let t1 = performance.now();
+      await p.mapped;
+      T.kernel += performance.now() - t1;
+      t1 = performance.now();
+      const stage = stages[p.stage], bytes = stage.getMappedRange(0, 4 * RW * p.blocks).slice(0);
+      stage.unmap();
+      T.download += performance.now() - t1;
+      t1 = performance.now();
+      const r = sumBlocks(bytes, p.blocks);
+      for (let j = 0; j < 5; j++) counts[j] += r.counts[j];
+      outside += r.outside;
+      mom[p.group].addAbout(r.n, [r.X, 0], [r.Y, 0], r.s);
+      T.reduce += performance.now() - t1;
+      T.launches++;
+      if (opts.progress) opts.progress(p.done, total);
+    };
+    // the grid's cells are u32 on the device: added to the host's counts before one could overflow, and at the end
+    const readGrid = async () => {
+      if (!grid || !gridPending) return;
+      const t1 = performance.now(), st = device.createBuffer({ size: size16(4 * cells), usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+      const enc = device.createCommandEncoder();
+      enc.copyBufferToBuffer(gridBuf, 0, st, 0, size16(4 * cells));
+      enc.clearBuffer(gridBuf);
+      device.queue.submit([enc.finish()]);
+      await st.mapAsync(GPUMapMode.READ);
+      const c = new Uint32Array(st.getMappedRange(0, size16(4 * cells)).slice(0), 0, cells);
+      st.unmap(); st.destroy();
+      for (let i = 0; i < cells; i++) image[i] += c[i];
+      gridPending = 0;
+      T.download += performance.now() - t1;
+    };
+    /** One launch of n rays of `group` (field × wavelength) in system wi: `fill` writes the buffers the rays come
+     * from and returns the passes that put them into `rin` (none: the host wrote them). */
+    const launch = async (n, group, wi, fill) => {
+      if (grid && gridPending + n > 4294967295) { if (pending) { await collect(pending); pending = null; } await readGrid(); }
+      let t1 = performance.now();
+      const groups = Math.ceil(n / WORKGROUP), gx = Math.min(groups, maxWg), gy = Math.ceil(groups / gx);
+      const blocks = Math.ceil(n / RBLOCK), bgroups = Math.ceil(blocks / WORKGROUP), bx = Math.min(bgroups, maxWg), by = Math.ceil(bgroups / bx);
+      device.queue.writeBuffer(params, 0, new Uint32Array([n, 1, one, gx * WORKGROUP]));
+      const rp = new ArrayBuffer(64), ru = new Uint32Array(rp), rf = new Float32Array(rp);
+      ru.set([n, RBLOCK, one, grid ? 1 : 0, grid ? grid.nx : 1, grid ? grid.ny : 1, bx * WORKGROUP, 0]);
+      if (grid) { rf[8] = grid.x0; rf[9] = grid.y0; rf[10] = grid.invDx; rf[11] = grid.invDy; }
+      device.queue.writeBuffer(rparams, 0, rp);
+      const packed = T.pack, pre = fill(gx * WORKGROUP);
+      T.upload += performance.now() - t1 - (T.pack - packed);
+      t1 = performance.now();
+      const enc = device.createCommandEncoder();
+      const run = (Pl, bg, x, y) => { const pass = enc.beginComputePass(); pass.setPipeline(Pl.pl); pass.setBindGroup(0, bg); pass.dispatchWorkgroups(x, y, 1); pass.end(); };
+      // every ray in system 0 (the kernel reads its system from `sout`, then writes its fate there)
+      enc.clearBuffer(sout, 0, size16(8 * n));
+      if (pre && pre.aim) {
+        // start at the map's point, then `steps` times: trace to the stop, correct
+        for (let round = 0; round <= pre.aim; round++) {
+          run(PA, aimBg[round === 0 ? 0 : 1], gx, gy);
+          if (round > 0) enc.clearBuffer(sout, 0, size16(8 * n));
+          if (round < pre.aim) run(PT, aimTraceBg[wi], gx, gy);
+        }
+      } else if (pre) run(PG, genBg, gx, gy);
+      run(PT, traceBg[wi], gx, gy);
+      run(PR, reduceBg, bx, by);
+      const si = pending ? 1 - pending.stage : 0;
+      enc.copyBufferToBuffer(red, 0, stages[si], 0, 4 * RW * blocks);
+      device.queue.submit([enc.finish()]);
+      const before = pending;
+      traced += n; chunks++; gridPending += n;
+      pending = { stage: si, blocks, group, done: traced, mapped: stages[si].mapAsync(GPUMapMode.READ, 0, 4 * RW * blocks) };
+      T.kernel += performance.now() - t1;
+      if (before) await collect(before);
+    };
+    const over = () => limit !== null && chunks > 0 && (performance.now() - tGpu0) / 1e3 > limit;
+    const tGpu0 = performance.now();
+    let msRays = P.msAim;
+    if (dev) {
+      outer: for (const g of dev.groups) {
+        for (let from = 0; from < dev.per; from += chunk) {
+          if (over()) { complete = false; break outer; }
+          const to = Math.min(from + chunk, dev.per), n = to - from;
+          await launch(n, g.field * nw + g.wi, g.wi, (row) => {
+            const t1 = performance.now(), tb = dev.tables(g, from, to), rows = new Uint32Array(2 * tb.rows.length);
+            tb.rows.forEach((r, i) => { rows[2 * i] = r[1]; rows[2 * i + 1] = r[2]; });
+            device.queue.writeBuffer(tab, 0, Float32Array.from([...tb.shared, ...tb.cols, ...tb.rows.map((r) => r[0])]));
+            device.queue.writeBuffer(rowsBuf, 0, rows);
+            const head = (first) => { const w = new Uint32Array([n, tb.rows.length, tb.cols.length, (tb.point ? 1 : 0) | (first ? 2 : 0), row, one, tb.aim ? tb.aim.map.degree : 0, 0]); return w; };
+            device.queue.writeBuffer(gparams[0], 0, head(!!tb.aim));
+            if (tb.aim) {
+              const m = tb.aim.map;
+              device.queue.writeBuffer(gparams[1], 0, head(false));
+              device.queue.writeBuffer(fit, 0, Float32Array.from([m.center[0], m.center[1], 1 / m.scale[0], 1 / m.scale[1], ...m.cx, ...m.cy]));
+              aimSteps = Math.max(aimSteps, tb.aim.steps);
+            }
+            T.pack += performance.now() - t1;
+            return { aim: tb.aim ? tb.aim.steps : 0 };
+          });
+          deviceRays += n;
+        }
+      }
+    } else {
+      const tPlan = performance.now(), plan = P.host();
+      msRays += performance.now() - tPlan;
+      outer: for (let wi = 0; wi < plan.jobs.length; wi++) {
+        const job = plan.jobs[wi], m = job.rays.length;
+        // runs of one field, a chunk at a time
+        for (let a = 0; a < m;) {
+          const field = plan.srs[job.idx[a]].field;
+          let b = a + 1;
+          while (b < m && b - a < chunk && plan.srs[job.idx[b]].field === field) b++;
+          if (over()) { complete = false; break outer; }
+          const from = a, n = b - a;
+          await launch(n, field * nw + wi, wi, () => {
+            const t1 = performance.now(), data = new Float32Array(6 * n);
+            for (let i = 0; i < n; i++) { const r = job.rays[from + i]; data[6 * i] = r.r[0]; data[6 * i + 1] = r.r[1]; data[6 * i + 2] = r.r[2]; data[6 * i + 3] = r.k[0]; data[6 * i + 4] = r.k[1]; data[6 * i + 5] = r.k[2]; }
+            T.pack += performance.now() - t1;
+            device.queue.writeBuffer(rin, 0, data);
+            return null;
+          });
+          a = b;
+        }
+      }
+    }
+    if (pending) await collect(pending);
+    await readGrid();
+    const msWall = performance.now() - tGpu0;
+    for (const b of made) b.destroy();
+    const cnt = {};
+    STOPS.forEach((k, j) => { cnt[k] = counts[j]; });
+    const res = P.finish({ n: traced, counts: cnt, mom, image, outside, ms: msWall, msRays, msTotal: performance.now() - tAll,
+      stream: { chunks, chunk_rays: chunk, memory_budget_mb: null, memory_available_mb: null, aimed_by_chunk: false }, generated: dev ? 'device' : 'host' });
+    const phase = (ms) => ({ ms, rays_per_s: ms > 0 ? traced / (ms / 1e3) : 0 });
+    delete res.phases.trace;
+    if (P.msAim > 0) res.phases.aim = phase(P.msAim);
+    for (const k of ['pack', 'upload', 'kernel', 'download', 'reduce']) res.phases[k] = phase(T[k]);
+    if (aimSteps) res.aim = { on: 'device', steps: aimSteps };
+    if (!complete) { res.complete = false; res.n_requested = total; }
+    for (const k of Object.keys(T)) if (typeof T[k] === 'number') T[k] = +T[k].toFixed(3);
+    T.chunk_rays = chunk; T.wall = +msWall.toFixed(3);
+    res.device = D.info;
+    res.gpu_timing = T;
+    res.records = false;
+    return res;
+  }
+
   function grazes(plan, j, ray) {
     const b = plan.jobs[j].bsys;
     const fate = (f) => plan.trace(Object.assign({}, b, { surfaces: b.surfaces.map((s) => Object.assign({}, s, { ap: scaleAp(s.ap, f) })) }), [ray], 'dd')[0].stop;

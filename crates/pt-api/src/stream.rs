@@ -165,6 +165,48 @@ pub(crate) struct DeviceChunk {
     pub fixed: [f64; 4],
     pub cols: Vec<f64>,
     pub rows: Vec<(f64, u32, u32)>,
+    /// Aimed at the stop on the device: `cols` and `rows` are then stop targets.
+    pub aim: Option<std::sync::Arc<DeviceAim>>,
+}
+
+/// What the device aims one group's rays with (see `pt_gpu::DeviceAim`).
+pub(crate) struct DeviceAim {
+    /// The system up to the stop, without apertures.
+    pub sys: pt_core::batch::BatchSystem,
+    pub map: analysis::AimMap,
+    pub launch: [f64; 6],
+    pub steps: u32,
+}
+
+/// What [`RayStream::next_device`] found.
+pub(crate) enum DeviceNext {
+    Chunk(DeviceChunk),
+    /// The device cannot aim the group the stream is in: take its next rays from [`RayStream::next`].
+    Host,
+    End,
+}
+
+/// Steps the device takes from an aim map to the stop target (each one a trace to the stop), or
+/// `None` when the map is too rough to step from. The map's derivative is taken to be off by a
+/// hundred times the map's own relative error (a polynomial's derivative is that much worse at
+/// the rim), which is the factor a step shrinks the miss by; the start is off by the map's
+/// error, or by f32's when that is larger (the device evaluates the map in f32). `wide`: aim to
+/// 10⁻¹² mm, as the host does; else to what an f32 trace resolves.
+fn device_aim_steps(map: &analysis::AimMap, wide: bool) -> Option<u32> {
+    let s = map.scale.0.max(map.scale.1);
+    let rho = (100.0 * map.residual / s).max(1e-6);
+    if !(rho <= 0.05) {
+        return None;
+    }
+    let mut e = map.residual.max(1e-7 * s);
+    let tol = if wide { 1e-12 } else { 6e-8 * s };
+    let mut k = 0;
+    while e > tol {
+        e *= rho;
+        k += 1;
+    }
+    // one more than the estimate asks for
+    (k <= 5).then_some((k + 1).max(if wide { 3 } else { 2 }))
 }
 
 enum Kind {
@@ -198,6 +240,10 @@ pub(crate) struct RayStream {
     at: u64,
     /// Milliseconds spent aiming at the stop so far.
     pub ms_aim: f64,
+    /// Device aiming to 10⁻¹² mm (a kernel wider than f32), and each group's aim once it is known
+    /// (`None`: the device cannot aim it).
+    pub device_wide: bool,
+    device_aims: Vec<Option<Option<std::sync::Arc<DeviceAim>>>>,
 }
 
 impl RayStream {
@@ -244,7 +290,7 @@ impl RayStream {
             Kind::List { rays, .. } => (!rays.is_empty()) as usize,
             Kind::Pupil { launches, .. } => launches.len(),
         };
-        Ok(RayStream { wls, n_fields, kind, group: 0, at: 0, ms_aim: 0.0 })
+        Ok(RayStream { wls, n_fields, kind, group: 0, at: 0, ms_aim: 0.0, device_wide: false, device_aims: vec![] })
     }
 
     /// Rays in all.
@@ -260,21 +306,54 @@ impl RayStream {
         matches!(&self.kind, Kind::Pupil { aim: Some(_), .. })
     }
 
-    /// Whether a GPU can generate the rays itself: an un-aimed pupil grid.
+    /// Whether a GPU can generate the rays itself: a pupil grid (aimed at the stop or not; an
+    /// aimed group the device cannot aim still comes from the host, see [`DeviceNext::Host`]).
     pub fn device_ok(&self) -> bool {
-        matches!(&self.kind, Kind::Pupil { aim: None, seq, .. } if seq.is_grid())
+        matches!(&self.kind, Kind::Pupil { seq, .. } if seq.is_grid())
     }
 
     /// As [`RayStream::next`], for the device to generate (at most 2³² − 1 rays).
-    pub fn next_device(&mut self, max: usize) -> Option<DeviceChunk> {
-        let Kind::Pupil { launches, wl_order, seq, aim: None } = &self.kind else { return None };
+    pub fn next_device(&mut self, max: usize) -> DeviceNext {
+        let Kind::Pupil { launches, wl_order, seq, aim } = &self.kind else { return DeviceNext::End };
         let per = seq.len();
         if per == 0 || self.group >= launches.len() * wl_order.len() {
-            return None;
+            return DeviceNext::End;
         }
         let (fi, wi) = (self.group / wl_order.len(), wl_order[self.group % wl_order.len()]);
         let (launch, wl) = (launches[fi], self.wls[wi as usize]);
         let (from, to) = (self.at, (self.at + (max.clamp(1, u32::MAX as usize) as u64)).min(per));
+        if let Some(a) = aim {
+            // the group's aim map, fitted once
+            if self.device_aims.len() <= self.group {
+                self.device_aims.resize(self.group + 1, None);
+            }
+            if self.device_aims[self.group].is_none() {
+                let t0 = pt_core::clock::Instant::now();
+                let prep = a.sys.prepare(wl);
+                let found = (|| {
+                    let sys = prep.aimer.get_or_init(|| pt_core::batch::Aimer::new(&prep)).as_ref()?.system().clone();
+                    let map = analysis::aim_map(&prep, &launch, wl, (a.ax, a.ay))?;
+                    let steps = device_aim_steps(&map, self.device_wide)?;
+                    let r = launch.ray(0.0, 0.0, wl);
+                    let launch = match launch {
+                        Launch::Collimated { .. } => [r.r.x, r.r.y, r.r.z, r.k.x, r.k.y, r.k.z],
+                        Launch::Point { p } => [p.x, p.y, p.z, 0.0, 0.0, 0.0],
+                    };
+                    Some(std::sync::Arc::new(DeviceAim { sys, map, launch, steps }))
+                })();
+                self.ms_aim += t0.elapsed().as_secs_f64() * 1e3;
+                self.device_aims[self.group] = Some(found);
+            }
+            let Some(Some(da)) = self.device_aims[self.group].clone() else { return DeviceNext::Host };
+            let cols = (0..seq.n).map(|i| seq.coord(i) * a.ax).collect();
+            let rows = seq.rows_of(from, to).into_iter().map(|(iy, end, c0)| (seq.coord(iy) * a.ay, end, c0)).collect();
+            self.at = to;
+            if to == per {
+                self.group += 1;
+                self.at = 0;
+            }
+            return DeviceNext::Chunk(DeviceChunk { field: fi as u32, wl: wi, n: (to - from) as usize, point: matches!(launch, Launch::Point { .. }), fixed: [0.0; 4], cols, rows, aim: Some(da) });
+        }
         // each coordinate as the launch itself gives it
         let (point, fixed, col, row): (bool, [f64; 4], Box<dyn Fn(f64) -> f64>, Box<dyn Fn(f64) -> f64>) = match launch {
             Launch::Collimated { .. } => {
@@ -290,7 +369,7 @@ impl RayStream {
             self.group += 1;
             self.at = 0;
         }
-        Some(DeviceChunk { field: fi as u32, wl: wi, n: (to - from) as usize, point, fixed, cols, rows })
+        DeviceNext::Chunk(DeviceChunk { field: fi as u32, wl: wi, n: (to - from) as usize, point, fixed, cols, rows, aim: None })
     }
 
     /// The next rays, at most `max` of them; `None` after the last.

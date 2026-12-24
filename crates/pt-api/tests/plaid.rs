@@ -386,7 +386,57 @@ fn the_device_makes_the_hosts_rays() {
             same_summary(&device, &host, tol_point, &format!("device rays from a point {p}"));
         }
     }
-    // an aimed grid stays with the host
-    let aimed = ok(with(&triplet(31, true), json!({"mode": "plaid", "backend": "gpu", "precision": "df64"})));
-    assert_eq!(aimed["generated"], "host");
+    // a fan stays with the host
+    let mut fan = base.clone();
+    fan["source"]["pattern"] = json!("fan_y");
+    assert_eq!(ok(with(&fan, json!({"mode": "plaid", "backend": "gpu"})))["generated"], "host");
+    let e = call(with(&fan, json!({"mode": "plaid", "backend": "gpu", "generate": "device"})));
+    assert!(e["error"].as_str().unwrap_or_default().contains("generate \"device\" needs"), "{e}");
+}
+
+/// On the GPU the rays of a pupil grid aimed at the stop are aimed on the device too: from a
+/// polynomial map the host fits to a few hundred aimed rays, stepping to the stop target in
+/// the kernel's arithmetic. They are the host's rays to what the kernel resolves (f32), or to
+/// the aim's own tolerance (wider kernels), whatever the chunks.
+#[test]
+fn the_device_aims_at_the_stop() {
+    if !gpu() {
+        return;
+    }
+    let base = triplet(61, true);
+    let mut point = base.clone();
+    point["source"] = json!({"kind": "point", "pattern": "grid", "n": 61, "aim": "stop", "radius": 5.0, "points": [[0, 0, -500], [0, -60, -500], [20, -100, -400]]});
+    let spec = json!({"nx": 24, "ny": 16});
+    for (p, tol, steps) in [("f32", 1e-3, 2), ("df64", 1e-9, 3), ("qf128", 1e-9, 3)] {
+        for chunk in [json!(null), json!(777)] {
+            for (b, what) in [(&base, "a collimated beam"), (&point, "a point source")] {
+                let on = |generate: &str| ok(with(b, json!({"mode": "plaid", "backend": "gpu", "precision": p, "image": spec, "chunk_rays": chunk, "generate": generate})));
+                let (host, device) = (on("host"), on("auto"));
+                assert_eq!((host["generated"].as_str(), device["generated"].as_str()), (Some("host"), Some("device")), "{what} {p}");
+                assert_eq!(device["aim"], json!({"on": "device", "steps": steps}), "{what} {p}");
+                assert!(host.get("aim").is_none());
+                if p == "f32" {
+                    // a ray aimed at the stop's rim may pass in one and be vignetted in the other
+                    let (ca, cb) = (device["counts"].as_object().unwrap(), host["counts"].as_object().unwrap());
+                    for (k, v) in ca {
+                        assert!((v.as_i64().unwrap() - cb[k].as_i64().unwrap()).abs() <= 3, "{what} {p} {k}: {} vs {}", v, cb[k]);
+                    }
+                    for (x, y) in device["spots"].as_array().unwrap().iter().zip(host["spots"].as_array().unwrap()) {
+                        assert!((x["rays"].as_i64().unwrap() - y["rays"].as_i64().unwrap()).abs() <= 3, "{what} {p}");
+                        for j in 0..2 {
+                            assert!((x["centroid"][j].as_f64().unwrap() - y["centroid"][j].as_f64().unwrap()).abs() <= tol, "{what} {p} centroid");
+                        }
+                        assert!((x["rms"].as_f64().unwrap() - y["rms"].as_f64().unwrap()).abs() <= tol * y["rms"].as_f64().unwrap(), "{what} {p} rms");
+                    }
+                } else {
+                    same_summary(&device, &host, tol, &format!("device aim of {what} {p}"));
+                    assert_eq!(device["image"]["inside"], host["image"]["inside"], "{what} {p}");
+                    let (a, b) = (device["image"]["counts"].as_array().unwrap(), host["image"]["counts"].as_array().unwrap());
+                    let moved: i64 = a.iter().zip(b).flat_map(|(x, y)| x.as_array().unwrap().iter().zip(y.as_array().unwrap())).map(|(x, y)| (x.as_i64().unwrap() - y.as_i64().unwrap()).abs()).sum();
+                    assert!(moved <= 4, "{what} {p}: {moved} rays in other cells");
+                }
+                assert_eq!(on("device")["spots"], device["spots"], "{what} {p}");
+            }
+        }
+    }
 }

@@ -4,7 +4,7 @@ use super::*;
 use pt_core::batch::{BatchPol, BatchRay, BatchSystem, Stop};
 use pt_core::hprec::Precision;
 use crate::mem::Budget;
-use crate::stream::{Chunk, Idx, RayStream};
+use crate::stream::{DeviceNext, Chunk, Idx, RayStream};
 
 /// Most rays one request may trace. Every path is streamed, so the bound is not memory: it
 /// stops a mistyped sample count from starting a trace of days.
@@ -21,7 +21,7 @@ const MAX_IMAGE_CELLS: u64 = 1 << 22;
 /// The GPU backend, when this build has it.
 #[cfg(feature = "gpu")]
 mod dev {
-    pub use pt_gpu::{info, packed, prepare, prepare_pol, reduce_chunk_rays, reset_timing, timing, trace_many_map, DeviceRays, Reducer, PRECISIONS};
+    pub use pt_gpu::{info, packed, prepare, prepare_pol, reduce_chunk_rays, reset_timing, timing, trace_many_map, DeviceAim, DeviceRays, Reducer, PRECISIONS};
     #[allow(unused_imports)]
     pub use pt_gpu::Visited;
 }
@@ -94,6 +94,15 @@ mod dev {
         pub fixed: [f64; 4],
         pub cols: &'a [f64],
         pub rows: &'a [(f64, u32, u32)],
+        pub aim: Option<DeviceAim<'a>>,
+    }
+    #[allow(dead_code)]
+    pub struct DeviceAim<'a> {
+        pub key: usize,
+        pub sys: &'a BatchSystem,
+        pub map: &'a pt_core::analysis::AimMap,
+        pub launch: [f64; 6],
+        pub steps: u32,
     }
     pub type Visited<'a> = dyn FnMut(usize, &pt_core::reduce::Reduced) + 'a;
     pub fn timing() -> Timing {
@@ -368,11 +377,12 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
         (Some(o @ ("rays" | "summary" | "file")), false) => o,
         (Some(o), false) => return Err(format!("unknown output '{o}' (rays, summary, file)")),
     };
-    // a GPU makes the rays of an un-aimed pupil grid itself: nothing per ray on the host
+    // a GPU makes the rays of a pupil grid itself, and aims them at the stop: nothing per ray on the host
     let on_device = plaid && gpu && stream.device_ok() && generate != Some(false);
     if generate == Some(true) && !on_device {
-        return Err("generate \"device\" needs mode \"plaid\", backend \"gpu\" and a pupil grid that is not aimed at the stop (pattern \"grid\", aim \"first\"); leave generate out to let the engine choose".into());
+        return Err("generate \"device\" needs mode \"plaid\", backend \"gpu\" and a pupil grid (pattern \"grid\"); leave generate out to let the engine choose".into());
     }
+    stream.device_wide = !matches!(precision, Precision::F32);
     let budget = Budget::of(req)?;
     let more = matches!(precision, Precision::Qf128 | Precision::Dd);
     // a listed ray as JSON in memory (its object, then its text): roughly this many bytes
@@ -416,11 +426,12 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
         Precision::Qf128 => 4,
         _ => 1,
     };
+    let host_plaid: u64 = 72 + if stream.aimed() { 200 } else { 0 } + if gpu { 130 * w } else { 0 };
     let per_ray: u64 = if plaid {
         // the ray and its pupil point; aiming's working arrays; the packed rays and the driver's copies of
         // them on their way to the device (measured: about 200 bytes a ray in f32)
         // (rays made on the device: only the driver's share, which a software device takes from the same memory)
-        if on_device { 8 + 56 * w } else { 72 + if stream.aimed() { 200 } else { 0 } + if gpu { 130 * w } else { 0 } }
+        if on_device { 8 + 56 * w + if stream.aimed() { 32 + 8 * w } else { 0 } } else { host_plaid }
     } else {
         // the source ray and what is kept of the traced one (measured: about 850 bytes a ray with the
         // allocator's overhead), the GPU's packed rays and read-back, the check's reference
@@ -438,6 +449,8 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
         None => CHUNK_CPU,
     };
     let chunk_rays = (cap as u64).min(fit).max(1) as usize;
+    // rays of a group the device cannot aim come from the host, in chunks that fit its share
+    let chunk_host = (chunk_rays as u64).min(work / host_plaid).max(1) as usize;
     // everything in one chunk: the rays exactly as `rays` makes them (aimed all together, from the aim cache)
     let single = n <= chunk_rays as u64;
     // (a plaid trace that does not aim takes its rays from the stream even then: the same rays, made faster)
@@ -467,6 +480,7 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
     // plaid: each group's sums, the image's cells (CPU), the device's reducer (GPU)
     let mut reduced: Vec<Reduced> = vec![Reduced::default(); groups];
     let cells: Vec<AtomicU64> = if plaid && !gpu { (0..grid.map_or(0, |g| g.cells())).map(|_| AtomicU64::new(0)).collect() } else { vec![] };
+    let (mut on_device_rays, mut aim_steps) = (0u64, 0u32);
     let mut reducer = if plaid && gpu { Some(dev::Reducer::new(precision, grid)?) } else { None };
     // standard: fates, landing points per group (all of them in one chunk, their sums when streamed)
     let mut counts = [0u64; 5];
@@ -497,19 +511,34 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
             }
         }
         let t_rays = pt_core::clock::Instant::now();
+        let mut from_host = !on_device;
         if on_device {
-            let Some(dc) = stream.next_device(chunk_rays) else { break };
-            ms_rays += t_rays.elapsed().as_secs_f64() * 1e3;
-            chunks += 1;
-            traced += dc.n as u64;
-            let wi = dc.wl as usize;
-            let t0 = pt_core::clock::Instant::now();
-            let rays = dev::DeviceRays { point: dc.point, fixed: dc.fixed, cols: &dc.cols, rows: &dc.rows };
-            reducer.as_mut().expect("a GPU plaid trace").trace_device(wi, dc.field as usize * nw + wi, &bsys[wi], &rays, &mut |group, sums| reduced[group].merge(sums))?;
-            ms += t0.elapsed().as_secs_f64() * 1e3;
-            continue;
+            match stream.next_device(chunk_rays) {
+                DeviceNext::End => break,
+                DeviceNext::Host if generate == Some(true) => {
+                    return Err("generate \"device\": the GPU cannot aim these rays at the stop (a seed ray could not be aimed, or the aim is too irregular for a fitted map); leave generate out, and the host aims them".into());
+                }
+                DeviceNext::Host => from_host = true,
+                DeviceNext::Chunk(dc) => {
+                    ms_rays += t_rays.elapsed().as_secs_f64() * 1e3;
+                    chunks += 1;
+                    traced += dc.n as u64;
+                    on_device_rays += dc.n as u64;
+                    let wi = dc.wl as usize;
+                    let t0 = pt_core::clock::Instant::now();
+                    let aim = dc.aim.as_ref().map(|a| dev::DeviceAim { key: nw + wi, sys: &a.sys, map: &a.map, launch: a.launch, steps: a.steps });
+                    aim_steps = aim_steps.max(aim.as_ref().map_or(0, |a| a.steps));
+                    let rays = dev::DeviceRays { point: dc.point, fixed: dc.fixed, cols: &dc.cols, rows: &dc.rows, aim };
+                    reducer.as_mut().expect("a GPU plaid trace").trace_device(wi, dc.field as usize * nw + wi, &bsys[wi], &rays, &mut |group, sums| reduced[group].merge(sums))?;
+                    ms += t0.elapsed().as_secs_f64() * 1e3;
+                    continue;
+                }
+            }
         }
-        let chunk = if legacy {
+        debug_assert!(from_host);
+        let chunk = if on_device {
+            stream.next(chunk_host)?
+        } else if legacy {
             if chunks > 0 {
                 None
             } else {
@@ -729,7 +758,11 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
     let gt = dev::timing();
     if plaid {
         res["mode"] = json!("plaid");
-        res["generated"] = json!(if on_device { "device" } else { "host" });
+        // (a group the device could not aim comes from the host: "mixed")
+        res["generated"] = json!(if on_device_rays == 0 { "host" } else if on_device_rays == traced { "device" } else { "mixed" });
+        if aim_steps > 0 {
+            res["aim"] = json!({"on": "device", "steps": aim_steps});
+        }
         // rays per second of each phase, and of the whole run (generating the rays included)
         let phase = |ms: f64| json!({"ms": ms, "rays_per_s": per_s(traced, ms)});
         let mut ph = json!({"generate": phase(ms_rays), "total": phase(ms_wall)});

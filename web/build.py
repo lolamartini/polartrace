@@ -28,7 +28,10 @@ def gpu_wgsl():
             skip = False
         elif not skip:
             geo.append(line + "\n")
-    return {"geo": "%s\n%s\n%s" % (pre, eft, "".join(geo)), "pol": "%s\n%s\n%s\n%s" % (pre, eft, pol, trace), "prelude": pre, "eft": eft}
+    # plaid mode: the reduce, generate and aim passes, joined as pt_gpu's reduce_source(1), gen_source(F32) and aim_source(F32)
+    red, gen, aim = ((w / n).read_text() for n in ("reduce.wgsl", "gen.wgsl", "aim.wgsl"))
+    return {"geo": "%s\n%s\n%s" % (pre, eft, "".join(geo)), "pol": "%s\n%s\n%s\n%s" % (pre, eft, pol, trace), "prelude": pre, "eft": eft,
+            "reduce": "const W: u32 = 1u;\n%s\n%s" % (eft, red), "gen": "%s\n%s\n%s" % (pre, eft, gen), "aim": "%s\n%s\n%s" % (pre, eft, aim)}
 
 
 # --print-wgsl geo|pol: the embedded kernel text, exactly (for the test against pt_gpu::shader_source)
