@@ -21,7 +21,8 @@ PAGES = [("tutorials/README.md", "/docs/")]
 PAGES += [("tutorials/" + p.name, "/docs/tutorials/" + p.stem + "/") for p in sorted((root / "docs" / "tutorials").glob("[0-9]*.md"))]
 PAGES += [("tutorials/release-checklist.md", "/docs/tutorials/release-checklist/"),
           ("technical-reference.md", "/docs/technical-reference/"),
-          ("validation.md", "/docs/validation/")]
+          ("validation.md", "/docs/validation/"),
+          ("large-traces.md", "/docs/large-traces/")]
 URL = dict(PAGES)
 
 LOGO = ('<svg viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f2cd43"/>'

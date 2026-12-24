@@ -41,7 +41,8 @@ with pt.Engine() as eng:
     print(r["phases"])                        # milliseconds and rays per second of each phase
 ```
 
-The same request as one line of JSON goes to `pt api`, and to the browser engine for small runs.
+The same request as one line of JSON goes to `pt api`, and to the browser engine (see
+[In the browser](#in-the-browser)).
 
 ### What a plaid answer holds
 
@@ -60,7 +61,9 @@ The same request as one line of JSON goes to `pt api`, and to the browser engine
   adds up the sums of the chunk before, so `kernel` is the time the host spent waiting for
   the device, and the phases together can come to less than the device's own working time.
 * `stream`: how the trace was cut: `chunks`, `chunk_rays`, and the memory figures behind that choice.
-* `generated`: `"host"` or `"device"`, who made the rays (next section).
+* `generated`: `"host"` or `"device"`, who made the rays (next section); `"mixed"` when the
+  device made some groups' rays and the host the others'.
+* `aim`: `{on: "device", steps}` when the GPU aimed the rays at the stop itself.
 
 ### Rays made on the GPU
 
@@ -73,10 +76,35 @@ precision. For a point source the direction is normalized on the device in the k
 arithmetic, so a ray can differ from the host's by one unit of that precision (in f32 a few
 10⁻⁸ in direction; in df64 and qf128 far below anything measurable).
 
+A grid aimed at the stop (`aim: "stop"`) is made on the device too, and aimed there. Aiming is
+a search: for each stop target, the launch point whose ray lands on it. The host does that
+search once for about 450 seed rays per field and wavelength (a few milliseconds), and fits a
+polynomial map from stop target to launch point to them. The device starts every ray at the
+map's point and corrects it: it traces the ray to the stop (through the surfaces up to the
+stop, without apertures), measures the miss, and moves the launch point by the map's
+derivative times the miss. Two such steps reach what an f32 trace resolves; in df64 and qf128
+three or more reach the 10⁻¹² mm the host's own aim works to. The answer says so in `aim`
+(`{on: "device", steps}`). The device's rays are then the host's to the aim's tolerance, not to
+the last bit: in f32 a ray aimed at the very rim of the stop can pass in one and be vignetted
+in the other. A field whose seed rays cannot all be aimed, or whose map does not fit them
+(the host checks it on 64 targets the fit did not see), is aimed by the host as before, and
+`generated` then reads `"mixed"`.
+
 This happens by itself (`generate: "auto"`). `generate: "host"` makes the rays on the host as
 everywhere else, for a comparison; `generate: "device"` is an error where the device cannot
-make them (the CPU, another mode, fans, a ray list, rays aimed at the stop: aiming is a
-search per ray and stays on the host).
+make them (the CPU, another mode, fans, a ray list, a grid it cannot aim).
+
+### In the browser
+
+The workbench has a **Fast trace** tab (under Analyze): choose the number of rays, press
+Trace, and it shows the fate counts, each field's spot, a map of the image surface and where
+the time went. With WebGPU (a recent Chrome, Edge or Safari) the trace runs on the graphics
+card with the same kernels as the native engine: the rays of the design's beam are made,
+aimed, traced and summed there, in f32 only, so ten billion rays need no more memory than a
+thousand. Without WebGPU, or on request, it runs on the browser's processor in f64, up to
+two million rays. From the Script panel the same trace is
+`await pt.gpu.traceBatch({mode: "plaid", …})`; `node web/gpu_browser.mjs` runs it in Chromium
+against the processor's answer.
 
 ### How the sums stay accurate
 
@@ -206,7 +234,7 @@ ray carries a 3 × 3 complex matrix through every coating. Without it, the stand
 still builds a record per ray on the host. Plaid mode does neither. In the GPU plaid rows the
 rays are made on the device too (see above), so the whole request runs at the speed of the
 kernel; on a real GPU the kernel is many times faster than here. When the host makes the rays
-(an aimed source, `generate: "host"`), the phases show what then limits the run: generating
+(`generate: "host"`, a fan, a ray list), the phases show what then limits the run: generating
 the rays on the CPU and packing them for the device.
 
 On a graphics card the plaid rows look like this. Measured on a laptop with an Intel Core
@@ -223,3 +251,8 @@ Ten billion rays in under ten seconds; a second run took 9.16 s. About three qua
 is the device tracing, and most of the rest the host adding the block sums.
 These are geometric rays in f32 through six surfaces: df64 costs several times more per ray,
 and so does a longer or more aspheric system.
+
+These rows fill the first surface without aiming. With the rays aimed at the stop
+(`tools/bench_batch.py --plaid --aim`) the device traces each ray two or three more times as
+far as the stop, so expect about half the rate for a stop in the middle of the lens; the host
+still makes no rays.

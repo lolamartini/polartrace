@@ -489,7 +489,7 @@ mod tests {
                     assert!(dev.device_ok());
                     let mut chunks = 0;
                     while let Some(h) = host.next(max).unwrap() {
-                        let c = dev.next_device(max).expect("as many chunks");
+                        let DeviceNext::Chunk(c) = dev.next_device(max) else { panic!("n {n} max {max}: fewer device chunks than host chunks") };
                         assert_eq!((c.n, c.field, c.wl), (h.rays.len(), h.field.get(0), h.wl.get(0)));
                         assert_eq!(c.rows.last().unwrap().1 as usize, c.n);
                         assert_eq!(c.cols.len(), n);
@@ -502,18 +502,22 @@ mod tests {
                         }
                         chunks += 1;
                     }
-                    let more = dev.next_device(max);
-                    assert!(more.is_none() && (chunks > 0 || host.total() == 0), "n {n} max {max}: {chunks} chunks, then {:?}", more.map(|c| (c.n, c.field, c.wl)));
+                    assert!(matches!(dev.next_device(max), DeviceNext::End) && (chunks > 0 || host.total() == 0), "n {n} max {max}: {chunks} chunks, then more");
                 }
             }
         }
-        // aimed rays and fans are the host's
+        // a grid aimed at the stop carries its aim map; fans are the host's
         let mut aimed = d["source"].clone();
         aimed["pattern"] = json!("grid");
         let t: TraceReq = serde_json::from_value(json!({"prescription": d["prescription"], "wl": d["wl"], "source": aimed})).unwrap();
         let sys = t.prescription.build();
         if t.aim_stop().unwrap().is_some() {
-            assert!(!RayStream::new(&t, &sys).unwrap().device_ok());
+            let mut st = RayStream::new(&t, &sys).unwrap();
+            assert!(st.device_ok());
+            match st.next_device(1000) {
+                DeviceNext::Chunk(c) => assert!(c.aim.as_ref().is_some_and(|a| a.steps >= 2 && a.map.residual < 1e-6), "an aimed chunk without a usable map"),
+                _ => panic!("the triplet's aim should fit a map"),
+            }
         }
         let t: TraceReq = serde_json::from_value(json!({"prescription": d["prescription"], "wl": d["wl"], "source": {"pattern": "fan_y", "aim": "first", "n": 9}})).unwrap();
         assert!(!RayStream::new(&t, &sys).unwrap().device_ok());

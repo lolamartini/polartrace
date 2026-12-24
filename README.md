@@ -88,7 +88,7 @@ cat.load_rii_dir("database/data")?;          // whole database, keyed by relativ
 
 `web/dist/index.html` is a single self-contained file: open it in Chrome on an
 Android tablet (or any desktop browser). Tabs: Lens (3-D layout, surface
-editor, per-ray inspector), Spots, Rays (ray data table and CSV), Analysis, Optimize, Tolerance, Coatings, Gratings (stack editor with R/T plots),
+editor, per-ray inspector), Spots, Fast trace (millions to billions of rays on the graphics card, totals and an image map only), Rays (ray data table and CSV), Analysis, Optimize, Tolerance, Coatings, Gratings (stack editor with R/T plots),
 Polarization (pupil maps, spot diagram), Materials, Verify.
 
 ```sh
@@ -100,8 +100,8 @@ The UI talks to the engine through one JSON API (`crates/pt-api`, also
 available as `pt api` on the command line). Two interchangeable back ends:
 
 * **JavaScript port** (`web/engine.js`) — what the shipped file uses. It is
-  checked against the Rust engine by `web/conformance.mjs` (651 requests, worst
-  relative deviation ~7e-9; optimiser runs compared at 1e-4), and the app's Verify tab replays 439 of those
+  checked against the Rust engine by `web/conformance.mjs` (765 requests, worst
+  relative deviation ~7e-9; optimiser runs compared at 1e-4), and the app's Verify tab replays 457 of those
   cases on the device.
 * **WebAssembly engine** — the Rust code itself, compiled for the browser. The
   shipped file leaves it out to stay small (14 MB instead of 27 MB); to build it:

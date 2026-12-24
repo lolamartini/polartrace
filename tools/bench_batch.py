@@ -16,6 +16,7 @@
     python3 tools/bench_batch.py --plaid 1e6 1e9       # the same at the ray counts given
     python3 tools/bench_batch.py --plaid --precision df64 1e7   # in another precision (default f32)
     python3 tools/bench_batch.py --plaid --only plaid 1e9 1e10  # only some rows: any of pol, geo, plaid, cpu, gpu
+    python3 tools/bench_batch.py --plaid --aim --only plaid 1e8 # the rays aimed at the stop (plaid on the GPU aims them there)
 
 Set WGPU_ADAPTER_NAME to part of an adapter's name to pick one GPU among several.
 """
@@ -186,16 +187,17 @@ def mesh(n, info):
         print(f'{backend:8}{precision:10}{res["n"]:>10}{res["ms"]:>10.1f}{res["rays_per_s"]:>12.3e}{c["max_dr_mm"]:>14.2e}{c["fates_differ"]:>8}' + phases)
 
 
-def plaid(d, sizes, info, precision, only):
+def plaid(d, sizes, info, precision, only, aimed=False):
     """Rays per second with the polarization, without it, and in plaid mode, on each backend, at each ray count."""
     backends = ["cpu"] + (["gpu"] if info.get("available") else [])
     modes = [("pol", "polarization on", {"polarization": True, "output": "summary"}),
              ("geo", "polarization off", {"output": "summary"}),
              ("plaid", "plaid", {"mode": "plaid"})]
     # a collimated beam on the first surface: nine groups (three fields, three wavelengths) of an n × n grid each
-    src = dict(d["source"], pattern="grid", aim="first", radius=5.0)
+    # --aim: the design's own beam instead, every ray aimed at the stop (on the GPU in plaid mode, where it can)
+    src = dict(d["source"], pattern="grid") if aimed else dict(d["source"], pattern="grid", aim="first", radius=5.0)
     groups = len(src.get("fields") or [0]) * len(d["wavelengths"])
-    print(f"design: Cooke triplet 50 mm f/4, {groups} groups (fields × wavelengths), precision {precision}; a quarter-wave MgF2 coating on every surface for the polarization rows")
+    print(f"design: Cooke triplet 50 mm f/4, {groups} groups (fields × wavelengths), precision {precision}{", rays aimed at the stop" if aimed else ""}; a quarter-wave MgF2 coating on every surface for the polarization rows")
     print("end to end: the whole request (rays generated, traced, summed); trace: the tracing alone; GPU phases in ms")
     print(f'{"rays":>12} {"backend":8}{"mode":18}{"s":>8}{"end to end rays/s":>19}{"trace rays/s":>14}   phases (ms)')
     for size in sizes:
@@ -213,8 +215,10 @@ def plaid(d, sizes, info, precision, only):
                     continue
                 if key == "plaid":
                     ph = r["phases"]
-                    phases = " ".join(f'{k} {ph[k]["ms"]:.0f}' for k in ("generate", "pack", "upload", "kernel", "download", "reduce", "trace") if k in ph)
+                    phases = " ".join(f'{k} {ph[k]["ms"]:.0f}' for k in ("generate", "aim", "pack", "upload", "kernel", "download", "reduce", "trace") if k in ph)
                     phases += f'; {r["stream"]["chunks"]} chunks of {r["stream"]["chunk_rays"]}'
+                    if r.get("aim"):
+                        phases += f'; aimed on the {r["aim"]["on"]} in {r["aim"]["steps"]} steps'
                 else:
                     g = r.get("gpu_timing")
                     phases = f'generate {r["ms_rays"]:.0f}' + ("".join(f' {k} {g[k]:.0f}' for k in ("pack", "upload", "kernel", "download", "unpack", "visit")) if g else f' trace {r["ms"]:.0f}')
@@ -222,7 +226,7 @@ def plaid(d, sizes, info, precision, only):
 
 
 def main():
-    flags = ("--optimize", "--pol", "--tolerance", "--spots", "--global", "--mtf", "--mesh", "--plaid")
+    flags = ("--optimize", "--pol", "--tolerance", "--spots", "--global", "--mtf", "--mesh", "--plaid", "--aim")
     opts = {}
     argv = sys.argv[1:]
     for name in ("--precision", "--only"):
@@ -235,7 +239,7 @@ def main():
         d = call([{"cmd": "design_start", "kind": "triplet", "efl": 50, "fno": 4, "field_deg": 20}])[0]
         info = call([{"cmd": "gpu_info"}])[0]
         print("GPU:", f'{info["name"]} ({info["backend"]}, exact float ops: {info["exact"]})' if info.get("available") else info.get("reason"))
-        plaid(d, [float(a) for a in args] or [1e6, 1e7, 1e8], info, opts.get("--precision", "f32"), set(opts.get("--only", "").split(",")) - {""})
+        plaid(d, [float(a) for a in args] or [1e6, 1e7, 1e8], info, opts.get("--precision", "f32"), set(opts.get("--only", "").split(",")) - {""}, "--aim" in sys.argv)
         return
     pol = "--pol" in sys.argv
     n = int(args[0]) if args else (48 if "--optimize" in sys.argv else 256)

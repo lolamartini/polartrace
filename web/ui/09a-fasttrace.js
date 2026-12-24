@@ -9,7 +9,7 @@
     // a count as a figure and its word, for a tile: [“99.5”, “thousand”]
   const ftParts = (x) => (x >= 1e9 ? [num(x / 1e9, 2), 'billion'] : x >= 1e6 ? [num(x / 1e6, x >= 1e8 ? 0 : 2), 'million'] : x >= 1e3 ? [num(x / 1e3, x >= 1e5 ? 0 : 1), 'thousand'] : [String(Math.round(x)), '']);
   const ftExact = (x) => String(Math.round(x)).replace(/\B(?=(\d{3})+(?!\d))/g, '\u202f');
-  const ftHasGpu = () => typeof navigator !== 'undefined' && !!navigator.gpu && !!document.getElementById('pt-gpu');
+  const ftHasGpu = () => !ft.noGpu && typeof navigator !== 'undefined' && !!navigator.gpu && !!document.getElementById('pt-gpu');
   function buildFast() {
     const cv = h('canvas', { id: 'ftMap', 'aria-label': 'Map of where the rays land on the image surface' });
     ft.cv = cv;
@@ -70,6 +70,12 @@ self.onmessage = async (e) => {
     w.onmessage = (e) => {
       const m = e.data;
       if (m.progress) { ft.done = m.progress[0]; ft.total = m.progress[1]; ftProgress(); return; }
+      if (m.error && gpu && /WebGPU is/.test(m.error)) {
+        // the browser has WebGPU but hands this page no graphics card: the processor takes the trace
+        ft.noGpu = m.error; ft.on = null;
+        if (ft.target > FT_CPU_MOST) ft.target = 1e6;
+        ftStop(null); runFast(); return;
+      }
       if (m.error) { ft.res = null; ftStop(m.error); return; }
       ft.res = m.done; ft.res.wall_ms = performance.now() - ft.t0;
       ftStop(null);
@@ -128,7 +134,7 @@ self.onmessage = async (e) => {
       h('p', { class: 'hint', style: 'margin-top:8px' }, r.backend === 'gpu'
         ? 'Traced on the graphics card' + (card ? ' (' + card + (dv.fallback ? ', a software fallback: slow' : '') + ')' : '') + ' in single precision, ' + r.stream.chunks + (r.stream.chunks === 1 ? ' launch' : ' launches') + '. '
           + (r.generated === 'device' ? 'The rays were made on the card' + (r.aim ? ' and aimed at the stop there (' + r.aim.steps + ' steps each)' : '') + ': none was listed in memory.' : 'The rays were made in the browser and sent to the card.')
-        : 'Traced on this browser’s processor in double precision.'),
+        : 'Traced on this browser’s processor in double precision.' + (ft.noGpu ? ' The graphics card was not used: ' + ft.noGpu : '')),
       parts.length ? h('p', { class: 'hint' }, 'Where the time went: ' + parts.join(', ') + '.') : null,
       r.image ? h('p', { class: 'hint' }, 'Map: ' + r.image.nx + ' × ' + r.image.ny + ' cells of ' + num(r.image.cell_mm[0] * 1000, 3) + ' µm; the fullest cell holds ' + ftCount(r.image.max) + ' rays' + (r.image.outside ? ', ' + ftCount(r.image.outside) + ' rays landed outside the map' : '') + '.') : null,
       r.complete === false ? h('p', { class: 'hint' }, 'Stopped early: ' + ftCount(r.n) + ' of ' + ftCount(r.n_requested) + ' rays.') : null].filter(Boolean));

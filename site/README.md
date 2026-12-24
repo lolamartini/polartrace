@@ -26,7 +26,7 @@ standalone `web/dist/index.html` keeps everything in one file for offline use.
 ## Documentation pages and search engines
 
 `docs.py` (called by `build.py`) renders `docs/tutorials/*.md`, `docs/technical-reference.md` and
-`docs/validation.md` to pages under `dist/docs/`, one clean address each
+`docs/validation.md` and `docs/large-traces.md` to pages under `dist/docs/`, one clean address each
 (`/docs/tutorials/01-achromatic-doublet/`), styled by `docs.css`. Links between the Markdown files become
 links between the pages, links to other files in the repository go to GitHub, and ```` ```latex ````
 blocks are typeset at build time with the KaTeX in `vendor/katex/` (needs node; without it they stay as
@@ -54,9 +54,11 @@ every push to `main` that touches `site/`, `web/` or `docs/`, after `check.mjs` 
 (page errors, the first screen, every demo drawing, links, the playground opening). `CNAME` tells Pages
 to serve it at polartrace.studio.
 
-The screenshots `img/tolerance.webp`, `img/measured.webp`, `img/synth.webp` and `img/grating.webp` and the three recordings in
+The screenshots `img/tolerance.webp`, `img/measured.webp`, `img/synth.webp`, `img/grating.webp` and `img/fasttrace.webp` and the three recordings in
 `media/` are made by `tools/site_media/capture.mjs` (Playwright, dark theme); see the
-comment at its top to re-run it after the workbench changes.
+comment at its top to re-run it after the workbench changes. `fasttrace.webp` shows the speed of the machine
+that takes it: `CAPTURE_CHANNEL=chrome CAPTURE_HEADED=1 node tools/site_media/capture.mjs fast` uses the installed
+Chrome and its graphics card, where headless Chromium falls back to a software one.
 
 The twelve demos in the "Try the physics" carousel at the top of the page are drawn by
 the page's own script from closed forms (Jones calculus, Fresnel, thin-film matrices,
