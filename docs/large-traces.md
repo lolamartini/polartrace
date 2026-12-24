@@ -215,10 +215,11 @@ design, f32, rays made on the device:
 
 | Rays | Seconds | Rays/s, whole request |
 |---|---|---|
-| 99 931 869 | 0.16 | 637 M |
-| 999 803 556 | 1.70 | 587 M |
-| 9 999 656 757 | 17.6 | 569 M |
+| 99 931 869 | 0.10 | 1.02 billion |
+| 999 803 556 | 0.93 | 1.08 billion |
+| 9 999 656 757 | 9.10 | 1.10 billion |
 
-Ten billion rays in under twenty seconds, and a second run came within 0.02 s of the first.
+Ten billion rays in under ten seconds; a second run took 9.16 s. About three quarters of that
+is the device tracing, and most of the rest the host adding the block sums.
 These are geometric rays in f32 through six surfaces: df64 costs several times more per ray,
 and so does a longer or more aspheric system.
