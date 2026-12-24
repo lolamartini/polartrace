@@ -254,5 +254,5 @@ and so does a longer or more aspheric system.
 
 These rows fill the first surface without aiming. With the rays aimed at the stop
 (`tools/bench_batch.py --plaid --aim`) the device traces each ray two or three more times as
-far as the stop, so expect about half the rate for a stop in the middle of the lens; the host
-still makes no rays.
+far as the stop, and the host still makes no rays. On the software driver above that came to
+a third of the rate (4.0 against 12.0 million rays a second at 10⁷ rays).
