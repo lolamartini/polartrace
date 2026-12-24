@@ -878,7 +878,7 @@
   function changed(structural) {
     save(); markDirty(); histRecord();
     if (structural) { renderSide(); }
-    pol.stale = true; gh.stale = true; spots.stale = true; rt.stale = true; grt.scan = null; grt.pt = null;
+    pol.stale = true; gh.stale = true; spots.stale = true; if (ft.res) ft.stale = true; rt.stale = true; grt.scan = null; grt.pt = null;
     clearTimeout(timer); timer = setTimeout(recomputeLens, 60);
     nbLive();
   }

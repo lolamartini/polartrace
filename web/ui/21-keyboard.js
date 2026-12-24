@@ -21,7 +21,7 @@
   }
   const lensView = (yaw, pitch) => { lens.view.yaw = yaw; lens.view.pitch = pitch; lens.view.fit = true; drawLens(); };
   const elToggle = (key) => { el[key] = !el[key]; if (key === 'section' || key === 'asm') { el.cache.clear(); el.cam.fit = true; } elDraw(); toast((key === 'asm' ? 'Assembly' : key === 'section' ? 'Section' : key === 'ortho' ? 'Orthographic' : key[0].toUpperCase() + key.slice(1)) + (el[key] ? ' on' : ' off'), 1200); };
-  const TAB_KEYS = { lens: 'L', elem: 'E', rays: 'R', mat: 'D', coat: 'C', grat: 'G', spots: 'S', ana: 'A', pol: 'P', ghost: 'H', env: 'T', spec: 'Q', opt: 'O', tol: 'X', script: 'I', board: 'B', verify: 'V' };
+  const TAB_KEYS = { lens: 'L', elem: 'E', rays: 'R', mat: 'D', coat: 'C', grat: 'G', spots: 'S', fast: 'Z', ana: 'A', pol: 'P', ghost: 'H', env: 'T', spec: 'Q', opt: 'O', tol: 'X', script: 'I', board: 'B', verify: 'V' };
   function hkCommands() {
     const C = [];
     const add = (id, label, group, keys, run, o) => C.push(Object.assign({ id, label, group, def: keys, run, scope: 'global', inputs: false }, o || {}));

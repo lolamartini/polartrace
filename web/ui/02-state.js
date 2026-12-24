@@ -366,9 +366,9 @@
   lineChart._draw = (cv, i) => cv._draw && cv._draw(i);
 
   // ───────── tabs ─────────
-  const TABS = [['lens', 'Lens'], ['spots', 'Spots'], ['rays', 'Rays'], ['ana', 'Analysis'], ['opt', 'Optimize'], ['tol', 'Tolerance'], ['coat', 'Coatings'], ['grat', 'Gratings'], ['pol', 'Polarization'], ['ghost', 'Ghosts'], ['env', 'Thermal & laser'], ['spec', 'Specs'], ['mat', 'Materials'], ['script', 'Script'], ['board', 'Board'], ['elem', 'Elements'], ['verify', 'Verify']];
+  const TABS = [['lens', 'Lens'], ['spots', 'Spots'], ['fast', 'Fast trace'], ['rays', 'Rays'], ['ana', 'Analysis'], ['opt', 'Optimize'], ['tol', 'Tolerance'], ['coat', 'Coatings'], ['grat', 'Gratings'], ['pol', 'Polarization'], ['ghost', 'Ghosts'], ['env', 'Thermal & laser'], ['spec', 'Specs'], ['mat', 'Materials'], ['script', 'Script'], ['board', 'Board'], ['elem', 'Elements'], ['verify', 'Verify']];
   // the tab bar groups the tabs by what they are for
-  const TAB_GROUPS = [['Build', ['lens', 'elem', 'rays', 'mat', 'coat', 'grat']], ['Analyze', ['spots', 'ana', 'pol', 'ghost', 'env']], ['Improve', ['spec', 'opt', 'tol']], ['Tools', ['script', 'board', 'verify']]];
+  const TAB_GROUPS = [['Build', ['lens', 'elem', 'rays', 'mat', 'coat', 'grat']], ['Analyze', ['spots', 'fast', 'ana', 'pol', 'ghost', 'env']], ['Improve', ['spec', 'opt', 'tol']], ['Tools', ['script', 'board', 'verify']]];
   let active = 'lens';
   const refreshers = {};
   function showTab(id) {

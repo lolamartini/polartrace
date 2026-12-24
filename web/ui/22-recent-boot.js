@@ -239,7 +239,7 @@
     await initWasm();
     if (!restore()) loadExample('Coated doublet', false);
     const main = $('#main');
-    main.append(buildLens(), buildSpots(), buildRays(), buildAna(), buildOpt(), buildTol(), buildCoat(), buildGrat(), buildPol(), buildGhost(), buildStudyTab('env'), buildStudyTab('spec'), buildMat(), buildScript(), buildBoard(), buildElem(), buildVerify());
+    main.append(buildLens(), buildSpots(), buildFast(), buildRays(), buildAna(), buildOpt(), buildTol(), buildCoat(), buildGrat(), buildPol(), buildGhost(), buildStudyTab('env'), buildStudyTab('spec'), buildMat(), buildScript(), buildBoard(), buildElem(), buildVerify());
     wireExports();
     const tn = Object.fromEntries(TABS);
     $('#tabs').append(...TAB_GROUPS.map(([g, ids]) => h('div', { class: 'grp', role: 'presentation' }, h('span', { class: 'gl', 'aria-hidden': 'true' }, g),
@@ -276,7 +276,7 @@
     const start = (location.hash || '').slice(1);
     if (!fromLink) showTab(TABS.some(([id]) => id === start) ? start : 'lens');
     try { if (!fromLink && !localStorage.getItem('polartrace.seenHelp')) { localStorage.setItem('polartrace.seenHelp', '1'); showWelcome(); } } catch (e) { /* storage unavailable */ }
-    const redraw = () => refreshers[active] && (active === 'lens' ? drawLens() : active === 'opt' ? drawOptChart() : active === 'ghost' ? drawGhost() : active === 'spots' ? drawSpots() : active === 'ana' ? drawAna() : active === 'tol' ? drawTol() : refreshers[active]());
+    const redraw = () => refreshers[active] && (active === 'lens' ? drawLens() : active === 'opt' ? drawOptChart() : active === 'ghost' ? drawGhost() : active === 'spots' ? drawSpots() : active === 'fast' ? drawFast() : active === 'ana' ? drawAna() : active === 'tol' ? drawTol() : refreshers[active]());
     window.addEventListener('resize', () => { if (active === 'lens') lens.view.fit = true; if (active === 'ghost') gh.view.fit = true; redraw(); });
     window.addEventListener('hashchange', () => { if (/^#(design|s)=/.test(location.hash)) { loadFromHash(); return; } if (loadFromParams()) return; const id = (location.hash || '').slice(1); if (id !== active && TABS.some(([t]) => t === id)) showTab(id); });
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redraw);
