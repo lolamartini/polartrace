@@ -56,7 +56,9 @@ The same request as one line of JSON goes to `pt api`, and to the browser engine
 * `phases`: for each phase its milliseconds and the rays per second it alone would allow:
   `generate` (making the rays), `aim` (aiming them at the stop, when the source asks for it),
   on the CPU `trace` (tracing and summing), on the GPU `pack`, `upload`, `kernel`, `download`
-  and `reduce`; `total` is the whole run.
+  and `reduce`; `total` is the whole run. On the GPU the device traces a chunk while the host
+  adds up the sums of the chunk before, so `kernel` is the time the host spent waiting for
+  the device, and the phases together can come to less than the device's own working time.
 * `stream`: how the trace was cut: `chunks`, `chunk_rays`, and the memory figures behind that choice.
 * `generated`: `"host"` or `"device"`, who made the rays (next section).
 
@@ -83,7 +85,8 @@ cannot be summed naively: Σx² and (Σx)²/n agree in their first ten digits an
 in the difference. The engine keeps Σx, Σy, Σx², Σy² as double-doubles (two f64 words, about
 32 digits), so the RMS spot has f64 accuracy at any ray count. On the GPU each block of 256
 rays is summed on the device about a point inside the spot, in double-float arithmetic, and
-the host adds the blocks in double-double. A test compares the plaid summary with the per-ray
+the host adds the blocks in double-double, across its threads, in an order that does not
+depend on how many threads there are. A test compares the plaid summary with the per-ray
 summary on the same rays in every precision.
 
 ## Limits
@@ -184,19 +187,19 @@ the same four cores, so they show that the path works, not what a graphics card 
 | 993 564 | CPU | plaid | 0.20 | 4.99 M | 5.55 M |
 | 993 564 | software Vulkan | polarization on | 1.05 | 0.95 M | 1.29 M |
 | 993 564 | software Vulkan | polarization off | 0.47 | 2.12 M | 5.39 M |
-| 993 564 | software Vulkan | plaid | 0.12 | 8.13 M | 8.22 M |
+| 993 564 | software Vulkan | plaid | 0.09 | 11.64 M | 11.77 M |
 | 9 975 825 | CPU | polarization on | 8.96 | 1.11 M | 1.47 M |
 | 9 975 825 | CPU | polarization off | 5.31 | 1.88 M | 3.23 M |
 | 9 975 825 | CPU | plaid | 1.74 | 5.74 M | 6.50 M |
 | 9 975 825 | software Vulkan | polarization on | 10.53 | 0.95 M | 1.21 M |
 | 9 975 825 | software Vulkan | polarization off | 3.87 | 2.58 M | 5.84 M |
-| 9 975 825 | software Vulkan | plaid | 0.91 | 10.99 M | 11.01 M |
+| 9 975 825 | software Vulkan | plaid | 0.71 | 14.02 M | 14.05 M |
 | 99 931 869 | CPU | polarization on | 95.31 | 1.05 M | 1.36 M |
 | 99 931 869 | CPU | polarization off | 52.89 | 1.89 M | 3.23 M |
 | 99 931 869 | CPU | plaid | 17.20 | 5.81 M | 6.57 M |
 | 99 931 869 | software Vulkan | polarization on | 104.97 | 0.95 M | 1.23 M |
 | 99 931 869 | software Vulkan | polarization off | 48.81 | 2.05 M | 3.78 M |
-| 99 931 869 | software Vulkan | plaid | 12.73 | 7.85 M | 7.85 M |
+| 99 931 869 | software Vulkan | plaid | 9.93 | 10.06 M | 10.07 M |
 
 Read it as: what you ask for costs more than how you trace it. With the polarization, every
 ray carries a 3 × 3 complex matrix through every coating. Without it, the standard summary
@@ -205,3 +208,17 @@ rays are made on the device too (see above), so the whole request runs at the sp
 kernel; on a real GPU the kernel is many times faster than here. When the host makes the rays
 (an aimed source, `generate: "host"`), the phases show what then limits the run: generating
 the rays on the CPU and packing them for the device.
+
+On a graphics card the plaid rows look like this. Measured on a laptop with an Intel Core
+i7-13620H, 16 GB of memory and an NVIDIA GeForce RTX 5070 Laptop GPU (8 GB, Vulkan), same
+design, f32, rays made on the device:
+
+| Rays | Seconds | Rays/s, whole request |
+|---|---|---|
+| 99 931 869 | 0.16 | 637 M |
+| 999 803 556 | 1.70 | 587 M |
+| 9 999 656 757 | 17.6 | 569 M |
+
+Ten billion rays in under twenty seconds, and a second run came within 0.02 s of the first.
+These are geometric rays in f32 through six surfaces: df64 costs several times more per ray,
+and so does a longer or more aspheric system.

@@ -22,6 +22,8 @@ const MAX_IMAGE_CELLS: u64 = 1 << 22;
 #[cfg(feature = "gpu")]
 mod dev {
     pub use pt_gpu::{info, packed, prepare, prepare_pol, reduce_chunk_rays, reset_timing, timing, trace_many_map, DeviceRays, Reducer, PRECISIONS};
+    #[allow(unused_imports)]
+    pub use pt_gpu::Visited;
 }
 #[cfg(not(feature = "gpu"))]
 mod dev {
@@ -73,10 +75,13 @@ mod dev {
         pub fn new(_: Precision, _: Option<pt_core::reduce::Grid>) -> Result<Reducer, String> {
             Err(NONE.into())
         }
-        pub fn trace(&mut self, _: usize, _: &BatchSystem, _: &[Ray], _: &mut dyn FnMut(&BlockSums)) -> Result<(), String> {
+        pub fn trace(&mut self, _: usize, _: usize, _: &BatchSystem, _: &[Ray], _: &mut Visited) -> Result<(), String> {
             Err(NONE.into())
         }
-        pub fn trace_device(&mut self, _: usize, _: &BatchSystem, _: &DeviceRays, _: &mut dyn FnMut(&BlockSums)) -> Result<(), String> {
+        pub fn trace_device(&mut self, _: usize, _: usize, _: &BatchSystem, _: &DeviceRays, _: &mut Visited) -> Result<(), String> {
+            Err(NONE.into())
+        }
+        pub fn finish(&mut self, _: &mut Visited) -> Result<(), String> {
             Err(NONE.into())
         }
         pub fn image(&mut self) -> Result<&[u64], String> {
@@ -90,13 +95,7 @@ mod dev {
         pub cols: &'a [f64],
         pub rows: &'a [(f64, u32, u32)],
     }
-    pub struct BlockSums {
-        pub counts: [u32; 5],
-        pub outside: u32,
-        pub x0: (f64, f64),
-        pub y0: (f64, f64),
-        pub s: [(f64, f64); 4],
-    }
+    pub type Visited<'a> = dyn FnMut(usize, &pt_core::reduce::Reduced) + 'a;
     pub fn timing() -> Timing {
         Timing::default()
     }
@@ -503,16 +502,10 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
             ms_rays += t_rays.elapsed().as_secs_f64() * 1e3;
             chunks += 1;
             traced += dc.n as u64;
-            let (wi, acc) = (dc.wl as usize, &mut reduced[dc.field as usize * nw + dc.wl as usize]);
+            let wi = dc.wl as usize;
             let t0 = pt_core::clock::Instant::now();
             let rays = dev::DeviceRays { point: dc.point, fixed: dc.fixed, cols: &dc.cols, rows: &dc.rows };
-            reducer.as_mut().expect("a GPU plaid trace").trace_device(wi, &bsys[wi], &rays, &mut |b| {
-                for j in 0..5 {
-                    acc.counts[j] += b.counts[j] as u64;
-                }
-                acc.outside += b.outside as u64;
-                acc.moments.add_about(b.counts[0] as u64, b.x0, b.y0, b.s);
-            })?;
+            reducer.as_mut().expect("a GPU plaid trace").trace_device(wi, dc.field as usize * nw + wi, &bsys[wi], &rays, &mut |group, sums| reduced[group].merge(sums))?;
             ms += t0.elapsed().as_secs_f64() * 1e3;
             continue;
         }
@@ -545,17 +538,11 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
                 }
             };
             for (f, wi, rays) in parts {
-                let acc = &mut reduced[f * nw + wi];
                 let t0 = pt_core::clock::Instant::now();
                 match reducer.as_mut() {
-                    Some(rd) => rd.trace(wi, &bsys[wi], &rays, &mut |b| {
-                        for j in 0..5 {
-                            acc.counts[j] += b.counts[j] as u64;
-                        }
-                        acc.outside += b.outside as u64;
-                        acc.moments.add_about(b.counts[0] as u64, b.x0, b.y0, b.s);
-                    })?,
+                    Some(rd) => rd.trace(wi, f * nw + wi, &bsys[wi], &rays, &mut |group, sums| reduced[group].merge(sums))?,
                     None => {
+                        let acc = &mut reduced[f * nw + wi];
                         let g = grid.as_ref().map(|g| (g, cells.as_slice()));
                         for b in pt_core::batch::trace_cpu_fold(&bsys[wi], &rays, precision, FOLD_BLOCK, Reduced::default, |a, _, r| a.add(r, g)) {
                             acc.merge(&b);
@@ -678,6 +665,12 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
                 })?;
             }
         }
+    }
+    if let Some(rd) = reducer.as_mut() {
+        // the last launch's sums
+        let t0 = pt_core::clock::Instant::now();
+        rd.finish(&mut |group, sums| reduced[group].merge(sums))?;
+        ms += t0.elapsed().as_secs_f64() * 1e3;
     }
     let ms_wall = wall.elapsed().as_secs_f64() * 1e3;
 

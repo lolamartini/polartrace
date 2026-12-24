@@ -841,20 +841,6 @@ pub const REDUCE_BLOCK: usize = 256;
 /// u32 words per block that the reduce pass writes (`RW` in reduce.wgsl).
 const RW: usize = 24;
 
-/// What the reduce pass returns for one block of rays.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct BlockSums {
-    /// Rays by fate, indexed by [`Stop`].
-    pub counts: [u32; 5],
-    /// Rays that got through and landed outside the grid.
-    pub outside: u32,
-    /// The reference point: where the block's first ray that got through landed, as (hi, lo).
-    pub x0: (f64, f64),
-    pub y0: (f64, f64),
-    /// Σ(x − x0), Σ(y − y0), Σ(x − x0)², Σ(y − y0)² over the rays that got through, each (hi, lo).
-    pub s: [(f64, f64); 4],
-}
-
 /// The reduce kernel's source for `w` words per value.
 pub fn reduce_source(w: usize) -> String {
     format!("const W: u32 = {w}u;\n{}\n{}", include_str!("wgsl/eft.wgsl"), include_str!("wgsl/reduce.wgsl"))
@@ -923,6 +909,50 @@ impl DeviceRays<'_> {
     }
 }
 
+/// What receives a launch's sums: the caller's tag for the launch, and the sums.
+pub type Visited<'a> = dyn FnMut(usize, &pt_core::reduce::Reduced) + 'a;
+
+/// A launch on the device whose block sums are still to be read back.
+struct Pending {
+    tag: usize,
+    /// Which read-back buffer holds them.
+    stage: usize,
+    bytes: u64,
+    /// (`None`: wait for the latest submission instead)
+    index: Option<wgpu::SubmissionIndex>,
+    mapped: std::sync::mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>,
+}
+
+/// The reduce pass's blocks (RW words each) added up in double-double: runs of 1024 blocks
+/// across the threads, the runs then in order, so the result does not depend on the threads.
+fn sum_blocks(bytes: &[u8], w: usize) -> pt_core::reduce::Reduced {
+    let run = |part: &[u8]| {
+        let mut acc = pt_core::reduce::Reduced::default();
+        for b in part.chunks_exact(RW * 4) {
+            let u = |j: usize| u32::from_le_bytes([b[4 * j], b[4 * j + 1], b[4 * j + 2], b[4 * j + 3]]);
+            let f = |j: usize| f32::from_bits(u(j));
+            let val = |j: usize| match w {
+                1 => (f(j) as f64, 0.0),
+                2 => pt_core::hprec::ef64::two_sum(f(j) as f64, f(j + 1) as f64),
+                _ => Qf([f(j), f(j + 1), f(j + 2), f(j + 3)]).to_dd(),
+            };
+            let pair = |j: usize| pt_core::hprec::ef64::two_sum(f(j) as f64, f(j + 1) as f64);
+            for j in 0..5 {
+                acc.counts[j] += u(j) as u64;
+            }
+            acc.outside += u(5) as u64;
+            acc.moments.add_about(u(0) as u64, val(6), val(10), std::array::from_fn(|k| pair(14 + 2 * k)));
+        }
+        acc
+    };
+    let runs: Vec<pt_core::reduce::Reduced> = bytes.par_chunks(1024 * RW * 4).map(run).collect();
+    let mut all = pt_core::reduce::Reduced::default();
+    for r in &runs {
+        all.merge(r);
+    }
+    all
+}
+
 /// Where a launch's rays come from.
 enum From<'a> {
     Host(&'a [Ray]),
@@ -956,7 +986,10 @@ pub struct Reducer {
     image: Vec<u64>,
     params: wgpu::Buffer,
     red: Option<wgpu::Buffer>,
-    stage: Option<wgpu::Buffer>,
+    /// Read-back buffers, used in turn: one may still be waiting for its launch.
+    stages: [Option<wgpu::Buffer>; 2],
+    /// The launch whose block sums have not been read back yet.
+    pending: Option<Pending>,
     /// The generate pass, once rays are made on the device: its kernel, parameters, tables and rows.
     gen: Option<(wgpu::ComputePipeline, wgpu::Buffer)>,
     gen_tab: Option<wgpu::Buffer>,
@@ -994,7 +1027,8 @@ impl Reducer {
             grid_pending: 0,
             params,
             red: None,
-            stage: None,
+            stages: [None, None],
+            pending: None,
             gen: None,
             gen_tab: None,
             gen_rows: None,
@@ -1002,22 +1036,24 @@ impl Reducer {
         })
     }
 
-    /// Trace `rays` through `sys` and hand each block's sums to `visit`, in ray order (blocks of
-    /// [`REDUCE_BLOCK`] rays; a launch's last block may be shorter). `key` names the system: its
-    /// packed form is kept for the next call with the same key.
-    pub fn trace(&mut self, key: usize, sys: &BatchSystem, rays: &[Ray], visit: &mut dyn FnMut(&BlockSums)) -> Result<(), String> {
+    /// Trace `rays` through `sys` and sum them on the device. The sums of a launch reach `visit`
+    /// with the caller's `tag` once they are read back: during a later call (the device traces
+    /// the next launch while the host adds up the last one) or in [`Reducer::finish`], always
+    /// in the order of the launches. `key` names the system: its packed form is kept for the
+    /// next call with the same key.
+    pub fn trace(&mut self, key: usize, tag: usize, sys: &BatchSystem, rays: &[Ray], visit: &mut Visited) -> Result<(), String> {
         let g = gpu()?;
         self.system(g, key, sys);
         let chunk = reduce_chunk_rays(self.precision)?;
         for part in rays.chunks(chunk) {
-            self.launch(g, key, From::Host(part), visit)?;
+            self.launch(g, key, tag, From::Host(part), visit)?;
         }
         Ok(())
     }
 
     /// As [`Reducer::trace`], on rays the device generates itself: nothing per ray is made,
     /// packed or uploaded by the host. At most [`reduce_chunk_rays`] rays a call.
-    pub fn trace_device(&mut self, key: usize, sys: &BatchSystem, rays: &DeviceRays, visit: &mut dyn FnMut(&BlockSums)) -> Result<(), String> {
+    pub fn trace_device(&mut self, key: usize, tag: usize, sys: &BatchSystem, rays: &DeviceRays, visit: &mut Visited) -> Result<(), String> {
         let g = gpu()?;
         let most = reduce_chunk_rays(self.precision)?;
         if rays.len() > most {
@@ -1028,7 +1064,40 @@ impl Reducer {
             self.gen = Some((gen_pipeline(g, self.precision)?, params));
         }
         self.system(g, key, sys);
-        self.launch(g, key, From::Device(rays), visit)
+        self.launch(g, key, tag, From::Device(rays), visit)
+    }
+
+    /// Read back the last launch's sums: call once after the last `trace`.
+    pub fn finish(&mut self, visit: &mut Visited) -> Result<(), String> {
+        match self.pending.take() {
+            Some(p) => self.collect(gpu()?, p, visit),
+            None => Ok(()),
+        }
+    }
+
+    /// Wait for a launch, and add up its blocks across the threads.
+    fn collect(&mut self, g: &Gpu, p: Pending, visit: &mut Visited) -> Result<(), String> {
+        let t = std::time::Instant::now();
+        g.device.poll(wgpu::PollType::Wait { submission_index: p.index, timeout: None }).map_err(|e| format!("GPU wait failed: {e}"))?;
+        p.mapped.recv().map_err(|e| e.to_string())?.map_err(|e| format!("GPU read-back failed: {e}"))?;
+        add_time(|m| m.kernel += ms_since(t));
+        let t = std::time::Instant::now();
+        let stage = self.stages[p.stage].as_ref().expect("the launch's read-back buffer");
+        let w = width(self.precision);
+        let sums = {
+            let view = stage.slice(..p.bytes).get_mapped_range().map_err(|e| format!("GPU read-back failed: {e}"))?;
+            add_time(|m| m.download += ms_since(t));
+            let t = std::time::Instant::now();
+            let sums = sum_blocks(&view, w);
+            add_time(|m| {
+                m.unpack += ms_since(t);
+                m.launches += 1;
+            });
+            sums
+        };
+        stage.unmap();
+        visit(p.tag, &sums);
+        Ok(())
     }
 
     fn system(&mut self, g: &Gpu, key: usize, sys: &BatchSystem) {
@@ -1045,7 +1114,7 @@ impl Reducer {
         self.systems.push((key, sc_buf, meta_buf));
     }
 
-    fn launch(&mut self, g: &Gpu, key: usize, src: From, visit: &mut dyn FnMut(&BlockSums)) -> Result<(), String> {
+    fn launch(&mut self, g: &Gpu, key: usize, tag: usize, src: From, visit: &mut Visited) -> Result<(), String> {
         let dev = &g.device;
         let n = match &src {
             From::Host(rays) => rays.len(),
@@ -1123,7 +1192,9 @@ impl Reducer {
             stage: grown(dev, o_stage, 16, max, wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, "read back"),
         };
         let red = grown(dev, self.red.take(), rb, max, storage, "block sums");
-        let stage = grown(dev, self.stage.take(), rb, max, wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, "block sums read back");
+        // the read-back buffer that the launch before this one is not using
+        let si = self.pending.as_ref().map_or(0, |p| 1 - p.stage);
+        let stage = grown(dev, self.stages[si].take(), rb, max, wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, "block sums read back");
         let read = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
         let gen_bufs = match &src {
             From::Host(_) => None,
@@ -1188,7 +1259,6 @@ impl Reducer {
         add_time(|m| m.upload += ms_since(t));
 
         let t = std::time::Instant::now();
-        let wait = |what: &str| dev.poll(wgpu::PollType::wait_indefinitely()).map(|_| ()).map_err(|e| format!("GPU {what} failed: {e}"));
         let mut enc = dev.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
         // every ray in system 0 (the kernel reads its system from `sout`, then writes its fate there)
         enc.clear_buffer(&bf.sout, 0, Some(sb));
@@ -1211,56 +1281,31 @@ impl Reducer {
             pass.dispatch_workgroups(bx, by, 1);
         }
         enc.copy_buffer_to_buffer(&red, 0, &stage, 0, rb);
-        g.queue.submit([enc.finish()]);
-        wait("wait")?;
-        add_time(|m| m.kernel += ms_since(t));
-        self.grid_pending += n as u64;
-
+        let commands = enc.finish();
+        add_time(|m| m.upload += ms_since(t));
+        // (a software device traces inside the submission)
         let t = std::time::Instant::now();
-        let slice = stage.slice(..rb);
-        let (tx, rx) = std::sync::mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |r| {
+        let index = g.queue.submit([commands]);
+        let (tx, mapped) = std::sync::mpsc::channel();
+        stage.slice(..rb).map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
         });
-        wait("read-back")?;
-        rx.recv().map_err(|e| e.to_string())?.map_err(|e| format!("GPU read-back failed: {e}"))?;
-        let bytes = slice.get_mapped_range().map_err(|e| format!("GPU read-back failed: {e}"))?.to_vec();
-        stage.unmap();
-        add_time(|m| m.download += ms_since(t));
-
-        let t = std::time::Instant::now();
-        for b in 0..blocks {
-            let u = |j: usize| {
-                let at = 4 * (RW * b + j);
-                u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
-            };
-            let f = |j: usize| f32::from_bits(u(j));
-            let val = |j: usize| match w {
-                1 => (f(j) as f64, 0.0),
-                2 => pt_core::hprec::ef64::two_sum(f(j) as f64, f(j + 1) as f64),
-                _ => Qf([f(j), f(j + 1), f(j + 2), f(j + 3)]).to_dd(),
-            };
-            let pair = |j: usize| pt_core::hprec::ef64::two_sum(f(j) as f64, f(j + 1) as f64);
-            visit(&BlockSums {
-                counts: std::array::from_fn(u),
-                outside: u(5),
-                x0: val(6),
-                y0: val(10),
-                s: std::array::from_fn(|k| pair(14 + 2 * k)),
-            });
-        }
-        add_time(|m| {
-            m.unpack += ms_since(t);
-            m.launches += 1;
-        });
+        add_time(|m| m.kernel += ms_since(t));
+        self.grid_pending += n as u64;
         *cache = Some(bf);
+        drop(cache);
         self.red = Some(red);
-        self.stage = Some(stage);
+        self.stages[si] = Some(stage);
         if let Some((tb, rw)) = gen_bufs {
             self.gen_tab = Some(tb);
             self.gen_rows = Some(rw);
         }
-        Ok(())
+        // the device is tracing this launch: meanwhile, the sums of the one before
+        let before = self.pending.replace(Pending { tag, stage: si, bytes: rb, index, mapped });
+        match before {
+            Some(p) => self.collect(g, p, visit),
+            None => Ok(()),
+        }
     }
 
     /// Add the device's grid to the host's counts and zero it.
