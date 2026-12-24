@@ -530,7 +530,7 @@ pub fn trace(sys: &BatchSystem, rays: &[Ray], precision: Precision) -> Result<Ve
 }
 
 /// Trace several systems, each with its own rays, in as few launches as the
-/// buffers allow (one for an optimiser's Jacobian: every perturbed system at once).
+/// buffers allow (one for an optimizer's Jacobian: every perturbed system at once).
 pub fn trace_many(jobs: &[(&BatchSystem, &[Ray])], precision: Precision) -> Result<Vec<Vec<BatchRay>>, String> {
     trace_many_map(jobs, precision, false, |_, _, r, _| *r)
 }
@@ -877,7 +877,7 @@ fn gen_pipeline(g: &Gpu, p: Precision) -> Result<wgpu::ComputePipeline, String> 
 /// row of the grid, and its coordinates are the column's and the row's value.
 /// Collimated beam: `r = (cols[c], row value, fixed[0])`, `k = fixed[1..4]`, exactly the ray the
 /// host would pack. Point source: `r = fixed[0..3]`, `k = (cols[c], row value, fixed[3])`
-/// normalised on the device in the kernel's arithmetic (the host's ray to a unit of it).
+/// normalized on the device in the kernel's arithmetic (the host's ray to a unit of it).
 pub struct DeviceRays<'a> {
     pub point: bool,
     pub fixed: [f64; 4],

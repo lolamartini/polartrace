@@ -91,7 +91,7 @@ pub struct BatchSurface {
     pub k2: f64,
     /// Even-asphere coefficients (a4, a6, …) or Q-con coefficients (a0, a1, …).
     pub coeffs: Vec<f64>,
-    /// A Q-con surface's normalisation radius.
+    /// A Q-con surface's normalization radius.
     pub norm: f64,
     /// Polynomial terms `(i, j, a)` for a·xⁱyʲ, `a` a double-double (hi, lo).
     pub terms: Vec<(u32, u32, (f64, f64))>,
@@ -773,7 +773,7 @@ fn jacobi_sum<R: Real>(w: &[R], a: f64, b: f64, t: R) -> R {
 }
 
 /// Q-con sag u⁴ Σ aₘ Qₘ(u²) on a conic base, and its slopes, through
-/// dz/d(r²) = (2u² S + u⁴ S′)/norm² (no division by r at the centre).
+/// dz/d(r²) = (2u² S + u⁴ S′)/norm² (no division by r at the center).
 fn qcon_sag<R: Real>(s: &SurfR<R>, x: R, y: R) -> Option<(R, R, R)> {
     let one = R::from_f64(1.0);
     let two = R::from_f64(2.0);

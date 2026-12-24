@@ -1,31 +1,31 @@
 # Polartrace: technical reference
 
-Nov 21, 2026 · @Lola Martinez
+Lola Rosa Martinez · 21 November 2026
 
-> **Looking for step-by-step workflows?** The nine tutorials and the release checklist now have their own document, one tab per tutorial: [Polartrace workflow tutorials](tutorials/README.md). This document is the reference behind them: every algorithm, formula and assumption.
+> **Looking for step-by-step workflows?** The ten tutorials and the release checklist are separate pages: [Polartrace workflow tutorials](tutorials/README.md). This document is the reference behind them: every algorithm and assumption, with its formulas, validation cases and references.
 
 Polartrace traces rays with full polarization (3×3 polarization ray-tracing matrices) through lenses, mirrors, thin films, crystals and gratings. Two engines (Rust and a line-for-line JavaScript port) implement every algorithm below and are checked against each other. This tab states every model, formula and assumption; the second tab (Workflow tutorials) shows how an optical engineer uses them.
 
 ## Contents
 
-1. [Conventions, units and the request model](#mmp23yf6fnz.461)
-2. [Materials](#mmp23yf6fnz.3858)
-3. [Surfaces and geometry](#mmp23yf6fnz.8791)
-4. [Geometric ray tracing](#mmp23yf6fnz.11228)
-5. [Polarization ray tracing](#mmp23yf6fnz.15217)
-6. [Thin films](#mmp23yf6fnz.19488)
-7. [Birefringent, optically active and stressed media](#mmp23yf6fnz.23646)
-8. [Gratings and diffractive surfaces](#mmp23yf6fnz.27253)
-9. [Image-quality analysis](#mmp23yf6fnz.30703)
-10. [Beams and physical optics](#mmp23yf6fnz.37049)
-11. [Non-sequential tracing, scatter, illumination and colour](#mmp23yf6fnz.40008)
-12. [Ultrafast pulses, partial coherence and sensors](#mmp23yf6fnz.44552)
-13. [Optimisation](#mmp23yf6fnz.47954)
-14. [Tolerancing](#mmp23yf6fnz.52731)
-15. [Numerical robustness, parallel execution and determinism](#mmp23yf6fnz.55783)
-16. [Verification](#mmp23yf6fnz.58902)
-17. [Assumptions and limitations](#mmp23yf6fnz.62656)
-18. [References](#mmp23yf6fnz.65414)
+1. [Conventions, units and the request model](#1-conventions-units-and-the-request-model)
+2. [Materials](#2-materials)
+3. [Surfaces and geometry](#3-surfaces-and-geometry)
+4. [Geometric ray tracing](#4-geometric-ray-tracing)
+5. [Polarization ray tracing](#5-polarization-ray-tracing)
+6. [Thin films](#6-thin-films)
+7. [Birefringent, optically active and stressed media](#7-birefringent-optically-active-and-stressed-media)
+8. [Gratings and diffractive surfaces](#8-gratings-and-diffractive-surfaces)
+9. [Image-quality analysis](#9-image-quality-analysis)
+10. [Beams and physical optics](#10-beams-and-physical-optics)
+11. [Non-sequential tracing, scatter, illumination and color](#11-non-sequential-tracing-scatter-illumination-and-color)
+12. [Ultrafast pulses, partial coherence and sensors](#12-ultrafast-pulses-partial-coherence-and-sensors)
+13. [Optimization](#13-optimization)
+14. [Tolerancing](#14-tolerancing)
+15. [Numerical robustness, parallel execution and determinism](#15-numerical-robustness-parallel-execution-and-determinism)
+16. [Verification](#16-verification)
+17. [Assumptions and limitations](#17-assumptions-and-limitations)
+18. [References](#18-references)
 
 The workflow tutorials are in the second tab.
 
@@ -38,8 +38,8 @@ Every calculation uses the same units and sign conventions in both engines, so a
 | Lengths (radii, thicknesses, positions, spot sizes) | mm (spot and wavefront results also given in µm and waves) |
 | Wavelength in the engine | µm, in vacuum (the app shows nm) |
 | Angles in requests | degrees; internally radians |
-| Optical axis | +z; light enters travelling toward +z |
-| Radius sign | positive when the centre of curvature lies at +z of the vertex (local frame) |
+| Optical axis | +z; light enters traveling toward +z |
+| Radius sign | positive when the center of curvature lies at +z of the vertex (local frame) |
 | Thickness | distance along the local z axis to the next vertex; negative after a mirror |
 | Plane-wave phase | exp\[i(k·r − ωt)\] |
 | Complex index | N = n + iκ, κ ≥ 0 for absorption |
@@ -51,7 +51,7 @@ Every calculation uses the same units and sign conventions in both engines, so a
 
 A design is an ordered list of rows. Each row is a surface plus the medium after it. A running frame starts at the global origin with axes x, y, z. At each row:
 
-1. The frame is decentred by (dx, dy) and then rotated by R = Rx·Ry·Rz (tilts about local x, y, z).
+1. The frame is decentered by (dx, dy) and then rotated by R = Rx·Ry·Rz (tilts about local x, y, z).
 2. The surface sits at the frame's origin, with its local z along the frame's z.
 3. `follow` decides how the running axis continues: `None` (default: only this surface is moved; later vertices stay on the old axis), `Tilt` (a coordinate break: later rows live in the moved frame) or `Fold` (the tilt is applied twice, as for a fold mirror or a TIR face; thicknesses after it are negative).
 4. The vertex of the next row lies `thickness` along the running z.
@@ -79,13 +79,13 @@ A material returns one complex index N(λ) = n + iκ at a vacuum wavelength λ i
 | Constant | N = n + iκ |
 | Sellmeier | n² − 1 = Σᵢ Bᵢλ² / (λ² − Cᵢ), Cᵢ in µm² |
 | Cauchy | n = A + B/λ² + C/λ⁴ |
-| Built-in catalogue | SCHOTT Sellmeier coefficients for N-BK7, N-SF11, N-SK16 and N-F2, plus SiO₂, MgF₂, Al₂O₃, AIR (n = 1) and calcite and quartz (o, e) |
-| Zemax glass catalogue (.agf) | formulas 1–13 (below); κ from the internal-transmittance lines |
+| Built-in catalog | SCHOTT Sellmeier coefficients for N-BK7, N-SF11, N-SK16 and N-F2, plus SiO₂, MgF₂, Al₂O₃, AIR (n = 1) and calcite and quartz (o, e) |
+| Zemax glass catalog (.agf) | formulas 1–13 (below); κ from the internal-transmittance lines |
 | refractiveindex.info | formulas 1–9 and tables (below), one or more blocks per page |
 | Offset | the base material with n + Δn (melt deviations, index tolerances) |
 | Thermal | the base material at ΔT from its reference (2.3) |
 
-The Zemax catalogue formulas, with coefficients aᵢ in `CD` order:
+The Zemax catalog formulas, with coefficients aᵢ in `CD` order:
 
 | # | Name | n² (or n) |
 | --- | --- | --- |
@@ -99,7 +99,7 @@ The Zemax catalogue formulas, with coefficients aᵢ in `CD` order:
 | 9 | Sellmeier 4 | A + Bλ²/(λ² − C) + Dλ²/(λ² − E) |
 | 10, 12, 13 | Extended 1–3 | polynomials in even powers of λ up to λ⁻¹² (12 adds λ⁴ and λ⁶) |
 
-The extinction coefficient of a catalogue glass comes from its internal transmittance τ over a thickness d (mm), interpolated linearly in λ:
+The extinction coefficient of a catalog glass comes from its internal transmittance τ over a thickness d (mm), interpolated linearly in λ:
 
 ```latex
 \kappa(\lambda) = -\frac{\lambda\,\ln\tau}{4\pi d}\qquad(\lambda\ \text{and}\ d\ \text{in the same unit})
@@ -144,7 +144,7 @@ All 3 576 pages of `catalog-nk.yml` (commit e6d15e3 of the CC0 refractiveindex.i
 - **Checks at build time:** every value is round-tripped against the YAML. Both engines also evaluate every page identically to their own YAML importer (35 760 sample values).
 - **Use:** the material `{"RiiDb": {"page": "shelf/book/page"}}`. The data is inflated on first use, and each page is decoded once and cached inside the material.
 - **Refusals:** pages that give only k (19 pages) are refused as refracting media. A published k < 0 (9 pages, measurement noise) is used as published, with a warning.
-- **Zemax import:** when a glass is in neither the loaded catalogue nor the built-in one, the importer takes the supplier page whose name matches. When several suppliers share the name, the one whose n\_d is closest to the n\_d on the GLAS line wins.
+- **Zemax import:** when a glass is in neither the loaded catalog nor the built-in one, the importer takes the supplier page whose name matches. When several suppliers share the name, the one whose n\_d is closest to the n\_d on the GLAS line wins.
 
 ## 3. Surfaces and geometry
 
@@ -163,12 +163,12 @@ z_{\mathrm{conic}}(r) = \frac{c\,r^2}{1+\sqrt{1-(1+k)\,c^2 r^2}},\qquad z_{\math
 | `standard` | even asphere a₄r⁴ + a₆r⁶ + … |
 | `biconic` | z = (cₓx² + c\_yy²)/(1 + √(1 − (1+kₓ)cₓ²x² − (1+k\_y)c\_y²y²)); a cylinder when one radius is flat |
 | `polynomial` | Σ aᵢⱼ xⁱ yʲ on the conic base |
-| Zernike | Σ aⱼ Zⱼ(ρ, θ), ρ = r/r\_norm; Fringe (37 terms, unnormalised, Z₄ = 2ρ² − 1) or Standard (Noll order and normalisation) |
+| Zernike | Σ aⱼ Zⱼ(ρ, θ), ρ = r/r\_norm; Fringe (37 terms, unnormalized, Z₄ = 2ρ² − 1) or Standard (Noll order and normalization) |
 | Q-con (Forbes 2007) | u⁴ Σ aₘ Qₘᶜᵒⁿ(u²), u = r/r\_norm, Qₘᶜᵒⁿ(x) = Pₘ^(0,4)(2x − 1) |
 | `mesh` | triangles; flat-facet normals |
 | Deformation (STOP) | Fringe or Standard Zernike sag over r\_norm, added to any shape |
 
-The normalisation radius r\_norm defaults to the semi-diameter. The surface normal is η̂ = (−∂z/∂x, −∂z/∂y, 1)/|…| from the analytic derivatives.
+The normalization radius r\_norm defaults to the semi-diameter. The surface normal is η̂ = (−∂z/∂x, −∂z/∂y, 1)/|…| from the analytic derivatives.
 
 ### 3.2 Ray–surface intersection
 
@@ -226,11 +226,11 @@ A ray exactly tangent to a surface (cos θᵢ = 0) carries no power: F = 0, the 
 
 The optical path length accumulates n·L over each segment, with n the real index of the medium the ray is in. A grating or phase surface adds its phase as an optical path (section 8). OPD is measured against a reference sphere (section 9.2).
 
-Bulk absorption is applied along every straight path inside a medium: a segment of length L in a medium of index n + iκ multiplies the ray's flux by the internal transmittance exp(−4πκL/λ) (Beer–Lambert, α = 4πκ/λ). It enters `flux_factor`, so transmission, PSFs, polarization maps and the illumination tools all include it. κ comes from the material: tabulated n,k data, Zemax glass catalogues (their `IT` lines) or a constant index; the built-in Sellmeier glasses have κ = 0. Non-sequential runs report losses at absorbing surfaces, coatings and evanescent orders.
+Bulk absorption is applied along every straight path inside a medium: a segment of length L in a medium of index n + iκ multiplies the ray's flux by the internal transmittance exp(−4πκL/λ) (Beer–Lambert, α = 4πκ/λ). It enters `flux_factor`, so transmission, PSFs, polarization maps and the illumination tools all include it. κ comes from the material: tabulated n,k data, Zemax glass catalogs (their `IT` lines) or a constant index; the built-in Sellmeier glasses have κ = 0. Non-sequential runs report losses at absorbing surfaces, coatings and evanescent orders.
 
 ### 4.4 Launching rays and aiming at the stop
 
-A launch is parameterised by the point (x, y) where the straight, unrefracted ray crosses z = 0. A collimated launch at field angles (θₓ, θ\_y) starts a fixed distance back along its direction; a point source launches from the object point toward (x, y, 0).
+A launch is parameterized by the point (x, y) where the straight, unrefracted ray crosses z = 0. A collimated launch at field angles (θₓ, θ\_y) starts a fixed distance back along its direction; a point source launches from the object point toward (x, y, 0).
 
 With `aim: "stop"`, each ray is iterated so that it meets the stop at its requested pupil coordinate:
 
@@ -238,9 +238,9 @@ With `aim: "stop"`, each ray is iterated so that it meets the stop at its reques
 2. Run Newton's method on (x, y) with a forward-difference Jacobian (step h = 10⁻⁶(1 + max|x|,|y|)), halving the step up to 12 times when a trial ray fails.
 3. Converged means the residual at the stop is below 10⁻¹⁰ mm, within 40 iterations. Each ray reports `aimed: true/false`.
 
-Each field and wavelength is one aiming problem. With fewer than 512 targets, every target takes exactly the steps above. With more, a first guess saves most of them. Up to 144 seed targets spread over the others are aimed as above: the targets fall into a 12 × 12 grid of cells with equal counts along x and along y (so a stray far target does not crowd the rest into one cell), and each cell gives the target nearest its centre. A polynomial map from target to launch point, of total degree up to 10 with at most half as many coefficients as converged seeds, is fitted to the seeds by least squares (modified Gram–Schmidt applied twice; a monomial the seeds cannot tell apart from the others, as when they lie on a line, is left out), in coordinates scaled to the seeds' bounding box. Every other target starts at the fitted point and steps with the fit's own derivative G = ∂x/∂t, x ← x + G(t − f(x)), as long as each step shrinks the miss fourfold: up to three steps, aiming for 10⁻¹² mm. A target still above 10⁻¹⁰ mm then continues by Newton as above, and a target that fails on this path (a trial ray that misses, no convergence in 40 iterations) is aimed again from its own position as above, so it ends exactly as it would alone. On a triplet the fitted start lies 10⁻⁹–10⁻¹¹ mm from the solution and one step lands within 10⁻¹⁵ mm: a target costs about two traced rays instead of about ten. The launch points differ from target-by-target aiming only within its 10⁻¹⁰ mm tolerance, the warm-started ones lying closer to the exact solution. On the CPU each target is solved to its end inside a parallel loop over blocks of targets; with a tracer that takes batches (the GPU), the targets advance in lockstep rounds, each round's trial rays traced as one batch. Either way a target takes the same steps, and the result does not depend on the number of threads. Only the ray's position at the stop is needed, so when the system up to the stop has only surfaces the batch tracer takes, the trial rays go through the batch tracer of section 15.4 in f64, which follows the full tracer's path to rounding without building its polarization records. Other systems use the full tracer. The aimed launch points depend only on the system up to the stop, its indices, the launches and the targets, so they are kept for the last few such inputs and reused. An optimiser's candidates that change only surfaces after the stop share the nominal system's aim.
+Each field and wavelength is one aiming problem. With fewer than 512 targets, every target takes exactly the steps above. With more, a first guess saves most of them. Up to 144 seed targets spread over the others are aimed as above: the targets fall into a 12 × 12 grid of cells with equal counts along x and along y (so a stray far target does not crowd the rest into one cell), and each cell gives the target nearest its center. A polynomial map from target to launch point, of total degree up to 10 with at most half as many coefficients as converged seeds, is fitted to the seeds by least squares (modified Gram–Schmidt applied twice; a monomial the seeds cannot tell apart from the others, as when they lie on a line, is left out), in coordinates scaled to the seeds' bounding box. Every other target starts at the fitted point and steps with the fit's own derivative G = ∂x/∂t, x ← x + G(t − f(x)), as long as each step shrinks the miss fourfold: up to three steps, aiming for 10⁻¹² mm. A target still above 10⁻¹⁰ mm then continues by Newton as above, and a target that fails on this path (a trial ray that misses, no convergence in 40 iterations) is aimed again from its own position as above, so it ends exactly as it would alone. On a triplet the fitted start lies 10⁻⁹–10⁻¹¹ mm from the solution and one step lands within 10⁻¹⁵ mm: a target costs about two traced rays instead of about ten. The launch points differ from target-by-target aiming only within its 10⁻¹⁰ mm tolerance, the warm-started ones lying closer to the exact solution. On the CPU each target is solved to its end inside a parallel loop over blocks of targets; with a tracer that takes batches (the GPU), the targets advance in lockstep rounds, each round's trial rays traced as one batch. Either way a target takes the same steps, and the result does not depend on the number of threads. Only the ray's position at the stop is needed, so when the system up to the stop has only surfaces the batch tracer takes, the trial rays go through the batch tracer of section 15.4 in f64, which follows the full tracer's path to rounding without building its polarization records. Other systems use the full tracer. The aimed launch points depend only on the system up to the stop, its indices, the launches and the targets, so they are kept for the last few such inputs and reused. An optimizer's candidates that change only surfaces after the stop share the nominal system's aim.
 
-With `backend: "gpu"` and `gpu_aim: true`, the trial rays are traced by the GPU batch tracer in df64, which places a ray to about 10⁻¹² mm, well inside the 10⁻¹⁰ mm tolerance; f32 could not reach it. The optimiser aims all the candidates of a step together, so each Newton round of a whole Jacobian is one launch. A round with fewer than 4096 rays (the tail of rays that converge late or never) is traced on the CPU, since a launch costs more than tracing so few rays. The seeds' rounds are small and stay on the CPU; the other targets take two or three rounds. GPU aiming is off by default: every round is a round trip to the GPU, and for a typical lens the CPU's f64 aim finishes first. A GPU aim is kept apart from a CPU aim in the cache, so a CPU request always gets the f64 aim above.
+With `backend: "gpu"` and `gpu_aim: true`, the trial rays are traced by the GPU batch tracer in df64, which places a ray to about 10⁻¹² mm, well inside the 10⁻¹⁰ mm tolerance; f32 could not reach it. The optimizer aims all the candidates of a step together, so each Newton round of a whole Jacobian is one launch. A round with fewer than 4096 rays (the tail of rays that converge late or never) is traced on the CPU, since a launch costs more than tracing so few rays. The seeds' rounds are small and stay on the CPU; the other targets take two or three rounds. GPU aiming is off by default: every round is a round trip to the GPU, and for a typical lens the CPU's f64 aim finishes first. A GPU aim is kept apart from a CPU aim in the cache, so a CPU request always gets the f64 aim above.
 
 ### 4.5 First-order quantities
 
@@ -252,7 +252,7 @@ f = -\frac{h}{u},\qquad \mathrm{BFL} = -\frac{w_0\cdot\hat y_{\mathrm{exit}}}{u}
 
 Here w₀ is the transverse offset between the two rays at the plane through the axial ray's end. BFL is measured from the last surface (the image plane), so the paraxial focus lies BFL beyond it. The image of an on-axis object point comes from a near-axis ray at slope 10⁻⁵.
 
-The entrance pupil (object at infinity) comes from real rays aimed at the stop. Its diameter is 2y₁/10⁻³, where y₁ is the launch height of an axial ray aimed at 0.1 % of the stop height. Its axial position is where a chief ray at 10⁻⁴ rad, aimed at the stop centre, crosses the axis in object space. f/# = f/EPD.
+The entrance pupil (object at infinity) comes from real rays aimed at the stop. Its diameter is 2y₁/10⁻³, where y₁ is the launch height of an axial ray aimed at 0.1 % of the stop height. Its axial position is where a chief ray at 10⁻⁴ rad, aimed at the stop center, crosses the axis in object space. f/# = f/EPD.
 
 In spot diagrams the image-space NA is n\_image × the largest sin of the angle between a ray and the reference direction. The Airy radius quoted beside every spot is 0.61λ/NA at the primary wavelength.
 
@@ -316,7 +316,7 @@ S=\begin{pmatrix}|E_s|^2+|E_p|^2\\ |E_s|^2-|E_p|^2\\ 2\,\mathrm{Re}(E_sE_p^{*})\
 
 ### 5.6 Depolarizing surfaces
 
-- **Depolarizer at a surface:** a measured or modelled Mueller matrix is converted to its coherency matrix H (Cloude). H's spectral decomposition H = Σ λₖ vₖvₖ† (λₖ ≥ 0, tr H = 2m₀₀) gives up to four Jones matrices (coherent modes), each traced as its own branch with weight λₖ.
+- **Depolarizer at a surface:** a measured or modeled Mueller matrix is converted to its coherency matrix H (Cloude). H's spectral decomposition H = Σ λₖ vₖvₖ† (λₖ ≥ 0, tr H = 2m₀₀) gives up to four Jones matrices (coherent modes), each traced as its own branch with weight λₖ.
 - **Partially correlated surface:** two rays meeting the surface a distance d apart share
 
 ```latex
@@ -327,11 +327,11 @@ The mean ⟨J⟩ = μI is the specular part that stays coherent at any distance;
 
 ### 5.7 The Poincaré sphere
 
-Poincaré trajectories follow one ray surface by surface. The state after each surface is the normalised Stokes vector of J\_cum Eᵢₙ in that surface's exit basis, with the geometric rotation removed as in 5.2.
+Poincaré trajectories follow one ray surface by surface. The state after each surface is the normalized Stokes vector of J\_cum Eᵢₙ in that surface's exit basis, with the geometric rotation removed as in 5.2.
 
 ### 5.8 Polarization synthesis: solving for retarders
 
-The command `pol_synth` inverts the calculus above: it finds waveplate, variable-retarder (LCVR) and rotator settings that produce a wanted state or a wanted operator. A non-depolarizing, non-diattenuating element is a rotation R ∈ SO(3) of the normalised Stokes vector s. With this engine's conventions:
+The command `pol_synth` inverts the calculus above: it finds waveplate, variable-retarder (LCVR) and rotator settings that produce a wanted state or a wanted operator. A non-depolarizing, non-diattenuating element is a rotation R ∈ SO(3) of the normalized Stokes vector s. With this engine's conventions:
 
 ```latex
 R_{\text{lin}}(\theta,\delta) = \mathrm{Rot}\big(\hat f,\,-\delta\big),\quad \hat f=(\cos2\theta,\sin2\theta,0);\qquad R_{\text{rot}}(\rho)=\mathrm{Rot}(\hat s_3,\,2\rho);\qquad R=R_n\cdots R_1
@@ -389,7 +389,7 @@ A fixed sequence of linear retarders (retardance δₖ, fast axis θₖ) and rot
 - θₖ → θₖ + ε tₐ,ₖ (rotators: ρₖ → ρₖ + ε tₐ,ₖ);
 - δₖ → δₖ (1 + ε′ t\_r,ₖ / 100),
 
-with ε, ε′ standard normal (Box–Muller, √(−2 ln(1 − u₁)) cos 2πu₂) or uniform on \[−1, 1\], drawn from mulberry32 seeded by item\_seed(seed, t), so every trial is reproducible and identical in both engines. With `adjust`, the named axes (or retardances) are then re-optimised by Levenberg–Marquardt to the goal, as on a bench with a rotation mount.
+with ε, ε′ standard normal (Box–Muller, √(−2 ln(1 − u₁)) cos 2πu₂) or uniform on \[−1, 1\], drawn from mulberry32 seeded by item\_seed(seed, t), so every trial is reproducible and identical in both engines. With `adjust`, the named axes (or retardances) are then re-optimized by Levenberg–Marquardt to the goal, as on a bench with a rotation mount.
 
 The error of a trial is
 
@@ -409,7 +409,7 @@ and e\_RMS ≈ √(Σₖ σₖ²); the share of source k is σₖ² / Σ σ². T
 
 ### 5.10 Importing measured Mueller matrices (`mueller_data`, mode `parse`)
 
-Exports are read by column name, not by a fixed layout (Axometrics does not publish the AxoScan export format). The first line with at least nine Mueller-element names (M11…M44, m00…m33, MM11, M12/M11, units in brackets ignored) is the header; other columns are recognised as wavelength, angle of incidence (tilt), plane of incidence (or tilt axis, plane = axis + 90°), sample rotation, x, y and transmittance; every other numeric column is kept as reported. Without a header, 4 × 4 blocks or 16-number lines are matrices, preceded by optional `key: value` variables. Then, per matrix:
+Exports are read by column name, not by a fixed layout (Axometrics does not publish the AxoScan export format). The first line with at least nine Mueller-element names (M11…M44, m00…m33, MM11, M12/M11, units in brackets ignored) is the header; other columns are recognized as wavelength, angle of incidence (tilt), plane of incidence (or tilt axis, plane = axis + 90°), sample rotation, x, y and transmittance; every other numeric column is kept as reported. Without a header, 4 × 4 blocks or 16-number lines are matrices, preceded by optional `key: value` variables. Then, per matrix:
 
 1. transpose (column-major exports, `transpose`);
 2. M ← M / m₁₁ (the original m₁₁, or a transmittance column, is kept as m₀₀);
@@ -417,7 +417,7 @@ Exports are read by column name, not by a fixed layout (Axometrics does not publ
 4. `frame_rotation_deg` a: M ← P M Pᵀ, P rotating (S₁, S₂) by 2a;
 5. a negative angle of incidence θ becomes |θ| in the plane φ + 180°.
 
-**Realizability.** Cloude's coherency matrix H (§ depolarization) of the normalised matrix has eigenvalues λᵢ normalised to Σλ = 1. M is physical (a convex sum of non-depolarizing Mueller matrices) when λ\_min ≥ −τ (τ = `physical_tol`, default 0.005, for measurement noise); negativity = max(0, −λ\_min). When some λ < 0 the nearest physical matrix sets those eigenvalues to zero and renormalises (Cloude filtering). Example: diag(1, a, a, a) has λ = (1 + 3a)/4 and three of (1 − a)/4, so a gain error a = 1.04 gives negativity 0.01 (MEA-5).
+**Realizability.** Cloude's coherency matrix H (§ depolarization) of the normalized matrix has eigenvalues λᵢ normalized to Σλ = 1. M is physical (a convex sum of non-depolarizing Mueller matrices) when λ\_min ≥ −τ (τ = `physical_tol`, default 0.005, for measurement noise); negativity = max(0, −λ\_min). When some λ < 0 the nearest physical matrix sets those eigenvalues to zero and renormalizes (Cloude filtering). Example: diag(1, a, a, a) has λ = (1 + 3a)/4 and three of (1 − a)/4, so a gain error a = 1.04 gives negativity 0.01 (MEA-5).
 
 **Decomposition.** Lu–Chipman per point; the slow axis is the linear fast axis + 90° (instruments for retardation films usually report the slow axis); with a wavelength the linear retardance is also given in nm, Γ = δ\_lin λ / 360°.
 
@@ -425,7 +425,7 @@ Exports are read by column name, not by a fixed layout (Axometrics does not publ
 
 **Sequence.** Elements in `pol_synth` syntax with free parameters, R(λ) = Rₙ⋯R₁ with linear retardances scaled λ₀/λ (zero-order plates) or constant; a sample rotation adds to every linear axis; normal incidence.
 
-**Retardation film (extended Jones method).** A biaxial film of thickness d with principal indices nₓ (slow, in the film plane at azimuth ψ), n\_y and n\_z (normal), parametrised by
+**Retardation film (extended Jones method).** A biaxial film of thickness d with principal indices nₓ (slow, in the film plane at azimuth ψ), n\_y and n\_z (normal), parametrized by
 
 R₀ = (nₓ − n\_y) d, R\_th = ((nₓ + n\_y)/2 − n\_z) d, n̄ = (nₓ + n\_y + n\_z)/3,
 
@@ -443,17 +443,17 @@ J = R(φ) T\_out diag(e^{+iΔ/2}, e^{−iΔ/2}) T\_in R(φ)ᵀ, Δ = 2π d (q₁
 
 in the (p, s) basis, R(φ) the rotation into the lab frame; M = jones\_to\_mueller(J)/m₁₁. The faces' Fresnel diattenuation is included. At normal incidence the model is a linear retarder of 360° R₀/λ (MEA-1); a negative C-plate tilted by θ gives the exact o/e phase 2πd(√(n\_o² − sin²θ) − (n\_o/n\_e)√(n\_e² − sin²θ))/λ (MEA-2); an isotropic film at 60° has the two faces' Fresnel diattenuation (T\_p² − T\_s²)/(T\_p² + T\_s²), T = t\_in t\_out (MEA-7).
 
-**Fit.** Residuals r = M\_model − M\_data over all 15 normalised elements (or the 9 of the retarder block) of every point; Levenberg–Marquardt with central differences of step 10⁻⁵ max(1, |x|) (the film model differences nearly equal wave numbers, so absolute steps of 10⁻⁶ would be dominated by round-off), stopping when a step lowers Σr² by less than 10⁻¹⁴ of it. Starts: for the film, R₀ from the most normal point's Lu–Chipman retardance and its order neighbours λ − R₀, λ + R₀, times R\_th ∈ {0, ±100, ±300} nm, slow axis from the same point; for a sequence, 12 + 4P Halton starts. The lowest cost wins (ties broken by the smaller parameters). Uncertainties: σᵢ = √(s² \[(JᵀJ)⁻¹\]ᵢᵢ), s² = Σr²/(N − P), valid for uncorrelated noise. MEA-4 recovers R₀, R\_th and the slow axis of a simulated noisy tilt scan within 1.1σ; MEA-6 the retardance and axis of a zero-order plate from a spectral scan.
+**Fit.** Residuals r = M\_model − M\_data over all 15 normalized elements (or the 9 of the retarder block) of every point; Levenberg–Marquardt with central differences of step 10⁻⁵ max(1, |x|) (the film model differences nearly equal wave numbers, so absolute steps of 10⁻⁶ would be dominated by round-off), stopping when a step lowers Σr² by less than 10⁻¹⁴ of it. Starts: for the film, R₀ from the most normal point's Lu–Chipman retardance and its order neighbors λ − R₀, λ + R₀, times R\_th ∈ {0, ±100, ±300} nm, slow axis from the same point; for a sequence, 12 + 4P Halton starts. The lowest cost wins (ties broken by the smaller parameters). Uncertainties: σᵢ = √(s² \[(JᵀJ)⁻¹\]ᵢᵢ), s² = Σr²/(N − P), valid for uncorrelated noise. MEA-4 recovers R₀, R\_th and the slow axis of a simulated noisy tilt scan within 1.1σ; MEA-6 the retardance and axis of a zero-order plate from a spectral scan.
 
-**Simulate.** The model at given points, with Gaussian noise σ on every normalised element except m₁₁ (mulberry32, `seed`), as JSON or as CSV in the AxoScan layout (title, tilt-axis line, wavelength and tilt columns, M11…M44 to six decimals).
+**Simulate.** The model at given points, with Gaussian noise σ on every normalized element except m₁₁ (mulberry32, `seed`), as JSON or as CSV in the AxoScan layout (title, tilt-axis line, wavelength and tilt columns, M11…M44 to six decimals).
 
 ### 5.12 Sharing a design
 
-The design (without its version history) is serialised as JSON, compressed with raw DEFLATE (the browser's CompressionStream) where available and base64url-encoded, prefixed `z` (compressed) or `j` (plain). It travels as `#s=<code>&view=…` in a link or as `PT1:<code>`; the older `#design=<base64url JSON>` links still open. Nothing is sent to a server.
+The design (without its version history) is serialized as JSON, compressed with raw DEFLATE (the browser's CompressionStream) where available and base64url-encoded, prefixed `z` (compressed) or `j` (plain). It travels as `#s=<code>&view=…` in a link or as `PT1:<code>`; the older `#design=<base64url JSON>` links still open. Nothing is sent to a server.
 
 ### 5.13 Liquid-crystal cells (`lc_cell`)
 
-The director n = (cos θ cos φ, cos θ sin φ, sin θ) through a nematic layer of thickness d minimises the Oseen–Frank energy at constant applied voltage V. The layer is cut into N slices (default 40; the validation uses 200) with tilt θᵢ and twist φᵢ, the boundary values fixed by the pretilt and rubbing directions.
+The director n = (cos θ cos φ, cos θ sin φ, sin θ) through a nematic layer of thickness d minimizes the Oseen–Frank energy at constant applied voltage V. The layer is cut into N slices (default 40; the validation uses 200) with tilt θᵢ and twist φᵢ, the boundary values fixed by the pretilt and rubbing directions.
 
 ```latex
 F = \int_0^d \Big[\tfrac12 f(\theta)\,\theta'^2 + \tfrac12 g(\theta)\,\varphi'^2 - q_0\,h(\theta)\,\varphi'\Big]dz \; - \; \tfrac12 \frac{\varepsilon_0 V^2}{\int_0^d dz/\varepsilon_{zz}(\theta)}
@@ -461,7 +461,7 @@ F = \int_0^d \Big[\tfrac12 f(\theta)\,\theta'^2 + \tfrac12 g(\theta)\,\varphi'^2
 
 Here f = k₁₁cos²θ + k₃₃sin²θ, g = cos²θ(k₂₂cos²θ + k₃₃sin²θ), h = k₂₂cos²θ, q₀ = 2π/p for a chiral dopant, and ε\_zz = ε⊥ + Δε sin²θ. The field term is the electrostatic energy at fixed voltage, so the field is not assumed uniform.
 
-- **Solver.** Newton's method on (θᵢ, φᵢ) with a banded Hessian (half-width 3) assembled by finite differences in 2w + 1 colour groups, a banded Cholesky factorisation, Levenberg damping and a backtracking line search. Voltages are solved in order of |V|, each from the previous solution; the first starts from a 0.02 sin(πz/d) bump so the symmetric state is not a false minimum.
+- **Solver.** Newton's method on (θᵢ, φᵢ) with a banded Hessian (half-width 3) assembled by finite differences in 2w + 1 color groups, a banded Cholesky factorization, Levenberg damping and a backtracking line search. Voltages are solved in order of |V|, each from the previous solution; the first starts from a 0.02 sin(πz/d) bump so the symmetric state is not a false minimum.
 - **Thresholds.** Fréedericksz: V\_s = π√(k₁₁/ε₀Δε) (splay), V\_b with k₃₃ (bend) and the twisted-cell value V\_th = π√((k₁₁ + (k₃₃ − 2k₂₂)(φ\_t/π)²)/ε₀Δε).
 - **Optics.** Each slice is a uniaxial plate with the axis along n; ordinary and extraordinary modes in closed form (extended Jones matrices), so oblique light is exact for a stack of plates. Ideal O-type polarizers sit in glass of index n\_g; transmittance is relative to parallel polarizers, with CIE x, y under D65 when `colour` is on.
 - **Viewing cone.** For the bright and dark voltages the stack is traced at each angle of incidence and azimuth in the glass; contrast = T\_bright/T\_dark, optionally photopic-weighted.
@@ -477,12 +477,12 @@ A polarimeter takes intensities I = W s (Stokes) or I = W m (Mueller, m the 16 e
 ```
 
 - **Instruments.** `rotating_retarder`: retarder δ at angles θₖ before a fixed analyzer (Stokes). `drr`: dual rotating retarders turning in a ratio (default 1 : 5) between a fixed polarizer and analyzer (Mueller; N ≥ 25 needed, default 36). `lcvr`: two liquid-crystal retarders at fixed axes with variable retardances (Stokes).
-- **Design.** κ and EWV from the eigenvalues of WᵀW (Jacobi). With `optimize`, the settings move by Nelder–Mead from Halton starts to minimise κ. The best a four-state Stokes polarimeter can reach is κ = √3, at δ ≈ 132° and the angles ±15.1°, ±51.7°.
+- **Design.** κ and EWV from the eigenvalues of WᵀW (Jacobi). With `optimize`, the settings move by Nelder–Mead from Halton starts to minimize κ. The best a four-state Stokes polarimeter can reach is κ = √3, at δ ≈ 132° and the angles ±15.1°, ±51.7°.
 - **Measure.** s = W⁺ I by least squares; refused when κ ≥ 1e8.
 - **Calibrate.** Reference samples (air, polarizers at 0° and 45°, a known retarder) give intensities; Levenberg–Marquardt fits the system parameters (retardances, retarder offsets, analyzer angle, polarizer angle, a retardance scale) and the source intensity, with 1σ from the Jacobian.
 - **Simulate.** Intensities with Gaussian noise from a seeded generator; `trials` gives Monte Carlo spread to compare with the predicted variances.
 
-Checks: PMT-1 κ = √3 for the optimised four-state rotating retarder, PMT-2 the spread of Stokes estimates from 20 000 noisy measurements against the predicted variances, PMT-3 an arbitrary Mueller matrix recovered by a 1 : 5 dual rotating retarder (Azzam 1978), PMT-4 a calibration recovering known retardance, offset and analyzer errors.
+Checks: PMT-1 κ = √3 for the optimized four-state rotating retarder, PMT-2 the spread of Stokes estimates from 20 000 noisy measurements against the predicted variances, PMT-3 an arbitrary Mueller matrix recovered by a 1 : 5 dual rotating retarder (Azzam 1978), PMT-4 a calibration recovering known retardance, offset and analyzer errors.
 
 ### 5.15 Form birefringence and geometric-phase elements (`form_birefringence`)
 
@@ -510,15 +510,15 @@ Checks: FB-1 Rytov → EMT0 as Λ/λ → 0 and the EMT2 error falling as (Λ/λ)
 
 Points with x and y (mm) and a Mueller matrix each, from an imaging polarimeter export or a list, are placed on the grid of their distinct x and y values. Every point is checked (Cloude) and decomposed (Lu–Chipman), giving maps of retardance, fast and slow axis, diattenuation, depolarization index and negativity.
 
-The linear retardance is fitted as a vector, R(cos 2θ, sin 2θ), with Fringe Zernike terms over the circle that holds the points (centre and radius reported): each term has a cos 2θ part and a sin 2θ part, so radial stress birefringence reads as defocus with astigmatism Z5, Z6 and a wedge as tilt. Statistics: mean, RMS, min, max, PV, and the mean fast axis from the doubled-angle resultant (null when the resultant is below 1e-9 of Σ|g|, since no common direction exists).
+The linear retardance is fitted as a vector, R(cos 2θ, sin 2θ), with Fringe Zernike terms over the circle that holds the points (center and radius reported): each term has a cos 2θ part and a sin 2θ part, so radial stress birefringence reads as defocus with astigmatism Z5, Z6 and a wedge as tilt. Statistics: mean, RMS, min, max, PV, and the mean fast axis from the doubled-angle resultant (null when the resultant is below 1e-9 of Σ|g|, since no common direction exists).
 
 Check: MEA-8, a simulated 15 × 15 image of a disc under radial stress (retardance 40°·r²/R², fast axis radial) whose maps and Zernike terms come back exactly.
 
 ### 5.17 Fitting a design to measurements (`mueller_data`, modes `fit_design`, `simulate_design`)
 
-Variables are paths into the prescription (`rows/1/coating/items/0/Layer/thickness/Nm`, `rows/2/tilt/0`, `rows/0/crystal/euler/0`). For a point at angle of incidence α in the plane at azimuth ψ, the source field is α(cos ψ, sin ψ) and the model is the chief ray of a 3 × 3 Jones pupil of the whole design (polarization ray tracing through every coating, interface and crystal), as a Mueller matrix normalised by m₀₀.
+Variables are paths into the prescription (`rows/1/coating/items/0/Layer/thickness/Nm`, `rows/2/tilt/0`, `rows/0/crystal/euler/0`). For a point at angle of incidence α in the plane at azimuth ψ, the source field is α(cos ψ, sin ψ) and the model is the chief ray of a 3 × 3 Jones pupil of the whole design (polarization ray tracing through every coating, interface and crystal), as a Mueller matrix normalized by m₀₀.
 
-Levenberg–Marquardt minimises the element residuals (all 15 normalised elements, or the retarder block) from the start values, with relative finite-difference Jacobians, and reports each value with 1σ = √(diag (JᵀJ)⁻¹ · χ²/(n − p)), the RMS residual before and after, and the fitted prescription. Collimated sources only. A normalised Mueller matrix of a lens near normal incidence carries little information; mirrors, crystals and oblique coatings are well determined.
+Levenberg–Marquardt minimizes the element residuals (all 15 normalized elements, or the retarder block) from the start values, with relative finite-difference Jacobians, and reports each value with 1σ = √(diag (JᵀJ)⁻¹ · χ²/(n − p)), the RMS residual before and after, and the fitted prescription. Collimated sources only. A normalized Mueller matrix of a lens near normal incidence carries little information; mirrors, crystals and oblique coatings are well determined.
 
 Check: MEA-9, the overcoat of a protected-silver fold mirror recovered from nine noisy simulated measurements (−8° … 8°, 633 nm, noise 0.0005) within its 1σ of the true 93 nm.
 
@@ -593,7 +593,7 @@ Tangential E and H are carried through the stack with the same characteristic ma
 |E|^2_s = |a+b|^2,\qquad |E|^2_p = |a+b|^2 + \left|\frac{\alpha}{q}\right|^2|a-b|^2
 ```
 
-The field is normalised to the incident wave. Each layer reports its peak |E|² and absorbed fraction (the drop in Re(E·H\*) across it over the incident flux). With intrinsic damage thresholds F, the coating fails first where F/|E|²\_peak is smallest; the threshold scales as √(τ/τ\_ref) with pulse length.
+The field is normalized to the incident wave. Each layer reports its peak |E|² and absorbed fraction (the drop in Re(E·H\*) across it over the incident flux). With intrinsic damage thresholds F, the coating fails first where F/|E|²\_peak is smallest; the threshold scales as √(τ/τ\_ref) with pulse length.
 
 ### 6.5 Coating thickness across a surface
 
@@ -643,7 +643,7 @@ The glass after a row stays isotropic for ray directions; along each segment the
 
 - `uniform`: b everywhere, slow axis at a given angle from local x.
 - `radial`: b(r) = b₀ (r/R)^power, slow axis radial for b > 0 and tangential for b < 0 (an annealed or edge-clamped disc).
-- A thermal gradient Δ between centre and edge is converted to a radial pattern with b = −K·10⁻¹² · (αEΔ/2)·10⁷, from the glass's expansion α, Young's modulus E (82 GPa default) and stress-optic coefficient K (2.77×10⁻¹² Pa⁻¹ default).
+- A thermal gradient Δ between center and edge is converted to a radial pattern with b = −K·10⁻¹² · (αEΔ/2)·10⁷, from the glass's expansion α, Young's modulus E (82 GPa default) and stress-optic coefficient K (2.77×10⁻¹² Pa⁻¹ default).
 
 A segment of length L is cut into 8 parts. Each is the 3×3 retarder below, at the part's midpoint, and the parts multiply in order. The mean phase is unchanged, so the optical path is too.
 
@@ -693,7 +693,7 @@ Here Z = \[\[ε\]\]⁻¹ (Laurent's rule for field components tangential to the 
 - **Stable boundary solve:** backward modes are referred to z = d, so only e^{iqd} (|·| ≤ 1) appears and thick gratings are stable.
 - **Same arithmetic in both engines:** Householder reduction to Hessenberg form, shifted QR (Wilkinson shift) to Schur form, eigenvectors by back substitution, and Gaussian elimination with partial pivoting, all written out on (re, im) pairs in the same operation order.
 - **Birefringent ridges and liquid-crystal polarization gratings:** these use the tensor form of the factorization rules. For a polarization grating, the director rotates with x.
-- **Groove profiles:** `blazed` (sawtooth), `sinusoidal` and `slanted` gratings are cut into `slices` lamellar layers (default 16), a staircase approximation of the profile. Slice j (u = (j + ½)/S from the tip) has ridge fraction u against the wall at x = −Λ/2 for a sawtooth, arccos(1 − 2u)/π for a sinusoid, and for slanted ridges the fill with its centre moved by (½ − u)·h·tan(slant). A ridge moved by sΛ has Fourier coefficients c_m e^{−2πims}. The slices are joined by the enhanced transmittance-matrix recursion (Moharam et al., JOSA A 12, 1077, 1995): from the substrate up, the admittance Y below each layer gives its backward-to-forward ratio r = (V + YW)⁻¹(V − YW)X and the fields at its top F = W(I + Xr), G = V(I − Xr), then Y = GF⁻¹; the incident side is solved as for one layer and the forward amplitudes carried down, c_{l+1} = F_{l+1}⁻¹W_l(X_l + r_l)c_l. Only e^{iqd} with |·| ≤ 1 appears, so deep profiles stay stable. Sliced profiles need isotropic media. Validation GRT-11 to GRT-13: a uniformly sliced grating reproduces the single layer to 10⁻¹⁵, a 20 µm sawtooth matches scalar blaze theory to O(λ/Λ), and power is conserved.
+- **Groove profiles:** `blazed` (sawtooth), `sinusoidal` and `slanted` gratings are cut into `slices` lamellar layers (default 16), a staircase approximation of the profile. Slice j (u = (j + ½)/S from the tip) has ridge fraction u against the wall at x = −Λ/2 for a sawtooth, arccos(1 − 2u)/π for a sinusoid, and for slanted ridges the fill with its center moved by (½ − u)·h·tan(slant). A ridge moved by sΛ has Fourier coefficients c_m e^{−2πims}. The slices are joined by the enhanced transmittance-matrix recursion (Moharam et al., JOSA A 12, 1077, 1995): from the substrate up, the admittance Y below each layer gives its backward-to-forward ratio r = (V + YW)⁻¹(V − YW)X and the fields at its top F = W(I + Xr), G = V(I − Xr), then Y = GF⁻¹; the incident side is solved as for one layer and the forward amplitudes carried down, c_{l+1} = F_{l+1}⁻¹W_l(X_l + r_l)c_l. Only e^{iqd} with |·| ≤ 1 appears, so deep profiles stay stable. Sliced profiles need isotropic media. Validation GRT-11 to GRT-13: a uniformly sliced grating reproduces the single layer to 10⁻¹⁵, a 20 µm sawtooth matches scalar blaze theory to O(λ/Λ), and power is conserved.
 - **Energy check:** for a lossless grating each polarization's efficiencies sum to 1; the Rayleigh anomalies (an order exactly grazing) are guarded (validation ROB-5).
 
 Efficiency of order m in reflection or transmission is the ratio of the order's normal Poynting flux to the incident one. Each traced ray gets the order's s/p Jones matrix (field amplitudes divided by √flux), so polarization and power follow the PRT calculus of section 5. Solutions are cached per surface and incidence.
@@ -712,7 +712,7 @@ Efficiency models: `ideal` (100 % into the traced order), `kinoform` (scalar bla
 
 ## 9. Image-quality analysis
 
-Every image-quality figure starts from real rays traced at normalised pupil coordinates (pₓ, p\_y) ∈ \[−1, 1\]². These coordinates lie on the stop when ray aiming is on, and on the first vertex plane otherwise.
+Every image-quality figure starts from real rays traced at normalized pupil coordinates (pₓ, p\_y) ∈ \[−1, 1\]². These coordinates lie on the stop when ray aiming is on, and on the first vertex plane otherwise.
 
 ### 9.1 Spot diagrams and best focus
 
@@ -726,13 +726,13 @@ Sums from separate ray batches simply add, which is how the parallel workers mer
 
 ### 9.2 Ray fans, OPD and the reference sphere
 
-Transverse aberration (εₓ, ε\_y) is the landing point minus that of the primary-wavelength chief ray, so lateral colour appears as an offset. OPD is the optical path to a reference sphere minus the chief ray's. The sphere is centred on the chief ray's image point and passes through the exit pupil. The exit pupil sits where the chief ray crosses the chief ray of a slightly displaced field; if the two are parallel (telecentric), the radius is set to 10⁵ mm. The path from a ray's end point p along k̂ to the sphere (centre c, radius |s|) takes the root nearer the exit-pupil side:
+Transverse aberration (εₓ, ε\_y) is the landing point minus that of the primary-wavelength chief ray, so lateral color appears as an offset. OPD is the optical path to a reference sphere minus the chief ray's. The sphere is centered on the chief ray's image point and passes through the exit pupil. The exit pupil sits where the chief ray crosses the chief ray of a slightly displaced field; if the two are parallel (telecentric), the radius is set to 10⁵ mm. The path from a ray's end point p along k̂ to the sphere (center c, radius |s|) takes the root nearer the exit-pupil side:
 
 ```latex
 t = -\,(\mathbf p-\mathbf c)\!\cdot\!\hat k \;-\; \operatorname{sgn}(s)\sqrt{\big((\mathbf p-\mathbf c)\!\cdot\!\hat k\big)^2 - |\mathbf p-\mathbf c|^2 + s^2},\qquad \mathrm{OPD} = \big(\mathrm{OPL} + n' t\big) - \big(\mathrm{OPL} + n' t\big)_{\text{chief}}
 ```
 
-Through-focus scans move the centre by dz along the chief ray (radius s − dz) and recompute OPD from the stored ray ends, without tracing again.
+Through-focus scans move the center by dz along the chief ray (radius s − dz) and recompute OPD from the stored ray ends, without tracing again.
 
 ### 9.3 Third-order (Seidel) sums
 
@@ -745,7 +745,7 @@ S_I=-A^2y\,\Delta\!\left(\tfrac{u}{n}\right),\; S_{II}=-A\bar A y\,\Delta\!\left
 - **Aspheric terms:** with b = κc³/8 + a₄, δS\_I = 8by⁴Δn, and δS\_II, δS\_III, δS\_V scale by ȳ/y, (ȳ/y)², (ȳ/y)³.
 - **Chromatic terms:** C\_I = AyΔ(δn/n) and C\_II = ĀyΔ(δn/n), with δn taken between the extreme wavelengths. Mirrors flip the index sign.
 - **Wavefront coefficients:** W₀₄₀ = S\_I/8, W₁₃₁ = S\_II/2, W₂₂₂ = S\_III/2, W₂₂₀ = S\_IV/4 and W₃₁₁ = S\_V/2.
-- **Transverse aberrations:** with this engine's sign (n′u′ < 0 for a converging beam), ε = S/(2n′u′). Multiply by 3 for tangential coma and by 2 for astigmatism and colour.
+- **Transverse aberrations:** with this engine's sign (n′u′ < 0 for a converging beam), ε = S/(2n′u′). Multiply by 3 for tangential coma and by 2 for astigmatism and color.
 - **Foci and distortion:** the S and T foci sit −(S\_III + S\_IV)/(2n′u′²) and −(3S\_III + S\_IV)/(2n′u′²) from the paraxial image, and edge distortion is −S\_V/(2H).
 
 The validation suite checks all of these against real rays.
@@ -764,10 +764,10 @@ The n × n pupil is zero-padded to m × m (a power of two) and transformed one e
 \mathrm{ARM}(\mathbf x)=\frac1N\sum_{\mathbf p} J(\mathbf p)\,e^{+2\pi i\,\mathbf x\cdot\mathbf p/m},\qquad \Delta x=\frac{\lambda}{n_{\text{img}}\,m\,\Delta\alpha},\qquad \mathrm{MPSF}=\mathcal M(\mathrm{ARM}),\qquad \mathrm{OTM}=\frac{\mathcal F\{\mathrm{MPSF}\}}{\mathrm{OTM}_{00}(0)}
 ```
 
-Here N is the number of transmitted samples, so a perfect, lossless pupil gives ARM = I at the centre. Δα is the image-space direction-cosine step per pupil sample, fitted from the rays. ℳ(·) is the Jones-to-Mueller map M = A(J ⊗ J\*)A⁻¹. Depolarizing surfaces add their components incoherently.
+Here N is the number of transmitted samples, so a perfect, lossless pupil gives ARM = I at the center. Δα is the image-space direction-cosine step per pupil sample, fitted from the rays. ℳ(·) is the Jones-to-Mueller map M = A(J ⊗ J\*)A⁻¹. Depolarizing surfaces add their components incoherently.
 
 - **Unpolarized PSF and Strehl:** the unpolarized PSF is m₀₀ = ½Σ|ARMᵢⱼ|². The Strehl ratio is |Σ aᵢe^{iφᵢ}|²/(Σaᵢ)² over the samples. Pure defocus checks against \[sin(πw)/(πw)\]² (PSF-9).
-- **Polychromatic MTF:** each wavelength is traced against the primary wavelength's reference sphere, so lateral and axial colour appear as tilt and defocus. Each wavelength's OTM is resampled to a common frequency axis and combined as Σw\_λT\_λOTM\_λ / Σw\_λT\_λ, with T\_λ the pupil throughput. Tangential means frequencies along y. The reference curve repeats the calculation with zero wavefront. The cutoff is 2NA/λ.
+- **Polychromatic MTF:** each wavelength is traced against the primary wavelength's reference sphere, so lateral and axial color appear as tilt and defocus. Each wavelength's OTM is resampled to a common frequency axis and combined as Σw\_λT\_λOTM\_λ / Σw\_λT\_λ, with T\_λ the pupil throughput. Tangential means frequencies along y. The reference curve repeats the calculation with zero wavefront. The cutoff is 2NA/λ.
 - **Encircled energy:** each PSF is integrated over discs about the reference point, out to at least 5 Airy radii. The geometric curve counts power-weighted ray landings.
 - **Gil–Bernabeu depolarization index:** √(Σmᵢⱼ² − m₀₀²)/(√3·m₀₀).
 - **Sampling.** The image-plane step is Δx = λ/(n\_img·m·Δα), and the PSF covers m·Δx. An n-sample pupil zero-padded to m ≥ 2n samples the PSF at least at the Nyquist rate of its intensity, whose spectrum, the OTF, reaches twice the pupil's extent. Below that, the PSF aliases.
@@ -777,14 +777,14 @@ Here N is the number of transmitted samples, so a perfect, lossless pupil gives 
 
 Two bases are available:
 
-- **Fringe:** the 37-term Fringe set, unnormalised.
+- **Fringe:** the 37-term Fringe set, unnormalized.
 - **Standard:** Noll ordering, with each term of unit RMS.
 
 Both are fitted to the OPD at transmitted samples by least squares (normal equations). The Jones pupil is expanded on the Pauli matrices, J = Σc\_kσ\_k with c\_k = tr(Jσ\_k)/2, after the wavefront is removed. Each complex map c\_k(p) is then fitted with the same basis.
 
 ### 9.6a Full-field aberrations and nodal aberration theory (`nodal_aberrations`)
 
-Seidel sums assume a rotationally symmetric system. Once an element is tilted or decentred, the aberration field is no longer centred on the axis: each surface's contribution is centred on its own point σ in the field. Shack and Thompson showed that, to third order, the total stays a polynomial in the normalised complex field H = (H\_x + iH\_y)/H\_max, with the zeros ("nodes") moved off axis (K. P. Thompson, JOSA A 22, 1389 (2005)).
+Seidel sums assume a rotationally symmetric system. Once an element is tilted or decentered, the aberration field is no longer centered on the axis: each surface's contribution is centered on its own point σ in the field. Shack and Thompson showed that, to third order, the total stays a polynomial in the normalized complex field H = (H\_x + iH\_y)/H\_max, with the zeros ("nodes") moved off axis (K. P. Thompson, JOSA A 22, 1389 (2005)).
 
 The command measures this directly from real rays:
 
@@ -797,29 +797,29 @@ C(H)=d_0+d_1H,\qquad A(H)=c_0+c_1H+c_2H^2,\qquad Z_4=e_0+e_xH_x+e_yH_y+e_2|H|^2
 
 3. **Nodes.**
    - Coma vanishes at one node, H = −d₀/d₁.
-   - Astigmatism vanishes at the two roots of the quadratic. A centred system has a double node at the origin. Tilts usually split it into two ("binodal astigmatism").
+   - Astigmatism vanishes at the two roots of the quadratic. A centered system has a double node at the origin. Tilts usually split it into two ("binodal astigmatism").
    - The image surface is a paraboloid in field whose vertex sits at −(e\_x + ie\_y)/(2e₂): a tilted, displaced Petzval surface.
 
-Two checks link the fits to § 9.3. For a centred system, c₀ = c₁ = d₀ = 0, c₂ = −W₂₂₂/2 and d₁ = −W₁₃₁/3. The minus sign comes from the OPD convention (ray path minus reference). The checks agree to 0.03 % and 0.5 % at f/38 (NAT-1, NAT-2). At f/9.5 and 3°, coma differs from the Seidel value by 12 %, which is fifth-order coma. Turning the whole system rigidly about the stop moves every node by the same angle the other way (NAT-4).
+Two checks link the fits to § 9.3. For a centered system, c₀ = c₁ = d₀ = 0, c₂ = −W₂₂₂/2 and d₁ = −W₁₃₁/3. The minus sign comes from the OPD convention (ray path minus reference). The checks agree to 0.03 % and 0.5 % at f/38 (NAT-1, NAT-2). At f/9.5 and 3°, coma differs from the Seidel value by 12 %, which is fifth-order coma. Turning the whole system rigidly about the stop moves every node by the same angle the other way (NAT-4).
 
-- **Image plane at best focus.** The reference sphere is centred on the chief ray's landing point. Far from focus, the asymmetry of the cone about an oblique chief ray adds a coma-like term proportional to the defocus. In the test singlet, 4.4 mm of defocus halved the fitted coma, so fit at focus.
+- **Image plane at best focus.** The reference sphere is centered on the chief ray's landing point. Far from focus, the asymmetry of the cone about an oblique chief ray adds a coma-like term proportional to the defocus. In the test singlet, 4.4 mm of defocus halved the fitted coma, so fit at focus.
 
 ### 9.7 Image simulation
 
-The isoplanatic mode convolves the scene with the Mueller PSF by FFT: S\_out,k = Σⱼ MPSF\_kⱼ ⊗ (scene·S\_in,j), and I = a·S\_out, where a is the analyser's first Mueller row. The field mode works differently:
+The isoplanatic mode convolves the scene with the Mueller PSF by FFT: S\_out,k = Σⱼ MPSF\_kⱼ ⊗ (scene·S\_in,j), and I = a·S\_out, where a is the analyzer's first Mueller row. The field mode works differently:
 
 - PSFs are computed on an nₓ × n\_y grid of fields and wavelengths.
-- Each PSF is placed at its chief ray, so distortion and lateral colour shift the image.
+- Each PSF is placed at its chief ray, so distortion and lateral color shift the image.
 - PSFs are splatted onto pixels while conserving energy.
 - The images are blended bilinearly across the field.
 
-Contrast is (max − min)/(max + min) near the centre. Both modes compare it with an aberration-free, non-polarizing reference.
+Contrast is (max − min)/(max + min) near the center. Both modes compare it with an aberration-free, non-polarizing reference.
 
 ### 9.8 Interferometric null tests (`null_test`)
 
-A concave mirror is usually tested at its centre of curvature. The focus F of a Fizeau or Twyman–Green interferometer sends out a spherical wave, and light returns to F only where it meets the surface along a normal. A sphere returns all of it. An asphere returns a wavefront that departs from a sphere, and once the fringes get too dense to count, the test needs a null corrector.
+A concave mirror is usually tested at its center of curvature. The focus F of a Fizeau or Twyman–Green interferometer sends out a spherical wave, and light returns to F only where it meets the surface along a normal. A sphere returns all of it. An asphere returns a wavefront that departs from a sphere, and once the fringes get too dense to count, the test needs a null corrector.
 
-**Departure.** F is placed at the centre of the sphere through the vertex and the edge, and the surface point at height r is P(r). The double-pass wavefront is then
+**Departure.** F is placed at the center of the sphere through the vertex and the edge, and the surface point at height r is P(r). The double-pass wavefront is then
 
 ```latex
 W(r)=\frac{2}{\lambda}\Big(|P(r)-F|-R_{\text{bfs}}\Big)
@@ -850,21 +850,21 @@ Not covered: CGH substrate and writing errors, alignment fiducials, and the othe
 
 ### 10.1 Gaussian beams
 
-A (possibly elliptical, M² > 1) Gaussian beam is carried with the complex beam parameter. The ABCD matrices come from real rays traced next to the beam's central ray, offset in position and in angle along each transverse direction. Tilted, decentred and folded systems therefore work. Reduced slopes n·u keep det = 1:
+A (possibly elliptical, M² > 1) Gaussian beam is carried with the complex beam parameter. The ABCD matrices come from real rays traced next to the beam's central ray, offset in position and in angle along each transverse direction. Tilted, decentered and folded systems therefore work. Reduced slopes n·u keep det = 1:
 
 ```latex
 \tilde q' = \frac{A\tilde q + B}{C\tilde q + D},\qquad \tilde q = q/n,\qquad q = z + i z_R,\qquad z_R = \frac{\pi n w_0^2}{M^2\lambda},\qquad \frac1q = \frac1R - \frac{i M^2\lambda}{\pi n w^2}
 ```
 
-### 10.2 Fibre coupling
+### 10.2 Fiber coupling
 
-The beam is sampled at a start plane and traced as rays to a plane perpendicular to the fibre axis. Amplitude comes from ray density and phase from k₀·OPL. The coupling efficiency is the overlap with the fibre mode F, backed up to that plane:
+The beam is sampled at a start plane and traced as rays to a plane perpendicular to the fiber axis. Amplitude comes from ray density and phase from k₀·OPL. The coupling efficiency is the overlap with the fiber mode F, backed up to that plane:
 
 ```latex
 \eta = \frac{\big|\sum \sqrt{I\,dA\,dA'}\,(\hat e\cdot\mathbf E)\,e^{i\varphi}F^*\big|^2}{P\int |F|^2 dA'},\qquad dA' = \left|\frac{\partial(X,Y)}{\partial(u,v)}\right| dA
 ```
 
-E is the PRT field times √(flux factor). A single-mode fibre sums its two polarization modes; a polarization-maintaining fibre reports the slow and fast axes and the extinction ratio.
+E is the PRT field times √(flux factor). A single-mode fiber sums its two polarization modes; a polarization-maintaining fiber reports the slow and fast axes and the extinction ratio.
 
 ### 10.3 Physical optics propagation (POP)
 
@@ -883,7 +883,7 @@ U(x,y,z+d) = \mathcal F^{-1}\!\left\{\mathcal F\{U\}\,e^{\,i d\sqrt{k^2-k_x^2-k_
   - the aperture mask;
   - the normal-incidence transmittance of the coating.
 
-Tilts and decentres are not supported.
+Tilts and decenters are not supported.
 
 **Far-zone error.** The direction-cosine form is the leading term of a stationary-phase expansion. Its next-order relative error is
 
@@ -893,9 +893,9 @@ Tilts and decentres are not supported.
 
 This is negligible for slow beams but about θ²/2 just past the switch for fast ones. The run reports the largest value as `far_zone_error_est` and warns when it is significant; the remedy is a larger `near` (with larger n and width).
 
-**Outputs:** per-plane power, D4σ radii (2√ of the second moments), peak and axis irradiance, final irradiance and exact fibre-overlap coupling.
+**Outputs:** per-plane power, D4σ radii (2√ of the second moments), peak and axis irradiance, final irradiance and exact fiber-overlap coupling.
 
-## 11. Non-sequential tracing, scatter, illumination and colour
+## 11. Non-sequential tracing, scatter, illumination and color
 
 ### 11.1 Scene and ray splitting
 
@@ -928,7 +928,7 @@ Detectors absorb and bin power into irradiance maps (power/mm²), split into thr
 
 ### 11.3 Scatter models
 
-At a surface with a `scatter` model, a fraction TIS of the specular power on the scattering side is taken from the specular branch. It is spread over a polar grid of cells in the direction-cosine plane β of the tangent frame. Each cell gets the weight BSDF·cosθ·dΩ = BSDF·dA\_β, normalised over the propagating cells (|β| < 1), so the scattered power is exactly TIS:
+At a surface with a `scatter` model, a fraction TIS of the specular power on the scattering side is taken from the specular branch. It is spread over a polar grid of cells in the direction-cosine plane β of the tangent frame. Each cell gets the weight BSDF·cosθ·dΩ = BSDF·dA\_β, normalized over the propagating cells (|β| < 1), so the scattered power is exactly TIS:
 
 ```latex
 \text{Lambertian: } \mathrm{BSDF}=\text{const};\qquad \text{Gaussian: } \mathrm{BSDF}\propto e^{-|\beta-\beta_0|^2/2\sigma^2};\qquad \text{Harvey: } \mathrm{BSDF}\propto\Big(1+\big(|\beta-\beta_0|/l\big)^2\Big)^{s/2}
@@ -938,12 +938,12 @@ Here σ = sin(`sigma_deg`), s < 0 is the Harvey slope and l the roll-off (defaul
 
 - **The housing as a stray-light surface.** `nsc_trace` can trace the barrel, spacers and retainers that the CAD export builds: each is a closed polygon in (r, z) turned about the lens axis into a 64-sided triangle mesh. Each part becomes a non-sequential absorbing surface. A fraction `reflectance` (default 0.05, typical of black paint) is scattered back in a Lambertian lobe and the rest is absorbed. Light that grazes the bore, reflects off a spacer edge or bounces between retainers then reaches the detector as scatter, and the power each part absorbs is reported. With a black tube (R = L) and a point source at its mouth, the power reaching the far end matches 1 − L/√(L² + R²) (HSG-1).
 
-### 11.4 Photometry and colour
+### 11.4 Photometry and color
 
 - **Luminous quantities:** luminous flux is 683 lm/W × ȳ(λ) (CIE 1931 2°), which gives illuminance in lux on detectors and candela in the far field.
 - **Tristimulus values:** spectra are sampled at 380–780 nm in 5 nm steps. For reflectance and transmittance, X = kΣSρx̄ and so on, with k = 100/ΣSȳ under D65, A or E.
 - **Chromaticity:** x = X/(X+Y+Z) and u′ = 4X/(X+15Y+3Z); sRGB follows IEC 61966-2-1.
-- **Colour temperature:** McCamy's correlated colour temperature, CCT = −449n³ + 3525n² − 6823.3n + 5520.33 with n = (x − 0.3320)/(y − 0.1858).
+- **Color temperature:** McCamy's correlated color temperature, CCT = −449n³ + 3525n² − 6823.3n + 5520.33 with n = (x − 0.3320)/(y − 0.1858).
 
 ### 11.5 Inverse illumination design
 
@@ -1009,7 +1009,7 @@ I_\theta=\tfrac12\big[(q+r)S_0+(q-r)(S_1\cos2\theta+S_2\sin2\theta)\big],\quad S
 
 DoLP = √(S₁² + S₂²)/S₀ and AoLP = ½ atan2(S₂, S₁) are compared with the input's values.
 
-## 13. Optimisation
+## 13. Optimization
 
 ### 13.1 Merit function
 
@@ -1054,9 +1054,9 @@ The JavaScript engine performs the same operations in the same order, so both en
 
 The global search runs in three stages:
 
-1. A local DLS optimisation of the design as given.
-2. Glass substitution: for each listed row in turn, every candidate glass is tried, the design is re-optimised, and the best candidate is kept if it lowers M. This repeats for `passes` passes.
-3. Multi-start: each start perturbs every variable of the best design so far by spread·(2U − 1)·max(0.3|x|, s), clamps it and optimises locally. Any improvement becomes the new centre.
+1. A local DLS optimization of the design as given.
+2. Glass substitution: for each listed row in turn, every candidate glass is tried, the design is re-optimized, and the best candidate is kept if it lowers M. This repeats for `passes` passes.
+3. Multi-start: each start perturbs every variable of the best design so far by spread·(2U − 1)·max(0.3|x|, s), clamps it and optimizes locally. Any improvement becomes the new center.
 
 U comes from mulberry32, so both engines follow the same sequence.
 
@@ -1068,17 +1068,17 @@ U comes from mulberry32, so both engines follow the same sequence.
 
 Targets (R, T, A, R\_s, R\_p, T\_s, T\_p, retardance, diattenuation) are given at single wavelengths and angles or sampled over bands (11 points per range). Each target is an equality, a maximum or a minimum. Residuals are r = w(q − value)/√N, with retardance in units of 100°. Retardance on reflection is defined as arg r\_p − arg r\_s + 180°, so a bare mirror at normal incidence reads 0.
 
-The variables are layer thicknesses (scale 10 nm, ≥ 0), solved by the same LM algorithm until ΔM < 10⁻⁹·M or M < 10⁻²⁴. Layers thinner than `remove_below_nm` are then deleted, neighbours of the same medium are merged, and the optimisation restarts, for at most 10 rounds.
+The variables are layer thicknesses (scale 10 nm, ≥ 0), solved by the same LM algorithm until ΔM < 10⁻⁹·M or M < 10⁻²⁴. Layers thinner than `remove_below_nm` are then deleted, neighbors of the same medium are merged, and the optimization restarts, for at most 10 rounds.
 
 ### 13.5 Stock-lens matching
 
-The generic catalogue is built by formula:
+The generic catalog is built by formula:
 
 - **Singlets:** plano-convex, equi-biconvex and plano-concave N-BK7.
 - **Achromats:** N-BK7 + N-SF11 cemented achromats, using the thin-lens achromatic condition at F and C.
-- **Sizes:** diameters of 6, 12.7, 25.4 and 50.8 mm. Radii are rounded to 0.01 mm, and centre thickness is set from a 1.5 mm edge (2 mm for doublets).
+- **Sizes:** diameters of 6, 12.7, 25.4 and 50.8 mm. Radii are rounded to 0.01 mm, and center thickness is set from a 1.5 mm edge (2 mm for doublets).
 
-`stock_match` keeps candidates within ±tolerance (25 %) of the element's paraxial focal length that are at least as large as its clear aperture. The nearest 10 are tried in both orientations; the air spaces are re-optimised for RMS spot with the EFL held, and the results are ranked by final RMS. Catalogue entries from Zemax files can be added.
+`stock_match` keeps candidates within ±tolerance (25 %) of the element's paraxial focal length that are at least as large as its clear aperture. The nearest 10 are tried in both orientations; the air spaces are re-optimized for RMS spot with the EFL held, and the results are ranked by final RMS. Catalog entries from Zemax files can be added.
 
 ### 13.6 Design assistant
 
@@ -1094,9 +1094,9 @@ The generic catalogue is built by formula:
 - **Cooke triplet:** the classic SK16/F2 design, scaled to the focal length.
 - **Paraboloidal mirror.**
 
-Thicknesses follow an edge rule: edge ≥ max(1 mm, 4 % of the diameter) and centre ≥ max(1 mm, 3 % of the diameter). Curvatures and the image distance are then optimised for polychromatic RMS with the EFL held. Apertures are set from the paraxial marginal and chief ray heights, and the image is refocused.
+Thicknesses follow an edge rule: edge ≥ max(1 mm, 4 % of the diameter) and center ≥ max(1 mm, 3 % of the diameter). Curvatures and the image distance are then optimized for polychromatic RMS with the EFL held. Apertures are set from the paraxial marginal and chief ray heights, and the image is refocused.
 
-`design_review` reports findings, each with a severity and, where possible, a one-click fix. It checks focus, f-number and diffraction limit, vignetting, the dominant Seidel term against the Airy radius, field curvature against the depth of focus ±2λN², edge and centre thickness, intersecting surfaces, oversize apertures, and uncoated surfaces reflecting more than 1 %.
+`design_review` reports findings, each with a severity and, where possible, a one-click fix. It checks focus, f-number and diffraction limit, vignetting, the dominant Seidel term against the Airy radius, field curvature against the depth of focus ±2λN², edge and center thickness, intersecting surfaces, oversize apertures, and uncoated surfaces reflecting more than 1 %.
 
 ### 13.7 Output polarization state and pose variables
 
@@ -1132,7 +1132,7 @@ Per row, the perturbations are:
 
 - radius R → R(1 ± f\_R) (flats excluded);
 - thickness ±t;
-- decentre x and y ±d;
+- decenter x and y ±d;
 - tilt about x and y ±θ;
 - index ±Δn, at all wavelengths;
 - coating thickness scaled by 1 ± f\_c;
@@ -1148,11 +1148,11 @@ Each is applied with both signs. The table lists both changes and the worse of t
 
 Each trial draws every perturbation at once, uniformly in ±tolerance or normally with σ = tolerance/2. In the Monte Carlo the stress axis azimuth is drawn uniformly. Trial k uses its own generator, mulberry32(item\_seed(seed, k)), so the results do not depend on thread count or order (section 15). Statistics reported are the mean, standard deviation, minimum, p50, p90, p98 and maximum.
 
-Compensators are variables re-optimised after every perturbation (DLS, 5 iterations by default, on a 7 × 7 ray grid). A compensator with a `step` simulates assembly shims: after optimisation it is snapped to x₀ + round((x − x₀)/step)·step, and the build is then evaluated.
+Compensators are variables re-optimized after every perturbation (DLS, 5 iterations by default, on a 7 × 7 ray grid). A compensator with a `step` simulates assembly shims: after optimization it is snapped to x₀ + round((x − x₀)/step)·step, and the build is then evaluated.
 
 ### 14.4 Cost-aware allocation
 
-The linear sensitivity is sᵢ = max(Δᵢ, 0)/tᵢ⁰. A reciprocal cost law c(t) = c₀t₀/t is minimised subject to an RSS budget B. By Lagrange multipliers:
+The linear sensitivity is sᵢ = max(Δᵢ, 0)/tᵢ⁰. A reciprocal cost law c(t) = c₀t₀/t is minimized subject to an RSS budget B. By Lagrange multipliers:
 
 ```latex
 \min_t \sum_i \frac{b_i}{t_i}\;\;\text{s.t.}\;\sqrt{\sum_i (s_i t_i)^2}=B \;\Rightarrow\; t_i=\kappa\left(\frac{b_i}{s_i^2}\right)^{1/3},\quad \kappa = B\Big/\sqrt{\textstyle\sum_i s_i^2 (b_i/s_i^2)^{2/3}}
@@ -1162,7 +1162,7 @@ Here bᵢ = c₀t₀. Tolerances that hit their manufacturable limits \[t\_min, 
 
 ### 14.5 STOP analysis
 
-FEA surface displacements (x, y, dz) are fitted with Fringe or standard Zernike terms by modified Gram–Schmidt QR. Piston and tilt (and optionally power) are fitted, reported and removed. Load cases combine Zernike sag, rigid-body decentre, tilt and dz, and an optional uniform temperature soak (dn/dT and expansion, section 2).
+FEA surface displacements (x, y, dz) are fitted with Fringe or standard Zernike terms by modified Gram–Schmidt QR. Piston and tilt (and optionally power) are fitted, reported and removed. Load cases combine Zernike sag, rigid-body decenter, tilt and dz, and an optional uniform temperature soak (dn/dT and expansion, section 2).
 
 For each case the analysis reports the RMS spot, boresight shift, best-focus shift and RMS at best focus, RMS wavefront and Strehl.
 
@@ -1171,7 +1171,7 @@ For each case the analysis reports the RMS spot, boresight shift, best-focus shi
 At each soak temperature T the prescription's `thermal` block is set (T, reference t\_ref, mount expansion α\_m) and the design is rebuilt as in section 2.3: glasses with thermal data take the Schott dn/dT model and expand with their own α (radii, thicknesses, aspheres), air spaces grow with the mount. Two loads scale with ΔT = T − t\_ref:
 
 - `mount_stress` per row: radial stress birefringence b = c·|ΔT| (nm/cm at the semi-diameter, r² profile), with c (nm/cm/K) from a mount model or a measurement;
-- `gradient` per row: an edge-to-centre temperature difference g·ΔT, turned into stress birefringence as in section 7.4.
+- `gradient` per row: an edge-to-center temperature difference g·ΔT, turned into stress birefringence as in section 7.4.
 
 Reported per temperature: EFL, BFL, best-focus shift from the nominal image plane (least squares over all fields) and its change from t\_ref, RMS spot at the fixed image plane and refocused, and with any stress (or `polarization`) the RMS and peak retardance and RMS wavefront over the first field's pupil. Summary: least-squares slopes d ln f/dT (ppm/K) and focus drift (µm/K), the largest focus change, the depth of focus ±λ/(2NA²) and `athermal` when the focus stays within it.
 
@@ -1179,11 +1179,11 @@ Reported per temperature: EFL, BFL, best-focus shift from the nominal image plan
 \frac{1}{f}\frac{df}{dT} = \alpha_g - \frac{dn/dT}{n-1}
 ```
 
-Checks: TSW-1 the EFL slope of a thin N-BK7 singlet against this thin-lens formula (4.437 vs 4.419 ppm/K, the 0.4 % from thickness), TSW-2 the same lens in a mount whose α\_m equals that slope holding focus (0.0016 µm/K against −1.915 in aluminium), TSW-3 mount stress on a 5 mm window giving 360°·b·t/λ at the rim.
+Checks: TSW-1 the EFL slope of a thin N-BK7 singlet against this thin-lens formula (4.437 vs 4.419 ppm/K, the 0.4 % from thickness), TSW-2 the same lens in a mount whose α\_m equals that slope holding focus (0.0016 µm/K against −1.915 in aluminum), TSW-3 mount stress on a 5 mm window giving 360°·b·t/λ at the rim.
 
 ### 14.7 Laser ghost focus (`ghost_focus`)
 
-The beam is a Gaussian of 1/e² radius w and quality M² with its waist `waist_z` before the first surface; the system is taken on axis (centred and refracting). The reduced complex beam parameter q̂ = q/n, 1/q = 1/R − iM²λ/(πnw²), is carried by reduced ABCD matrices: transfer \[\[1, d/n\], \[0, 1\]\], refraction \[\[1, 0\], \[−(n₂ − n₁)c, 1\]\] and an unfolded reflection \[\[1, 0\], \[2nc·s, 1\]\] with s = ±1 the direction of travel.
+The beam is a Gaussian of 1/e² radius w and quality M² with its waist `waist_z` before the first surface; the system is taken on axis (centered and refracting). The reduced complex beam parameter q̂ = q/n, 1/q = 1/R − iM²λ/(πnw²), is carried by reduced ABCD matrices: transfer \[\[1, d/n\], \[0, 1\]\], refraction \[\[1, 0\], \[−(n₂ − n₁)c, 1\]\] and an unfolded reflection \[\[1, 0\], \[2nc·s, 1\]\] with s = ±1 the direction of travel.
 
 A ghost (i, j) runs to surface j, reflects, returns to i, reflects and runs to the image. On each segment the waist is where Re q = 0, z\* = −n Re q̂, with w₀² = −M²λ/(π Im(1/q̂)); otherwise the smaller end. The smallest beam on the path gives the concentration C = (w\_in/w\_min)² and the ghost's peak fluence
 
@@ -1219,10 +1219,10 @@ Surface sags are evaluated analytically for standard, conic and even-asphere sur
 
 ### 14.9 Housing: barrel, spacers, sleeves and retainer
 
-The **Housing** button on the Elements tab builds the mechanical parts around the coaxial lenses, in a coordinate u along the axis of the first lens. A lens whose frame is tilted or decentred relative to that axis, or a mirror, is left out, with a note.
+The **Housing** button on the Elements tab builds the mechanical parts around the coaxial lenses, in a coordinate u along the axis of the first lens. A lens whose frame is tilted or decentered relative to that axis, or a mirror, is left out, with a note.
 
 - **Loading direction.** Bores may not grow toward the closed end, so the bore at lens i is the largest lens radius from i to the closed end, plus the radial clearance. *Automatic* picks the end with fewer lenses narrower than their bore.
-- **Centring sleeves.** A lens more than 0.25 mm narrower than its bore gets a centring sleeve. Below that, the app suggests a shim or an RTV bead.
+- **Centering sleeves.** A lens more than 0.25 mm narrower than its bore gets a centering sleeve. Below that, the app suggests a shim or an RTV bead.
 - **Contact radius.** Each lens is touched at rc = min(CA + margin, R − chamfer − 0.1 mm). If there is no room, it is touched at the clear-aperture edge and the app warns.
 - **Spacers.** A spacer's ends start at the contact radius of the lens on each side. They follow the glass, offset by 0.1 mm, wherever the glass bulges past the contact plane. These ends come from where each lens's closed (r, u) profile crosses each radius. If the two contact radii differ, the spacer bore is stepped halfway along.
 - **Stop diaphragm.** An aperture-stop row in the air gap adds a 0.5 mm diaphragm lip, whose inner radius is the stop semi-diameter.
@@ -1243,10 +1243,10 @@ The drawing panel shows an assembly half-section with the overall length and Ø.
 
 **STEP solids.**
 
-Each element and housing part is written as a MANIFOLD\_SOLID\_BREP in an AP214 file: millimetres, global coordinates, and colours as styled items. One face is made per run of the half-profile: an edge belongs to the feature named at its end point.
+Each element and housing part is written as a MANIFOLD\_SOLID\_BREP in an AP214 file: millimeters, global coordinates, and colors as styled items. One face is made per run of the half-profile: an edge belongs to the feature named at its end point.
 
 - **Straight runs** become a PLANE (constant z), a CYLINDRICAL\_SURFACE (constant r) or a CONICAL\_SURFACE (semi-angle atan |Δr/Δz|, with the axis chosen so the radius grows along it).
-- **Spherical optical surfaces** become exact SPHERICAL\_SURFACEs, centred on the axis at the vertex + R.
+- **Spherical optical surfaces** become exact SPHERICAL\_SURFACEs, centered on the axis at the vertex + R.
 - **Aspheres, conics and freeform cuts** become a SURFACE\_OF\_REVOLUTION of a clamped cubic B-spline through the sampled profile.
 
 Faces meet at shared circular edges, one vertex each. Each loop's orientation is chosen so the face lies to the left of the edge, seen along the outward normal. same\_sense compares the surface's natural normal with the outward normal of the profile. Faces of revolution carry their profile curve as a seam edge, used once in each direction, with a vertex at the pole where they reach the axis.
@@ -1257,9 +1257,9 @@ In the engine's own STEP writer an aspheric face is a SURFACE\_OF\_REVOLUTION bo
 
 **Flat-faced prisms** are built as convex polyhedra from their optical planes. Three cases qualify: flat faces joined by total internal reflection (a right-angle prism, a Fresnel rhomb), a pair of flat faces that meet inside the outline (each half of a beamsplitter cube), and a flat pair with a rectangular outline (a plate, a wedge). Each optical plane bounds the solid on its glass side: the side the axis arrives from, or for the first face the side it leaves into. The side walls are the convex hull of the two end faces for a reflection run (each end face its aperture rectangle, a round aperture its circumscribed square), and otherwise the outline of the face square to the axis, drawn along that axis. The corners are the intersections of every three planes that satisfy all the others; faces are ordered anticlockwise from outside, and the export stops unless every edge is used once in each direction. The same solid is written as exact PLANE faces in STEP and as triangles in the meshes. A `chamfers` entry adds one bevel plane per edge, on the bisector of the two face normals and cutting the given width on each face. The right-angle prism (20 mm legs) is 4000 mm³ and the rhomb 20·20·(2L₁ + D·cos(180° − 2θ)), exactly (validation CAD-7).
 
-Every other element (tilted or decentred lenses, cylindrical lenses, freeforms, curved prisms) is written as a solid with B-spline or plane faces:
+Every other element (tilted or decentered lenses, cylindrical lenses, freeforms, curved prisms) is written as a solid with B-spline or plane faces:
 
-- **Faces.** Each optical surface is sampled on a net in the element's frame: over a rectangular aperture from 32 cells along the longer side, or 128 angles × 24 radii over a round one. A flat net becomes an exact PLANE (also when the face is tilted); a curved one becomes a bicubic B\_SPLINE\_SURFACE that interpolates the samples (uniform parameters u = i/(n − 1), averaged knots (j + 1)/(n − 1), a pivoted solve along each direction). The B-spline is then sampled at the centre of every cell and compared with the true surface along the axis; while the largest departure exceeds 10 nm the net is doubled (to 128 cells, or 96 radii). The export reports it as `spline_fit` (the examples' freeform mirror, cylindrical lens and grating faces are within 0.4 nm at the first net). A round face beyond its clear aperture continues as a ruled annulus to the edge.
+- **Faces.** Each optical surface is sampled on a net in the element's frame: over a rectangular aperture from 32 cells along the longer side, or 128 angles × 24 radii over a round one. A flat net becomes an exact PLANE (also when the face is tilted); a curved one becomes a bicubic B\_SPLINE\_SURFACE that interpolates the samples (uniform parameters u = i/(n − 1), averaged knots (j + 1)/(n − 1), a pivoted solve along each direction). The B-spline is then sampled at the center of every cell and compared with the true surface along the axis; while the largest departure exceeds 10 nm the net is doubled (to 128 cells, or 96 radii). The export reports it as `spline_fit` (the examples' freeform mirror, cylindrical lens and grating faces are within 0.4 nm at the first net). A round face beyond its clear aperture continues as a ruled annulus to the edge.
 - **Walls.** A rectangular outline gets four planar walls; a corner where the two faces meet shares one vertex, and a wall of zero height is dropped. A round outline gets a cylinder with a seam line.
 - **Check.** Faces that cross inside the outline, or a coaxial lens whose faces meet before its edge, cannot make a solid, so the STEP export stops with an error; the mesh formats warn.
 
@@ -1272,11 +1272,11 @@ Checked with Open CASCADE, every solid the engine writes for the 46 examples is 
 **Mesh formats.** STL (binary or text), 3MF and OBJ come from one exporter in the engine, so the app, Python and the CLI write the same files. Every part is a separate closed body: one `solid` block per body in STL, a named object in 3MF and OBJ. Each body is checked for its signed volume and wound outward.
 
 - **Round elements** are revolved from the edge profile of the Elements tab (chamfers, bores, flats) when the app exports them, or built by the engine from the two surfaces: a polar grid on each face out to the clear aperture, a flat annulus to the edge, and a cylindrical wall.
-- **Rectangular elements** (prisms, cubes) use a grid over the aperture rectangle on each face. The second face is found along the axis of the element's square face, so a 45° hypotenuse closes against its neighbour: the two halves of a 24 mm cube are 6912 mm³ each, half of 24³.
+- **Rectangular elements** (prisms, cubes) use a grid over the aperture rectangle on each face. The second face is found along the axis of the element's square face, so a 45° hypotenuse closes against its neighbor: the two halves of a 24 mm cube are 6912 mm³ each, half of 24³.
 - **Extras:** the housing parts (revolved), the traced rays as 8-sided tubes (0.2 mm), a stop plate (an annulus from the stop semi-diameter outward) and a detector plate at the image surface.
-- **Options:** mesh quality (segments and rings, or a chord tolerance), millimetres or inches, global coordinates or each part in its own frame, and one file or a zip with a file per part. 3MF stores the unit in the file; the other formats are unitless.
+- **Options:** mesh quality (segments and rings, or a chord tolerance), millimeters or inches, global coordinates or each part in its own frame, and one file or a zip with a file per part. 3MF stores the unit in the file; the other formats are unitless.
 
-**Zemax export** (File → Export Zemax) writes a sequential .zmx: the wavelengths and primary, the fields and entrance pupil from the ray source, and per surface the type (STANDARD, EVENASPH, FZERNSAG or SZERNSAG, XPOLYNOM, BINARY\_2, DGRATING), curvature, conic, terms, semi-diameter or a rectangular (SQAP) or elliptical (ELAP) aperture, stop, glass (catalogue name with n_d and V_d, or a model glass) and coating name. Shapes a .zmx has no type for are fitted: a Q-con or an asphere with terms past r¹⁶ to EVENASPH (r⁴…r¹⁶, least squares over 48 radii), a cylinder, biconic or freeform to XPOLYNOM (even monomials to degree 14 over a 25 × 25 grid); the largest deviation on a finer grid is in the warnings. A radial diffractive phase becomes BINARY\_2 (the same ρ²ⁱ series in radians) and a ruled grating DGRATING (lines per µm and order, turned by coordinate breaks when its lines do not run along x). The ambient medium is the object surface's glass; a global placement becomes a dummy surface and coordinate breaks; a total-internal-reflection fold is written as a mirror tagged `[TIR]` in its comment, which the importer turns back into an air-backed fold. The header lists the glass catalogues used (GCAT) and names the coating file (COFN). A tilt that later surfaces follow is a coordinate break before the surface; a tilt on its own is a break, the surface and the inverse break; a fold mirror is break, mirror, break. Exporting an aspheric doublet with a fold mirror and a tilted plate and importing it again gives the same spot centroids and RMS radii at three fields. What a .zmx cannot hold (crystals, gratings, non-sequential rows, global placement, rectangular apertures) is listed in the warnings. Every coating used is written to a companion coating file, `<file>_coatings.dat`, in Zemax's COATING.DAT syntax: a `MATE` table of n and k (k negative for absorbing media) for each layer and substrate material over 0.35–1.8 µm, and a `COAT` block of layers in µm. Exported with the .zmx (as a zip in the app), it lets Zemax load the coatings themselves, not just their names; a metal mirror and a multilayer survive the round trip to 1e-9 in transmission with constant indices.
+**Zemax export** (File → Export Zemax) writes a sequential .zmx: the wavelengths and primary, the fields and entrance pupil from the ray source, and per surface the type (STANDARD, EVENASPH, FZERNSAG or SZERNSAG, XPOLYNOM, BINARY\_2, DGRATING), curvature, conic, terms, semi-diameter or a rectangular (SQAP) or elliptical (ELAP) aperture, stop, glass (catalog name with n_d and V_d, or a model glass) and coating name. Shapes a .zmx has no type for are fitted: a Q-con or an asphere with terms past r¹⁶ to EVENASPH (r⁴…r¹⁶, least squares over 48 radii), a cylinder, biconic or freeform to XPOLYNOM (even monomials to degree 14 over a 25 × 25 grid); the largest deviation on a finer grid is in the warnings. A radial diffractive phase becomes BINARY\_2 (the same ρ²ⁱ series in radians) and a ruled grating DGRATING (lines per µm and order, turned by coordinate breaks when its lines do not run along x). The ambient medium is the object surface's glass; a global placement becomes a dummy surface and coordinate breaks; a total-internal-reflection fold is written as a mirror tagged `[TIR]` in its comment, which the importer turns back into an air-backed fold. The header lists the glass catalogs used (GCAT) and names the coating file (COFN). A tilt that later surfaces follow is a coordinate break before the surface; a tilt on its own is a break, the surface and the inverse break; a fold mirror is break, mirror, break. Exporting an aspheric doublet with a fold mirror and a tilted plate and importing it again gives the same spot centroids and RMS radii at three fields. What a .zmx cannot hold (crystals, gratings, non-sequential rows, global placement, rectangular apertures) is listed in the warnings. Every coating used is written to a companion coating file, `<file>_coatings.dat`, in Zemax's COATING.DAT syntax: a `MATE` table of n and k (k negative for absorbing media) for each layer and substrate material over 0.35–1.8 µm, and a `COAT` block of layers in µm. Exported with the .zmx (as a zip in the app), it lets Zemax load the coatings themselves, not just their names; a metal mirror and a multilayer survive the round trip to 1e-9 in transmission with constant indices.
 
 The importer reads `COAT` by name, first against the request's `coatings`, then against a coating file passed with the .zmx (`MATE` and `COAT` blocks; relative thicknesses are waves of optical thickness at the primary wavelength; ideal and table coatings are skipped with a warning). It reads `MNUM` by keeping the base configuration. Exporting and importing the examples gives identical ray paths for all but the two calcite designs, whose crystals a sequential .zmx cannot hold (validation ZMX-5 checks seven designs: Q-con, cylinder, hybrid diffractive, metalens, off-axis mirror, a lens in water and a Fresnel rhomb). The formats follow the OpticStudio manual; the files have been read back by Polartrace but not opened in OpticStudio itself.
 
@@ -1284,8 +1284,8 @@ The importer reads `COAT` by name, first against the request's `coatings`, then 
 
 ### 14.11 Working conditions
 
-- **Units and number format** (File → Units). Lengths can be shown in mm or inches, with a decimal point or comma. Any field labelled “(mm, …)” becomes “(in, …)”, shows the value ÷ 25.4 and stores the typed value × 25.4. Tiles whose unit begins with mm are converted. So are the status bar, the surface list, the layout scale bar, and the element and assembly drawings. Designs are always stored in mm. Number fields accept either separator, and with a decimal comma CSV exports use semicolons.
-- **Background runs.** Spots, ghost and stray-light searches, the analyses, tolerancing and non-sequential Monte Carlo run in the Web Worker pool (§15.2). After 1.5 s the status bar shows the elapsed time and a **Stop** button (Ctrl+.). Stop terminates the busy workers, whose runs answer “Cancelled”; fresh workers start with the next request.
+- **Units and number format** (File → Units). Lengths can be shown in mm or inches, with a decimal point or comma. Any field labeled “(mm, …)” becomes “(in, …)”, shows the value ÷ 25.4 and stores the typed value × 25.4. Tiles whose unit begins with mm are converted. So are the status bar, the surface list, the layout scale bar, and the element and assembly drawings. Designs are always stored in mm. Number fields accept either separator, and with a decimal comma CSV exports use semicolons.
+- **Background runs.** Spots, ghost and stray-light searches, the analyses, tolerancing and non-sequential Monte Carlo run in the Web Worker pool (§15.2). After 1.5 s the status bar shows the elapsed time and a **Stop** button (Ctrl+.). Stop terminates the busy workers, whose runs answer “Canceled”; fresh workers start with the next request.
 - **Recent designs and drag-and-drop.** A design opened from a file or link, or one with edits, is kept (up to 12, in IndexedDB) when another design replaces it. Dropping a .ptdesign.json, .json, .zmx or shortcuts file on the page opens it.
 - **Keyboard.** One registry of commands, each with up to two shortcuts: combos, two-key sequences (G then a letter), and keys that apply on one tab only. Only changes are stored. The editor detects conflicts within a scope, between global and tab keys, and with sequence prefixes. It refuses browser-reserved keys, and imports, exports and prints the set.
 - **Phones** (≤ 640 px) get a bottom bar of the four tab groups plus Search. Each opens a sheet of its tabs; dialogs fill the screen, and touch targets are at least 40 px on coarse pointers.
@@ -1310,7 +1310,7 @@ One `ray_table` request traces a square grid over the entrance pupil, with the s
 - groups the hits by surface, in each surface's own frame;
 - counts, per field, the rays whose status is `ok` at the end.
 
-The footprint plot shows the hits coloured by field, with the surface's semi-diameter as a solid circle, plus the clear aperture used by the layout (dashed) when it differs. The table gives per field: the fraction of the pupil that gets through, the footprint centre and half-widths, the largest radius, and its share of the semi-diameter.
+The footprint plot shows the hits colored by field, with the surface's semi-diameter as a solid circle, plus the clear aperture used by the layout (dashed) when it differs. The table gives per field: the fraction of the pupil that gets through, the footprint center and half-widths, the largest radius, and its share of the semi-diameter.
 
 The curve shows that fraction, and the same fraction relative to the axis, against the field. This is geometric vignetting: the cos⁴ and pupil-distortion terms of relative illumination are not included.
 
@@ -1320,7 +1320,7 @@ Three grades set defaults that any field can override:
 
 |  | Commercial | Precision | High precision |
 | --- | --- | --- | --- |
-| Centre thickness | ±0.1 mm | ±0.05 mm | ±0.025 mm |
+| Center thickness | ±0.1 mm | ±0.05 mm | ±0.025 mm |
 | Diameter | +0/−0.1 mm | +0/−0.05 mm | +0/−0.025 mm |
 | 3/ power (irregularity), fringes at 546 nm | 5 (1) | 3 (0.5) | 1 (0.25) |
 | 4/ wedge | 3′ | 1′ | 0.5′ |
@@ -1331,11 +1331,11 @@ Three grades set defaults that any field can override:
 
 The callouts are written into the drawing's data table and its SVG.
 
-The cost model (2026 USD) is a rough guide for comparing options, labelled as such in the app. It adds up these items per part:
+The cost model (2026 USD) is a rough guide for comparing options, labeled as such in the app. It adds up these items per part:
 
 - **Blank:** a disc 1.5 mm larger in radius and 2 mm thicker than the part, priced by glass family per kg, × 1.6 for cutting waste.
 - **Surfacing:** 18 × (1 + (D/25 mm)^1.3) per surface, × the grade factor (1, 1.9 or 3.6), × 0.8 for a flat, and × 8 for an asphere.
-- **Centring and edging:** 12 × (1 + D/50), × the grade factor (1, 1.5 or 2.2).
+- **Centering and edging:** 12 × (1 + D/50), × the grade factor (1, 1.5 or 2.2).
 - **Coating:** 10 × (1 + D/50) per coated face.
 - **Set-up and tooling:** 400 per lot, plus 150 per spherical surface, 60 per flat and 1,500 per asphere, divided over the quantity.
 
@@ -1368,7 +1368,7 @@ In `auto` mode, the first item runs serially and is timed (t₁). With p threads
 T_s = n\,t_1,\qquad T_p = \frac{n\,t_1}{p} + c_p,\qquad \text{parallel} \iff T_p \le 0.8\,T_s \;\text{ and }\; T_s - T_p \ge 0.2\ \text{ms}
 ```
 
-A loop already running on a worker thread stays serial, because the outer loop owns the threads. Every decision is recorded and summarised in the response.
+A loop already running on a worker thread stays serial, because the outer loop owns the threads. Every decision is recorded and summarized in the response.
 
 **Web app (Web Workers):** a request's size in cost units u comes from the engine's `costUnits`. Each command has a per-device learnt ms-per-unit rate μ (with laptop defaults), so T\_s = uμ. Splitting over k workers, c of them cold, is predicted to take
 
@@ -1400,15 +1400,15 @@ The same seed therefore gives the same Monte Carlo result whatever the thread co
 | `qf128` | unevaluated sum of 4 f32 | 2⁻⁹⁶ ≈ 1.3·10⁻²⁹ | f32 |
 | `dd` | unevaluated sum of 2 f64 | 2⁻¹⁰⁶ ≈ 1.2·10⁻³² | f64 |
 
-The multi-word types follow Hida, Li and Bailey's quad-double library [24], with Dekker's products [25] and Thall's double-float [26]. They are built on error-free transformations: two-sum gives s = fl(a + b) and the exact error e with a + b = s + e; Dekker's product (Veltkamp split with the constant 2¹² + 1 for f32, 2²⁷ + 1 for f64) gives p = fl(ab) and e with ab = p + e exactly. Double-word addition and multiplication combine these and renormalise. The quad-float renormalises five terms into four words: a bottom-up pass of quick-two-sums, as in [24], then a top-down pass of two-sums. The library's second pass instead branches on zero words; the two-sums are exact whatever the sizes of their operands, so the result needs no branches, which on a GPU matters more than the extra operations (every branch is copied wherever the arithmetic is inlined). Over 200 000 random operations, including near-cancelling sums and chains whose inputs carry all four words, both versions give the same worst errors against dd: 1.4·10⁻²⁶ relative for one operation and 3.5·10⁻²⁵ for a chain of six, the bound of the quad-double "sloppy" addition under cancellation. Division is long division by the leading word; the square root takes Newton steps from the f32 root. Inputs (positions, curvatures, indices at the wavelength) are computed in f64 and split exactly into words. The intersection with a conic or asphere is a Newton iteration in the working precision, stopped when |Δt| ≤ 256u(1 + |t|).
+The multi-word types follow Hida, Li and Bailey's quad-double library [24], with Dekker's products [25] and Thall's double-float [26]. They are built on error-free transformations: two-sum gives s = fl(a + b) and the exact error e with a + b = s + e; Dekker's product (Veltkamp split with the constant 2¹² + 1 for f32, 2²⁷ + 1 for f64) gives p = fl(ab) and e with ab = p + e exactly. Double-word addition and multiplication combine these and renormalize. The quad-float renormalizes five terms into four words: a bottom-up pass of quick-two-sums, as in [24], then a top-down pass of two-sums. The library's second pass instead branches on zero words; the two-sums are exact whatever the sizes of their operands, so the result needs no branches, which on a GPU matters more than the extra operations (every branch is copied wherever the arithmetic is inlined). Over 200 000 random operations, including near-canceling sums and chains whose inputs carry all four words, both versions give the same worst errors against dd: 1.4·10⁻²⁶ relative for one operation and 3.5·10⁻²⁵ for a chain of six, the bound of the quad-double "sloppy" addition under cancellation. Division is long division by the leading word; the square root takes Newton steps from the f32 root. Inputs (positions, curvatures, indices at the wavelength) are computed in f64 and split exactly into words. The intersection with a conic or asphere is a Newton iteration in the working precision, stopped when |Δt| ≤ 256u(1 + |t|).
 
-Positions agree with the dd reference to about 10³u of the system's scale: on a Cooke triplet, 1.7·10⁻⁵ mm (f32), 9·10⁻¹³ mm (df64), 3·10⁻¹⁴ mm (f64) and 2·10⁻²⁷ mm (qf128). The aperture edges have the full tracer's relative tolerance of 10⁻⁹, widened to 256u where the precision cannot place a ray that finely (f32: 1.5·10⁻⁵). A ray aimed exactly at the stop edge, as the optimiser's pupil grid does, is then not decided by rounding; a ray within 1.5·10⁻⁵ outside an edge passes in f32. The f32-based types keep the f32 exponent range: a quantity below about 10⁻³⁸ loses its low words, which matters for none of the geometric quantities traced here.
+Positions agree with the dd reference to about 10³u of the system's scale: on a Cooke triplet, 1.7·10⁻⁵ mm (f32), 9·10⁻¹³ mm (df64), 3·10⁻¹⁴ mm (f64) and 2·10⁻²⁷ mm (qf128). The aperture edges have the full tracer's relative tolerance of 10⁻⁹, widened to 256u where the precision cannot place a ray that finely (f32: 1.5·10⁻⁵). A ray aimed exactly at the stop edge, as the optimizer's pupil grid does, is then not decided by rounding; a ray within 1.5·10⁻⁵ outside an edge passes in f32. The f32-based types keep the f32 exponent range: a quantity below about 10⁻³⁸ loses its low words, which matters for none of the geometric quantities traced here.
 
-**Freeform surfaces.** A biconic is solved by Newton from the vertex plane, an XY-polynomial and a Q-con surface from the conic crossing (or the vertex plane), as in the full tracer. A polynomial's powers of x and y are built by repeated products up to its highest power (at most 20) and its terms summed in order. A Zernike surface is expanded once, on the host, into the same polynomial form: R_n^m(ρ)/ρ^m is a polynomial in u² + v², and ρ^m cos mθ and ρ^m sin mθ are the real and imaginary parts of (u + iv)^m, all with integer coefficients, which are combined exactly in 128-bit integers and only then scaled by the normalisation and the powers of 1/norm in double-double (orders up to 20). A Q-con surface is summed by the Jacobi three-term recurrence in the working precision; its slope uses dz/d(r²) = (2u²S + u⁴S′)/norm², which needs no division by r at the vertex. Through a doublet whose last surface is each of these shapes, the positions agree with the full tracer to 10⁻¹⁰ mm and with dd to 1.5·10⁻⁵ mm (f32), 7·10⁻¹³ mm (df64) and 10⁻²⁷ mm (qf128), on the CPU and the GPU. The monomial form of a high-order Zernike sum cancels, so f32 loses about the ratio of the monomial coefficients to the Zernike ones; the other precisions are not affected in practice.
+**Freeform surfaces.** A biconic is solved by Newton from the vertex plane, an XY-polynomial and a Q-con surface from the conic crossing (or the vertex plane), as in the full tracer. A polynomial's powers of x and y are built by repeated products up to its highest power (at most 20) and its terms summed in order. A Zernike surface is expanded once, on the host, into the same polynomial form: R_n^m(ρ)/ρ^m is a polynomial in u² + v², and ρ^m cos mθ and ρ^m sin mθ are the real and imaginary parts of (u + iv)^m, all with integer coefficients, which are combined exactly in 128-bit integers and only then scaled by the normalization and the powers of 1/norm in double-double (orders up to 20). A Q-con surface is summed by the Jacobi three-term recurrence in the working precision; its slope uses dz/d(r²) = (2u²S + u⁴S′)/norm², which needs no division by r at the vertex. Through a doublet whose last surface is each of these shapes, the positions agree with the full tracer to 10⁻¹⁰ mm and with dd to 1.5·10⁻⁵ mm (f32), 7·10⁻¹³ mm (df64) and 10⁻²⁷ mm (qf128), on the CPU and the GPU. The monomial form of a high-order Zernike sum cancels, so f32 loses about the ratio of the monomial coefficients to the Zernike ones; the other precisions are not affected in practice.
 
 **Deformations.** A Zernike deformation is expanded into monomials as a Zernike surface is, and added term by term (as double-doubles) to the shape's own: a plane or conic base becomes a conic plus the deformation's polynomial, a polynomial or Zernike surface keeps its conic base and gains the terms, and an even asphere's aₘr^(2m+4) is first written as monomials, r^(2n) = Σₖ C(n, k) x^(2k) y^(2n−2k) with each a·C held exactly. The deformed surface is then traced as a polynomial surface. The full tracer solves the same sum by Newton from the base intersection, and the two agree to 10⁻⁹ mm; biconic and Q-con surfaces with a deformation need the full tracer.
 
-**Meshes.** A mesh surface is intersected by Möller–Trumbore in the working precision over the full tracer's bounding-volume hierarchy, walked in the same order (on the GPU with a fixed 64-entry stack). The boxes only cull: they are tested in f64 (f32 on the GPU) and widened by 10⁻⁴ of their size, so no hit the triangle test accepts is lost. The barycentric bounds and the comparison of distances keep the full tracer's 10⁻¹² tolerance, widened to 256u where the precision cannot do that well (f32: 1.5·10⁻⁵), and are evaluated on differences formed in the working precision (u − 1, t − t_best), because the GPU's quick comparisons see only the leading f32 word. When a ray meets a shared edge or vertex, the triangle first in the original list wins, as in the full tracer. In f32 that tolerance means a ray within about 1.5·10⁻⁵ (relative) of a facet edge can take the neighbouring facet's normal; on a faceted lens of 1,800 triangles, 100k rays, one such ray lands 0.5 mm from the dd result, while df64 and above agree to 10⁻¹² mm. On a faceted lens and a faceted fold mirror, with rays on the facets' edges and vertices, positions and polarization agree with the full tracer to 10⁻⁹, and the GPU gives the CPU's deviations from dd at every precision.
+**Meshes.** A mesh surface is intersected by Möller–Trumbore in the working precision over the full tracer's bounding-volume hierarchy, walked in the same order (on the GPU with a fixed 64-entry stack). The boxes only cull: they are tested in f64 (f32 on the GPU) and widened by 10⁻⁴ of their size, so no hit the triangle test accepts is lost. The barycentric bounds and the comparison of distances keep the full tracer's 10⁻¹² tolerance, widened to 256u where the precision cannot do that well (f32: 1.5·10⁻⁵), and are evaluated on differences formed in the working precision (u − 1, t − t_best), because the GPU's quick comparisons see only the leading f32 word. When a ray meets a shared edge or vertex, the triangle first in the original list wins, as in the full tracer. In f32 that tolerance means a ray within about 1.5·10⁻⁵ (relative) of a facet edge can take the neighboring facet's normal; on a faceted lens of 1,800 triangles, 100k rays, one such ray lands 0.5 mm from the dd result, while df64 and above agree to 10⁻¹² mm. On a faceted lens and a faceted fold mirror, with rays on the facets' edges and vertices, positions and polarization agree with the full tracer to 10⁻⁹, and the GPU gives the CPU's deviations from dd at every precision.
 
 **Ruled gratings.** A grating row is traced in its configured order m, by the vector grating equation of the full tracer: the grating vector's direction t (local x turned by the grating angle) is projected into the tangent plane, t_p = t − η(t·η), giving the in-plane axes g_x = t_p/|t_p| and g_y = η × g_x. The tangential wave-vector components k_x = n k·g_x + mλ|t_p|/Λ and k_y = n k·g_y are kept and k_z = √(n′² − k_x² − k_y²) is taken on the transmitted side (n′ = n for a reflection grating, which sends the ray back along −η). A ray whose order does not propagate (k_z² ≤ 0) stops as `evanescent`. The optical path gains m(λ/Λ)(x cos a + y sin a) at the local hit point, the ruling's phase. With the polarization, an ideal-model grating passes the field across the grooves with t_pass and along them with t_block, both over √(k_z′/k_z) so that the flux factor k_z′/k_z carries the change of beam cross-section: in the frame of ŵ, the groove direction made perpendicular to each ray, and p̂ = k̂ × ŵ, its PRT matrix is t_pass·p̂′p̂ᵀ + t_block·ŵ′ŵᵀ + k̂′k̂ᵀ, the matrix the full tracer builds from its bases (it needs no basis on the exit side). The RCWA model's coupled-wave solution, diffractive phase surfaces and a grating next to an absorbing medium (where the full tracer's k_z is complex) need the full tracer. Through a transmission grating in front of a lens and through a tilted concave reflection grating, positions agree with the full tracer to 10⁻⁹ mm, and with dd at the bounds above for every precision on the CPU and the GPU.
 
@@ -1416,17 +1416,17 @@ Positions agree with the dd reference to about 10³u of the system's scale: on a
 
 **Polarization.** With `polarization`, each ray also carries its polarization ray-tracing matrix P, the geometric transform Q and the flux factor (section 5), accumulated hit by hit as in the full tracer. Each coating is solved in the working precision by the characteristic-matrix method of section 6: complex arithmetic over the type, both polarizations through one pass over the layers (their phase thicknesses are the same). The layer phases need sine, cosine and the exponential in the working precision. They are written out rather than taken from a library, because a GPU's built-in `sin` is only specified to about 2⁻¹¹: the argument is reduced by kπ/2 (sine and cosine) or m ln 2 (exponential), with π/2 and ln 2 held as double-doubles, and the Taylor series is summed until a term falls below 10⁻²u. Against mpmath they reach 64u (f64 uses its library functions). A tapered coating scales every layer's thickness by |cos θ|^p (1 + a₂ sin²θ + a₄ sin⁴θ) at the local normal; the power is exp(p ln|cos θ|), with the logarithm started from the f64 one (on the GPU, the f32 one) and refined by two Halley steps y ← y + 2(x − eʸ)/(x + eʸ), each of which triples the correct bits. Anisotropic coatings and stress birefringence need the full tracer, and a request with them is refused. Through an AR-coated triplet the transmission, diattenuation and retardance of every ray agree with the full tracer to 10⁻¹¹; through coated lenses, absorbing glass and a metal mirror the PRT matrices agree with dd to 7·10⁻⁷ (f32), 4·10⁻¹⁴ (df64), 1.4·10⁻¹⁵ (f64) and 10⁻²⁸ (qf128), on the CPU and the GPU alike.
 
-**GPU backend.** The same tracer is a WGSL compute kernel, run through wgpu on Vulkan, Metal or Direct3D 12, in f32, df64 and qf128 (a per-precision prelude supplies the arithmetic; GPUs run f64 slowly or not at all). Error-free transformations are only exact if the compiler neither fuses a·b + c into one rounding nor reorders or factors the operations. On Vulkan the kernel is compiled to SPIR-V and every floating-point instruction is decorated `NoContraction`, which forbids both; `gpu_info` reports this as `exact: true`. On the other backends the kernel only passes its constants through a uniform the compiler cannot see, which stops most rewriting but is not a guarantee. Use `check: true` there: it compares every ray with the CPU dd reference. The polarization is a separate kernel, compiled only when asked for, so geometric traces keep the smaller one. Each value takes the words of its precision in the ray buffers (one in f32, two in df64, four in qf128). The buffers are kept between launches. All the outputs come back through one staging buffer. Packing the rays runs across the CPU's threads, and so does the read-back: a block of rays at a time is copied out of the mapping in one piece (a driver may map it uncached, where reading value by value is slow), and the records of a few rays at a time are built from its words and handed straight to the caller, which keeps only what it needs. Aiming keeps where each ray ends; the optimiser and tolerancing keep the landing point on the image surface and the polarization figures; `trace_batch` keeps each ray's fate, its spot coordinates, its figures and its deviations from the check's reference (traced first), and the whole record only when the rays are listed. No full double-double record of every ray is stored (about 800 bytes a ray with the polarization). The CPU batch tracer hands over its rays the same way. A GPU `trace_batch` and `optimize` report `gpu_timing`, the milliseconds spent packing, uploading, in the kernel, reading back (`download`), building the records (`unpack`) and in the caller's work on them (`visit`: in `trace_batch` the polarization figures and the check's comparisons; the read-back loop's time is shared between the two by the work each did). `trace_batch`'s `ms` covers the whole trace, from the rays to these per-ray results. Loops the compiler could unroll (the asphere's Newton iteration, the series, the 3×3 products) take their bound through the same uniform, which keeps one copy of each body: the multi-word arithmetic makes each copy large.
+**GPU backend.** The same tracer is a WGSL compute kernel, run through wgpu on Vulkan, Metal or Direct3D 12, in f32, df64 and qf128 (a per-precision prelude supplies the arithmetic; GPUs run f64 slowly or not at all). Error-free transformations are only exact if the compiler neither fuses a·b + c into one rounding nor reorders or factors the operations. On Vulkan the kernel is compiled to SPIR-V and every floating-point instruction is decorated `NoContraction`, which forbids both; `gpu_info` reports this as `exact: true`. On the other backends the kernel only passes its constants through a uniform the compiler cannot see, which stops most rewriting but is not a guarantee. Use `check: true` there: it compares every ray with the CPU dd reference. The polarization is a separate kernel, compiled only when asked for, so geometric traces keep the smaller one. Each value takes the words of its precision in the ray buffers (one in f32, two in df64, four in qf128). The buffers are kept between launches. All the outputs come back through one staging buffer. Packing the rays runs across the CPU's threads, and so does the read-back: a block of rays at a time is copied out of the mapping in one piece (a driver may map it uncached, where reading value by value is slow), and the records of a few rays at a time are built from its words and handed straight to the caller, which keeps only what it needs. Aiming keeps where each ray ends; the optimizer and tolerancing keep the landing point on the image surface and the polarization figures; `trace_batch` keeps each ray's fate, its spot coordinates, its figures and its deviations from the check's reference (traced first), and the whole record only when the rays are listed. No full double-double record of every ray is stored (about 800 bytes a ray with the polarization). The CPU batch tracer hands over its rays the same way. A GPU `trace_batch` and `optimize` report `gpu_timing`, the milliseconds spent packing, uploading, in the kernel, reading back (`download`), building the records (`unpack`) and in the caller's work on them (`visit`: in `trace_batch` the polarization figures and the check's comparisons; the read-back loop's time is shared between the two by the work each did). `trace_batch`'s `ms` covers the whole trace, from the rays to these per-ray results. Loops the compiler could unroll (the asphere's Newton iteration, the series, the 3×3 products) take their bound through the same uniform, which keeps one copy of each body: the multi-word arithmetic makes each copy large.
 
 **Large traces.** A request's rays are not held as a list. The pupil pattern is counted without being expanded (in a grid, the samples of a row that lie inside the pupil circle are consecutive columns, because x² is rounded monotonically in |x|; their ends are found by bisection with the test the list uses), and the rays of one chunk are generated, traced and reduced before the next chunk is made, field by field, then wavelength, then sample, in the order of the list. A chunk is as many rays as the memory budget holds: half of the free memory measured when the request starts (within a container's limit), or `memory_limit_mb`; at most 2²⁰ rays on the CPU and what one launch takes on the GPU (2²² rays, or the device's largest buffer divided by the 28 bytes of a traced f32 ray). If the budget holds fewer than 256 rays the request is refused. A trace that fits one chunk takes exactly the rays and the sums it took before. Beyond one chunk, the summary is accumulated instead of computed from stored landing points, and rays aimed at the stop are aimed chunk by chunk: each chunk fits its own start map (section 4.4), so a ray lands within the aim's 10⁻¹⁰ mm of where aiming all targets together puts it, not on the same bits. Listed rays cost about 1–2.5 kB each as JSON; when the list exceeds the budget, or with `output: "file"`, the rays are written as fixed-length binary records to a `.ptrays` file (its layout is in [Large traces](large-traces.md)) and the response names the file and the reason. The request's bound is 10¹¹ rays, and `time_limit_s` ends a run after the chunk that passes it, with the sums so far.
 
-**Plaid mode.** With `mode: "plaid"` the batch tracer keeps nothing per ray: the geometric kernel runs (no polarization), and each ray goes straight into its group's sums, one group per field and wavelength: five fate counts and Σ1, Σx, Σy, Σx², Σy² of the landing points. From these the centroid is Σx/n and the RMS spot √((Σx² + Σy²)/n − x̄² − ȳ²). The second expression cancels: for a spot of radius ρ at field height h its terms agree to (ρ/h)², ten digits for 10 µm at 100 mm, and 10⁹ additions in f64 would already have lost six. The sums are therefore double-doubles (section 15.4's dd type, 106 bits), which leaves the RMS correct to f64's precision for any spot larger than 10⁻¹⁴ of its field height. On the CPU a chunk is traced in blocks of 4096 rays across the threads, each block summed on its thread and the blocks added in order, so the result does not depend on the number of threads. On the GPU a second compute pass follows the trace kernel in the same submission: one invocation per block of 256 rays reads the traced positions and fates from the kernel's output buffers and writes 24 words, the fate counts, the block's first landing point (x₀, y₀) and Σ(x − x₀), Σ(y − y₀), Σ(x − x₀)², Σ(y − y₀)² as double-floats built from two-sum and two-product (exact on Vulkan, where every operation is `NoContraction`). The differences are spot-sized, so 48 bits resolve them to 10⁻¹⁴ of the spot, whatever the field height. The host reads back those 96 bytes per block (0.4 bytes a ray, against 36 for the traced f32 ray) and adds them in double-double: Σx = n x₀ + Σ(x − x₀), Σx² = n x₀² + 2x₀ Σ(x − x₀) + Σ(x − x₀)². It adds runs of 1024 blocks on its threads and then the runs in order, so the result does not depend on the number of threads. The launches overlap: a chunk's commands are submitted with a request to map its read-back buffer, and only then does the host wait for the previous chunk's submission and add up its sums, while the device traces the new one. Two read-back buffers alternate, and every other buffer is shared, since the device runs the submissions in order. The optional image grid counts the rays that got through per cell of the image surface's x, y. On the CPU the cell is ⌊(x − x_min)/Δ⌋ in f64. On the GPU the reduce pass computes it in f32 and adds to the cell with an atomic increment; the grid stays on the device and is read once at the end (or before 2³² rays could overflow a cell). A ray within f32 rounding of a cell edge can therefore be counted in the neighbouring cell on the GPU. Without given extents the grid is placed from pilot rays: up to 33 × 33 samples per field and wavelength, traced on the CPU in f64. The plaid summary equals the per-ray summary on the same rays to 10⁻¹¹ relative in all five precisions, and the GPU's to the CPU's at the same bound in df64 and qf128 (tests). The response gives the milliseconds and the rays per second of each phase: generating the rays, aiming, and on the GPU packing, upload, kernel (generate, trace and reduce passes), download and the host's sums. On the GPU the rays of a pupil grid that is not aimed at the stop are made on the device (`generate`, on by default there). A grid ray is a column i and a row j, and both launches are separable in them: a collimated beam along d̂ starting `back` before z = 0 has r = (xᵢ − d̂ₓ·back, yⱼ − d̂ᵧ·back, −d̂_z·back) and k = d̂, and a point source at p has r = p and k ∝ (xᵢ − pₓ, yⱼ − pᵧ, −p_z). The host computes one value per column and one per row of the chunk in f64, exactly as its own launch would, converts them to the kernel's words and uploads the two tables (at most 10⁵ values) with, per row of the chunk, the index one past its last ray and the column of its first; the grid's rows inside the pupil circle are runs of consecutive columns, found by bisection when the trace starts. A compute pass before the trace kernel finds each ray's row by binary search and writes its six values into the kernel's ray buffer. For the collimated beam that is a copy, so the rays are the host's bit for bit; for the point source the pass normalises k with the kernel's own square root and division, within one unit of the working precision of the host's correctly rounded direction (tests compare both with host generation in f32, df64 and qf128). Nothing per ray is then generated, packed or uploaded by the host, and the request runs at the kernel's rate.
+**Plaid mode.** With `mode: "plaid"` the batch tracer keeps nothing per ray: the geometric kernel runs (no polarization), and each ray goes straight into its group's sums, one group per field and wavelength: five fate counts and Σ1, Σx, Σy, Σx², Σy² of the landing points. From these the centroid is Σx/n and the RMS spot √((Σx² + Σy²)/n − x̄² − ȳ²). The second expression cancels: for a spot of radius ρ at field height h its terms agree to (ρ/h)², ten digits for 10 µm at 100 mm, and 10⁹ additions in f64 would already have lost six. The sums are therefore double-doubles (section 15.4's dd type, 106 bits), which leaves the RMS correct to f64's precision for any spot larger than 10⁻¹⁴ of its field height. On the CPU a chunk is traced in blocks of 4096 rays across the threads, each block summed on its thread and the blocks added in order, so the result does not depend on the number of threads. On the GPU a second compute pass follows the trace kernel in the same submission: one invocation per block of 256 rays reads the traced positions and fates from the kernel's output buffers and writes 24 words, the fate counts, the block's first landing point (x₀, y₀) and Σ(x − x₀), Σ(y − y₀), Σ(x − x₀)², Σ(y − y₀)² as double-floats built from two-sum and two-product (exact on Vulkan, where every operation is `NoContraction`). The differences are spot-sized, so 48 bits resolve them to 10⁻¹⁴ of the spot, whatever the field height. The host reads back those 96 bytes per block (0.4 bytes a ray, against 36 for the traced f32 ray) and adds them in double-double: Σx = n x₀ + Σ(x − x₀), Σx² = n x₀² + 2x₀ Σ(x − x₀) + Σ(x − x₀)². It adds runs of 1024 blocks on its threads and then the runs in order, so the result does not depend on the number of threads. The launches overlap: a chunk's commands are submitted with a request to map its read-back buffer, and only then does the host wait for the previous chunk's submission and add up its sums, while the device traces the new one. Two read-back buffers alternate, and every other buffer is shared, since the device runs the submissions in order. The optional image grid counts the rays that got through per cell of the image surface's x, y. On the CPU the cell is ⌊(x − x_min)/Δ⌋ in f64. On the GPU the reduce pass computes it in f32 and adds to the cell with an atomic increment; the grid stays on the device and is read once at the end (or before 2³² rays could overflow a cell). A ray within f32 rounding of a cell edge can therefore be counted in the neighboring cell on the GPU. Without given extents the grid is placed from pilot rays: up to 33 × 33 samples per field and wavelength, traced on the CPU in f64. The plaid summary equals the per-ray summary on the same rays to 10⁻¹¹ relative in all five precisions, and the GPU's to the CPU's at the same bound in df64 and qf128 (tests). The response gives the milliseconds and the rays per second of each phase: generating the rays, aiming, and on the GPU packing, upload, kernel (generate, trace and reduce passes), download and the host's sums. On the GPU the rays of a pupil grid that is not aimed at the stop are made on the device (`generate`, on by default there). A grid ray is a column i and a row j, and both launches are separable in them: a collimated beam along d̂ starting `back` before z = 0 has r = (xᵢ − d̂ₓ·back, yⱼ − d̂ᵧ·back, −d̂_z·back) and k = d̂, and a point source at p has r = p and k ∝ (xᵢ − pₓ, yⱼ − pᵧ, −p_z). The host computes one value per column and one per row of the chunk in f64, exactly as its own launch would, converts them to the kernel's words and uploads the two tables (at most 10⁵ values) with, per row of the chunk, the index one past its last ray and the column of its first; the grid's rows inside the pupil circle are runs of consecutive columns, found by bisection when the trace starts. A compute pass before the trace kernel finds each ray's row by binary search and writes its six values into the kernel's ray buffer. For the collimated beam that is a copy, so the rays are the host's bit for bit; for the point source the pass normalizes k with the kernel's own square root and division, within one unit of the working precision of the host's correctly rounded direction (tests compare both with host generation in f32, df64 and qf128). Nothing per ray is then generated, packed or uploaded by the host, and the request runs at the kernel's rate.
 
 **In the browser (an experiment, f32 only).** The workbench's Script and Notebook panels can run a `trace_batch` request on the GPU through WebGPU: `await pt.gpu.traceBatch(request, { cpu: true })`. Nothing else in the app uses it, and the JavaScript engine's own `trace_batch` stays on the CPU. The kernel is the native backend's WGSL, the f32 prelude with the shared code, joined as the native backend joins it (a test compares the text). A small driver (`web/gpu.js`) packs the JavaScript engine's batch systems and rays into the same buffers as the native backend (a test compares every word on the conformance requests), runs the kernel in chunks that fit the adapter's largest storage buffer, and reads the records back. The engine then builds the usual answer from them. A summary without `check` is built straight from the read-back arrays, summed in the same order, so no record is made per ray: on a fast GPU building those records took ten times as long as the kernel. It adds the adapter, the milliseconds of each phase (pack, upload, kernel with a timestamp-query figure where the adapter has one, download, unpack, and the per-ray polarization figures, which are not counted in `ms`, as on the CPU), and, with `cpu: true`, the same rays traced on the CPU in f32 for comparison. With `check: true` it lists each ray whose fate differs from the dd reference, and says whether the ray grazes an aperture edge: whether its fate in dd changes when every aperture is made 10⁻⁴ larger or smaller. df64 and qf128 are not offered. Their error-free sums and products need every operation rounded as written, and WebGPU accepts only WGSL. WGSL has no `NoContraction` and no `precise`, so the browser's compiler and the driver below it may fuse a·b + c or reorder a sum. The low words would then be lost without any error. `pt.gpu.probe()` measures two-sum and two-product on the device and reports whether they came out exact. It only reports: one exact run does not guarantee the next driver or the next kernel. The kernels build NaN and infinity at run time, because the browser's compiler evaluates a constant bitcast and refuses a NaN or infinite result. On the conformance requests the browser's f32 results are as far from dd as the native f32 ones (Cooke triplet 1.3·10⁻⁵ mm, PRT 10⁻⁶), with no fate differences.
 
-**In the optimiser.** With `backend` or `precision`, `optimize` (and `global_optimize`, and the compensators of `tolerance`) traces its merit with the batch tracer. The residuals are those of section 13; the landing point on the image surface is taken relative to the image vertex before it is rounded to f64, so the low words of a dd or qf128 position count. Each Jacobian evaluates all its points (one per variable, two with central differences, times the configurations) in one call: on the GPU, one launch for every perturbed system and every ray, each ray looking up its system's table. The finite-difference step is max(10⁻⁶, √u) in the scaled variables, so the step stays above the rounding noise (f32: 2.4·10⁻⁴). On a Cooke triplet the optimiser reaches the full tracer's merit to 10 digits in f64, dd and qf128, to 7 in df64; f32 ends a few percent higher. Polarization operands (retardance, diattenuation, leak, transmission, state error) are traced with the polarization as above; the starting merit of an AR-coated triplet with all of them agrees with the full tracer to 10⁻¹³ (f64) and 10⁻¹¹ (df64). Such a merit is flat, so runs drift apart by about 10³ per iteration from one rounding.
+**In the optimizer.** With `backend` or `precision`, `optimize` (and `global_optimize`, and the compensators of `tolerance`) traces its merit with the batch tracer. The residuals are those of section 13; the landing point on the image surface is taken relative to the image vertex before it is rounded to f64, so the low words of a dd or qf128 position count. Each Jacobian evaluates all its points (one per variable, two with central differences, times the configurations) in one call: on the GPU, one launch for every perturbed system and every ray, each ray looking up its system's table. The finite-difference step is max(10⁻⁶, √u) in the scaled variables, so the step stays above the rounding noise (f32: 2.4·10⁻⁴). On a Cooke triplet the optimizer reaches the full tracer's merit to 10 digits in f64, dd and qf128, to 7 in df64; f32 ends a few percent higher. Polarization operands (retardance, diattenuation, leak, transmission, state error) are traced with the polarization as above; the starting merit of an AR-coated triplet with all of them agrees with the full tracer to 10⁻¹³ (f64) and 10⁻¹¹ (df64). Such a merit is flat, so runs drift apart by about 10³ per iteration from one rounding.
 
-**In tolerancing.** With `backend` or `precision`, `tolerance` evaluates its figures with the batch tracer as well: the compensated nominal, both signs of every perturbation and every Monte Carlo trial are built first (the compensators re-optimised as above), then all of them, every field and wavelength, are traced in one call, on the GPU in one launch. The landing points are taken relative to the image vertex before rounding, as in the optimiser. On a triplet with AR coatings the nominal value, every sensitivity and every trial agree with the full tracer to 10⁻⁹ relative in f64 and qf128.
+**In tolerancing.** With `backend` or `precision`, `tolerance` evaluates its figures with the batch tracer as well: the compensated nominal, both signs of every perturbation and every Monte Carlo trial are built first (the compensators re-optimized as above), then all of them, every field and wavelength, are traced in one call, on the GPU in one launch. The landing points are taken relative to the image vertex before rounding, as in the optimizer. On a triplet with AR coatings the nominal value, every sensitivity and every trial agree with the full tracer to 10⁻⁹ relative in f64 and qf128.
 
 **In the pupil commands.** With `backend` or `precision`, every command built on the Jones pupil (`jones_pupil`, `psf_matrix`, `pupil_fit`, `mtf`, `image_sim`, `pupil_decompose`, `field_map`, `nodal_aberrations`, `pulse`, `partial_coherence`) traces the chief ray, the perturbed chief ray that places the exit pupil and every pupil sample through the batch tracer in one call (aimed at the stop in one lockstep solve, on the GPU in df64 with `backend: "gpu"`). Each sample's Jones matrix is built from its cumulative PRT matrix and flux factor as in the full tracer. Its OPD is taken from the optical paths as high and low parts: the large common part of sample and chief ray cancels exactly before the low parts are added, so the OPD keeps the working precision instead of f64's. On a triplet's off-axis pupil, f64 reproduces the full tracer exactly; qf128 and dd agree with each other to below 10⁻¹⁵ waves and differ from f64 by 6·10⁻¹¹ waves, the f64 tracer's own error; df64 is within 1.2·10⁻⁹ waves and f32 within 0.03 waves. Depolarizers need the full tracer, since their component chains follow each traced path.
 
@@ -1449,15 +1449,15 @@ Every case states its tolerance and the reason for it.
 | Group(s) | Cases | What is checked |
 | --- | --- | --- |
 | TRC, RAY, AST, GO, FF | 36 | real-ray tracing, first-order data, stop aiming, freeforms |
-| MAT, RII, AGF, THM, CRF | 31 | dispersion formulas, catalogue and database data, thermal model |
+| MAT, RII, AGF, THM, CRF | 31 | dispersion formulas, catalog and database data, thermal model |
 | FRE, ISO, ANI, COR | 40 | Fresnel, isotropic and anisotropic thin films, the coherent/incoherent environment |
 | PRT, POL, DEC, DEP, POI, PAU | 49 | PRT calculus, Lu–Chipman decomposition, depolarization, Poincaré sphere |
 | BIR, STR, ACT | 20 | crystals, stress birefringence, optical activity |
 | GRT, DOE, SLM | 16 | RCWA energy balance, efficiencies against literature, diffractive and phase surfaces |
 | ANA, PSF, ZRN, IMG, PCI | 34 | fans, Seidel, PSF, MTF, Strehl, Zernike fits, image simulation, partial coherence |
-| GB, POP, FC, PUL, SEN | 18 | Gaussian beams, POP, fibre coupling, pulses, sensors |
-| NSC, SPL, SCT, LUM, ILL, COL | 26 | non-sequential power balance, scatter, photometry, illumination design, colour |
-| OPT, CDS, TOL, COST, ASM, STOP, CF, ZMX, CAD, EYE | 34 | optimiser, coating designer, tolerancing and allocation, shims, STOP, import and export |
+| GB, POP, FC, PUL, SEN | 18 | Gaussian beams, POP, fiber coupling, pulses, sensors |
+| NSC, SPL, SCT, LUM, ILL, COL | 26 | non-sequential power balance, scatter, photometry, illumination design, color |
+| OPT, CDS, TOL, COST, ASM, STOP, CF, ZMX, CAD, EYE | 34 | optimizer, coating designer, tolerancing and allocation, shims, STOP, import and export |
 | ROB, CLS, PAR, MODE | 27 | robustness at domain edges, literature classics, parallel = serial, auto-mode choice |
 | SWP | 23 | continuity sweeps against closed forms: Fresnel (dielectric, internal, metal) and Airy over every angle or wavelength sample, Sellmeier glasses over their full range, conic mirrors through the paraboloid, lens bending through a flat surface, real rays converging onto third-order theory |
 | XIM | 8 | thin films against a separately written characteristic-matrix code, through both the isotropic and the anisotropic solver, on 300 random stacks |
@@ -1467,7 +1467,7 @@ Every case states its tolerance and the reason for it.
 
 ### 16.2 Two-engine conformance
 
-`web/conformance.mjs` sends the same JSON requests to the Rust engine and the JavaScript port and compares every number in the responses. The current run gives 751/751 requests in agreement, with a worst relative deviation of 6.8 × 10⁻⁹. Optimiser outputs are compared at 10⁻⁴ (worst 8.1 × 10⁻⁵), because an iteration-count tie can end one step apart. The app's Verify tab replays 457 of these cases on the user's own device.
+`web/conformance.mjs` sends the same JSON requests to the Rust engine and the JavaScript port and compares every number in the responses. The current run gives 765/765 requests in agreement, with a worst relative deviation of 6.8 × 10⁻⁹. Optimizer outputs are compared at 10⁻⁴ (worst 8.1 × 10⁻⁵), because an iteration-count tie can end one step apart. The app's Verify tab replays 457 of these cases on the user's own device.
 
 ### 16.3 What each check guarantees
 
@@ -1484,12 +1484,12 @@ None of these checks shows that a model fits a particular physical situation. Se
 | --- | --- | --- |
 | Ray model | Geometrical optics between surfaces; diffraction only in the wave-optics analyses (PSF, MTF, POP, RCWA) | Features near λ in size need POP or RCWA |
 | Media | Gradient index as a polynomial in r² and z with the base glass's dispersion; no wavelength-dependent gradient terms | Fit a wavelength-dependent profile at each wavelength as separate prescriptions |
-| Absorption | Bulk absorption follows the material's κ; the built-in Sellmeier glasses carry κ = 0 | Load a Zemax catalogue or n,k data to get a glass's internal transmittance |
+| Absorption | Bulk absorption follows the material's κ; the built-in Sellmeier glasses carry κ = 0 | Load a Zemax catalog or n,k data to get a glass's internal transmittance |
 | Temperature | Glass dn/dT (Schott model) and expansion are temperature dependent; the ambient air index is not | Air-spaced designs over large temperature ranges are slightly optimistic |
 | Coatings | Locally plane-parallel stacks; thickness may taper across a lens by the stated deposition model; thick substrates incoherent through the environment model | Measure the real taper on a witness part and enter it as the profile |
 | Gratings | Blazed, sinusoidal and slanted profiles are staircases of lamellar slices (isotropic media only); diffractive surfaces use the locally periodic approximation | Raise `slices` until the efficiencies settle; very fast diffractive zones lose accuracy |
 | Scatter | BSDF models keep the specular Jones matrix; depolarization is a single fraction per surface, not a full Mueller BSDF | Use a depolarizing surface where a measured Mueller BSDF matters |
-| Seidel sums | Coaxial systems only (no tilts or decentres) | Use `nodal_aberrations` (fitted from real-ray wavefronts) for tilted and decentred systems |
+| Seidel sums | Coaxial systems only (no tilts or decenters) | Use `nodal_aberrations` (fitted from real-ray wavefronts) for tilted and decentered systems |
 | Nodal fit | Third-order field dependence (astigmatism ∝ H², coma ∝ H) fitted over the sampled field; higher-order field terms land in the fit residual | Sample fields inside the region of interest |
 | Null test design | Rotationally symmetric concave mirrors; one on-axis CGH in double pass with an ideal first-order phase | Add CGH substrate errors, alignment zones and fabrication error separately |
 | Housing stray light | Housing parts are revolved meshes with Lambertian scatter of one reflectance; no threads, vane edges or measured BRDFs | Enter vanes as extra non-sequential parts |
@@ -1500,8 +1500,8 @@ None of these checks shows that a model fits a particular physical situation. Se
 | Stress birefringence | Uniform or the stated stress model; slow axis fixed per element | Use FEA STOP cases for detailed stress maps |
 | Tolerancing | RSS assumes independent, small, linear changes; Monte Carlo has no such assumption | Trust the Monte Carlo for yield; RSS for ranking |
 | Cost model | Reciprocal cost law with generic commercial tolerances | Replace c₀, t₀ and limits with your vendor's numbers |
-| Stock lenses | Generic formula-built catalogue, not any vendor's data | Import vendor Zemax files as a user catalogue before ordering |
-| Optimiser | Local DLS with finite-difference Jacobian; global search is multi-start and glass substitution, not exhaustive | Run several seeds; inspect the starts list |
+| Stock lenses | Generic formula-built catalog, not any vendor's data | Import vendor Zemax files as a user catalog before ordering |
+| Optimizer | Local DLS with finite-difference Jacobian; global search is multi-start and glass substitution, not exhaustive | Run several seeds; inspect the starts list |
 | Engines | The browser runs the JavaScript port or the WebAssembly build of the Rust engine; both are checked against the native engine | Numbers agree to \~10⁻⁸ relative |
 | Polarization synthesis | Ideal elements: pure retarders and rotators (no diattenuation, no depolarization, no reflections between plates); zero-order or order-m plates scale as 1/λ unless a crystal Δn(λ) is given; rotators achromatic; compensate uses the chief ray only | Check the chosen stack in the full system (Poincaré sphere, Jones pupil) with real plate models; the pupil residual shows what one uniform compensator cannot remove |
 
@@ -1530,6 +1530,6 @@ None of these checks shows that a model fits a particular physical situation. Se
 21. W. H. Press et al., *Numerical Recipes*, 3rd ed. (2007): Bessel J₁, QR and LU routines.
 22. K. Levenberg (1944) and D. W. Marquardt, "An algorithm for least-squares estimation of nonlinear parameters," SIAM J. Appl. Math. 11, 431 (1963).
 23. J. E. Harvey, "Light-scattering characteristics of optical surfaces," PhD thesis, University of Arizona (1976): Harvey BSDF.
-24. Y. Hida, X. S. Li & D. H. Bailey, "Algorithms for quad-double precision floating point arithmetic," Proc. 15th IEEE Symposium on Computer Arithmetic, 155 (2001): quad-word renormalisation, addition, multiplication, division.
+24. Y. Hida, X. S. Li & D. H. Bailey, "Algorithms for quad-double precision floating point arithmetic," Proc. 15th IEEE Symposium on Computer Arithmetic, 155 (2001): quad-word renormalization, addition, multiplication, division.
 25. T. J. Dekker, "A floating-point technique for extending the available precision," Numer. Math. 18, 224 (1971): split and exact product.
 26. A. Thall, "Extended-precision floating-point numbers for GPU computation," ACM SIGGRAPH Research Posters (2006): double-float arithmetic on GPUs.

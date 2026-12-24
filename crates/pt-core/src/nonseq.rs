@@ -21,7 +21,7 @@ use crate::system::{eval_in_tangent_frame, Prescription};
 use crate::thinfilm::coating::ResolvedCoating;
 
 /// One physical surface with the media on its two sides. "Front" is the side a
-/// ray travelling along the surface's local +z comes from.
+/// ray traveling along the surface's local +z comes from.
 #[derive(Clone, Debug)]
 pub struct PhysSurface {
     pub surface: Surface,

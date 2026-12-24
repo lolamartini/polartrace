@@ -106,7 +106,7 @@ fn gpu_info_answers() {
     assert!(r["available"].is_boolean(), "{r}");
 }
 
-// ── the optimiser with the batch tracer (`backend`, `precision`) ──
+// ── the optimizer with the batch tracer (`backend`, `precision`) ──
 
 fn opt_request(base: &Value) -> Value {
     let vars: Vec<Value> = (0..6).map(|row| json!({"row": row, "param": "curvature"})).chain([json!({"row": 1, "param": "thickness", "min": 0.5})]).collect();
@@ -278,7 +278,7 @@ fn rays_aimed_on_the_gpu_land_where_cpu_aimed_rays_do() {
         }
     }
     assert!(ok > 100);
-    // the optimiser: the same merit with the rays aimed on the GPU or the CPU
+    // the optimizer: the same merit with the rays aimed on the GPU or the CPU
     let req = with(&opt_request(&triplet(8)), json!({"backend": "gpu", "precision": "df64"}));
     let (g, c) = (call(with(&req, json!({"gpu_aim": true}))), call(req.clone()));
     // before any step the merits agree closely; after the steps to df64's level (the Jacobian's

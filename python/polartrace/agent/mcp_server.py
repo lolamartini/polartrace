@@ -46,7 +46,7 @@ TOOLS = [
           "'playbook' or 'playbook/<section>' (the lens-design procedure), or a command name (e.g. 'mtf') for its documentation.",
           {"topic": {"type": "string"}}, []),
     _tool("list_designs", "The designs in this workspace.", {}, []),
-    _tool("new_design", "Start a design from a specification: the engine picks glasses and powers and optimises for RMS spot at the given focal length. "
+    _tool("new_design", "Start a design from a specification: the engine picks glasses and powers and optimizes for RMS spot at the given focal length. "
           "Kinds: " + ", ".join(DESIGN_KINDS) + ". Returns the headline metrics and the engine's notes.",
           {"name": NAME, "kind": {"type": "string", "enum": list(DESIGN_KINDS)}, "efl": {"type": "number", "description": "focal length, mm"},
            "fno": {"type": "number", "description": "f-number"}, "field_deg": {"type": "number", "description": "half field of view, degrees"},
@@ -68,14 +68,14 @@ TOOLS = [
           "{op:'set', row, field, value} (any row field; field 'curvature' sets radius=1/value; null removes the field), {op:'insert', at, row:{…}}, {op:'delete', row}, "
           "{op:'setting', field: wl|wavelengths|source|polarization|requirements|stop|name|ambient, value}. Returns the headline metrics after the change.",
           {"name": NAME, "ops": {"type": "array", "items": {"type": "object"}}}, ["name", "ops"]),
-    _tool("undo", "Restore the design as it was before the last edit or optimisation.", {"name": NAME}, ["name"]),
+    _tool("undo", "Restore the design as it was before the last edit or optimization.", {"name": NAME}, ["name"]),
     _tool("copy_design", "Duplicate a design, to try a variant and compare the two.", {"name": NAME, "new_name": {"type": "string"}}, ["name", "new_name"]),
     _tool("evaluate", "Every metric of the design (focal lengths, f-number, track, RMS spots, distortion, transmission, …) and each requirement's pass/fail and margin. "
           "review=true adds the engine's design review (ranked findings with advice). polarization (true or a Jones/Stokes state) adds retardance and diattenuation.",
           {"name": NAME, "requirements": REQ_SCHEMA, "polarization": {}, "wavefront": {"type": "boolean"}, "review": {"type": "boolean"}}, ["name"]),
     _tool("compare_designs", "Metric by metric, design b against design a, with requirements checked for both.",
           {"a": {"type": "string"}, "b": {"type": "string"}, "requirements": REQ_SCHEMA}, ["a", "b"]),
-    _tool("optimize", "Local optimisation (method 'global': several starts, or options.strategy 'differential_evolution'; optional glass search) and, unless apply=false, the result written into the design (undo reverts). "
+    _tool("optimize", "Local optimization (method 'global': several starts, or options.strategy 'differential_evolution'; optional glass search) and, unless apply=false, the result written into the design (undo reverts). "
           "algorithm: 'dls' (damped least squares, default), 'trust_region' (dogleg: fewer evaluations, good with bounds), 'nelder_mead' (no derivatives: noisy or kinked merits); with method 'global' it polishes each start. "
           "variables: [{row, param, min?, max?, term?, layer?}], param: curvature thickness conic a4 a6 a8 tilt decenter zernike qcon poly layer_nm crystal_euler. "
           "operands: e.g. {spot_weight:1, efl:{value:100, weight:5000}, track_max:{value:120, weight:10}}; residuals are in µm for spots, mm for lengths, so weight ≈ (µm of spot you accept)/(tolerated error). "
@@ -84,12 +84,12 @@ TOOLS = [
            "max_iter": {"type": "integer"}, "method": {"type": "string", "enum": ["local", "global"]}, "apply": {"type": "boolean"},
            "algorithm": {"type": "string", "enum": ["dls", "trust_region", "nelder_mead"]},
            "options": {"type": "object"}}, ["name", "variables"]),
-    _tool("tolerance", "Sensitivity and Monte Carlo tolerancing, summarised: nominal criterion, RSS rise, the worst single tolerances and Monte Carlo percentiles. "
+    _tool("tolerance", "Sensitivity and Monte Carlo tolerancing, summarized: nominal criterion, RSS rise, the worst single tolerances and Monte Carlo percentiles. "
           "tolerances: {radius_frac, thickness_mm, decenter_mm, tilt_deg, index, coating_frac}; monte_carlo: {trials, seed}; options: criterion, compensator, per_row, n. See help('tolerancing').",
           {"name": NAME, "tolerances": {"type": "object"}, "monte_carlo": {"type": "object"}, "top": {"type": "integer"}, "options": {"type": "object"}}, ["name"]),
     _tool("run_command", "Any engine command (spots, mtf, seidel, ghosts, jones_pupil, psf_matrix, coating_scan, material, rii_catalog, pol_synth, nsc_trace, drawing, cad_export, …). "
           "With name, the design's prescription, wavelengths, beam and polarization are filled in; fields add to or override them. "
-          "The answer is compacted (long arrays summarised) unless detail='full'; save_to writes the full answer to a JSON file. help('<command>') documents a command's fields.",
+          "The answer is compacted (long arrays summarized) unless detail='full'; save_to writes the full answer to a JSON file. help('<command>') documents a command's fields.",
           {"cmd": {"type": "string"}, "name": NAME, "fields": {"type": "object"}, "detail": {"type": "string", "enum": ["brief", "full"]},
            "save_to": {"type": "string"}}, ["cmd"]),
     _tool("write_report", "A printable HTML design report (summary, layout, prescription, spots, MTF, aberrations, …) written to a file (default <name>.html).",

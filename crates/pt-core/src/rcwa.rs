@@ -2,10 +2,10 @@
 //! lamellar grating layer under conical incidence, and ruled-grating surfaces
 //! for the ray tracer.
 //!
-//! Fields go as `e^{i(kx·x + ky·y + kz·z − ωt)}` with wavevectors normalised by
+//! Fields go as `e^{i(kx·x + ky·y + kz·z − ωt)}` with wavevectors normalized by
 //! k₀. The layer fills `0 < z < d` (d = k₀·depth) between region I (`z < 0`,
 //! permittivity ε₁) and region II (`z > d`, ε₂). It is periodic in x with period
-//! Λ: a ridge of permittivity ε_r and width `fill·Λ`, centred on x = 0, in
+//! Λ: a ridge of permittivity ε_r and width `fill·Λ`, centered on x = 0, in
 //! grooves of ε_g. Orders m = −N…N have `kx_m = kx₀ + m·λ/Λ` and share ky.
 //!
 //! With the tangential fields E and H′ = iη₀H, `dE/dz = P H′` and `dH′/dz = Q E`,
@@ -630,7 +630,7 @@ pub fn eig(a0: &Mat) -> Result<(Vec<Z>, Mat), String> {
     Ok((val, x))
 }
 
-/// Fourier coefficients c_m (m = −2N…2N) of a centred ridge (value vr, width fill·Λ) in grooves (vg).
+/// Fourier coefficients c_m (m = −2N…2N) of a centered ridge (value vr, width fill·Λ) in grooves (vg).
 fn lamellar(vr: Z, vg: Z, fill: f64, n: usize) -> Vec<Z> {
     let ni = n as i64;
     (-2 * ni..=2 * ni)
@@ -660,7 +660,7 @@ fn shift_coeffs(c: &mut [Z], shift: f64, n: usize) {
     }
 }
 
-/// The slices of a grating's profile, from the incidence side: (fill, centre shift as a
+/// The slices of a grating's profile, from the incidence side: (fill, center shift as a
 /// fraction of Λ, thickness as a fraction of the depth). One slice for a lamellar grating.
 pub fn profile_slices(g: &Grating) -> Result<Vec<(f64, f64, f64)>, String> {
     let kind = g.profile.as_deref().unwrap_or("lamellar");
@@ -900,7 +900,7 @@ pub struct Layer {
     /// k₀·depth.
     pub d: f64,
     pub fill: f64,
-    /// Centre of the ridge as a fraction of the period (0: centred on x = 0).
+    /// Center of the ridge as a fraction of the period (0: centered on x = 0).
     pub shift: f64,
     pub er: Z,
     pub eg: Z,

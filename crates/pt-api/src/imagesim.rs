@@ -4,7 +4,7 @@
 //! wavelength), with a chosen input polarization and analyzer.
 //!
 //! The scene is sampled on the MPSF grid (`m × m` points at the PSF pitch
-//! `dx`, `dy` of `psf_matrix`, centred on the chief ray) and the image is the
+//! `dx`, `dy` of `psf_matrix`, centered on the chief ray) and the image is the
 //! circular convolution, by FFT,
 //! `S_out,k = Σ_j MPSF_kj ⊗ (scene · S_in,j)`, `I = a · S_out` with `a` the first
 //! row of the analyzer's Mueller matrix (none: [1, 0, 0, 0]; linear at θ:
@@ -19,11 +19,11 @@
 //! Scenes (values 0…1, coordinates in µm from the chief ray): `bars` (square
 //! wave of `period_um`, or `period_airy` Airy radii, across `angle_deg`), `sine`, `checker`, `star` (Siemens
 //! star of `spokes` spokes), `edge` (bright for u > 0), `point` (the PSF
-//! itself), `image` (`data`: rows of values, `pixel_um` per pixel, centred,
-//! nearest neighbour). Contrast is (max − min)/(max + min) within `contrast_um`
-//! of the centre (default ⌊crop/4⌋ pixels, or ¾ of the period of a periodic
+//! itself), `image` (`data`: rows of values, `pixel_um` per pixel, centered,
+//! nearest neighbor). Contrast is (max − min)/(max + min) within `contrast_um`
+//! of the center (default ⌊crop/4⌋ pixels, or ¾ of the period of a periodic
 //! target if more, at most crop − 1, plus ½ pixel so the circle passes between
-//! pixel centres).
+//! pixel centers).
 use super::*;
 use crate::psf::{fft2, psf_core, psf_core_at};
 
@@ -273,7 +273,7 @@ fn pol_setup(req: &Value) -> Result<([f64; 4], [f64; 4]), String> {
 /// object height for a point source) on `pixels` × `pixels` pixels. Mueller
 /// PSFs are computed at the `nx × ny` grid nodes for every wavelength of the
 /// request (weights `wl_weights`, default equal), each placed at its chief ray
-/// (so distortion and lateral colour shift the image), binned onto the scene
+/// (so distortion and lateral color shift the image), binned onto the scene
 /// pixels (bilinear splatting, energy-conserving) and convolved with the scene
 /// (zero-padded, linear convolution); the images are blended pixel by pixel
 /// with bilinear weights in the field. The ideal mapping is f·tan θ for field
@@ -281,7 +281,7 @@ fn pol_setup(req: &Value) -> Result<([f64; 4], [f64; 4]), String> {
 /// 10⁻³ of the maximum at the primary wavelength; distortion is reported
 /// against it. The reference
 /// image uses aberration-free non-polarizing PSFs at the ideal positions.
-/// `extent_um` sets the scene width and `center` (field units) its centre, to
+/// `extent_um` sets the scene width and `center` (field units) its center, to
 /// look at part of the field in detail; cross terms of the ideal mapping
 /// (x field → y image) are neglected.
 pub(crate) fn run_field(req: &Value) -> Result<Value, String> {
@@ -355,7 +355,7 @@ pub(crate) fn run_field(req: &Value) -> Result<Value, String> {
         return Err("the image of the field has no extent".into());
     }
     let p = 2.0 * half_w / npx as f64;
-    // the scene may be centred elsewhere in the field (field units)
+    // the scene may be centered elsewhere in the field (field units)
     let cen = req.get("center").and_then(|v| v.as_array()).map(|a| [a.first().and_then(|x| x.as_f64()).unwrap_or(0.0), a.get(1).and_then(|x| x.as_f64()).unwrap_or(0.0)]).unwrap_or([0.0, 0.0]);
     let (ox, oy) = (dmx * phi(cen[0]), dmy * phi(cen[1]));
     let (s_in, a) = pol_setup(req)?;
@@ -387,7 +387,7 @@ pub(crate) fn run_field(req: &Value) -> Result<Value, String> {
     let n2 = 2 * npx;
     let mm2 = n2 * n2;
     let pos = |i: usize| (i as f64 + 0.5 - 0.5 * npx as f64) * p;
-    // scene coordinates are relative to the scene centre; the field mapping uses absolute ones
+    // scene coordinates are relative to the scene center; the field mapping uses absolute ones
     let mut scene = vec![0.0; mm2];
     for j in 0..npx {
         for i in 0..npx {

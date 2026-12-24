@@ -1,14 +1,14 @@
   // ═════════ ELEMENT DESIGNER: mechanical parts, CAD views, drawings ═════════
   // Each optical element (a glass between two surfaces, or a mirror and its substrate) becomes a solid of revolution
   // whose half-profile (r, z) is built from the two optical surfaces plus mechanical features: outer diameter, clear
-  // apertures, flat or continued faces outside them, protective chamfers, mounting steps, a centre bore, and for mirrors
+  // apertures, flat or continued faces outside them, protective chamfers, mounting steps, a center bore, and for mirrors
   // a substrate. Features live in state.rows[front].mech (only the values the user set), so they are saved, undone and shared.
   const el = { sel: 0, mode: 'glass', edges: true, section: false, ca: true, grid: true, ortho: false, asm: false, rays: true, explode: 0,
     cam: { yaw: -0.95, pitch: 0.42, dist: 80, tx: 0, ty: 0, tz: 0, fit: true }, measure: false, mpts: [], gl: null, cache: new Map(), drawSide: 'drawing' };
   const DENSITY = { 'N-BK7': 2.51, 'N-BK10': 2.39, 'N-K5': 2.59, 'N-BAK4': 3.05, 'N-BAK1': 3.19, 'N-SK2': 3.55, 'N-SK4': 3.54, 'N-SK16': 3.58, 'N-SSK8': 3.33, 'N-PK52A': 3.70, 'N-LAK9': 3.51, 'N-LAK12': 4.10, 'N-LAK22': 3.77,
     'N-LAF2': 4.30, 'N-LASF9': 4.44, 'N-F2': 3.61, 'F2': 3.60, 'N-SF2': 3.86, 'N-SF4': 3.15, 'N-SF5': 4.07, 'N-SF6': 5.18, 'N-SF8': 4.22, 'N-SF10': 4.28, 'N-SF11': 4.74, 'N-SF57': 3.53, 'N-KZFS4': 3.00, 'SF11': 4.74,
     'SIO2': 2.20, 'FUSED SILICA': 2.20, 'CAF2': 3.18, 'MGF2': 3.18, 'BAF2': 4.89, 'SAPPHIRE': 3.98, 'AL2O3': 3.98, 'ZNSE': 5.27, 'ZNS': 4.09, 'GE': 5.33, 'SI': 2.33, 'KBR': 2.75, 'ZERODUR': 2.53, 'ULE': 2.21, 'S-BSL7': 2.52, 'S-TIM2': 3.06, 'PMMA': 1.19, 'PC': 1.20 };
-  const SUBSTRATES = [['zerodur', 'Zerodur', 2.53], ['silica', 'Fused silica', 2.20], ['bk7', 'N-BK7', 2.51], ['ule', 'ULE', 2.21], ['al6061', 'Aluminium 6061', 2.70], ['sic', 'Silicon carbide', 3.10]];
+  const SUBSTRATES = [['zerodur', 'Zerodur', 2.53], ['silica', 'Fused silica', 2.20], ['bk7', 'N-BK7', 2.51], ['ule', 'ULE', 2.21], ['al6061', 'Aluminum 6061', 2.70], ['sic', 'Silicon carbide', 3.10]];
   const glassDensity = (name) => { const k = String(name || '').toUpperCase(); return DENSITY[k] || DENSITY[k.replace(/^N-/, '')] || (/^N?-?SF|^SF/.test(k) ? 3.9 : /^N?-?LA/.test(k) ? 4.0 : 2.5); };
 
   function elList() {
@@ -118,7 +118,7 @@
     // checks
     const ct = B(b) - F(b);
     let tmin = Infinity; for (let k = 0; k <= 60; k++) { const r = b + (R - b) * k / 60; const t = (ok(B, r) ? B(Math.min(r, caB < R && faceB === 'flat' && r > caB ? caB : r)) : zB) - (ok(F, r) ? F(Math.min(r, caF < R && faceF === 'flat' && r > caF ? caF : r)) : zF); if (Number.isFinite(t)) tmin = Math.min(tmin, t); }
-    if (tmin <= 0) { err.push('The two surfaces cross inside the element (thickness ' + num(tmin, 3) + ' mm). Add centre thickness or reduce the clear apertures.'); return { err, warn, m }; }
+    if (tmin <= 0) { err.push('The two surfaces cross inside the element (thickness ' + num(tmin, 3) + ' mm). Add center thickness or reduce the clear apertures.'); return { err, warn, m }; }
     const D = m.dia, etMin = Math.max(1, 0.04 * D);
     if (!e.mirror && et < etMin) warn.push(['warn', 'Thin edge: ' + num(et, 2) + ' mm. Aim for at least ' + num(etMin, 2) + ' mm (1 mm or 4 % of the diameter) so it can be edged and mounted.']);
     if (!e.mirror && D / Math.max(ct, et) > 12) warn.push(['warn', 'Thin for its diameter: D/t = ' + num(D / Math.max(ct, et), 1) + '. Above about 10 the part bends in polishing and mounting.']);
@@ -438,7 +438,7 @@
       + '<marker id="ar' + (forExport ? 'x' : '') + '" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="' + C.ink + '"/></marker></defs>');
     if (forExport) t.push('<rect width="' + Wd + '" height="' + Hd + '" fill="#fff"/>');
     for (const sgn of [1, -1]) t.push('<path d="' + path(sgn) + '" fill="' + C.fill + '" stroke="none"/><path d="' + path(sgn) + '" fill="url(#hatch' + (forExport ? 'x' : '') + ')" stroke="' + C.ink + '" stroke-width="1.3" stroke-linejoin="round"/>');
-    // centreline
+    // centerline
     t.push('<line x1="' + (X(zmin) - 30) + '" y1="' + Y(0) + '" x2="' + (X(zmax) + 30) + '" y2="' + Y(0) + '" stroke="' + C.ink + '" stroke-width="0.6" stroke-dasharray="14 3 2 3"/>');
     // clear-aperture ticks
     const caTick = (z, r) => { for (const s of [1, -1]) t.push('<line x1="' + (X(z) - 7) + '" y1="' + Y(s * r) + '" x2="' + (X(z) + 7) + '" y2="' + Y(s * r) + '" stroke="' + C.acc + '" stroke-width="1.4"/>'); };
@@ -446,7 +446,7 @@
     // dimensions
     const dimH = (z1, z2, y, label, above) => { const ty = y + (above ? -6 : 13); t.push('<line x1="' + X(z1) + '" y1="' + y + '" x2="' + X(z2) + '" y2="' + y + '" stroke="' + C.ink + '" stroke-width="0.7" marker-start="url(#ar' + (forExport ? 'x' : '') + ')" marker-end="url(#ar' + (forExport ? 'x' : '') + ')"/><text x="' + ((X(z1) + X(z2)) / 2) + '" y="' + ty + '" text-anchor="middle" font-size="11" fill="' + C.ink + '">' + label + '</text>'); };
     const ext = (x, y1, y2) => t.push('<line x1="' + x + '" y1="' + y1 + '" x2="' + x + '" y2="' + y2 + '" stroke="' + C.ink + '" stroke-width="0.5"/>');
-    // centre thickness, below the part
+    // center thickness, below the part
     const yct = Y(-R) + 26, zf0 = P.F(P.b), zb0 = P.B(P.b);
     ext(X(zf0), Y(0) + 4, yct + 4); ext(X(zb0), Y(0) + 4, yct + 4); dimH(zf0, zb0, yct, (e.mirror ? 'T ' : 'CT ') + fmtL(zb0 - zf0, 3));
     // edge thickness, above

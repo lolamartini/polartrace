@@ -3,9 +3,9 @@
     cargo build --release -p pt-cli
     python3 tools/bench_batch.py            # 256 × 256 pupil grid per field (about 150k rays)
     python3 tools/bench_batch.py 1024       # about 2.4M rays
-    python3 tools/bench_batch.py --optimize 48   # the optimiser (8 variables, 15 iterations), 48 × 48 rays per field
+    python3 tools/bench_batch.py --optimize 48   # the optimizer (8 variables, 15 iterations), 48 × 48 rays per field
     python3 tools/bench_batch.py --pol 256       # with the polarization, through an AR coating on every surface
-    python3 tools/bench_batch.py --optimize --pol 32   # the optimiser with retardance, diattenuation and transmission
+    python3 tools/bench_batch.py --optimize --pol 32   # the optimizer with retardance, diattenuation and transmission
     python3 tools/bench_batch.py --tolerance 500       # tolerancing: the sensitivity table and 500 Monte Carlo trials
     python3 tools/bench_batch.py --tolerance --pol 500 # the same, with the polarization figures through AR coatings
     python3 tools/bench_batch.py --spots 256           # the spots command, 256 × 256 rays per field
@@ -59,7 +59,7 @@ def coat(prescription):
 
 
 def optimize(d, n, info, pol):
-    """Time one optimisation with the full tracer and with the batch tracer on each backend and precision."""
+    """Time one optimization with the full tracer and with the batch tracer on each backend and precision."""
     variables = [{"row": i, "param": "curvature"} for i in range(6)] + [{"row": 1, "param": "thickness", "min": 0.5}, {"row": 3, "param": "thickness", "min": 0.5}]
     operands = {"efl": {"value": 50, "weight": 100}}
     if pol:

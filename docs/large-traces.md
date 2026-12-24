@@ -69,7 +69,7 @@ On the GPU a plaid trace of a pupil grid that is not aimed at the stop (`pattern
 rays into the kernel's ray buffer on the device, from one table value per grid column and one
 per row. The host then neither lists, packs nor uploads rays, and the run is as fast as the
 kernel. For a collimated beam the device's rays are the host's to the last bit, in every
-precision. For a point source the direction is normalised on the device in the kernel's own
+precision. For a point source the direction is normalized on the device in the kernel's own
 arithmetic, so a ray can differ from the host's by one unit of that precision (in f32 a few
 10⁻⁸ in direction; in df64 and qf128 far below anything measurable).
 
@@ -80,7 +80,7 @@ search per ray and stays on the host).
 
 ### How the sums stay accurate
 
-A billion landing points a few micrometres apart, at a field height of tens of millimetres,
+A billion landing points a few micrometers apart, at a field height of tens of millimeters,
 cannot be summed naively: Σx² and (Σx)²/n agree in their first ten digits and the spot size is
 in the difference. The engine keeps Σx, Σy, Σx², Σy² as double-doubles (two f64 words, about
 32 digits), so the RMS spot has f64 accuracy at any ray count. On the GPU each block of 256

@@ -391,7 +391,7 @@ mod tests {
     }
 
     /// What the device is asked to generate is the stream's own rays, bit for bit: collimated
-    /// beams from the tables alone, point sources once the direction is normalised.
+    /// beams from the tables alone, point sources once the direction is normalized.
     #[test]
     fn device_chunks_are_the_streams_rays() {
         let d: Value = serde_json::from_str(&crate::call(&json!({"cmd": "design_start", "kind": "triplet", "efl": 50, "fno": 4, "field_deg": 20}).to_string())).unwrap();

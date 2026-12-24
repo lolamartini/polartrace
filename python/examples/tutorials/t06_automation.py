@@ -2,7 +2,7 @@
 
 The workbench's File → Export for Python/CLI writes a design as a JSON request; this script writes the same
 file itself (the Tutorial 1 doublet) so it runs anywhere. It then tries every SCHOTT N-SF flint in the
-doublet with a short optimisation each, sent as one batch, checks the winner against requirements and
+doublet with a short optimization each, sent as one batch, checks the winner against requirements and
 writes the HTML report.  Run:  python t06_automation.py
 """
 import json
@@ -24,7 +24,7 @@ ops = {"spot_weight": 1, "efl": {"value": 100, "weight": 10}}
 with pt.Engine() as eng:
     print("Engine  %s" % eng.call({"cmd": "version"})["engine"])
 
-    # A batch study: one optimisation per flint, all sent in one round trip
+    # A batch study: one optimization per flint, all sent in one round trip
     flints = [x for x in eng.rii_catalog(shelf="specs", query="SCHOTT N-SF", limit=200)["pages"]
               if x["has_n"] and x["page"].startswith("specs/SCHOTT-optical/N-SF")]
     jobs = []
@@ -34,7 +34,7 @@ with pt.Engine() as eng:
         q["prescription"]["rows"][1]["material"] = {"RiiDb": {"page": f["page"]}}
         jobs.append(q)
     results = sorted(zip(flints, eng.call_many(jobs)), key=lambda fr: fr[1]["now"]["rms_um"])
-    print("Batch   %d flints optimised; best five:" % len(results))
+    print("Batch   %d flints optimized; best five:" % len(results))
     for f, r in results[:5]:
         print("          %-10s RMS %5.2f µm  EFL %.3f mm" % (f["name"], r["now"]["rms_um"], r["now"]["efl"]))
 

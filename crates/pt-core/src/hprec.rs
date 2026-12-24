@@ -529,7 +529,7 @@ impl Mul for Qf {
 
 impl Div for Qf {
     type Output = Qf;
-    /// QD `accurate_div`: five quotient words, renormalised.
+    /// QD `accurate_div`: five quotient words, renormalized.
     fn div(self, b: Qf) -> Qf {
         let b0 = b.0[0];
         let q0 = self.0[0] / b0;
@@ -728,7 +728,7 @@ mod tests {
     }
 
     /// Random operands over 12 decades (qf128 has f32's exponent range: its
-    /// products and lowest words must stay above 10⁻³⁸), near-cancelling sums
+    /// products and lowest words must stay above 10⁻³⁸), near-canceling sums
     /// among them, and chained expressions (so inputs carry all four words):
     /// every qf128 result against double-double (2⁻¹⁰⁶).
     #[test]

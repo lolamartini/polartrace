@@ -6,15 +6,15 @@
 //! the file), wavelengths (`WAVM`, or `WAVL` with `PWAV`), fields (`FTYP` 0 =
 //! angle or 1 = object height, `XFLN`/`YFLN`), and surfaces of type `STANDARD`,
 //! `EVENASPH` (r⁴… terms; an r² term is reported and ignored) and `COORDBRK`
-//! (decentre x/y, tilt x/y/z — a coordinate break, imported as a dummy surface
+//! (decenter x/y, tilt x/y/z — a coordinate break, imported as a dummy surface
 //! whose frame later surfaces follow). Per surface: `CURV`, `DISZ`, `CONI`,
 //! `PARM`, `DIAM` (semi-diameter), `STOP`, `COMM` (name) and `GLAS`. Glasses
-//! given in the request's `glasses` (`[{name, material}]`, e.g. a catalogue read
+//! given in the request's `glasses` (`[{name, material}]`, e.g. a catalog read
 //! with `parse_agf`) are used first, then the built-in catalog by name, then the supplier glasses of
 //! the embedded refractiveindex.info database (closest n_d when several suppliers share a name); any other glass becomes a
 //! two-term Cauchy model fitted to the n_d and V_d stored on the `GLAS` line
 //! (`n = A + B/λ²` through n_d at 587.6 nm with n_F − n_C = (n_d − 1)/V_d).
-//! `MIRROR` surfaces become mirrors on an aluminium substrate. `COAT` names
+//! `MIRROR` surfaces become mirrors on an aluminum substrate. `COAT` names
 //! are looked up in the request's `coatings` (`[{name, coating}]`); `AR` is
 //! Zemax's built-in quarter wave of MgF₂ at 550 nm; other names are reported
 //! and left uncoated. A file with several configurations (`MNUM`) gives its
@@ -54,7 +54,7 @@ fn num(s: &str) -> f64 {
 
 fn glass(name: &str, nd: f64, vd: f64, lib: &[(String, Material)], warn: &mut Vec<String>) -> Material {
     let up = name.to_uppercase();
-    // glasses supplied with the request (a loaded Zemax catalogue) come first
+    // glasses supplied with the request (a loaded Zemax catalog) come first
     if let Some((_, m)) = lib.iter().find(|(n, _)| n.to_uppercase() == up) {
         return m.clone();
     }
@@ -74,7 +74,7 @@ fn glass(name: &str, nd: f64, vd: f64, lib: &[(String, Material)], warn: &mut Ve
     if nd > 1.0 && vd > 0.0 {
         let (ld, lf, lc) = (0.5875618f64, 0.4861327f64, 0.6562725f64);
         let b = (nd - 1.0) / vd / (1.0 / (lf * lf) - 1.0 / (lc * lc));
-        warn.push(format!("glass {name}: not in the built-in catalog, modelled from n_d = {nd} and V_d = {vd}"));
+        warn.push(format!("glass {name}: not in the built-in catalog, modeled from n_d = {nd} and V_d = {vd}"));
         return Material::Cauchy { a: nd - b / (ld * ld), b, c: 0.0 };
     }
     if nd > 1.0 && vd == 0.0 {
@@ -89,7 +89,7 @@ fn glass(name: &str, nd: f64, vd: f64, lib: &[(String, Material)], warn: &mut Ve
 /// `λ n k` lines become tabulated materials (|k|, either sign accepted), `COAT` blocks of
 /// `material thickness [absolute [loop]]` lines become layer stacks (thickness in waves of
 /// optical thickness at `ref_wl` when not absolute, else µm). A layer material not defined
-/// in the file is taken from the built-in catalogue (MGF2, SIO2, AL2O3, …) when it is
+/// in the file is taken from the built-in catalog (MGF2, SIO2, AL2O3, …) when it is
 /// there; other blocks (ideal and tabulated coatings, tapers) are not read.
 fn parse_coating_file(text: &str, ref_wl: f64, warn: &mut Vec<String>) -> Vec<(String, Value)> {
     struct Mate {
@@ -302,7 +302,7 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
             row["follow"] = json!("Tilt");
             row["semi_diameter"] = Value::Null;
             if s.parm[6] != 0.0 {
-                warn.push(format!("surface {}: coordinate break with order flag {}; imported as decentre then tilt", i + 1, s.parm[6]));
+                warn.push(format!("surface {}: coordinate break with order flag {}; imported as decenter then tilt", i + 1, s.parm[6]));
             }
             rows.push(row);
             gnames.push(json!(cur_name));
@@ -359,7 +359,7 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
                 warn.push(format!("surface {}: the even-asphere terms of the {} surface are not supported and were ignored", i + 1, s.kind));
             }
             if !(rn > 0.0) {
-                warn.push(format!("surface {}: {} has no normalisation radius; imported as a standard surface", i + 1, s.kind));
+                warn.push(format!("surface {}: {} has no normalization radius; imported as a standard surface", i + 1, s.kind));
             } else if s.kind == "XPOLYNOM" {
                 let mut terms = vec![];
                 let (mut d, mut j) = (1usize, 0usize);
@@ -377,7 +377,7 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
                 }
                 row["kind"] = json!("polynomial");
                 row["poly"] = json!(terms);
-                warn.push(format!("surface {}: XY polynomial imported from extra data ({} terms, normalisation radius {} mm); please verify the sag", i + 1, nterm, rn));
+                warn.push(format!("surface {}: XY polynomial imported from extra data ({} terms, normalization radius {} mm); please verify the sag", i + 1, nterm, rn));
             } else {
                 let mut z: Vec<f64> = (0..nterm).map(|t| x(3 + t) * unit).collect();
                 while z.last() == Some(&0.0) {
@@ -391,7 +391,7 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
                 row["zernike"] = json!(z);
                 row["zernike_set"] = json!(if s.kind == "SZERNSAG" { "standard" } else { "fringe" });
                 row["norm_radius"] = json!(rn);
-                warn.push(format!("surface {}: {} Zernike sag imported from extra data ({} terms, normalisation radius {} mm); please verify the sag", i + 1, if s.kind == "SZERNSAG" { "Standard" } else { "Fringe" }, nterm, rn));
+                warn.push(format!("surface {}: {} Zernike sag imported from extra data ({} terms, normalization radius {} mm); please verify the sag", i + 1, if s.kind == "SZERNSAG" { "Standard" } else { "Fringe" }, nterm, rn));
             }
         }
         if s.stop {
@@ -497,7 +497,7 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
     Ok(json!({"prescription": p, "glass_names": gnames, "source": source, "wl": wl, "wavelengths": wls, "warnings": warn, "units_mm_per": unit}))
 }
 
-/// Least squares: x minimising |A x − b|, by Householder QR (`a`: rows of
+/// Least squares: x minimizing |A x − b|, by Householder QR (`a`: rows of
 /// equal length, at least as many rows as columns). engine.js `zLsq` takes the
 /// same steps in the same order.
 fn lsq(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Vec<f64> {
@@ -607,7 +607,7 @@ fn fit_evenasph(s: &pt_core::surface::Surface, c: f64, k: f64, rmax: f64) -> Res
 
 /// A surface without rotational symmetry but even in x and y (biconic,
 /// cylinder) as Zemax's extended polynomial on a flat base: x^{2a} y^{2b}
-/// (1 ≤ a + b ≤ 7, normalised by `rn`) fitted to the sag on a 25 × 25 grid over
+/// (1 ≤ a + b ≤ 7, normalized by `rn`) fitted to the sag on a 25 × 25 grid over
 /// the outline. Returns the XPOLYNOM term list (index (d−1)(d+2)/2 + j for
 /// x^{d−j} y^j) and the largest deviation (mm) on a 49 × 49 grid.
 fn fit_xpoly(s: &pt_core::surface::Surface, hx: f64, hy: f64, round: bool, rn: f64) -> Result<(Vec<f64>, f64), String> {
@@ -691,7 +691,7 @@ fn fit_binary2(ph: &pt_core::rcwa::PhaseProfile, rn: f64) -> (Vec<f64>, f64) {
     (c, err)
 }
 
-/// `GLAS` line of a medium: its name (given, else the catalogue's) with n_d
+/// `GLAS` line of a medium: its name (given, else the catalog's) with n_d
 /// and V_d, or a model glass.
 fn glas_line(m: &Material, given: Option<&str>, nd: f64, nf: f64, nc: f64) -> String {
     let vd = if (nf - nc).abs() > 1e-12 { (nd - 1.0) / (nf - nc) } else { 0.0 };
@@ -716,7 +716,7 @@ fn tilt_angles(r: &M3) -> [f64; 3] {
     [a.to_degrees(), b.to_degrees(), c.to_degrees()]
 }
 
-/// Zemax catalogue that holds a glass, when it can be told from the material.
+/// Zemax catalog that holds a glass, when it can be told from the material.
 fn glass_catalog(m: &Material) -> Option<String> {
     match m {
         Material::Catalog { name } if name.starts_with("N-") => Some("SCHOTT".into()),
@@ -751,7 +751,7 @@ fn zn(x: f64) -> String {
 /// extra data, `DIAM`, `STOP`, `COMM`, `COAT` (by name only) and `GLAS`: a named glass
 /// (`material_names`, else the catalog name) with its n_d and V_d, a model glass
 /// (`___BLANK`) otherwise, `MIRROR` for mirrors, nothing for air. A row's own
-/// tilt and decentre become coordinate breaks: before the surface when later
+/// tilt and decenter become coordinate breaks: before the surface when later
 /// surfaces follow it (`Tilt`), around it when they do not (`None`), and on both
 /// sides of a fold mirror (`Fold`). What cannot be written (crystals, gratings,
 /// non-sequential rows, global placement, other surface kinds, rectangular
@@ -854,7 +854,7 @@ pub(crate) fn run_export(req: &Value) -> Result<Value, String> {
             Some(g) => (V3::new(g.origin[0], g.origin[1], g.origin[2]), rot_x(g.tilt[0].to_radians()) * rot_y(g.tilt[1].to_radians()) * rot_z(g.tilt[2].to_radians())),
             None => (origin + frame * V3::new(r.decenter[0], r.decenter[1], 0.0), frame * rot_x(r.tilt[0].to_radians()) * rot_y(r.tilt[1].to_radians()) * rot_z(r.tilt[2].to_radians())),
         };
-        // a global placement becomes a move along the running axis (a dummy surface), a decentre and a tilt
+        // a global placement becomes a move along the running axis (a dummy surface), a decenter and a tilt
         let (gdz, dec, tl) = if r.global.is_some() {
             let d = frame.transpose() * (vertex - origin);
             let rel = frame.transpose() * pose;

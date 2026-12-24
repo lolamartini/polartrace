@@ -31,7 +31,7 @@ weakest:
 1. **Published results.** Numbers and curves printed in the literature, to the
    digits printed. Examples: Mansuripur's magneto-optic quadrilayer (ANI),
    Moharam & Gaylord grating efficiencies (GRT), Lu & Chipman's worked
-   decomposition (DEC), glass makers' catalogue indices (MAT, RII, AGF), and the
+   decomposition (DEC), glass makers' catalog indices (MAT, RII, AGF), and the
    classic benchmarks in CLS.
 2. **Closed-form physics.** Formulas that are exact for the case: Fresnel, Airy,
    the thick-lens equation, the diffraction-limited MTF of a circular pupil,
@@ -59,7 +59,7 @@ weakest:
 | Area | Groups | Cases | Kinds of evidence |
 |---|---|---|---|
 | Interfaces and thin films | FRE, PRT, ISO, ANI, COR, CF, CDS, XIM, part of SWP and INV | 79 | published, closed form, independent code, laws |
-| Materials, dispersion and absorption | MAT, RII, AGF, THM, TSW, ABS, part of SWP | 33 | published (catalogue data), closed form |
+| Materials, dispersion and absorption | MAT, RII, AGF, THM, TSW, ABS, part of SWP | 33 | published (catalog data), closed form |
 | Ray tracing and first-order optics | TRC, RAY, FF, AST, GO, GRIN, part of SWP and INV | 42 | closed form, laws, published |
 | Aberrations, image quality and testing | ANA, PSF, ZRN, PAU, IMG, PCI, SEN, NAT, NUL, part of SWP | 51 | closed form, published, second algorithm |
 | Polarization calculus | POL, DEC, DEP, POI, SYN, MEA, PMT, LC, part of INV | 77 | published, closed form, laws |
@@ -67,7 +67,7 @@ weakest:
 | Diffraction and beams | GRT, DOE, GB, FC, POP, PUL | 31 | published, closed form, second algorithm |
 | Stray light and illumination | NSC, SPL, SCT, HSG, MODE, LUM, ILL, COL, GF, EYE | 36 | laws (power balance), closed form, published |
 | Design tools | OPT, TOL, COST, ASM, STOP, SLM, ZMX, CAD, REQ | 35 | closed form, consistency |
-| Optimiser operands, variables and algorithms | OPD, ALG | 37 | closed form, independent recomputation, known optima |
+| Optimizer operands, variables and algorithms | OPD, ALG | 37 | closed form, independent recomputation, known optima |
 | Numerical robustness | ROB, CLS, PAR | 25 | laws, published, consistency |
 
 Each case is counted once. SWP and INV cases are counted in the row of their
@@ -89,7 +89,7 @@ compare every sample with the closed form:
 | Metal (N = 0.2 + 3.4i), R and phase | 1,799 | 1e-15, 3e-14° | 1e-12, 1e-8° |
 | One film, 0.3–2.0 µm, at 0° and 50° (Airy formula) | 1,701 × 2 | 1e-15 | 1e-12 |
 | N-BK7, fused silica, N-SF11 against the published Sellmeier formulas over the full range, and normal dispersion at every step | 4,001 × 3 | 0 | 1e-12 |
-| Quarter-wave mirrors, centre reflectance | 2 | 2e-16 | 1e-13 |
+| Quarter-wave mirrors, center reflectance | 2 | 2e-16 | 1e-13 |
 | Conic mirror, K from −2 to 0.5 through the paraboloid, 9 ray heights (exact reflection) | 459 | 1e-13 mm | 1e-9 mm |
 | Thick-lens power, front curvature through zero (flat) and the power through zero (afocal) | 121 | 1.5e-13 /mm | 1e-12 /mm |
 | Real rays onto third-order theory as the aperture shrinks: ratio, order of convergence (2.001), paraxial limit | 12 heights | see report | |
@@ -118,7 +118,7 @@ included. The comparison runs twice:
 A 17-layer quarter-wave mirror swept over 1,701 wavelengths at 0° and 45° agrees
 to 2e-14 (XIM-5, XIM-6).
 
-## Randomised physical invariants (INV)
+## Randomized physical invariants (INV)
 
 Seeded random inputs, the same on every run:
 
@@ -137,9 +137,9 @@ Seeded random inputs, the same on every run:
   about the axis rotates the result (4e-15 mm), and scaling every length scales
   the result (7e-15 mm).
 
-## The optimiser (OPD, ALG)
+## The optimizer (OPD, ALG)
 
-The optimiser is only as good as its merit function, so every operand is
+The optimizer is only as good as its merit function, so every operand is
 checked against a value computed another way: the spot term against a
 separate trace and its own centroids (with vignetted rays), EFL against
 `first_order`, retardance, diattenuation, transmission, leak and state error on
@@ -179,9 +179,9 @@ These are the known gaps, in rough order of importance:
    report for the same file. Zemax files import (ZMX), and the first-order data
    and Seidel sums agree with theory. A side-by-side on a few public sample
    designs would be the strongest single addition.
-2. **No vendor data sheets for stock lenses.** The stock-lens catalogue is
+2. **No vendor data sheets for stock lenses.** The stock-lens catalog is
    built from formulas, not from vendor tables (Thorlabs, Edmund). Glass data
-   is checked against published catalogue values; lens EFL/BFL tables are not.
+   is checked against published catalog values; lens EFL/BFL tables are not.
 3. **No laboratory measurements.** All references are calculations or
    published calculations. MEA checks the fitting of measured Mueller data, but
    with synthetic data.
@@ -207,5 +207,5 @@ Physics changes come with a case (see `AGENTS.md`). Add it with
 in `crates/pt-core/src/validation.rs` or a `validation(rep)` function in
 `crates/pt-api/src`. The reference names where the expected value comes from,
 and the note says what sets the tolerance. Prefer a published number or a
-closed form. For behaviour over a range, sweep the input and compare every
+closed form. For behavior over a range, sweep the input and compare every
 sample.

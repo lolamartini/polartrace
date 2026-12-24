@@ -3,12 +3,12 @@
 //!
 //! **Fans** (`fans`). For each field and wavelength, rays across the pupil
 //! along y (tangential, `px = 0`) and along x (sagittal, `py = 0`), in the
-//! same normalised pupil coordinates as the Jones pupil (on the stop when rays
+//! same normalized pupil coordinates as the Jones pupil (on the stop when rays
 //! are aimed at it, otherwise on the first vertex plane). Transverse ray
 //! aberration `(εx, εy)` is the landing point on the image surface (its own
 //! frame) minus that of the primary-wavelength chief ray of the field, so lateral
-//! colour appears as an offset. OPD is referred to each wavelength's own chief
-//! ray and reference sphere (centred on that chief ray's image point, through the
+//! color appears as an offset. OPD is referred to each wavelength's own chief
+//! ray and reference sphere (centered on that chief ray's image point, through the
 //! exit pupil), as in the Jones pupil.
 //!
 //! **Field curves** (`field_curves`, collimated sources). For field angles
@@ -21,7 +21,7 @@
 //! field 10⁻⁴ of the maximum (the paraxial image height for this system).
 //!
 //! **Seidel sums** (`seidel`): paraxial marginal and chief rays through a
-//! coaxial system (no tilts or decentres), W. T. Welford, *Aberrations of
+//! coaxial system (no tilts or decenters), W. T. Welford, *Aberrations of
 //! Optical Systems* (1986), ch. 7–8. With `A = n(u + yc)`, `Ā = n(ū + ȳc)`,
 //! `H = n(ūy − uȳ)`:
 //! `S_I = −A²yΔ(u/n)`, `S_II = −AĀyΔ(u/n)`, `S_III = −Ā²yΔ(u/n)`,
@@ -33,13 +33,13 @@
 //! `W131 = S_II/2`, `W222 = S_III/2`, `W220 = S_IV/4`, `W311 = S_V/2`.
 //! With this engine's slope sign (n′u′ < 0 for a converging beam) the marginal
 //! transverse aberrations are `ε = S/(2n′u′)` (×3 for tangential coma, ×2 for
-//! astigmatism and colour), the S and T foci lie `−(S_III + S_IV)/(2n′u′²)` and
+//! astigmatism and color), the S and T foci lie `−(S_III + S_IV)/(2n′u′²)` and
 //! `−(3S_III + S_IV)/(2n′u′²)` from the paraxial image, and the fractional
 //! distortion at the edge of the field is `−S_V/(2H)` — checked against real
 //! rays in the validation suite.
 use super::*;
 
-/// Launches rays at normalised pupil coordinates of one field, as the Jones pupil does.
+/// Launches rays at normalized pupil coordinates of one field, as the Jones pupil does.
 pub(crate) struct Launcher {
     pub launch: Launch,
     aim_sys: Option<System>,
@@ -230,7 +230,7 @@ pub(crate) fn run_seidel(req: &Value) -> Result<Value, String> {
     let rows: Vec<(usize, &RowSpec)> = p.rows.iter().enumerate().filter(|(_, r)| !r.nonsequential).collect();
     for (i, r) in &rows {
         if r.tilt.iter().any(|x| *x != 0.0) || r.decenter.iter().any(|x| *x != 0.0) || r.global.is_some() {
-            return Err(format!("Seidel sums need a coaxial system: row {} is tilted, decentred or placed globally", i + 1));
+            return Err(format!("Seidel sums need a coaxial system: row {} is tilted, decentered or placed globally", i + 1));
         }
         if !matches!(r.kind, SurfaceKind::Standard) {
             return Err(format!("Seidel sums support standard (conic / even asphere) surfaces only; row {} is not", i + 1));
@@ -303,7 +303,7 @@ pub(crate) fn run_seidel(req: &Value) -> Result<Value, String> {
             (r, u1 * r)
         }
     };
-    // chief ray: through the centre of the stop at the largest field
+    // chief ray: through the center of the stop at the largest field
     let fields: Vec<[f64; 2]> = t.source.as_ref().map(|s| {
         let mut f = s.fields.clone();
         if f.is_empty() {
@@ -314,7 +314,7 @@ pub(crate) fn run_seidel(req: &Value) -> Result<Value, String> {
     let (yb, ub) = if finite {
         let pts: Vec<[f64; 3]> = t.source.as_ref().map(|s| if s.points.is_empty() { s.position.into_iter().collect() } else { s.points.clone() }).unwrap_or_default();
         let h = pts.iter().map(|q| q[0].hypot(q[1])).fold(0.0, f64::max);
-        // ray from (h, z0): y(z=0) = h + u·(−z0); choose u so it crosses the stop centre
+        // ray from (h, z0): y(z=0) = h + u·(−z0); choose u so it crosses the stop center
         let a = trace(h, 0.0)[stop].0 - 0.0;
         let b = trace(-z0, 1.0)[stop].0;
         let u = if b.abs() > 1e-300 { -a / b } else { 0.0 };
@@ -390,19 +390,19 @@ pub(crate) fn run_seidel(req: &Value) -> Result<Value, String> {
 // ───────────── MTF, through-focus MTF, encircled energy ─────────────
 //
 // For each wavelength the Jones pupil of the field is traced against ONE
-// reference sphere — the primary wavelength's (centred on its chief-ray image
-// point) — so lateral and axial colour appear as wavefront tilt and defocus. The
+// reference sphere — the primary wavelength's (centered on its chief-ray image
+// point) — so lateral and axial color appear as wavefront tilt and defocus. The
 // unpolarized PSF of a wavelength is m₀₀ = ½ Σ |ARM_ij|² (the incoherent sum
 // over polarizations; with shared-mode depolarizing surfaces, summed over the
 // components), sampled at dx = λ/(n′ m Δα) as in `psf_matrix`. Its Fourier
-// transform, normalised to 1 at zero frequency, is that wavelength's OTM, which
+// transform, normalized to 1 at zero frequency, is that wavelength's OTM, which
 // is resampled onto a common frequency axis; the polychromatic OTM is the
 // weighted complex sum Σ wλ Tλ OTMλ / Σ wλ Tλ (Tλ the pupil throughput), and the
 // MTF its modulus. Tangential = frequencies along y (the field direction),
 // sagittal = along x. The diffraction-limited reference is the same with the
-// wavefront set to zero. Through focus, the reference centre moves by dz along
+// wavefront set to zero. Through focus, the reference center moves by dz along
 // the chief ray (radius s − dz). Encircled energy integrates each wavelength's
-// PSF over discs about the reference point (pixel centres), weighted the same;
+// PSF over discs about the reference point (pixel centers), weighted the same;
 // the geometric curve counts ray landing points (weighted by power).
 
 struct Mono {
@@ -475,7 +475,7 @@ fn mono_psf(jp: &psf::JonesPupil, m: usize, flat: bool) -> Mono {
     Mono { psf: out, dx, dy, t: tsum / valid }
 }
 
-/// OTM along ν_x (row 0) and ν_y (column 0), normalised to 1 at zero frequency.
+/// OTM along ν_x (row 0) and ν_y (column 0), normalized to 1 at zero frequency.
 fn otm_axes(psf: &[f64], m: usize) -> (Vec<C>, Vec<C>) {
     let mut re = psf.to_vec();
     let mut im = vec![0.0; m * m];

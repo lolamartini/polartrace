@@ -1,11 +1,11 @@
 //! Zernike fits of the wavefront and Pauli–Zernike fits of the Jones pupil.
 //!
 //! **Bases.** `fringe`: the 37-term Fringe (University of Arizona) set, not
-//! normalised (each term is 1 at the pupil edge along its axis), in the usual
+//! normalized (each term is 1 at the pupil edge along its axis), in the usual
 //! order Z1 piston … Z36 (10,0), Z37 (12,0). `standard`: Noll's ordering and
-//! normalisation (each term has unit RMS over the unit disc; even j ↔ cos mθ,
+//! normalization (each term has unit RMS over the unit disc; even j ↔ cos mθ,
 //! odd j ↔ sin mθ), any number of terms. θ is measured from +x towards +y in
-//! normalised pupil coordinates (the same grid as `jones_pupil`).
+//! normalized pupil coordinates (the same grid as `jones_pupil`).
 //!
 //! **Wavefront fit.** OPD (waves) at every transmitted sample, least squares over
 //! the samples (normal equations, Gaussian elimination with partial pivoting).
@@ -23,7 +23,7 @@
 use super::*;
 
 /// One Zernike term: radial order n, azimuthal order m ≥ 0, `sin` for the sin mθ
-/// member, and the normalisation factor.
+/// member, and the normalization factor.
 #[derive(Clone, Copy)]
 pub struct Term {
     pub n: usize,

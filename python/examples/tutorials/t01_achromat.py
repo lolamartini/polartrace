@@ -11,7 +11,7 @@ AR = pt.coating("MgF2 AR", [pt.layer(pt.catalog("MGF2"), qwot_um=0.55)])
 
 
 def apply(p, result):
-    """Copy an optimiser's variables (and chosen glasses) into a prescription."""
+    """Copy an optimizer's variables (and chosen glasses) into a prescription."""
     p = copy.deepcopy(p)
     for v in result["variables"]:
         r = p["rows"][v["row"]]
@@ -30,7 +30,7 @@ def um(mm):
 
 
 with pt.Engine() as eng:
-    # Step 1: start from first principles (thin-lens achromat, then a local optimisation)
+    # Step 1: start from first principles (thin-lens achromat, then a local optimization)
     d = eng.design_start(kind="achromat", efl=100, fno=5, field_deg=1.0)
     p, base = d["prescription"], dict(wl=d["wl"], source=d["source"], wavelengths=d["wavelengths"])
     print("Step 1  f = %.3f mm, RMS spot %s µm" % (d["first_order"]["efl"], [round(s["rms_um"], 1) for s in d["spots"]]))
@@ -52,7 +52,7 @@ with pt.Engine() as eng:
     print("Step 3  merit %.2f -> %.2f, field-average RMS %.2f µm" % (g["merit_initial"], g["merit"], g["now"]["rms_um"]))
     p = apply(p, g)
 
-    # Step 4: coat the air-glass faces and re-analyse
+    # Step 4: coat the air-glass faces and re-analyze
     p["rows"][0]["coating"] = AR
     p["rows"][2]["coating"] = AR
     s = eng.spots(prescription=p, **base)

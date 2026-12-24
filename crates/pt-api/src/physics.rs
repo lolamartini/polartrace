@@ -10,7 +10,7 @@
 //!   sharing no code with the engine, on seeded random stacks (absorbing
 //!   layers, frustrated total internal reflection included); and the same
 //!   stacks through the engine's anisotropic eigenmode solver, a different method.
-//! * **Randomised physical invariants** (INV): energy conservation, passivity,
+//! * **Randomized physical invariants** (INV): energy conservation, passivity,
 //!   reciprocity, the Lu–Chipman decomposition of random physical Mueller
 //!   matrices, rotational symmetry and scale invariance of the ray trace.
 //!
@@ -23,7 +23,7 @@ use std::f64::consts::PI;
 
 const G_SWP: &str = "Continuity sweeps against closed forms";
 const G_XIM: &str = "Independent re-implementation: thin-film characteristic matrices";
-const G_INV: &str = "Randomised physical invariants";
+const G_INV: &str = "Randomized physical invariants";
 
 fn run(req: &Value) -> Value {
     let v: Value = serde_json::from_str(&crate::call(&req.to_string())).unwrap();
@@ -287,7 +287,7 @@ fn sweeps(rep: &mut Report) {
     }
     rep.figures.push(figure("swp-dispersion", "Catalog dispersion over the full stated range", "Shown over 0.4–2.5 µm; the cases use 4001 samples over each glass's full range, and every sample matches the published Sellmeier formula within 1e-12 (SWP-11, -13, -15).", "Wavelength (µm)", "Refractive index n", fig_s));
 
-    // Quarter-wave stack: centre reflectance
+    // Quarter-wave stack: center reflectance
     let (nh, nl, nsub, l0) = (2.35, 1.38, 1.52, 0.55);
     for (id, pairs) in [("SWP-17", 4usize), ("SWP-18", 10)] {
         let mut st = vec![];
@@ -348,7 +348,7 @@ fn sweeps(rep: &mut Report) {
         bx.push(c1);
         by.push(phi);
     }
-    rep.add("SWP-20", g, "Thick lens (n = 1.6, 6 mm, c₂ = −0.01/mm): power at 121 front curvatures from −0.03 to +0.03/mm, through a flat front surface", "Thick-lens power Φ = (n − 1)[c₁ − c₂ + (n − 1) t c₁c₂ / n] (Hecht, Optics, §6.2)", "max |ΔΦ| (1/mm)", 0.0, dev, 1e-12, "The flat case (radius null) must join its neighbours; Φ crosses zero (an afocal meniscus) inside the sweep, where the focal length is infinite.");
+    rep.add("SWP-20", g, "Thick lens (n = 1.6, 6 mm, c₂ = −0.01/mm): power at 121 front curvatures from −0.03 to +0.03/mm, through a flat front surface", "Thick-lens power Φ = (n − 1)[c₁ − c₂ + (n − 1) t c₁c₂ / n] (Hecht, Optics, §6.2)", "max |ΔΦ| (1/mm)", 0.0, dev, 1e-12, "The flat case (radius null) must join its neighbors; Φ crosses zero (an afocal meniscus) inside the sweep, where the focal length is infinite.");
     let th: Vec<f64> = bx.iter().map(|c1| (n - 1.0) * (c1 - c2 + (n - 1.0) * t * c1 * c2 / n)).collect();
     rep.figures.push(figure("swp-bending", "Bending a thick lens through a flat front surface", "Power from the engine's paraxial trace and the thick-lens formula at 121 curvatures (SWP-20).", "Front curvature c₁ (1/mm)", "Power Φ (1/mm)", vec![series("engine", &bx, &by), series("thick-lens formula", &bx, &th)]));
 

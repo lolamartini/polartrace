@@ -8,7 +8,7 @@
 /*__FONTS__*/
 :root {
   /* Polartrace: an optical bench. Quiet, cool neutrals; the one loud thing is the thin
-     interference-colour line (Michel-Lévy sequence) that marks where you are. */
+     interference-color line (Michel-Lévy sequence) that marks where you are. */
   --bg: #e7ebf0;        /* bench */
   --surf: #fbfcfd;      /* panels */
   --sunk: #eef1f5;      /* wells */
@@ -58,6 +58,77 @@
 :root[data-theme="contrast"] .panel, :root[data-theme="contrast"] .tile, :root[data-theme="contrast"] .btn, :root[data-theme="contrast"] .f input, :root[data-theme="contrast"] .f select { border-color: var(--line2) !important; }
 :root[data-theme="contrast"] .btn.pri { background: var(--accent); color: #000; }
 :root[data-theme="contrast"] .hint, :root[data-theme="contrast"] .u, :root[data-theme="contrast"] .l { color: var(--ink2) !important; }
+/* palettes: each with a light and a dark scheme. The UI sets data-palette (not for Studio, the default above, nor for
+   high contrast) and data-scheme, the light or dark the theme setting resolves to. Canvases read these variables too. */
+:root[data-palette="kawaii"][data-scheme="light"] {
+  color-scheme: light;
+  --bg: #fff4f9; --surf: #ffffff; --sunk: #ffeef6; --field: #fffafd; --ink: #4a3350; --ink2: #765a80; --mute: #a58bae; --line: #f5d5e5; --line2: #ecbfd5;
+  --accent: #cf3f86; --pick: #7f5fd9; --third: #1f9c80; --w4: #ea8a3a; --w5: #3a92d6; --w6: #b44fcb; --good: #23996b; --bad: #d83a5c;
+  --seq-lo: #ffe2ef; --seq-hi: #74287e; --div-neg: #6382e0; --div-mid: #f6edf3; --div-pos: #cf3f86; --glass: rgba(207, 63, 134, 0.10);
+  --pop: 0 2px 4px rgba(207, 63, 134, .08), 0 16px 40px rgba(127, 95, 217, .18);
+  --iri: linear-gradient(90deg, #ffadd0 0%, #ffcfa1 16%, #fff1a8 30%, #c4f5b8 45%, #9eeef6 60%, #a6c4ff 74%, #c3b1ff 87%, #ffc0f4 100%);
+  --r-panel: 20px; --r-ctl: 14px;
+}
+:root[data-palette="kawaii"][data-scheme="dark"] {
+  color-scheme: dark;
+  --bg: #1c1323; --surf: #26192f; --sunk: #201529; --field: #2a1c34; --ink: #fbe9f4; --ink2: #d8b7d7; --mute: #a083a7; --line: #3b2947; --line2: #4c3558;
+  --accent: #ff78b6; --pick: #b39bff; --third: #5cdfb4; --w4: #ffb277; --w5: #7cc3ff; --w6: #e48bff; --good: #5cdf9f; --bad: #ff7a90;
+  --seq-lo: #3a1e45; --seq-hi: #ffc2e0; --div-neg: #8fa7ff; --div-mid: #392b41; --div-pos: #ff78b6; --glass: rgba(255, 120, 182, 0.14);
+  --pop: 0 1px 2px rgba(0,0,0,.4), 0 18px 44px rgba(20, 0, 30, .6);
+  --iri: linear-gradient(90deg, #ff9ccb 0%, #ffc490 16%, #ffeb8f 30%, #a9f0a0 45%, #85e6f2 60%, #93b5ff 74%, #b9a3ff 87%, #ffb0f0 100%);
+  --r-panel: 20px; --r-ctl: 14px;
+}
+:root[data-palette="paper"][data-scheme="light"] {
+  color-scheme: light;
+  --bg: #f4eee2; --surf: #fbf7ee; --sunk: #eee5d4; --field: #fffcf5; --ink: #2e251c; --ink2: #5b4f3f; --mute: #8a7c67; --line: #e0d4bd; --line2: #cfbfa2;
+  --accent: #a94b24; --pick: #2c6a89; --third: #557f2a; --w4: #b9800f; --w5: #9c3f68; --w6: #634ea2; --good: #4a8227; --bad: #b2372b;
+  --seq-lo: #f0e1c5; --seq-hi: #55270f; --div-neg: #2c6a89; --div-mid: #eae0cd; --div-pos: #a94b24; --glass: rgba(169, 75, 36, 0.10);
+  --pop: 0 1px 2px rgba(60, 40, 20, .08), 0 14px 36px rgba(60, 40, 20, .18);
+  --display: Charter, "Bitstream Charter", "Iowan Old Style", Georgia, "Times New Roman", serif;
+}
+:root[data-palette="paper"][data-scheme="dark"] {
+  color-scheme: dark;
+  --bg: #15110c; --surf: #1e1913; --sunk: #18140f; --field: #221c15; --ink: #efe3d0; --ink2: #c3b39a; --mute: #8c7d67; --line: #322920; --line2: #44382a;
+  --accent: #e2854e; --pick: #6eaecd; --third: #9bc159; --w4: #dfae3f; --w5: #d3799f; --w6: #a88fdf; --good: #8ec559; --bad: #ec6a5a;
+  --seq-lo: #392513; --seq-hi: #f3d8ae; --div-neg: #6eaecd; --div-mid: #2d251c; --div-pos: #e2854e; --glass: rgba(226, 133, 78, 0.14);
+  --pop: 0 1px 2px rgba(0,0,0,.4), 0 18px 44px rgba(0,0,0,.55);
+  --display: Charter, "Bitstream Charter", "Iowan Old Style", Georgia, "Times New Roman", serif;
+}
+:root[data-palette="ocean"][data-scheme="light"] {
+  color-scheme: light;
+  --bg: #edf5f6; --surf: #fbfeff; --sunk: #e4f0f2; --field: #ffffff; --ink: #0c2a33; --ink2: #395b65; --mute: #6a8891; --line: #cde1e5; --line2: #b2cfd5;
+  --accent: #0a7b8a; --pick: #d85b30; --third: #2b955a; --w4: #cf920e; --w5: #bb4384; --w6: #565ecb; --good: #1d8a4b; --bad: #cc3e38;
+  --seq-lo: #d2edf0; --seq-hi: #073f4c; --div-neg: #1c6cb0; --div-mid: #e0ebed; --div-pos: #d85b30; --glass: rgba(10, 123, 138, 0.10);
+  --pop: 0 1px 2px rgba(8, 40, 50, .07), 0 14px 36px rgba(8, 40, 50, .17);
+}
+:root[data-palette="ocean"][data-scheme="dark"] {
+  color-scheme: dark;
+  --bg: #061419; --surf: #0b1d24; --sunk: #08181e; --field: #0c2028; --ink: #dff2f5; --ink2: #9ebfc7; --mute: #648790; --line: #16323b; --line2: #21434d;
+  --accent: #3cc6d4; --pick: #ff895a; --third: #4cc882; --w4: #e7b139; --w5: #e46ead; --w6: #8e95ff; --good: #4cc882; --bad: #ff6e69;
+  --seq-lo: #0a3540; --seq-hi: #b5edf3; --div-neg: #59a7ef; --div-mid: #1b2b30; --div-pos: #ff895a; --glass: rgba(60, 198, 212, 0.14);
+  --pop: 0 1px 2px rgba(0,0,0,.4), 0 18px 44px rgba(0,0,0,.55);
+}
+/* kawaii: soft and round, with a few small flourishes */
+:root[data-palette="kawaii"] body { background-image: radial-gradient(color-mix(in srgb, var(--accent) 13%, transparent) 1.3px, transparent 1.8px); background-size: 24px 24px; }
+:root[data-palette="kawaii"] .brand::after { content: "\2661"; color: var(--accent); font-size: 15px; margin-left: -3px; }
+:root[data-palette="kawaii"] .btn, :root[data-palette="kawaii"] .hb, :root[data-palette="kawaii"] nav.tabs button { border-radius: 999px; }
+:root[data-palette="kawaii"] .panel > h2::before { content: "\273F"; color: var(--accent); font-size: 12px; opacity: .8; }
+:root[data-palette="kawaii"] nav.tabs button[aria-selected="true"]::after { height: 4px; border-radius: 4px; left: 14px; right: 14px; bottom: 2px; }
+:root[data-palette="kawaii"] .btn.pri:hover { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent); }
+/* the appearance menu */
+.apm { position: fixed; z-index: 60; width: 320px; background: var(--surf); border: 1px solid var(--line); border-radius: var(--r-panel); box-shadow: var(--pop); padding: 14px; display: grid; gap: 12px; }
+.apm h4 { margin: 0; font-size: 12px; font-weight: 600; color: var(--mute); text-transform: uppercase; letter-spacing: .06em; }
+.apm .pals { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.apm .pal { all: unset; box-sizing: border-box; cursor: pointer; border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 8px; display: grid; gap: 6px; }
+.apm .pal:hover, .apm .pal:focus-visible { border-color: var(--accent); }
+.apm .pal[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
+.apm .pal i { display: flex; height: 26px; border-radius: 6px; overflow: hidden; border: 1px solid rgba(0,0,0,.08); }
+.apm .pal i b { flex: 1; }
+.apm .pal span { font-size: 13px; font-weight: 600; color: var(--ink); }
+.apm .modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; background: var(--sunk); border-radius: var(--r-ctl); padding: 3px; }
+.apm .modes button { all: unset; box-sizing: border-box; text-align: center; cursor: pointer; padding: 6px 4px; border-radius: calc(var(--r-ctl) - 3px); font-size: 12.5px; color: var(--ink2); }
+.apm .modes button[aria-pressed="true"] { background: var(--surf); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+.apm .modes button:focus-visible { outline: 2px solid var(--accent); }
 :root[data-reduce-motion] *, :root[data-reduce-motion] *::before, :root[data-reduce-motion] *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 .skip { position: fixed; left: 8px; top: -60px; z-index: 300; background: var(--accent); color: #fff; padding: 8px 14px; border-radius: 8px; font-weight: 600; text-decoration: none; }
 .skip:focus { top: 8px; }
@@ -73,6 +144,8 @@ header.bar { display: grid; grid-template-columns: auto auto 1fr auto; grid-temp
 .brand { grid-area: brand; display: flex; align-items: center; gap: 9px; height: 48px; font: 600 17px/1 var(--display); font-stretch: 88%; letter-spacing: .005em; color: var(--ink); white-space: nowrap; }
 .brand .mark { width: 26px; height: 26px; flex: none; }
 .brand small { font: 500 11px var(--mono); color: var(--mute); letter-spacing: 0; padding: 2px 6px; border: 1px solid var(--line); border-radius: 999px; }
+.brand small a { color: inherit; text-decoration: none; }
+.brand small a:hover, .brand small a:focus-visible { color: var(--ink); }
 .doc { grid-area: doc; display: flex; align-items: center; gap: 6px; min-width: 0; padding-left: 14px; border-left: 1px solid var(--line); height: 28px; }
 .acts-h { grid-area: act; display: flex; align-items: center; gap: 4px; }
 nav.tabs { grid-area: tabs; display: flex; align-items: stretch; gap: 2px; overflow-x: auto; max-width: 100%; height: 40px; margin: 0 -14px; padding: 0 10px; border-top: 1px solid var(--line); scrollbar-width: none; }
@@ -533,12 +606,14 @@ ul.elchecks li.warn{color:var(--w4)} ul.elchecks li.bad{color:var(--bad)} ul.elc
 </head>
 <body>
 <header class="bar">
-  <div class="brand" title="Polartrace (preview): polarization ray tracing and lens design">
+  <div class="brand" title="Polartrace: polarization ray tracing and lens design">
     <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="iriG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f2cd43"/><stop offset=".3" stop-color="#e7843a"/><stop offset=".5" stop-color="#c8395f"/><stop offset=".68" stop-color="#7144b8"/><stop offset=".84" stop-color="#2e6fd8"/><stop offset="1" stop-color="#22ad9c"/></linearGradient></defs>
       <circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-opacity=".22" stroke-width="1.5"/>
       <ellipse cx="16" cy="16" rx="12.5" ry="5.6" transform="rotate(-32 16 16)" fill="none" stroke="url(#iriG)" stroke-width="2.6"/>
       <path d="M16 16 L26.6 9.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="16" cy="16" r="1.9" fill="currentColor"/></svg>
-    <span class="wm">Polartrace</span><small>Preview</small></div>
+    <span class="wm">Polartrace</span><small id="verBadge"><!--__VERSION_BADGE__--></small></div>
+  <script>/* ?preview in the address shows "Preview" in place of the version: for screenshots and videos that should outlive a release */
+  if (/[?&]preview(=1)?(&|$)/.test(location.search)) { document.documentElement.dataset.preview = '1'; document.getElementById('verBadge').textContent = 'Preview'; }</script>
   <div class="doc">
     <button class="namechip" id="designChip" type="button" aria-label="Design name (click to rename)"></button>
     <span class="cfgbox" id="cfgBox" hidden><select class="in" id="cfgSel" aria-label="Configuration in use"></select></span>

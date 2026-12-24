@@ -1,6 +1,6 @@
-//! Colour and photometry: CIE 1931 2° tristimulus values of reflectance,
+//! Color and photometry: CIE 1931 2° tristimulus values of reflectance,
 //! transmittance and emission spectra; chromaticity (x, y and u′, v′), sRGB
-//! (IEC 61966-2-1, D65 white), correlated colour temperature (McCamy 1992),
+//! (IEC 61966-2-1, D65 white), correlated color temperature (McCamy 1992),
 //! luminous efficacy (683 lm/W at the peak of V(λ) = ȳ(λ)).
 //!
 //! Spectra are sampled on the CIE grid, 380–780 nm in 5 nm steps, by linear
@@ -9,7 +9,7 @@
 //! k = 100/Σ S ȳ, so a perfect white has Y = 100.
 //!
 //! Commands: `colour` (one spectrum) and `coating_colour` (reflected and
-//! transmitted colour of a coating at several angles, unpolarized).
+//! transmitted color of a coating at several angles, unpolarized).
 use super::*;
 
 include!("cie_tables.rs");
@@ -71,7 +71,7 @@ pub fn xyz_object(r: &[f64; 81], ill: &[f64; 81]) -> [f64; 3] {
     let kk = 100.0 / n;
     [x * kk, y * kk, z * kk]
 }
-/// Chromaticity, sRGB, colour temperature of XYZ (Y on the 0–100 scale).
+/// Chromaticity, sRGB, color temperature of XYZ (Y on the 0–100 scale).
 pub fn describe(xyz: [f64; 3]) -> Value {
     let s = xyz[0] + xyz[1] + xyz[2];
     let (x, y) = if s > 0.0 { (xyz[0] / s, xyz[1] / s) } else { (0.3127, 0.3290) };
@@ -136,7 +136,7 @@ pub fn run(req: &Value) -> Result<Value, String> {
     }
 }
 
-/// `coating_colour`: reflected and transmitted colour (unpolarized) at each angle.
+/// `coating_colour`: reflected and transmitted color (unpolarized) at each angle.
 pub fn run_coating(req: &Value) -> Result<Value, String> {
     let de = |e: serde_json::Error| format!("bad coating_colour request: {e}");
     let coat: Coating = serde_json::from_value(req["coating"].clone()).map_err(de)?;

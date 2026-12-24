@@ -180,15 +180,15 @@ pub fn run() -> Report {
     rep.add("MAT-4", G_MAT, "RefractiveIndex.info loader vs built-in catalog (N-BK7, 400–1600 nm)", "Self-consistency of two code paths (formula 2 parser vs Sellmeier)", "max |Δn|", 0.0,
         (0..=24).map(|i| 0.4 + 0.05 * i as f64).map(|l| (bk7_rii.index(l).re - bk7.index(l).re).abs()).fold(0.0, f64::max), 1e-12, "");
     let al = Material::from_rii_yaml("Al", RII_AL).unwrap().index(0.65225);
-    rep.add("MAT-5", G_MAT, "Tabulated n,k loader: aluminium at a tabulated wavelength (652.25 nm)", "Rakić, Appl. Opt. 34, 4755 (1995), table row as distributed by RefractiveIndex.info: n = 1.5724, κ = 7.7354", "|ΔN|", 0.0, (al - c(1.5724, 7.7354)).norm(), 1e-12, "Checks the YAML table parser and interpolation at a node.");
+    rep.add("MAT-5", G_MAT, "Tabulated n,k loader: aluminum at a tabulated wavelength (652.25 nm)", "Rakić, Appl. Opt. 34, 4755 (1995), table row as distributed by RefractiveIndex.info: n = 1.5724, κ = 7.7354", "|ΔN|", 0.0, (al - c(1.5724, 7.7354)).norm(), 1e-12, "Checks the YAML table parser and interpolation at a node.");
 
-    // n_d and ν_d as listed in the SCHOTT catalogue entries distributed by RefractiveIndex.info (data/rii/)
+    // n_d and ν_d as listed in the SCHOTT catalog entries distributed by RefractiveIndex.info (data/rii/)
     for (name, nd, vd) in [("N-SK16", 1.62041, 60.32), ("N-F2", 1.62005, 36.43)] {
         let m = Material::builtin(name).unwrap();
         let (d, f, c_) = (m.index(0.5875618).re, m.index(0.4861327).re, m.index(0.6562725).re);
         let id = if name == "N-SK16" { ("MAT-6", "MAT-7") } else { ("MAT-8", "MAT-9") };
-        rep.add(id.0, G_MAT, &format!("{name} index at the d line"), &format!("SCHOTT catalogue {name}: n_d = {nd:.5}"), "", nd, d, 5e-6, "Built-in Sellmeier catalog entry (used by the Cooke triplet example).");
-        rep.add(id.1, G_MAT, &format!("{name} Abbe number ν_d"), &format!("SCHOTT catalogue {name}: ν_d = {vd:.2}"), "", vd, (d - 1.0) / (f - c_), 0.01, "");
+        rep.add(id.0, G_MAT, &format!("{name} index at the d line"), &format!("SCHOTT catalog {name}: n_d = {nd:.5}"), "", nd, d, 5e-6, "Built-in Sellmeier catalog entry (used by the Cooke triplet example).");
+        rep.add(id.1, G_MAT, &format!("{name} Abbe number ν_d"), &format!("SCHOTT catalog {name}: ν_d = {vd:.2}"), "", vd, (d - 1.0) / (f - c_), 0.01, "");
     }
 
     // ───────────── Fresnel & PRT ─────────────
@@ -384,7 +384,7 @@ pub fn run() -> Report {
         let fl = sol.flux(zero, one);
         rep.add("ANI-12", G_ANISO, "Poynting budget at normal incidence: reflected power", "Mansuripur 1990, Fig. 3 caption: \"remaining 6 %\" reflected", "%", 6.0, 100.0 * (1.0 - fl[0]), 1.0, "Caption values are rounded (\"about\"); ±1 point tolerance.");
         rep.add("ANI-13", G_ANISO, "Poynting budget: absorbed in the 20 nm magneto-optic layer", "Mansuripur 1990, Fig. 3 caption: \"about 91 %\"", "%", 91.0, 100.0 * (fl[1] - fl[2]), 1.5, "Computed 92.1 %; with reflector and reflected parts the three sum to 100 % exactly, whereas the caption's rounded figures are 91 + 3 + 6.");
-        rep.add("ANI-14", G_ANISO, "Poynting budget: absorbed in the aluminium reflector", "Mansuripur 1990, Fig. 3 caption: \"only 3 %\"", "%", 3.0, 100.0 * (fl[3] - fl[4]), 1.0, "");
+        rep.add("ANI-14", G_ANISO, "Poynting budget: absorbed in the aluminum reflector", "Mansuripur 1990, Fig. 3 caption: \"only 3 %\"", "%", 3.0, 100.0 * (fl[3] - fl[4]), 1.0, "");
         rep.add("ANI-15", G_ANISO, "No absorption in the transparent SiOx layers", "Mansuripur 1990, Fig. 3: power density constant in transparent layers", "max |ΔS_z|", 0.0, (fl[0] - fl[1]).abs().max((fl[2] - fl[3]).abs()), 1e-12, "");
         // Fig. 4: rotation ∝ cos Θ_M
         let tilt_dev = |g_scale: f64| {
@@ -560,7 +560,7 @@ pub fn run() -> Report {
         rep.add("TRC-14", G_TRACE, "XY-polynomial mirror with terms x²/(2R) + y²/(2R), R = −200 mm: RMS spot at f = R/2", "Those terms describe a paraboloid exactly, which images an axial point at infinity without aberration", "mm", 0.0, analysis::spot(&paths).rms_radius, 1e-11, "317 rays; Newton intersection on the polynomial sag.");
     }
     {
-        // Point source at the centre of curvature of a spherical mirror
+        // Point source at the center of curvature of a spherical mirror
         let rr = -150.0;
         let mut sys = System::new("sphere at C");
         sys.push(Surface::new("M1", V3::zeros(), Shape::Conic { c: 1.0 / rr, k: 0.0 }).mirror());
@@ -571,7 +571,7 @@ pub fn run() -> Report {
             let p = sys.trace(&Ray::new(src, V3::new(x, y, 0.0) - src, 0.55));
             worst = worst.max((p.end.r - src).norm());
         }
-        rep.add("TRC-15", G_TRACE, "Point source at the centre of curvature of a spherical mirror (R = 150 mm): rays return to the source", "Every ray from C meets the sphere along its normal and retraces its path", "mm", 0.0, worst, 1e-11, "Finite-distance point source, four skew rays.");
+        rep.add("TRC-15", G_TRACE, "Point source at the center of curvature of a spherical mirror (R = 150 mm): rays return to the source", "Every ray from C meets the sphere along its normal and retraces its path", "mm", 0.0, worst, 1e-11, "Finite-distance point source, four skew rays.");
         let mut mirror_only = sys.clone();
         mirror_only.surfaces.truncate(1);
         let d = analysis::image_distance(&mirror_only, rr, 0.55);
@@ -587,7 +587,7 @@ pub fn run() -> Report {
         ];
         let p = Prescription { stop: Some(1), name: "stop in glass".into(), ambient: Material::air(), rows, thermal: None  };
         let ep = analysis::entrance_pupil(&p.build(), 1, 0.55, 1.0).unwrap();
-        rep.add("TRC-17", G_TRACE, "Entrance pupil position: stop of radius 5 mm, 20 mm inside glass (n = 1.5) behind a surface of R = 50 mm", "Paraxial imaging of the stop into object space, n′/l′ − n/l = (n′−n)/R: virtual pupil at z = 1/0.065 = 15.385 mm", "mm", 1.0 / 0.065, ep.z, 1e-5, "From real rays aimed at the stop centre by Newton iteration, at 1e-4 rad.");
+        rep.add("TRC-17", G_TRACE, "Entrance pupil position: stop of radius 5 mm, 20 mm inside glass (n = 1.5) behind a surface of R = 50 mm", "Paraxial imaging of the stop into object space, n′/l′ − n/l = (n′−n)/R: virtual pupil at z = 1/0.065 = 15.385 mm", "mm", 1.0 / 0.065, ep.z, 1e-5, "From real rays aimed at the stop center by Newton iteration, at 1e-4 rad.");
         rep.add("TRC-18", G_TRACE, "Same: entrance pupil diameter", "Marginal ray: stop height = h·(1 − 20/150), so EPD = 2·5/(13/15) = 11.538 mm", "mm", 10.0 / (13.0 / 15.0), ep.diameter, 1e-5, "From a real ray aimed at 0.1 % of the stop height.");
     }
 

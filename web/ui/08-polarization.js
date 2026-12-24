@@ -12,7 +12,7 @@
       h('div', { class: 'col' }, h('div', { class: 'tiles', id: 'polTiles' }),
         h('div', { class: 'panel' }, h('h2', { id: 'polFormT' }, 'Sampling'), h('div', { class: 'body' }, h('div', { class: 'form', id: 'polForm' }), h('p', { class: 'hint', id: 'polHint', style: 'margin-top:8px' }))),
         h('div', { class: 'panel', style: 'flex:1' }, h('h2', null, h('span', { id: 'polSubT' }, 'Spot diagram at the last surface'), h('span', { class: 'legend', id: 'polLegend', style: 'text-transform:none;letter-spacing:0;font-weight:400' })),
-          h('div', { class: 'view', style: 'min-height:180px' }, h('canvas', { id: 'polSpot', 'aria-label': 'Spot diagram' }), h('canvas', { id: 'polCut', 'aria-label': 'Cuts through the centre', style: 'display:none' }), h('div', { id: 'polTable', class: 'body', style: 'display:none;overflow:auto;position:absolute;inset:0' })))));
+          h('div', { class: 'view', style: 'min-height:180px' }, h('canvas', { id: 'polSpot', 'aria-label': 'Spot diagram' }), h('canvas', { id: 'polCut', 'aria-label': 'Cuts through the center', style: 'display:none' }), h('div', { id: 'polTable', class: 'body', style: 'display:none;overflow:auto;position:absolute;inset:0' })))));
   }
   function ramp(t) {
     const a = css('--seq-lo'), b = css('--seq-hi'), hx = (s, i) => parseInt(s.slice(1 + 2 * i, 3 + 2 * i), 16);
@@ -198,7 +198,7 @@
         h('p', { class: 'hint', style: 'margin-top:6px' }, 'Pixel ' + num(d.pixel_um, 3) + ' µm over ' + num(d.extent_um / 1000, 3) + ' mm; ideal mapping ' + d.mapping + '; analyzer: ' + an + '.'));
       return;
     }
-    $('#polTiles').replaceChildren(tile('Contrast', d.contrast === null ? '—' : num(d.contrast, 4), 'centre circle'), tile('Aberration-free', d.reference_contrast === null ? '—' : num(d.reference_contrast, 4), 'non-polarizing pupil'),
+    $('#polTiles').replaceChildren(tile('Contrast', d.contrast === null ? '—' : num(d.contrast, 4), 'center circle'), tile('Aberration-free', d.reference_contrast === null ? '—' : num(d.reference_contrast, 4), 'non-polarizing pupil'),
       tile('Ratio', d.contrast_ratio === null ? '—' : num(d.contrast_ratio, 4), 'contrast kept'), tile('Mean level', num(d.mean, 5), 'vs ' + num(d.reference_mean, 5) + ' ideal'));
     const row = (a, b) => h('tr', null, h('td', { style: 'text-align:left' }, a), h('td', null, b));
     $('#polTable').replaceChildren(h('div', { class: 'rtable' }, h('table', null, h('tbody', null,
@@ -269,7 +269,7 @@
     g.fillText('−' + num(xm, 2) + u, ox + cell / 2, oy + ny * cell + 14); g.fillText('0', cx0, oy + ny * cell + 14); g.fillText(num(xm, 2) + u, ox + (nx - 0.5) * cell, oy + ny * cell + 14);
     g.textAlign = 'right'; g.fillText(num(ym, 2) + u, ox - 6, oy + cell / 2 + 4); g.fillText('−' + num(ym, 2) + u, ox - 6, oy + (ny - 0.5) * cell + 4);
     g.textAlign = 'center'; g.fillText(state.src.kind === 'point' ? 'object x' : 'field x', cx0, oy + ny * cell + 28);
-    // colour bar
+    // color bar
     const bx = w - barW + 6, by = oy + 4, bh = size - 8;
     for (let i = 0; i < bh; i++) { g.fillStyle = ramp(1 - i / bh); g.fillRect(bx, by + i, 12, 1.2); }
     g.fillStyle = css('--ink2'); g.textAlign = 'left'; g.fillText(num(hi, dec) + unit, bx + 16, by + 8); g.fillText(num(lo, dec) + unit, bx + 16, by + bh);
@@ -279,7 +279,7 @@
     const ok = d.fields.filter((f) => !f.error && Number.isFinite(f[key]));
     const at0 = d.fields[Math.floor(d.fields.length / 2)];
     $('#polTiles').replaceChildren(tile(label.split(' (')[0] + ' min', num(lo, dec), unit.trim() || ' '), tile('max', num(hi, dec), unit.trim() || ' '),
-      tile('On axis', at0 && !at0.error && Number.isFinite(at0[key]) ? num(at0[key], dec) : '—', 'field centre'), tile('Field points', ok.length + ' / ' + d.fields.length, d.n + ' × ' + d.n + ' pupil rays each'));
+      tile('On axis', at0 && !at0.error && Number.isFinite(at0[key]) ? num(at0[key], dec) : '—', 'field center'), tile('Field points', ok.length + ' / ' + d.fields.length, d.n + ' × ' + d.n + ' pupil rays each'));
     fmTable();
   }
   const fmLabel = (f) => (state.src.kind === 'point' ? '(' + num(f[0], 2) + ', ' + num(f[1], 2) + ') mm' : '(' + num(f[0], 2) + '°, ' + num(f[1], 2) + '°)');
@@ -459,7 +459,7 @@
     const leg = (items) => $('#polLegend').replaceChildren(...items.map(([t, col, dash]) => h('span', null, h('i', { class: dash ? 'd' : '', style: 'border-color:' + col }), t)));
     const none = (msg) => { const { g } = fitCanvas(cv); g.fillStyle = css('--mute'); g.font = '13px ' + css('--body'); g.fillText(msg, 14, 24); leg([]); };
     if (isPupilView(pol.view)) {
-      const d = pol.jp; $('#polSubT').textContent = 'Wavefront cuts through the pupil centre';
+      const d = pol.jp; $('#polSubT').textContent = 'Wavefront cuts through the pupil center';
       if (!d) return none(pol.err || 'Computing…');
       const n = d.n, k = (n - 1) / 2, at = (i, j) => { const p = d.points[j * n + i]; return p && p.jones ? p.opd_waves : NaN; };
       const xs = Array.from({ length: n }, (_, i) => -1 + 2 * i / (n - 1));
@@ -494,21 +494,21 @@
       t.push(tile('Airy radius', num(0.61 * d.wl / naOf(d), 2), 'µm, image NA ' + num(naOf(d), 4)));
       if (d.components > 0) {
         const mc = [0, 1, 2, 3].map((r) => [0, 1, 2, 3].map((q) => d.mpsf[r * 4 + q][i0])), ss = mc.reduce((tt, r) => tt + r.reduce((u, v) => u + v * v, 0), 0);
-        t.push(tile('Depolarization at centre', num(mc[0][0] > 0 ? Math.sqrt(Math.max(ss - mc[0][0] * mc[0][0], 0)) / (Math.sqrt(3) * mc[0][0]) : NaN, 4), 'index of MPSF(0); ' + d.components + (d.correlation ? ' coherent modes' : ' components') + ' summed (ARM: non-depolarizing part)'));
+        t.push(tile('Depolarization at center', num(mc[0][0] > 0 ? Math.sqrt(Math.max(ss - mc[0][0] * mc[0][0], 0)) / (Math.sqrt(3) * mc[0][0]) : NaN, 4), 'index of MPSF(0); ' + d.components + (d.correlation ? ' coherent modes' : ' components') + ' summed (ARM: non-depolarizing part)'));
         if (d.correlation) { const un = Math.max(0, ...d.correlation.sites.map((x) => x.unresolved_fraction || 0)); t[2] = tile('Coherent modes', String(d.correlation.modes), un > 1e-6 ? 'unresolved fluctuation ' + num(100 * un, 2) + ' % (raise ℓ or lower samples)' : 'partial correlation, fully resolved'); }
-      } else t.push(tile('Cross-pol peak', p00 > 0 ? (x / p00 > 0 ? num(10 * Math.log10(x / p00), 1) : '−∞') : '—', 'dB, |ARMₓᵧ|²+|ARMᵧₓ|² vs centre'));
+      } else t.push(tile('Cross-pol peak', p00 > 0 ? (x / p00 > 0 ? num(10 * Math.log10(x / p00), 1) : '−∞') : '—', 'dB, |ARMₓᵧ|²+|ARMᵧₓ|² vs center'));
     }
     if (isPupilView(pol.view) && d.n_components > 0) t[3] = tile('Depolarizing', String(d.n_components), 'components per ray; Mueller pupil sums them');
     $('#polTiles').replaceChildren(...t);
   }
   const VIEW_HINT = {
-    lc: 'Liquid-crystal cell: director profile from the Oseen–Frank energy, transmittance against voltage and the viewing cone.', pmeter: 'Polarimeter: condition number and noise of a measurement design, optimised settings, and a calibration demo.', fbire: 'Sub-wavelength gratings as uniaxial media: effective indices, retardance and geometric-phase efficiency.', mmap: 'An imaging polarimeter map: retardance, axes, diattenuation and depolarization at every point, with a Zernike fit.', mfit: 'Fit prescription values (coating layers, thicknesses, tilts) so the design reproduces measured Mueller matrices.',
+    lc: 'Liquid-crystal cell: director profile from the Oseen–Frank energy, transmittance against voltage and the viewing cone.', pmeter: 'Polarimeter: condition number and noise of a measurement design, optimized settings, and a calibration demo.', fbire: 'Sub-wavelength gratings as uniaxial media: effective indices, retardance and geometric-phase efficiency.', mmap: 'An imaging polarimeter map: retardance, axes, diattenuation and depolarization at every point, with a Zernike fit.', mfit: 'Fit prescription values (coating layers, thicknesses, tilts) so the design reproduces measured Mueller matrices.',
     meas: 'Read Mueller matrices measured by a polarimeter (AxoScan / AxoStep exports, other instruments, spreadsheets): columns are found by name (M11…M44, wavelength, tilt, rotation, x, y), or 4 × 4 blocks. Every matrix is checked for physical realizability (Cloude) and decomposed (Lu–Chipman); a retardation-film model (R₀, R_th, slow axis, from tilt scans) or a sequence of retarders and rotators can be fitted, with uncertainties. Nothing leaves your computer.',
     synth: 'Solve for waveplate, variable-retarder (LCVR) and rotator settings on the Poincaré sphere: take one polarization state to another, write any retarder as an Euler sequence (Q-H-Q, LCVR 0°/45°/0°, linear retarder + rotator, …), fit an achromatic stack of plates over a band, or compensate this design’s chief-ray retardance. Every solution lists its settings, Jones and Mueller matrices, path on the sphere, alignment and retardance sensitivity, chromatic error and geometric phase. Independent of the design except for Compensate.',
-    isim: 'A test scene imaged through the Mueller PSF of the selected field (primary wavelength, assumed the same across the scene), with the Lens-tab input polarization and the analyzer chosen here. Left: the simulated image; right: the same scene through an aberration-free, non-polarizing pupil of the same shape. Contrast is (max − min)/(max + min) near the centre. Whole field: Mueller PSFs at a grid of field nodes (and every Lens-tab wavelength if chosen), each placed at its chief ray so distortion and lateral colour show, blended across a scene that spans the field; set a scene width and centre to look at one region in detail.',
+    isim: 'A test scene imaged through the Mueller PSF of the selected field (primary wavelength, assumed the same across the scene), with the Lens-tab input polarization and the analyzer chosen here. Left: the simulated image; right: the same scene through an aberration-free, non-polarizing pupil of the same shape. Contrast is (max − min)/(max + min) near the center. Whole field: Mueller PSFs at a grid of field nodes (and every Lens-tab wavelength if chosen), each placed at its chief ray so distortion and lateral color show, blended across a scene that spans the field; set a scene width and center to look at one region in detail.',
     fmap: 'One Jones pupil per field point on a square grid out to the largest field on the Lens tab. Each cell summarises the whole pupil: the Lu–Chipman decomposition of the pupil-summed Mueller matrix (what an extended detector sees), pupil means and maxima, or the cross-polarized leak for the Lens-tab input (linear x when unpolarized). Lines show the fast axis (retardance) or the transmission axis (diattenuation), longer for larger values. Odd reflections have their handedness flip removed.',
     scalar: 'Per-ray values from the ray source and input polarization on the Lens tab; the map shows the primary wavelength, the spot diagram all of them. Values are cumulative from the first surface to the chosen one (the last unless you pick another). Retardance has the geometric rotation removed and is not defined where the system acts as a pure polarizer.',
-    wave: 'Optical path difference to a reference sphere centred on the chief-ray image point, through the exit pupil. Primary wavelength, the selected field.',
+    wave: 'Optical path difference to a reference sphere centered on the chief-ray image point, through the exit pupil. Primary wavelength, the selected field.',
     jones: 'Jones pupil J(p) = [x̂′ₒ ŷ′ₒ]ᵀ · P · [x̂′ᵢ ŷ′ᵢ] · √(flux) · e^{i2π·OPD/λ}, in bases of global x projected ⟂ k. Phase is wrapped to ±180°.',
     mueller: 'Mueller matrix of the Jones pupil at each sample, each element divided by m₀₀ there; m₀₀ itself is shown relative to its maximum.',
     arm: 'Amplitude response matrix: the Fourier transform of the Jones pupil (zero-padded). An aberration-free, lossless, non-polarizing system gives ARM = I·Airy amplitude, so the off-diagonal panels show polarization crosstalk.',
@@ -519,9 +519,9 @@
     pcloud: 'Output polarization state of every pupil sample for one input state (from the Jones pupil, primary wavelength, selected field). Drag to rotate.',
     dpupil: 'Lu–Chipman (polar) decomposition of each Jones-pupil sample into a diattenuator followed by a retarder, the retarder split into a linear retarder followed by a rotator (M_R = M_rot · M_LR). Axes are in the exit basis (x′ = global x ⟂ k). With an odd number of reflections the basis changes handedness; removing the flip makes a normal-incidence mirror retardance-free, so TIR and reflection beyond Brewster read 180° − δ(Born & Wolf); the raw basis reads δ.',
     dpsf: 'Lu–Chipman decomposition M = M_Δ·M_R·M_D of the Mueller PSF at every image point brighter than 1e−3 of the peak. Each pixel is the Mueller matrix of one coherent ARM, so it does not depolarize; the PSF integrated over the window (the table until you tap a pixel, and the tiles) does, because different parts of the pupil add incoherently. Odd reflections: handedness flip removed, as in the pupil view.',
-    zwave: 'Least-squares Zernike fit of the OPD over the transmitted pupil samples (normalised pupil coordinates, θ from +x). Fringe: 37 un-normalised terms, 1 at the edge. Standard: Noll ordering, each term unit RMS. OPD is negative where a ray’s path to the reference sphere is shorter than the chief ray’s.',
+    zwave: 'Least-squares Zernike fit of the OPD over the transmitted pupil samples (normalized pupil coordinates, θ from +x). Fringe: 37 un-normalized terms, 1 at the edge. Standard: Noll ordering, each term unit RMS. OPD is negative where a ray’s path to the reference sphere is shorter than the chief ray’s.',
     zpauli: 'Each Jones-pupil sample is expanded as J = c₀σ₀ + c₁σ₁ + c₂σ₂ + c₃σ₃ (c_k = tr(Jσ_k)/2), and each complex map c_k is fitted with the Zernike basis. σ₁, σ₂, σ₃ terms are diattenuation and retardance aligned at 0°/90°, ±45° and circular. Removing the wavefront divides out exp(i2π·OPD/λ) first. After an odd number of reflections J ≈ r·diag(1, −1) in these bases (handedness flips), so σ₁ carries the reflection itself and σ₀ the s/p difference.',
-    otm: 'Optical transfer matrix: the Fourier transform of the Mueller PSF, normalised so OTM₀₀(0) = 1. |OTM₀₀| is the MTF for unpolarized light.',
+    otm: 'Optical transfer matrix: the Fourier transform of the Mueller PSF, normalized so OTM₀₀(0) = 1. |OTM₀₀| is the MTF for unpolarized light.',
   };
 
   // ───── Zernike / Pauli–Zernike fit views ─────
@@ -707,10 +707,10 @@
       const mean = [sum[1] / sum[0], sum[2] / sum[0], sum[3] / sum[0]], mq = P(mean);
       marker(g, mq, 'dot', css('--ink'), 4.5);
       g.fillStyle = css('--ink'); g.font = '12px ' + css('--body'); g.fillText('incoherent sum', mq[0] + 8, mq[1] - 6);
-      // colour bar
+      // color bar
       const bx = w - 26, by = cy - R * 0.6, bh = R * 1.2;
       for (let i = 0; i < bh; i++) { g.fillStyle = ramp(1 - i / bh); g.fillRect(bx, by + i, 10, 1.2); }
-      g.fillStyle = css('--ink2'); g.font = '11px ' + css('--mono'); g.textAlign = 'right'; g.fillText('edge', bx - 4, by + 8); g.fillText('centre', bx - 4, by + bh - 2); g.textAlign = 'left';
+      g.fillStyle = css('--ink2'); g.font = '11px ' + css('--mono'); g.textAlign = 'right'; g.fillText('edge', bx - 4, by + 8); g.fillText('center', bx - 4, by + bh - 2); g.textAlign = 'left';
       g.fillStyle = css('--ink'); g.font = '12px ' + css('--body');
       g.fillText('○ input  ● incoherent sum  · dots: one per pupil sample' + (pol.cx > 1 ? ' · spread ×' + pol.cx + ' about the sum' : '') + ' · drag to rotate', 12, hh - 10);
       pol.sgeom = geom; return;
@@ -914,7 +914,7 @@
     if (m === 'achromat') items.push(txt('Plate retardances at λ₀ (°)', 'syPRet', '180 · or 90, 180, 90', 'sy-pret'), num_('Plates (if one retardance)', 'syPlates', 'sy-plates'), num_('Order (multi-order plates)', 'syOrder', 'sy-order'));
     if (m === 'compensate') items.push(txt('Keep this state (blank: cancel all retardance)', 'syPres', 'e.g. H or 30/0', 'sy-pres'));
     if (m === 'geometric_phase') items.push(area('States around the loop (one per line)', 'syStates', 'H\nD\nR', 'sy-states'));
-    if (m !== 'geometric_phase') items.push(txt(m === 'achromat' ? 'Band (nm)' : 'Band for the chromatic check (nm)', 'syBand', m === 'achromat' ? '450–650' : 'blank: none', 'sy-band'), txt('λ₀ (nm)', 'syWl0', 'band centre', 'sy-wl0'));
+    if (m !== 'geometric_phase') items.push(txt(m === 'achromat' ? 'Band (nm)' : 'Band for the chromatic check (nm)', 'syBand', m === 'achromat' ? '450–650' : 'blank: none', 'sy-band'), txt('λ₀ (nm)', 'syWl0', 'band center', 'sy-wl0'));
     if (m === 'connect' || m === 'decompose' || m === 'compensate') items.push(area('Element sequences (one per line; blank: defaults)', 'syTpl', (SY_DEFAULT[m === 'compensate' && !pol.syPres.trim() ? 'decompose' : m === 'compensate' ? 'connect' : m] || '').split(' · ').join('\n'), 'sy-tpl'));
     if (m !== 'geometric_phase') items.push(num_('Solutions per sequence', 'syMax', 'sy-max'));
     items.push(h('label', { class: 'f' }, 'Recalculate', h('button', { class: 'btn', type: 'button', id: 'sy-run', onclick: () => computeSynth(true) }, 'Solve')));
@@ -1170,7 +1170,7 @@
       h('label', { class: 'f', style: 'grid-column:1 / -1' }, 'Fit', h('div', { style: 'display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:13px' }, ...[['freeR0', 'R₀'], ['freeRth', 'R_th'], ['freeSlow', 'slow axis']].map(([k, l]) => { const c = h('input', { type: 'checkbox', id: 'md-' + k, style: 'width:16px;height:16px;flex:none;margin:0' }); c.checked = !!m[k]; c.addEventListener('change', () => { m[k] = c.checked; re(); }); return h('label', { style: 'display:flex;gap:6px;align-items:center;white-space:nowrap' }, c, l); }))));
     if (m.model === 'sequence') items.push(field('Elements (light order)', m.seq, (x) => { m.seq = String(x || 'retarder'); re(); }, { id: 'md-seq', text: true, placeholder: 'retarder · QWP HWP · LCVR0 rotator' }),
       select('Retardance vs wavelength', m.disp, [['zero_order', 'Zero-order plate (δ ∝ 1/λ)'], ['none', 'Constant']], (x) => { m.disp = x; re(); }, 'md-disp'), field('λ₀ for retardances (nm)', m.wl0, (x) => { m.wl0 = x || 550; re(); }, { id: 'md-wl0' }));
-    if (m.model !== 'none') items.push(select('Fit to', m.elems, [['all', 'All 15 normalised elements'], ['retarder', 'The retarder block (rows and columns 2–4)']], (x) => { m.elems = x; re(); }, 'md-elems'));
+    if (m.model !== 'none') items.push(select('Fit to', m.elems, [['all', 'All 15 normalized elements'], ['retarder', 'The retarder block (rows and columns 2–4)']], (x) => { m.elems = x; re(); }, 'md-elems'));
     items.push(h('label', { class: 'f' }, 'Recalculate', h('button', { class: 'btn', type: 'button', id: 'md-run', onclick: () => computeMeas(true) }, m.model === 'none' ? 'Read' : 'Fit')));
     $('#polForm').replaceChildren(...items);
   }
@@ -1217,7 +1217,7 @@
       }
       g.fillStyle = mute; g.font = '11px ' + css('--mono'); g.textAlign = 'center';
       g.fillText(num(xmin + pad, 1), L + 6, hh - 14); g.fillText(num(xmax - pad, 1), w - 16, hh - 14);
-      g.font = '12px ' + css('--body'); g.fillText(X.name + (fit ? ' · dots: measured · line: model' : ' · normalised by M11'), w / 2, hh - 8);
+      g.font = '12px ' + css('--body'); g.fillText(X.name + (fit ? ' · dots: measured · line: model' : ' · normalized by M11'), w / 2, hh - 8);
     } else {
       const q = m.show, L = 56, T = 12, B = 40, pw = w - L - 16, ph = hh - T - B;
       const vals = r.points.map((p) => mdVal(p.analysis, q)).concat(fit ? r.points.map((p) => mdVal(p.model.analysis, q)) : []).concat(curve ? curve.analysis.map((a) => mdVal(a, q)) : []).filter((v) => v !== null);
@@ -1249,7 +1249,7 @@
     out.push(tile('Points', String(r.n_points), (r.varying.length ? 'varying ' + r.varying.map((v) => (MD_VAR[v] || v).replace(/ \(.*\)/, '').toLowerCase()).join(', ') : 'single setting')));
     out.push(tile('Physical', nphys + ' / ' + r.n_points, 'coherency eigenvalues ≥ −' + num(r.physical_tol || 0.005, 3)));
     if (r.mode === 'fit') {
-      out.push(tile('Fit residual', num(r.rms_residual, 5), 'RMS of ' + r.n_residuals + ' normalised elements'));
+      out.push(tile('Fit residual', num(r.rms_residual, 5), 'RMS of ' + r.n_residuals + ' normalized elements'));
       for (const p of r.parameters.filter((q) => q.fitted).slice(0, 3)) out.push(tile(p.name.replace('_nm', '').replace('_deg', '').replace('_um', '').replace('slow_axis', 'Slow axis').replace('R0', 'R₀').replace('Rth', 'R_th').replace('retardance', 'Retardance').replace('axis', 'Axis').replace('rotation', 'Rotation'), num(p.value, 3) + (p.unit === 'deg' ? '°' : ' ' + p.unit), p.sigma !== null ? '± ' + num(p.sigma, 3) + (p.unit === 'deg' ? '°' : ' ' + p.unit) + ' (1σ)' : 'fixed'));
     } else out.push(tile('Worst negativity', num(r.worst_negativity, 4), 'most negative coherency eigenvalue'));
     $('#polTiles').replaceChildren(...out);
@@ -1268,7 +1268,7 @@
     const sel = m.sel >= 0 ? r.points[m.sel] : null;
     if (sel) {
       const mat = (M, label) => h('div', null, h('div', { class: 'hint', style: 'margin:6px 0 2px' }, label), h('table', { class: 'mat' }, h('tbody', null, M.map((row) => h('tr', null, row.map((x) => h('td', { style: 'font-family:var(--mono);padding:1px 6px;text-align:right' }, f(x, 4))))))));
-      parts.push(h('div', { style: 'display:flex;gap:18px;flex-wrap:wrap;margin-top:8px' }, mat(sel.mueller, 'Point ' + (m.sel + 1) + ', measured (normalised)'), sel.model ? mat(sel.model.mueller, 'Model') : null, sel.analysis.filtered ? mat(sel.analysis.filtered, 'Nearest physical matrix') : null));
+      parts.push(h('div', { style: 'display:flex;gap:18px;flex-wrap:wrap;margin-top:8px' }, mat(sel.mueller, 'Point ' + (m.sel + 1) + ', measured (normalized)'), sel.model ? mat(sel.model.mueller, 'Model') : null, sel.analysis.filtered ? mat(sel.analysis.filtered, 'Nearest physical matrix') : null));
     }
     const X = mdX(r), cols = [X.name, 'Ret. (nm)', 'Ret. (°)', 'Slow axis', 'Diatt.', 'Depol. idx', 'Physical'].concat(r.mode === 'fit' ? ['Residual'] : []);
     const body = r.points.slice(0, 400).map((p, i) => {
@@ -1330,7 +1330,7 @@
     g.font = '14px ' + css('--body'); g.fillStyle = css('--mute'); g.textAlign = 'left';
     if (!d) { g.fillText(pol.err || 'Computing…', 16, 28); return; }
     if (!d.depolarizers.length) { g.fillText('This ray meets no depolarizing surface. Add one under Lens → surface → Depolarization.', 16, 28); return; }
-    // left: eigenvalues of H at each depolarizer (normalised by tr H / 2 = m₀₀)
+    // left: eigenvalues of H at each depolarizer (normalized by tr H / 2 = m₀₀)
     const nd = d.depolarizers.length, lw = Math.min(w * 0.55, 140 * nd + 60), top = 44, bot = hh - 52, bh = bot - top;
     g.fillStyle = css('--ink'); g.font = '600 12.5px ' + css('--body'); g.fillText('Eigenvalues of H / tr H (component weights, sum 1)', 14, 22);
     g.strokeStyle = css('--line'); g.lineWidth = 1; g.beginPath(); g.moveTo(30, bot); g.lineTo(lw, bot); g.stroke();
@@ -1505,7 +1505,7 @@
       row('Polarizance P', num(r.polarizance, 6)), row('Retardance', r.retardance_deg === null ? 'not defined (a pure polarizer)' : num(r.retardance_deg, 4) + '°'), row('  fast axis', ang(r.fast_orient_deg, r.fast_ellip_deg, (r.retardance_deg || 0) / 1e3)),
       row('Linear retardance', r.linear_retardance_deg === null ? '—' : num(r.linear_retardance_deg, 4) + '°'), row('  fast axis', r.linear_axis_deg === null || !(r.linear_retardance_deg > 1e-6) ? '—' : num(z(r.linear_axis_deg), 2) + '°'),
       row('Rotation ψ', r.rotation_deg === null ? '—' : num(z(r.rotation_deg), 4) + '°'), row('Depolarization power Δ', num(r.depolarization_power, 6)), row('Depolarization index', num(r.depolarization_index, 6))))),
-      mat('Mueller matrix M (unnormalised)', m), mat('Diattenuator M_D', r.m_d), mat('Retarder M_R', r.m_r), mat('Depolarizer M_Δ', r.m_delta));
+      mat('Mueller matrix M (unnormalized)', m), mat('Diattenuator M_D', r.m_d), mat('Retarder M_R', r.m_r), mat('Depolarizer M_Δ', r.m_delta));
   }
   function drawPol() {
     if (active !== 'pol') return;
@@ -1523,7 +1523,7 @@
     if (POLST[v]) { polStudyRender(v); return; }
     { const m = $('#polMap'); m._spec = null; m._draw = null; $('#polTable').style.padding = ''; }
     const fieldSel = fieldList().length > 1 ? select('Field', String(pol.field || 0), fieldList().map((f, i) => [String(i), fieldLabel(i)]), (x) => { pol.field = +x; refreshers.pol(); }, 'pol-field') : null;
-    const scaleSel = v === 'dpsf' ? null : (v === 'mueller' || v === 'mpsf' || v === 'arm' || v === 'jones' || (v === 'otm' && pol.part !== 'phase')) ? select('Colour scale', pol.scale, [['shared', 'Shared across elements'], ['each', 'Each element to its own maximum']], (x) => { pol.scale = x; drawPol(); }, 'pol-scale') : null;
+    const scaleSel = v === 'dpsf' ? null : (v === 'mueller' || v === 'mpsf' || v === 'arm' || v === 'jones' || (v === 'otm' && pol.part !== 'phase')) ? select('Color scale', pol.scale, [['shared', 'Shared across elements'], ['each', 'Each element to its own maximum']], (x) => { pol.scale = x; drawPol(); }, 'pol-scale') : null;
     if (v === 'bire' || v === 'depol') {
       const preset = (RAY_PRESETS.find((r) => Math.abs(r[2] - pol.ppx) < 1e-6 && Math.abs(r[3] - pol.ppy) < 1e-6) || ['custom'])[0];
       const setP = (x, y) => { pol.ppx = Math.max(-1, Math.min(1, x)); pol.ppy = Math.max(-1, Math.min(1, y)); refreshers.pol(); };
@@ -1573,8 +1573,8 @@
         whole ? select('Coverage', pol.isCover || 'corners', [['corners', 'Corners at the largest field'], ['edges', 'Edges at the largest field']], (x) => { pol.isCover = x; re(); }, 'pol-iscover') : null,
         whole ? select('Pixels', String(pol.isPix || 256), [['64', '64 × 64'], ['128', '128 × 128'], ['256', '256 × 256'], ['512', '512 × 512']], (x) => { pol.isPix = +x; re(); }, 'pol-ispix') : null,
         whole ? field('Scene width (µm; 0 = whole field)', pol.isExtent || 0, (x) => { pol.isExtent = Math.max(0, +x || 0); drawPol(); re(); }, { id: 'pol-isext' }) : null,
-        whole && pol.isExtent > 0 ? field('Centre x (field units)', pol.isCx || 0, (x) => { pol.isCx = +x || 0; re(); }, { id: 'pol-iscx' }) : null,
-        whole && pol.isExtent > 0 ? field('Centre y (field units)', pol.isCy || 0, (x) => { pol.isCy = +x || 0; re(); }, { id: 'pol-iscy' }) : null,
+        whole && pol.isExtent > 0 ? field('Center x (field units)', pol.isCx || 0, (x) => { pol.isCx = +x || 0; re(); }, { id: 'pol-iscx' }) : null,
+        whole && pol.isExtent > 0 ? field('Center y (field units)', pol.isCy || 0, (x) => { pol.isCy = +x || 0; re(); }, { id: 'pol-iscy' }) : null,
         whole ? select('Wavelengths', pol.isAllWl ? 'all' : 'primary', [['primary', 'Primary only'], ['all', 'All Lens-tab wavelengths']], (x) => { pol.isAllWl = x === 'all'; re(); }, 'pol-iswl') : null,
         sel === 'bars' || sel === 'sine' || sel === 'edge' ? field('Orientation (deg)', pol.isAngle || 0, (x) => { pol.isAngle = +x || 0; re(); }, { id: 'pol-isang' }) : null,
         sel === 'star' ? field('Spokes', pol.isSpokes || 16, (x) => { pol.isSpokes = Math.max(2, Math.round(+x || 16)); re(); }, { id: 'pol-isspk' }) : null,
@@ -1599,7 +1599,7 @@
         h('label', { class: 'f' }, 'Recalculate', h('button', { class: 'btn', type: 'button', onclick: computePol }, 'Compute map'))].filter(Boolean));
     } else {
       const pv = isPupilView(v);
-      $('#polForm').replaceChildren(...[fieldSel, select('Pupil samples', String(pol.pn), [['15', '15 × 15'], ['21', '21 × 21'], ['31', '31 × 31'], ['41', '41 × 41'], ['61', '61 × 61']], (x) => { pol.pn = +x; if (pol.m < 2 * pol.pn) pol.m = pol.pn > 63 ? 256 : 128; refreshers.pol(); }, 'pol-pn'),
+      $('#polForm').replaceChildren(...[fieldSel, select('Pupil samples', String(pol.pn), [['15', '15 × 15'], ['21', '21 × 21'], ['31', '31 × 31'], ['41', '41 × 41'], ['61', '61 × 61'], ['91', '91 × 91'], ['121', '121 × 121']], (x) => { pol.pn = +x; if (pol.m < 2 * pol.pn) pol.m = pol.pn > 127 ? 512 : pol.pn > 63 ? 256 : 128; refreshers.pol(); }, 'pol-pn'),
         pv ? null : select('FFT size (padding)', String(pol.m), [64, 128, 256, 512].filter((m) => m >= 2 * pol.pn).map((m) => [String(m), m + ' × ' + m]), (x) => { pol.m = +x; refreshers.pol(); }, 'pol-m'),
         pv || v === 'otm' ? null : select('Image window', String(pol.crop), [['12', '±12 pixels'], ['16', '±16'], ['24', '±24'], ['32', '±32'], ['48', '±48']], (x) => { pol.crop = +x; refreshers.pol(); }, 'pol-crop'),
         scaleSel, h('label', { class: 'f' }, 'Recalculate', h('button', { class: 'btn', type: 'button', onclick: () => computeMat(true) }, 'Compute'))].filter(Boolean));

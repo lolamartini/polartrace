@@ -8,7 +8,7 @@
 //!    perturbation by default), within manufacturable limits [t_min, t_max]
 //!    (`cost`: {kind: {c0, t0, min, max}} overrides the defaults; kinds radius,
 //!    thickness, decenter, tilt, index, coating, stress).
-//! 3. **Allocation.** Minimise Σ c₀t₀/tᵢ subject to the RSS budget
+//! 3. **Allocation.** Minimize Σ c₀t₀/tᵢ subject to the RSS budget
 //!    √Σ(sᵢtᵢ)² = B (`budget`, the allowed rise of the criterion). Lagrange:
 //!    tᵢ = κ (bᵢ/sᵢ²)^{1/3}, bᵢ = c₀t₀, κ set by the budget; tolerances that
 //!    hit a limit are fixed there and the rest re-solved with the remaining
@@ -198,7 +198,7 @@ pub fn validation(rep: &mut pt_core::validation::Report) {
         let spread = lam.iter().cloned().fold(0.0, f64::max) / lam.iter().cloned().fold(f64::INFINITY, f64::min) - 1.0;
         let budget_dev = (r["rss"].as_f64().unwrap_or(f64::NAN) - 3.0).abs();
         let cheaper = if r["cost"].as_f64().unwrap_or(f64::INFINITY) < uniform { 0.0 } else { 1.0 };
-        rep.add("COST-2", g, "Achromatic doublet, RMS-spot budget +3 µm: allocation from the traced sensitivities of all 19 perturbations (radii, thicknesses, decentres, tilts, indices)", "The allocation spends exactly the budget, satisfies the optimality condition bᵢ/(sᵢ²tᵢ³) = const for every tolerance not at a manufacturing limit, and costs less than scaling all tolerances uniformly to the same budget", "|RSS − B| + KKT spread + (1 if not cheaper)", 0.0, budget_dev + spread + cheaper, 1e-9,
+        rep.add("COST-2", g, "Achromatic doublet, RMS-spot budget +3 µm: allocation from the traced sensitivities of all 19 perturbations (radii, thicknesses, decenters, tilts, indices)", "The allocation spends exactly the budget, satisfies the optimality condition bᵢ/(sᵢ²tᵢ³) = const for every tolerance not at a manufacturing limit, and costs less than scaling all tolerances uniformly to the same budget", "|RSS − B| + KKT spread + (1 if not cheaper)", 0.0, budget_dev + spread + cheaper, 1e-9,
             &format!("Cost {:.2} units against {:.2} for uniform scaling (reciprocal cost law); {} free tolerances.", r["cost"].as_f64().unwrap_or(f64::NAN), uniform, lam.len()));
     }
     // ASM-1: shims are chosen from the kit

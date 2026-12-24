@@ -57,13 +57,13 @@
       select('Flint (achromat)', asst.flint, ASST_GLASS, (v) => { asst.flint = v; }, 'as-flint'));
     const body = [
       h('div', { class: 'subh' }, 'Start a design'),
-      h('p', { class: 'hint', style: 'margin:4px 0 8px' }, 'A starting point from first principles: a best-form singlet (Coddington shape factor), a cemented achromat (thin-lens achromat condition), the classic Cooke triplet scaled to your focal length, or a paraboloid. Thicknesses follow an edge rule, then the curvatures and the image distance are optimised for RMS spot over the field with the focal length held, and the clear apertures are set from the ray heights. It replaces the current design (Undo brings it back).'),
+      h('p', { class: 'hint', style: 'margin:4px 0 8px' }, 'A starting point from first principles: a best-form singlet (Coddington shape factor), a cemented achromat (thin-lens achromat condition), the classic Cooke triplet scaled to your focal length, or a paraboloid. Thicknesses follow an edge rule, then the curvatures and the image distance are optimized for RMS spot over the field with the focal length held, and the clear apertures are set from the ray heights. It replaces the current design (Undo brings it back).'),
       form,
       h('div', { class: 'acts', style: 'margin:8px 0 14px' }, h('button', { class: 'btn pri', type: 'button', id: 'as-create', disabled: asst.busy ? 'disabled' : null, onclick: assistCreate }, asst.busy ? 'Working…' : 'Create design')),
       asst.out ? h('div', { class: 'hint', style: 'margin-bottom:12px' }, h('ul', null, asst.out.notes.map((n) => h('li', null, n))),
         'RMS spot: ' + asst.out.spots.map((s, i) => 'field ' + (i + 1) + ' ' + num(s.rms_um, 3) + ' µm (Airy ' + num(s.airy_um, 3) + ')').join(', ') + '.') : null,
       h('div', { class: 'subh' }, 'Review this design'),
-      h('p', { class: 'hint', style: 'margin:4px 0 8px' }, 'Checks focus, f-number, the diffraction limit, vignetting, the dominant aberrations (with what usually cures them), field curvature, edge and centre thicknesses, intersecting surfaces, apertures larger than a surface and uncoated surfaces. Some findings have a one-click fix.'),
+      h('p', { class: 'hint', style: 'margin:4px 0 8px' }, 'Checks focus, f-number, the diffraction limit, vignetting, the dominant aberrations (with what usually cures them), field curvature, edge and center thicknesses, intersecting surfaces, apertures larger than a surface and uncoated surfaces. Some findings have a one-click fix.'),
       h('div', { class: 'acts', style: 'margin-bottom:8px' }, h('button', { class: 'btn', type: 'button', id: 'as-review', disabled: asst.busy ? 'disabled' : null, onclick: assistReview }, asst.busy ? 'Working…' : 'Review')),
       asst.err ? h('p', { style: 'color:var(--bad,#c0392b)' }, asst.err) : null,
       asst.review ? h('div', { id: 'as-findings' }, h('p', null, h('b', null, 'Summary: '), asst.review.summary),
@@ -85,7 +85,7 @@
     };
     const rows = p.rows.map((r, i) => {
       const g = (res.glass_names || [])[i];
-      const mk = r.mirror ? keyOf(r.material, 'Aluminium (mirror substrate)') : keyOf(r.material, g && g !== 'MIRROR' ? g : null);
+      const mk = r.mirror ? keyOf(r.material, 'Aluminum (mirror substrate)') : keyOf(r.material, g && g !== 'MIRROR' ? g : null);
       return row(r.name || 'S' + (i + 1), r.radius || null, r.thickness || 0, mk, r.semi_diameter || null, {
         conic: r.conic || 0, asph: r.asphere || [], kind: r.kind || 'standard', poly: r.poly || [], zern: r.zernike || [], zset: r.zernike_set || 'fringe', qc: r.qcon || [], normR: r.norm_radius || null, mirror: !!r.mirror, stop: p.stop === i, dx: (r.decenter || [0, 0])[0], dy: (r.decenter || [0, 0])[1],
         tx: (r.tilt || [0, 0, 0])[0], ty: (r.tilt || [0, 0, 0])[1], tz: (r.tilt || [0, 0, 0])[2], follow: r.follow || 'None' });
@@ -190,7 +190,7 @@
     let d;
     try { d = designFromText(txt, name); adopt(d.st, d.msg, { src: srcKind, file: name }); }
     catch (e) { toast(name + ' could not be opened: ' + e.message); return; }
-    if (d.warnings && d.warnings.length) showDialog('Opened ' + name, [h('p', null, 'Check these before you analyse the design:'), h('ul', null, d.warnings.map((w) => h('li', null, w)))]);
+    if (d.warnings && d.warnings.length) showDialog('Opened ' + name, [h('p', null, 'Check these before you analyze the design:'), h('ul', null, d.warnings.map((w) => h('li', null, w)))]);
   }
   /** a .zmx, optionally with its coating file (.dat, Zemax's COATING.DAT format), chosen together */
   function importZemax() {
@@ -279,7 +279,11 @@
   function loadFromParams() {
     const hs = location.hash || '';
     if (!/^#(example|tab|view)=/.test(hs)) return false;
-    const q = new URLSearchParams(hs.slice(1)), ex = q.get('example'), tab = q.get('tab'), view = q.get('view');
+    const q = new URLSearchParams(hs.slice(1)), tab = q.get('tab'), view = q.get('view');
+    // links made before four examples were renamed still open them
+    const OLD = { 'Fibre coupling: asphere into SMF-28 at 1550 nm': 'Fiber coupling: asphere into SMF-28 at 1550 nm', 'Stock lens: replace a custom achromat by a catalogue lens': 'Stock lens: replace a custom achromat by a catalog lens',
+      'Cylindrical lens, three colours': 'Cylindrical lens, three colors', 'Cassegrain telescope (aluminium mirrors)': 'Cassegrain telescope (aluminum mirrors)' };
+    const ex = OLD[q.get('example')] || q.get('example');
     if (ex && EXAMPLES[ex]) { loadExampleUI(ex); const sh = EXAMPLES[ex].show || {}; if (!tab && !view) showTab(sh.tab || (sh.pol ? 'pol' : sh.ana ? 'ana' : 'lens')); }
     else if (ex) toast('No example called “' + ex + '”');
     if (view && VIEWS.some(([v]) => v === view)) { pol.view = view; showTab('pol'); if (refreshers.pol) refreshers.pol(); }
@@ -348,7 +352,7 @@
         h('li', null, 'Undo and redo any edit with ↶ ↷ in the header, or Ctrl+Z and Ctrl+Shift+Z.'),
         h('li', null, 'Use the tabs for analyses; every panel can export its picture (PNG) or table (CSV) from the buttons in its header.')),
       h('h3', null, 'What each tab does'),
-      h('ul', null, li('Spots', 'spot diagrams per field with the Airy disk, on the image or any other surface.'), li('Rays', 'every ray at every surface (or one surface) as a sortable table, exported as CSV. Choose here which ray data is tracked: switching off polarization or Jones matrices saves time and memory, and the choice is saved with the design.'), li('Lens', 'the layout and the surface editor; Sequential or Non-sequential at the top of the layout. Non-sequential mode launches sources (collimated, point, Lambertian, sphere, Gaussian) by Monte Carlo through every surface in any order, splitting at interfaces and gratings, with irradiance and stray-light maps on detector surfaces. Each surface can be set to refract, reflect, both, absorb or pass.'), li('Analysis', 'ray and OPD fans, field curvature and distortion, Seidel sums, polychromatic and through-focus MTF, encircled energy, Gaussian beams, fibre coupling, physical optics propagation (diffraction of the sampled field through the system) and element drawings.'),
+      h('ul', null, li('Spots', 'spot diagrams per field with the Airy disk, on the image or any other surface.'), li('Rays', 'every ray at every surface (or one surface) as a sortable table, exported as CSV. Choose here which ray data is tracked: switching off polarization or Jones matrices saves time and memory, and the choice is saved with the design.'), li('Lens', 'the layout and the surface editor; Sequential or Non-sequential at the top of the layout. Non-sequential mode launches sources (collimated, point, Lambertian, sphere, Gaussian) by Monte Carlo through every surface in any order, splitting at interfaces and gratings, with irradiance and stray-light maps on detector surfaces. Each surface can be set to refract, reflect, both, absorb or pass.'), li('Analysis', 'ray and OPD fans, field curvature and distortion, Seidel sums, polychromatic and through-focus MTF, encircled energy, Gaussian beams, fiber coupling, physical optics propagation (diffraction of the sampled field through the system) and element drawings.'),
         li('Optimize', 'damped least squares on curvatures, thicknesses, conics, aspheres and coating layers, toward a small spot and focal-length, track and polarization targets (retardance, diattenuation, cross-polarized leak, transmission), plus any operands you add in the merit function editor (distortion, field curvature, Seidel terms, MTF, or any number from any analysis).'), li('Tolerance', 'sensitivity table and Monte Carlo of manufacturing errors with a refocus compensator.'),
         li('Coatings', 'thin-film stacks, isotropic and anisotropic; the shift with temperature and humidity; the standing-wave E-field inside the stack and a laser-damage estimate.'), li('File → Design report', 'a printable report of the design: layout, prescription, spots, MTF, aberrations, polarization, tolerancing and element drawings.'), li('Gratings', 'rigorous (RCWA) efficiencies of lamellar gratings and wire grids against angle, wavelength, height, period or fill; a surface can carry a grating and trace one order.'), li('Polarization', 'pupil maps (at any surface), maps across the field, Jones and Mueller pupils, polarization PSF and MTF, Zernike fits, Lu–Chipman decomposition, Poincaré sphere, ray doubling in crystals, depolarization, and the retarder solver: waveplate and LCVR settings between any two states, Euler (Q-H-Q, LCVR 0°/45°/0°) decompositions, achromatic stacks and compensators.'),
         li('Ghosts', 'ghost paths and full polarization ray splitting.'), li('Materials', 'dispersion data.'), li('Verify', 'replays stored results of the reference Rust engine on this device.')),
@@ -475,7 +479,7 @@
         select('Format', cadUi.fmt, CAD_FORMATS, (v) => { cadUi.fmt = v; re(); }, 'cad-fmt'),
         mesh ? select('Parts', cadUi.fmt === '3mf' ? 'bodies' : cadUi.parts, cadUi.fmt === '3mf' ? [['bodies', 'One file']] : [['bodies', 'One file'], ['separate', 'A file per part (zip)']], (v) => { cadUi.parts = v; keep(); }, 'cad-parts') : null,
         mesh ? select('Mesh quality', cadUi.quality, [['draft', 'Draft (fast, small)'], ['normal', 'Normal'], ['fine', 'Fine (smooth, large)']], (v) => { cadUi.quality = v; keep(); }, 'cad-q') : null,
-        mesh ? select('Units', cadUi.units, [['mm', 'Millimetres'], ['in', 'Inches']], (v) => { cadUi.units = v; keep(); }, 'cad-units') : null,
+        mesh ? select('Units', cadUi.units, [['mm', 'Millimeters'], ['in', 'Inches']], (v) => { cadUi.units = v; keep(); }, 'cad-units') : null,
         mesh ? select('Coordinates', cadUi.frame, [['global', 'Global (assembled)'], ['local', 'Per part (local)']], (v) => { cadUi.frame = v; keep(); }, 'cad-frame') : null),
       h('div', { class: 'acts', style: 'flex-wrap:wrap;gap:6px 18px' },
         ck('Housing (barrel, spacers, retainers)', 'housing', 'cad-hs'),

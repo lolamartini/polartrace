@@ -84,12 +84,28 @@ def fonts_css():
     return "\n".join(out)
 
 
+def version_badge():
+    """The badge beside the name: the release version (Cargo.toml), linked to the commit this build was made from."""
+    ver = re.search(r'^version = "([^"]+)"', (here.parent / "Cargo.toml").read_text(), re.M).group(1)
+    js = re.search(r"version: \(\) => \(\{ engine: 'js', version: '([^']+)' \}\)", (here / "engine.js").read_text()).group(1)
+    assert js == ver, "web/engine.js reports version %s but Cargo.toml says %s: change them together" % (js, ver)
+    repo, sha = "https://github.com/lolamartini/polartrace", ""
+    try:
+        sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=here, capture_output=True, text=True, check=True).stdout.strip()
+    except Exception:
+        pass
+    url = repo + "/commit/" + sha if sha else repo
+    tip = "Polartrace %s%s. Opens the source of this build on GitHub." % (ver, ", build " + sha[:7] if sha else "")
+    return '<a href="%s" target="_blank" rel="noopener" title="%s">v%s</a>' % (url, tip, ver)
+
+
 import sys
 # --split DIR: the website build. The material database and the stored conformance cases go to DIR as
 # separate files, fetched by the page only when needed, so the app itself downloads quickly.
 split = pathlib.Path(sys.argv[sys.argv.index("--split") + 1]) if "--split" in sys.argv else None
 wasm = here / "pt_api.wasm"
 parts = {
+    "<!--__VERSION_BADGE__-->": version_badge(),
     "/*__FONTS__*/": fonts_css(),
     "/*__ENGINE__*/": (here / "engine.js").read_text(),
     "/*__UI__*/": UI,

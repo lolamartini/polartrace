@@ -35,7 +35,7 @@ pub fn validation(rep: &mut pt_core::validation::Report) {
             errors.push(format!("{name}: {}", &a[..a.len().min(120)]));
         }
     }
-    rep.add("PAR-1", g, "Spot diagrams, tolerancing (with and without a compensator), optimisation, non-sequential Monte Carlo and a Jones pupil of a doublet, each run serially and with every independent loop forced parallel",
+    rep.add("PAR-1", g, "Spot diagrams, tolerancing (with and without a compensator), optimization, non-sequential Monte Carlo and a Jones pupil of a doublet, each run serially and with every independent loop forced parallel",
         "Bit-identical output: independent items are collected in order and random draws come from per-item streams (trial k, ray k), so scheduling cannot change a number", "requests that differ (+1 per request that failed)",
         0.0, (differ.len() + errors.len()) as f64, 0.5, &format!("{} threads available{}{}", pt_core::par::available(), if differ.is_empty() { String::new() } else { format!("; differ: {}", differ.join(", ")) }, if errors.is_empty() { String::new() } else { format!("; errors: {}", errors.join("; ")) }));
     // PAR-2: the auto rule

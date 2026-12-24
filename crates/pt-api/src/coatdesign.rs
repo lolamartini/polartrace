@@ -8,7 +8,7 @@
 //! arg t_p − arg t_s (degrees, wrapped to (−180°, 180°]; the 180° makes a bare
 //! mirror at normal incidence 0); `diattenuation_r` = (R_s − R_p)/(R_s + R_p) and
 //! `diattenuation_t` likewise. `kind`: `eq` (default) pulls the quantity to
-//! `value`, `max` penalises only values above it, `min` only values below.
+//! `value`, `max` penalizes only values above it, `min` only values below.
 //!
 //! **Merit** `M = Σ rₖ²` with `rₖ = weight·(q − value)/√N` over the N sample
 //! points of each target (so a target's part is weight²·mean square error);
@@ -17,14 +17,14 @@
 //!
 //! **Variables**: physical thicknesses (nm, ≥ 0) of top-level single layers
 //! (`variables: [{layer, min?, max?}]`; default every top-level layer). Quarter-
-//! wave layers become nanometre thicknesses. The algorithm is the optimiser's
+//! wave layers become nanometer thicknesses. The algorithm is the optimizer's
 //! (see [`crate::optimize`]): scaled variables (10 nm), forward-difference
 //! Jacobian, Levenberg–Marquardt steps with clamping to the bounds; it stops
 //! when an iteration lowers M by less than one part in 10⁹ or M < 10⁻²⁴.
 //!
 //! **Removing thin layers** (`remove_below_nm` > 0): after convergence, varied
-//! layers thinner than the limit are deleted, neighbours of the same medium are
-//! merged into one layer, and the optimisation restarts; at most 10 rounds.
+//! layers thinner than the limit are deleted, neighbors of the same medium are
+//! merged into one layer, and the optimization restarts; at most 10 rounds.
 //! `source` gives, for each output item, the input item it came from.
 //!
 //! web/engine.js implements the same algorithm with the same order of operations.
@@ -116,7 +116,7 @@ fn quantity(q: &str, f: &pt_core::thinfilm::FilmJones) -> Result<f64, String> {
     })
 }
 
-/// A top-level item with the optimiser's view of it.
+/// A top-level item with the optimizer's view of it.
 #[derive(Clone)]
 struct Slot {
     item: StackItem,
@@ -320,7 +320,7 @@ pub fn run(req: &Value) -> Result<Value, String> {
         if !(remove_below > 0.0) {
             break;
         }
-        // delete thin varied layers, then merge neighbours of the same medium
+        // delete thin varied layers, then merge neighbors of the same medium
         let before = slots.len();
         slots.retain(|s| !(s.var.is_some() && matches!(&s.item, StackItem::Layer(l) if l.thickness_nm() < remove_below)));
         let gone = before - slots.len();

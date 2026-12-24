@@ -10,7 +10,7 @@
 //!
 //! Perturbations per row (the image row excluded; flats get no radius
 //! tolerance; the last gap is the compensator when focusing): radius
-//! `R → R(1 ± radius_frac)`, thickness `± thickness_mm`, decentre x and y
+//! `R → R(1 ± radius_frac)`, thickness `± thickness_mm`, decenter x and y
 //! `± decenter_mm`, tilt about x and y `± tilt_deg` (that surface only), and for
 //! refracting rows into glass the index `± index` (all wavelengths). Each is
 //! applied with both signs; the table lists the criterion changes and the
@@ -298,11 +298,11 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
             }
         }
     }
-    // compensators: variables re-optimised (RMS spot, `compensator_iter` DLS iterations) after every perturbation
+    // compensators: variables re-optimized (RMS spot, `compensator_iter` DLS iterations) after every perturbation
     let comps: Vec<crate::optimize::VarSpec> = serde_json::from_value(req.get("compensators").cloned().filter(|v| !v.is_null()).unwrap_or(json!([]))).map_err(|e| format!("bad compensators: {e}"))?;
     let citer = req.get("compensator_iter").and_then(|v| v.as_u64()).unwrap_or(5);
     // assembly shims (0.27): a compensator with `step` is snapped to the nearest multiple of the step
-    // from its design value after optimisation (a spacer chosen from a kit), then the build is evaluated
+    // from its design value after optimization (a spacer chosen from a kit), then the build is evaluated
     let steps: Vec<f64> = (0..comps.len()).map(|j| req["compensators"][j]["step"].as_f64().filter(|s| *s > 0.0).unwrap_or(0.0)).collect();
     let base_vals: Vec<f64> = comps.iter().map(|v| crate::optimize::get_var(&t.prescription, v)).collect::<Result<Vec<_>, _>>()?;
     let snap = |j: usize, x: f64| if steps[j] > 0.0 { base_vals[j] + ((x - base_vals[j]) / steps[j]).round() * steps[j] } else { x };
@@ -329,7 +329,7 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
                 r[k] = v.clone();
             }
         }
-        // the optimiser's pupil grid (the tolerancing source usually has none)
+        // the optimizer's pupil grid (the tolerancing source usually has none)
         r["source"]["n"] = json!(req.get("compensator_rays").and_then(|v| v.as_u64()).unwrap_or(7));
         r["source"]["pattern"] = json!("grid");
         let mut q = p.clone();

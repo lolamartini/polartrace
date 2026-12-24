@@ -15,7 +15,7 @@
 //!   and 0.2 ms. A loop already running on a worker thread stays serial (the
 //!   outer loop has the threads).
 //!
-//! Every decision is recorded; [`report`] summarises them for a request.
+//! Every decision is recorded; [`report`] summarizes them for a request.
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};

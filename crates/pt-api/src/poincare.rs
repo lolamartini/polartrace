@@ -1,7 +1,7 @@
 //! Polarization state of one ray, surface by surface, on the Poincaré sphere.
 //!
 //! The ray is launched like a pupil sample of `jones_pupil` (field = first field
-//! of the source, normalised pupil coordinates `pupil`, aimed at the stop when
+//! of the source, normalized pupil coordinates `pupil`, aimed at the stop when
 //! the source says so), or given directly as `ray: {r, k}`.
 //!
 //! **Basis.** Before and after every surface the field is written in the local

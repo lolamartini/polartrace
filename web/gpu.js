@@ -452,7 +452,7 @@
       '    outp[i] = vec4<f32>(two_sum(a, b), two_prod(a, b));',
       '}'].join('\n');
     const [P] = await compile(D, 'eft probe', src, ['uniform', 'read-only-storage', 'storage']);
-    // random f32 pairs: signs, mantissas and exponents spread over ±2⁴⁰ apart, sums of nearly cancelling pairs among them
+    // random f32 pairs: signs, mantissas and exponents spread over ±2⁴⁰ apart, sums of nearly canceling pairs among them
     let seed = 12345;
     const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
     const inp = new Float32Array(2 * n);

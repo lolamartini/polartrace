@@ -3,7 +3,7 @@
 //! grid of ray counts. Used by `trace_batch` for streamed traces and by its `mode: "plaid"`.
 //!
 //! The sums are double-doubles (two f64 words, about 32 digits), so 10¹⁰ landing points a
-//! few micrometres apart at a field height of tens of millimetres still give the spot's
+//! few micrometers apart at a field height of tens of millimeters still give the spot's
 //! RMS to f64 accuracy: Σx² and (Σx)²/n agree in their leading digits and only their
 //! difference is wanted.
 use crate::batch::{BatchRay, Stop};

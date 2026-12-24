@@ -29,6 +29,9 @@ From Python (see `python/README.md`):
 pip install -e python && python python/examples/image_contrast.py
 ```
 
+The Python distribution is called `polartrace-studio` and is imported as `polartrace`. It is installed from this
+repository; the package named `polartrace` on PyPI is unrelated software.
+
 ## Layout
 
 | Path | Contents |
@@ -115,6 +118,7 @@ available as `pt api` on the command line). Two interchangeable back ends:
 
 ## Documentation
 
+* On the website: [tutorials](https://polartrace.studio/docs/), [technical reference](https://polartrace.studio/docs/technical-reference/) and [validation](https://polartrace.studio/docs/validation/), built from the files below.
 * [Workflow tutorials](docs/tutorials/README.md): ten step-by-step jobs, from a specification to a released design, and the release checklist.
 * [Technical reference](docs/technical-reference.md): every algorithm and assumption, with formulas, validation cases and references.
 * [Large traces](docs/large-traces.md): plaid mode for 10⁸–10¹⁰ rays, what the limits are, how memory is kept safe, and the binary ray file.

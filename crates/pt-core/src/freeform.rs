@@ -2,8 +2,8 @@
 //! ordering) and Forbes Q-con aspheres, each added to a conic base.
 //!
 //! * **Zernike**: z = conic(r) + Σⱼ aⱼ Zⱼ(ρ, θ), ρ = r / `norm`. Fringe terms are
-//!   unnormalised (Z₁ = 1, Z₂ = ρ cos θ, Z₃ = ρ sin θ, Z₄ = 2ρ² − 1, …, 37
-//!   terms); Standard terms follow Noll's ordering and normalisation
+//!   unnormalized (Z₁ = 1, Z₂ = ρ cos θ, Z₃ = ρ sin θ, Z₄ = 2ρ² − 1, …, 37
+//!   terms); Standard terms follow Noll's ordering and normalization
 //!   (N = √(2(n+1)) for m ≠ 0, √(n+1) for m = 0; even j cos mθ, odd j sin mθ).
 //! * **Q-con** (G. W. Forbes, Opt. Express 15, 5218 (2007)):
 //!   z = conic(r) + u⁴ Σₘ aₘ Qₘᶜᵒⁿ(u²), u = r / `norm`, Qₘᶜᵒⁿ(x) = Pₘ^(0,4)(2x − 1)
@@ -54,7 +54,7 @@ pub fn zernike_sag(coeffs: &[f64], norm: f64, standard: bool, x: f64, y: f64) ->
     let (u, v) = (x / norm, y / norm);
     let rho = u.hypot(v);
     let th = v.atan2(u);
-    // evaluate R/ρ safely at the centre
+    // evaluate R/ρ safely at the center
     let rs = rho.max(1e-12);
     let (mut z, mut zx, mut zy) = (0.0, 0.0, 0.0);
     for (k, a) in coeffs.iter().enumerate() {
@@ -152,7 +152,7 @@ pub fn zernike_monomials(coeffs: &[f64], norm: f64, standard: bool) -> Option<Ve
         if n > MAX_MONOMIAL_DEGREE {
             return None;
         }
-        // integer polynomial in (u, v) of Zⱼ without its normalisation
+        // integer polynomial in (u, v) of Zⱼ without its normalization
         let mut poly: BTreeMap<(u32, u32), i128> = BTreeMap::new();
         for s in 0..=((n - m) / 2) {
             let c = (if s % 2 == 0 { 1 } else { -1 }) * fact_i(n - s) / (fact_i(s) * fact_i((n + m) / 2 - s) * fact_i((n - m) / 2 - s));

@@ -1,32 +1,33 @@
 # Polartrace workflow tutorials
 
-Nov 22, 2026 · @Lola Martinez
+Lola Rosa Martinez · 22 November 2026
 
-Nine step-by-step workflows, one per tab, from a specification to a released design. Each names the exact controls in the app and the engine request behind them, with the numbers this build produces. The formulas and assumptions behind every step are in the [technical reference](../technical-reference.md).
+Ten step-by-step workflows, one per page, from a specification to a released design. Each names the exact controls in the app and the engine request behind them, with the numbers this build produces. The formulas and assumptions behind every step are in the [technical reference](../technical-reference.md).
 
 ## The tutorials
 
-Each tab on the left is one tutorial. Start with 1 if you are new; jump to 7–9 for polarization, measurement and the specialised tools.
+Start with 1 if you are new; jump to 7–9 for polarization, measurement and the specialized tools, or to 10 for the parts.
 
 | # | Tutorial | What you learn | Time (approx.) |
 | --- | --- | --- | --- |
-| 1 | 1 · Achromatic doublet | Specification to a toleranced design: glass substitution, coatings, Monte Carlo, cost-aware tolerances | 45 min |
-| 2 | 2 · Wide-field camera lens | A Cooke triplet: field aberrations, MTF on a sensor, compensators | 40 min |
-| 3 | 3 · Polarization-critical path | Fold-mirror retardance, a coating tuned to cancel it, polarization pupil maps | 30 min |
-| 4 | 4 · Taking over a Zemax design | Import, real glasses, stock-lens substitution, version history | 25 min |
-| 5 | 5 · Stray light and illumination | Ghosts, Monte Carlo scatter, an LED spotlight designed backwards | 30 min |
-| 6 | 6 · Automation | Scripts, the notebook, the Python package, batch studies, parallel runs | 30 min |
-| 7 | 7 · Polarization toolbox | Connecting states, Euler sequences, geometric phase, LCVRs, achromats | 50 min |
-| 8 | 8 · From the solver to the bench | Tolerancing waveplates, AxoScan data, fitting films, sharing | 40 min |
-| 9 | 9 · Specify, stress-test, hand over | Requirements, thermal sweep, laser ghosts, the pin board, comparison, notebook, comments, specialised polarization tools | 45 min |
+| 1 | [Achromatic doublet](01-achromatic-doublet.md) | Specification to a toleranced design: glass substitution, coatings, Monte Carlo, cost-aware tolerances | 45 min |
+| 2 | [Wide-field camera lens](02-wide-field-camera-lens.md) | A Cooke triplet: field aberrations, MTF on a sensor, compensators | 40 min |
+| 3 | [Polarization-critical path](03-polarization-critical-path.md) | Fold-mirror retardance, a coating tuned to cancel it, polarization pupil maps | 30 min |
+| 4 | [Taking over a Zemax design](04-taking-over-a-zemax-design.md) | Import, real glasses, stock-lens substitution, version history | 25 min |
+| 5 | [Stray light and illumination](05-stray-light-and-illumination.md) | Ghosts, Monte Carlo scatter, an LED spotlight designed backwards | 30 min |
+| 6 | [Automation](06-automation.md) | Scripts, the notebook, the Python package, batch studies, parallel runs | 30 min |
+| 7 | [Polarization toolbox](07-polarization-toolbox.md) | Connecting states, Euler sequences, geometric phase, LCVRs, achromats | 50 min |
+| 8 | [From the solver to the bench](08-from-the-solver-to-the-bench.md) | Tolerancing waveplates, AxoScan data, fitting films, sharing | 40 min |
+| 9 | [Specify, stress-test, hand over](09-specify-stress-test-hand-over.md) | Requirements, thermal sweep, laser ghosts, the pin board, comparison, notebook, comments, specialized polarization tools | 45 min |
+| 10 | [Designing the parts](10-designing-the-parts.md) | The element designer: diameters, chamfers and steps, manufacturability checks, 3D views, a drawing, STL and DXF | 15 min |
 
-Click a name to open its tab. The last tab is the **release checklist** to run before handing a design over.
+The [release checklist](release-checklist.md) is the list to run before handing a design over.
 
 ## How to use these tutorials
 
-Each tutorial follows the loop an optical engineer runs on a real job: **specify → start → analyse → improve → tolerance → document**. Every step is given twice:
+Each tutorial follows the loop an optical engineer runs on a real job: **specify → start → analyze → improve → tolerance → document**. Every step is given twice:
 
-- **In the app:** the tab and control to use. Tabs are grouped as Build (Lens, Rays, Materials, Coatings, Gratings), Analyse (Spots, Analysis, Polarization, Ghosts, Thermal & laser), Improve (Specs, Optimize, Tolerance) and Tools (Script, Verify). **File** has New, Open, Save, Import Zemax, Export for Python/CLI, CAD export, Design report, Version history and Share.
+- **In the app:** the tab and control to use. Tabs are grouped as Build (Lens, Rays, Materials, Coatings, Gratings), Analyze (Spots, Analysis, Polarization, Ghosts, Thermal & laser), Improve (Specs, Optimize, Tolerance) and Tools (Script, Verify). **File** has New, Open, Save, Import Zemax, Export for Python/CLI, CAD export, Design report, Version history and Share.
 - **In Python:** the same request through the `polartrace` package. Every engine command is a method of `Engine`, taking the request's fields as keyword arguments.
 
 ```python

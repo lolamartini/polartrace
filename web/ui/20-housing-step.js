@@ -2,7 +2,7 @@
   // Works in (r, u): u along the axis of the first lens, from its front vertex. Each lens is mapped from its own (r, z)
   // profile. Spacers touch the lenses on their inner corner at a contact radius between the clear aperture and the
   // edge chamfer; their end faces clear the glass by 0.1 mm wherever the glass bulges past the contact plane.
-  const HS_MAT = [['al6061', 'Aluminium 6061, black anodised', 2.70], ['brass', 'Brass', 8.50], ['ti', 'Titanium Ti-6Al-4V', 4.43], ['ss303', 'Stainless steel 303', 8.00], ['invar', 'Invar 36', 8.05], ['peek', 'PEEK', 1.32]];
+  const HS_MAT = [['al6061', 'Aluminum 6061, black anodized', 2.70], ['brass', 'Brass', 8.50], ['ti', 'Titanium Ti-6Al-4V', 4.43], ['ss303', 'Stainless steel 303', 8.00], ['invar', 'Invar 36', 8.05], ['peek', 'PEEK', 1.32]];
   const hsDefaults = () => ({ on: false, wall: 2, clear: 0.025, load: 'auto', mat: 'al6061', retainer: 2, lip: 1.5, margin: 0.3, tube: 0.6 });
   const hsCfg = () => Object.assign(hsDefaults(), state.housing || {});
   function hsSet(k, v) { state.housing = Object.assign({}, state.housing || {}, { [k]: v }); save(); markDirty(); histRecord(); el.cache.clear(); elDraw(); }
@@ -27,7 +27,7 @@
       if (!ax) ax = { O: fr.O, X: fr.X, Y: fr.Y, Z: fr.Z };
       const dz = fr.Z[0] * ax.Z[0] + fr.Z[1] * ax.Z[1] + fr.Z[2] * ax.Z[2], d = [fr.O[0] - ax.O[0], fr.O[1] - ax.O[1], fr.O[2] - ax.O[2]];
       const u0 = d[0] * ax.Z[0] + d[1] * ax.Z[1] + d[2] * ax.Z[2], lat = Math.hypot(d[0] - u0 * ax.Z[0], d[1] - u0 * ax.Z[1], d[2] - u0 * ax.Z[2]);
-      if (Math.abs(Math.abs(dz) - 1) > 1e-7 || lat > 1e-4) { notes.push(e.name + ' is tilted or decentred and is left out of the barrel.'); return; }
+      if (Math.abs(Math.abs(dz) - 1) > 1e-7 || lat > 1e-4) { notes.push(e.name + ' is tilted or decentered and is left out of the barrel.'); return; }
       const k = dz * P.sgn, map = P.pts.map(([r, z]) => [r, u0 + k * z]);
       const us = map.map((p) => p[1]);
       lenses.push({ e, idx, P, k, u0, pts: map, umin: Math.min(...us), umax: Math.max(...us), R: P.R, cham: Math.max(P.cF || 0, P.cB || 0) });
@@ -68,7 +68,7 @@
       return out;
     };
     const spacers = [];
-    // a lens narrower than its bore gets a centring sleeve; the bore-to-lens gap is filled by it
+    // a lens narrower than its bore gets a centering sleeve; the bore-to-lens gap is filled by it
     const edgeU = (l, side) => { const us = l.pts.filter((q) => q[0] >= l.R - 1e-6).map((q) => q[1]); return us.length ? (side < 0 ? Math.min(...us) : Math.max(...us)) : (side < 0 ? l.umin : l.umax); };
     lenses.forEach((l, i) => {
       const gapR = bore[i] - c - (l.R + c);
@@ -181,7 +181,7 @@
     if (/LA|LASF|LAK|LAF|TAF|NBF|TAC|S-LAH|S-NBH/.test(k)) return 160; if (/SF|FD|S-TIH|S-NPH|FDS/.test(k)) return 110; if (/BAK|BAF|SK|SSK|BSM|PSK|KZF|BAL/.test(k)) return 70; if (/FK|FCD|S-FPL|PK/.test(k)) return 220;
     return 45;
   }
-  /** a per-part cost model: blank, surfacing, centring and edging, coating, and set-up spread over the lot */
+  /** a per-part cost model: blank, surfacing, centering and edging, coating, and set-up spread over the lot */
   function elCost(e, P, m, qty) {
     const I = elIso(e, m), D = m.dia, R = D / 2, rows = e.mirror ? [state.rows[e.front]] : [state.rows[e.front], state.rows[e.back]];
     const price = e.mirror ? ({ zerodur: 400, silica: 90, bk7: 45, ule: 400, al6061: 15, sic: 1200 }[m.substrate] || 100) : glassPrice(e.material);
@@ -207,7 +207,7 @@
     return [
       h('div', { class: 'subh', style: 'grid-column:1/-1;margin-top:6px' }, 'Tolerances and finish (ISO 10110)'),
       select('Grade', I.grade, Object.entries(ISO_GRADES).map(([k, g]) => [k, g.label]), (v) => { const mm = Object.assign({}, state.rows[e.front].mech || {}); delete mm.iso; mm.grade = v; state.rows[e.front].mech = mm; save(); markDirty(); histRecord(); elDraw(); }, 'iso-grade'),
-      field('Centre thickness ± (mm)', I.ct, (v) => set('ct')(v > 0 ? v : null), { id: 'iso-ct' }), field('Diameter −(mm)', I.dia, (v) => set('dia')(v > 0 ? v : null), { id: 'iso-dia' }),
+      field('Center thickness ± (mm)', I.ct, (v) => set('ct')(v > 0 ? v : null), { id: 'iso-ct' }), field('Diameter −(mm)', I.dia, (v) => set('dia')(v > 0 ? v : null), { id: 'iso-dia' }),
       field('3/ power (fringes)', I.pow, (v) => set('pow')(v >= 0 ? v : null), { id: 'iso-pow' }), field('3/ irregularity (fringes)', I.irr, (v) => set('irr')(v >= 0 ? v : null), { id: 'iso-irr' }),
       field('4/ wedge (arcmin)', I.wedge, (v) => set('wedge')(v >= 0 ? v : null), { id: 'iso-wedge' }), field('5/ surface imperfections', I.sd, (v) => set('sd')(String(v || '').trim() ? (/^5\//.test(v) ? v : '5/' + v) : null), { id: 'iso-sd', text: true }),
       h('p', { class: 'hint', style: 'grid-column:1/-1;margin:2px 0' }, 'Material: ' + I.stress + ' (stress birefringence, nm/cm) · ' + I.bub + ' (bubbles) · ' + I.inh + ' (inhomogeneity and striae). Fringes at 546 nm; the callouts appear in the drawing’s table.'),
@@ -216,7 +216,7 @@
       h('div', { style: 'grid-column:1/-1' }, stTable(['Item', 'Each', 'Note'], [
         ['Blank', usd(C.mat), num(C.blankG, 1) + ' g at about $' + C.price + '/kg, with cutting waste'],
         ...C.lines.map(([k, v]) => [k, usd(v), I.grade + ' grade']),
-        ['Centring and edging', usd(C.edge), 'with chamfers'],
+        ['Centering and edging', usd(C.edge), 'with chamfers'],
         ['Coating', usd(C.coat), C.coat ? 'AR on the coated faces' : 'none in the design'],
         ['Set-up and tooling', usd(C.setup / qty), usd(C.setup) + ' per lot, shared by ' + qty]])),
       h('p', { style: 'grid-column:1/-1;margin:4px 0 0' }, h('b', null, usd(C.unit) + ' each'), ', ' + usd(C.lot) + ' for ' + qty.toLocaleString() + '.'),
@@ -409,7 +409,7 @@
     const now = new Date().toISOString().slice(0, 19);
     return 'ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((' + W.str(title + ': optical elements as solids') + "),'2;1');\nFILE_NAME(" + W.str(title) + ",'" + now + "',(''),(''),'Polartrace','Polartrace','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\nENDSEC;\nDATA;\n" + W.L.join('\n') + '\nENDSEC;\nEND-ISO-10303-21;\n';
   }
-  /** sphere centres of an element's optical faces in its own (r, z) */
+  /** sphere centers of an element's optical faces in its own (r, z) */
   function elSpheres(e, P) {
     const out = {}, sph = (row) => row && (row.kind || 'standard') === 'standard' && row.radius && !(row.conic) && !(row.asph || []).some((x) => x) ? row.radius : null;
     const rF = sph(state.rows[e.front]); if (rF) out['optic-f'] = { zc: P.sgn * rF, R: Math.abs(rF) };
@@ -533,7 +533,7 @@
     }
     const e = L[el.sel], P = elProfile(e); el.curP = P.err && P.err.length ? null : P;
     // tiles
-    $('#elTiles').replaceChildren(...(el.curP ? [tile(e.mirror ? 'Thickness' : 'Centre thickness', num(P.ct, 3), 'mm'), e.mirror ? tile('Sag at CA', num(Math.abs(P.F(P.caF) - P.F(0)), 3), 'mm') : tile('Edge thickness', num(P.et, 3), 'mm'),
+    $('#elTiles').replaceChildren(...(el.curP ? [tile(e.mirror ? 'Thickness' : 'Center thickness', num(P.ct, 3), 'mm'), e.mirror ? tile('Sag at CA', num(Math.abs(P.F(P.caF) - P.F(0)), 3), 'mm') : tile('Edge thickness', num(P.et, 3), 'mm'),
       tile('Diameter', num(P.m.dia, 2), 'mm, clear Ø ' + num(2 * Math.max(P.caF, P.caB), 2)), tile('Mass', num(P.mass, 2), 'g, ' + num(P.vol / 1000, 3) + ' cm³'),
       (() => { const q = state.costQty || 10, C = elCost(e, P, elMech(e), q); return tile('Cost each', '$' + (C.unit >= 100 ? Math.round(C.unit).toLocaleString() : C.unit.toFixed(0)), 'rough, at ' + q.toLocaleString() + ' off'); })(),
       tile('Checks', P.warn.filter((w) => w[0] === 'warn').length ? String(P.warn.filter((w) => w[0] === 'warn').length) : 'OK', P.warn.filter((w) => w[0] === 'warn').length ? 'to look at, listed below' : 'edge, aspect, margin, slope')] : [tile('Problem', '—', P.err[0])]));

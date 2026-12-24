@@ -35,7 +35,7 @@ Switch the Script tab to **Notebook** to keep a study as text and code cells. Co
 
 File → Export for Python/CLI writes the design as a request. `pt.load_request(path)` reads it back, and `eng.call_many([...])` sends a list of requests in one round trip.
 
-This study scans the Tutorial 1 doublet's flint over every Schott flint in the database. It re-optimises each candidate and tabulates the result:
+This study scans the Tutorial 1 doublet's flint over every Schott flint in the database. It re-optimizes each candidate and tabulates the result:
 
 ```python
 import polartrace as pt
@@ -58,7 +58,7 @@ with pt.Engine() as eng:
 - image contrast;
 - stray light with a report;
 - polarization Monte Carlo;
-- fibre coupling and CAD export.
+- fiber coupling and CAD export.
 
 ## Parallel runs
 
@@ -89,14 +89,14 @@ Run both after installing on a new machine, and attach the output to a design re
 
 ## Run this tutorial from Python
 
-The batch study above, complete: `python/examples/tutorials/t06_automation.py` (set up as in Tutorial 1). It writes the request file that File → Export for Python/CLI would write, sends one optimisation per Schott N-SF flint in a single `call_many`, checks the winner against requirements the way a test suite would (the script stops with an error if one fails), and writes the design report. It runs in under a second.
+The batch study above, complete: `python/examples/tutorials/t06_automation.py` (set up as in Tutorial 1). It writes the request file that File → Export for Python/CLI would write, sends one optimization per Schott N-SF flint in a single `call_many`, checks the winner against requirements the way a test suite would (the script stops with an error if one fails), and writes the design report. It runs in under a second.
 
 ```python
 """Tutorial 6: automation: a design file, a batch study in one round trip, checks for a test suite, a report.
 
 The workbench's File → Export for Python/CLI writes a design as a JSON request; this script writes the same
 file itself (the Tutorial 1 doublet) so it runs anywhere. It then tries every SCHOTT N-SF flint in the
-doublet with a short optimisation each, sent as one batch, checks the winner against requirements and
+doublet with a short optimization each, sent as one batch, checks the winner against requirements and
 writes the HTML report.  Run:  python t06_automation.py
 """
 import json
@@ -118,7 +118,7 @@ ops = {"spot_weight": 1, "efl": {"value": 100, "weight": 10}}
 with pt.Engine() as eng:
     print("Engine  %s" % eng.call({"cmd": "version"})["engine"])
 
-    # A batch study: one optimisation per flint, all sent in one round trip
+    # A batch study: one optimization per flint, all sent in one round trip
     flints = [x for x in eng.rii_catalog(shelf="specs", query="SCHOTT N-SF", limit=200)["pages"]
               if x["has_n"] and x["page"].startswith("specs/SCHOTT-optical/N-SF")]
     jobs = []
@@ -128,7 +128,7 @@ with pt.Engine() as eng:
         q["prescription"]["rows"][1]["material"] = {"RiiDb": {"page": f["page"]}}
         jobs.append(q)
     results = sorted(zip(flints, eng.call_many(jobs)), key=lambda fr: fr[1]["now"]["rms_um"])
-    print("Batch   %d flints optimised; best five:" % len(results))
+    print("Batch   %d flints optimized; best five:" % len(results))
     for f, r in results[:5]:
         print("          %-10s RMS %5.2f µm  EFL %.3f mm" % (f["name"], r["now"]["rms_um"], r["now"]["efl"]))
 
@@ -160,7 +160,7 @@ Expected output:
 
 ```text
 Engine  rust
-Batch   19 flints optimised; best five:
+Batch   19 flints optimized; best five:
           N-SF5      RMS  2.45 µm  EFL 100.000 mm
           N-SF19     RMS  2.63 µm  EFL 100.000 mm
           N-SF2      RMS  2.70 µm  EFL 100.000 mm
@@ -173,4 +173,4 @@ Check   f_number         <= 5.1            5.0000  margin +0.1000  pass
 Report  wrote doublet_N-SF5.html
 ```
 
-The optimiser's RMS (2.45 µm) and the metric `rms_spot_um` (2.67 µm) differ slightly because the metric traces its own pupil grid for every field and wavelength. `eng.metrics(...)["catalog"]` lists every metric a requirement can name.
+The optimizer's RMS (2.45 µm) and the metric `rms_spot_um` (2.67 µm) differ slightly because the metric traces its own pupil grid for every field and wavelength. `eng.metrics(...)["catalog"]` lists every metric a requirement can name.

@@ -57,7 +57,7 @@
     window.addEventListener('drop', (e) => {
       if (!hasFiles(e)) return;
       e.preventDefault(); depth = 0; ov.classList.remove('on');
-      // a drop on a field or panel that takes files itself (glass catalogues, measured data) is left to it
+      // a drop on a field or panel that takes files itself (glass catalogs, measured data) is left to it
       if (e.target && e.target.closest && e.target.closest('[data-drop]')) return;
       const fs = [...e.dataTransfer.files];
       if (!fs.length) return;
@@ -71,14 +71,14 @@
     const loc = (1.5).toLocaleString(navigator.language || undefined).includes(',') ? 'comma' : 'point';
     showDialog('Units and number format', [
       h('div', { class: 'form' },
-        select('Lengths', UNITS.len, [['mm', 'Millimetres (mm)'], ['in', 'Inches (in)']], (v) => { UNITS.len = v; redraw(); }, 'un-len'),
+        select('Lengths', UNITS.len, [['mm', 'Millimeters (mm)'], ['in', 'Inches (in)']], (v) => { UNITS.len = v; redraw(); }, 'un-len'),
         select('Decimal separator', UNITS.dec, [['auto', 'From the browser language (' + loc + ')'], ['.', 'Point: 1234.5678'], [',', 'Comma: 1234,5678']], (v) => { UNITS.dec = v; redraw(); }, 'un-dec')),
       h('p', null, 'Example: ' + num(1234.5678, 3) + '; a 25.4 mm length shows as ' + lenFmt(25.4, 2) + '.'),
-      h('p', { class: 'hint' }, 'Inches apply to every length field (labels marked mm), the summary tiles, the status bar, the surface list, the layout scale bar and the element and assembly drawings. Designs are always stored in millimetres, so files and links open the same everywhere. Wavelengths stay in nm and spot sizes in µm. With a decimal comma, number fields accept either separator and CSV tables use semicolons.')], 'un-dialog');
+      h('p', { class: 'hint' }, 'Inches apply to every length field (labels marked mm), the summary tiles, the status bar, the surface list, the layout scale bar and the element and assembly drawings. Designs are always stored in millimeters, so files and links open the same everywhere. Wavelengths stay in nm and spot sizes in µm. With a decimal comma, number fields accept either separator and CSV tables use semicolons.')], 'un-dialog');
   }
 
   // ── phones: a bottom bar of the four tab groups; each opens a sheet of its tabs ──
-  const MNAV_ICON = { Build: '<path d="M3 13 13 3M9 3h4v4" stroke-linecap="round" stroke-linejoin="round"/>', Analyse: '<path d="M2.5 13.5h11M4 11V8M7 11V4.5M10 11V6.5M13 11V9" stroke-linecap="round"/>', Improve: '<path d="M2.5 11.5 6 8l3 2.5 4.5-6" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.5 4.5h3v3" stroke-linecap="round" stroke-linejoin="round"/>', Tools: '<path d="M10.5 2.8a3 3 0 0 0-3.6 3.9L2.8 10.8l2.4 2.4 4.1-4.1a3 3 0 0 0 3.9-3.6l-1.9 1.9-1.6-.4-.4-1.6z" stroke-linejoin="round"/>' };
+  const MNAV_ICON = { Build: '<path d="M3 13 13 3M9 3h4v4" stroke-linecap="round" stroke-linejoin="round"/>', Analyze: '<path d="M2.5 13.5h11M4 11V8M7 11V4.5M10 11V6.5M13 11V9" stroke-linecap="round"/>', Improve: '<path d="M2.5 11.5 6 8l3 2.5 4.5-6" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.5 4.5h3v3" stroke-linecap="round" stroke-linejoin="round"/>', Tools: '<path d="M10.5 2.8a3 3 0 0 0-3.6 3.9L2.8 10.8l2.4 2.4 4.1-4.1a3 3 0 0 0 3.9-3.6l-1.9 1.9-1.6-.4-.4-1.6z" stroke-linejoin="round"/>' };
   function initMnav() {
     const nav = h('nav', { class: 'mnav', id: 'mnav', 'aria-label': 'Workspaces (phone)' });
     const sheet = h('div', { class: 'msheet', id: 'msheet', role: 'dialog', 'aria-modal': 'true', hidden: true, onclick: (e) => { if (e.target === sheet) close(); } });
@@ -113,12 +113,13 @@
     const set = (k, v) => { A11Y[k] = v; try { localStorage.setItem('polartrace.a11y', JSON.stringify(A11Y)); } catch (e) { /* storage unavailable */ } a11yApply(); showA11y(); };
     showDialog('Accessibility', [
       h('div', { class: 'form' },
+        select('Palette', paletteGet(), PALETTES.map((x) => [x[0], x[1] + ': ' + x[2]]), (v) => { paletteSet(v); showA11y(); }, 'a11y-palette'),
         select('Theme', themeGet(), THEMES.map((t) => [t[0], ((s) => s[0].toUpperCase() + s.slice(1))(t[1].replace('Theme: ', ''))]), (v) => { themeSet(v); showA11y(); }, 'a11y-theme'),
         select('Motion', A11Y.motion, [['system', 'Follow the system setting'], ['reduce', 'Reduce: no animations'], ['allow', 'Allow animations']], (v) => set('motion', v), 'a11y-motion')),
       h('ul', null,
         h('li', null, 'Every control can be reached with the keyboard; ', h('kbd', null, hkKeyOf('keys') || 'Ctrl /'), ' lists the shortcuts, and you can rebind them.'),
         h('li', null, 'Charts and maps carry a text description for screen readers, and every table can be exported as CSV from its panel.'),
-        h('li', null, 'High contrast uses black, white and saturated colours with thicker focus rings; the system high-contrast setting also turns it on when the theme follows the system.'),
+        h('li', null, 'High contrast uses black, white and saturated colors with thicker focus rings; the system high-contrast setting also turns it on when the theme follows the system.'),
         h('li', null, 'Dialogs keep the focus inside until they close, then return it to where you were. Press Esc to close any dialog, menu or the palette.')),
       h('p', { class: 'hint' }, 'Kept in this browser. Use the browser zoom (' + MOD + ' +) to make everything larger; the layout reflows down to phone width.')], 'a11y-dialog');
   }
@@ -171,7 +172,7 @@
     { tab: 'lens', sel: '#tab-lens > .col:last-child', t: 'Every surface, editable', p: 'Radii, thicknesses, glasses and coatings live here. Change a number and the trace updates at once; in a number field, the ↑ ↓ keys nudge the last digit. Undo is always one keystroke away.' },
     { tab: 'spots', sel: '#tab-spots .panel', t: 'How sharp is it?', p: 'The spot diagram: where the rays land in the image, field by field. The circle is the Airy disk; spots inside it mean the lens is as sharp as diffraction allows.' },
     { tab: 'pol', sel: '#tab-pol .panel', t: 'What other tools leave out', p: 'Polarization across the pupil: how much each part of the beam is retarded, rotated or dimmed by the glass and its coatings. This is what decides contrast in polarizing systems, and why Polartrace exists.' },
-    { tab: 'pol', sel: '#tabs', t: 'Everything else is a tab away', p: 'Tabs are grouped by job: Build the system, Analyse it, Improve it. Optimize and Tolerance are under Improve.' },
+    { tab: 'pol', sel: '#tabs', t: 'Everything else is a tab away', p: 'Tabs are grouped by job: Build the system, Analyze it, Improve it. Optimize and Tolerance are under Improve.' },
     { tab: 'lens', sel: '#exBtn', t: 'Now explore', p: 'Examples opens dozens of ready systems; the “Start here” row is the gentlest path. ' + MOD + ' K jumps to any tab, view or example by name.' },
   ];
   function startTour() {
@@ -218,7 +219,7 @@
   function showWelcome() {
     const start = (icon, title, text, fn) => h('button', { class: 'start', type: 'button', onclick: () => { document.querySelector('.modal') && document.querySelector('.modal').remove(); fn(); } }, svgIcon(icon), h('b', null, title), h('span', null, text));
     showDialog('Welcome to Polartrace', [h('div', { class: 'welcome' },
-      h('p', { class: 'lede' }, 'Polarization ray tracing and lens design in one page: lenses, coatings, crystals, gratings and scatter, with spots, MTF, tolerancing and optimisation. Everything runs here; nothing is uploaded.'),
+      h('p', { class: 'lede' }, 'Polarization ray tracing and lens design in one page: lenses, coatings, crystals, gratings and scatter, with spots, MTF, tolerancing and optimization. Everything runs here; nothing is uploaded.'),
       h('button', { class: 'tourgo', type: 'button', onclick: () => { document.querySelector('.modal') && document.querySelector('.modal').remove(); if (state.name !== 'Coated doublet') loadExample('Coated doublet', false); setTimeout(startTour, 60); } },
         h('b', null, 'New here? Take the two-minute tour'), h('span', null, 'Six stops on a real lens: the layout, the editor, sharpness, polarization, and where everything else lives.')),
       h('div', { class: 'starts' },
@@ -252,7 +253,7 @@
     $('#fileBtn').addEventListener('click', openFileMenu);
     $('#exBtn').addEventListener('click', openGallery);
     $('#cmdBtn').addEventListener('click', () => openPalette());
-    $('#themeBtn').addEventListener('click', () => { const t = themeGet(), i = THEMES.findIndex((x) => x[0] === t); themeSet(THEMES[(i + 1) % THEMES.length][0]); toast(THEMES[(i + 1) % THEMES.length][1]); });
+    $('#themeBtn').addEventListener('click', openAppearance);
     $('#designChip').addEventListener('click', renameDesign);
     $('#cfgSel').addEventListener('change', (e) => mcSwitch(+e.target.value));
     renderCfgBar();
@@ -279,7 +280,7 @@
     window.addEventListener('resize', () => { if (active === 'lens') lens.view.fit = true; if (active === 'ghost') gh.view.fit = true; redraw(); });
     window.addEventListener('hashchange', () => { if (/^#(design|s)=/.test(location.hash)) { loadFromHash(); return; } if (loadFromParams()) return; const id = (location.hash || '').slice(1); if (id !== active && TABS.some(([t]) => t === id)) showTab(id); });
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redraw);
-    new MutationObserver(redraw).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    new MutationObserver(redraw).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-palette', 'data-scheme'] });
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(redraw);
   }
   boot();

@@ -9,7 +9,7 @@
 //   4 + n_cols …   one value per row of this launch
 // Collimated beam: r = (column value, row value, shared 0), k = shared 1–3: the host's ray to
 // the last bit. Point source: r = shared 0–2, k = (column value, row value, shared 3)
-// normalised here, in the kernel's arithmetic.
+// normalized here, in the kernel's arithmetic.
 // `rows` holds two words per row of the launch: the index one past the row's last ray, and
 // the column its ray would have at index 0 (so column = that + index, wrapping).
 struct GParams {

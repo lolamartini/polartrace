@@ -301,7 +301,7 @@ fn image_grid(spec: &Value, t: &TraceReq, sys: &System, stream: &RayStream, bsys
             }
             let c = center.unwrap_or([(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0]);
             let reach = (0..2).map(|j| (hi[j] - c[j]).max(c[j] - lo[j])).fold(0.0, f64::max);
-            // a point image still gets a grid: a micrometre, or its position's rounding if that is larger
+            // a point image still gets a grid: a micrometer, or its position's rounding if that is larger
             let auto = (1.1 * reach).max(1e-3).max(1e-9 * c[0].abs().max(c[1].abs()));
             let hw = hw.unwrap_or(auto);
             (c, hw, hh.unwrap_or(hw))

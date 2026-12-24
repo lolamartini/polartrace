@@ -3,13 +3,22 @@ requires = ["maturin>=1.5,<2"]
 build-backend = "maturin"
 
 [project]
-name = "polartrace"
+# The distribution is polartrace-studio (after polartrace.studio): the name polartrace on PyPI belongs to unrelated
+# software. The module is still imported as `polartrace`.
+name = "polartrace-studio"
 version = "0.37.0"
 description = "Python interface to the Polartrace polarization ray tracer (the Rust engine linked in-process, or the pt executable)"
 readme = "README.md"
 requires-python = ">=3.8"
 license = { text = "MIT OR Apache-2.0" }
+authors = [{ name = "Lola Rosa Martinez" }]
+keywords = ["optics", "polarization", "ray tracing", "lens design", "Mueller matrix", "thin films"]
 dependencies = []
+
+[project.urls]
+Homepage = "https://polartrace.studio"
+Documentation = "https://polartrace.studio/docs/"
+Repository = "https://github.com/lolamartini/polartrace"
 
 [project.scripts]
 polartrace-mcp = "polartrace.agent.mcp_server:main"

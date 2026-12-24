@@ -60,7 +60,7 @@ The 20 000-ray Monte Carlo verification finds:
 - 90.6 % lands inside the 80 mm disk;
 - the irradiance is flat to a 5.3 % coefficient of variation across the disk, falling to zero just beyond 80 mm.
 
-**Using a measured source:** use `source: {"luminaire": ...}` with an IES or EULUMDAT file. The far field can be written back as an LM-63 candela table for the lighting designer. Photometry (lux, candela, colour of the detected light) uses 683 lm/W × ȳ(λ).
+**Using a measured source:** use `source: {"luminaire": ...}` with an IES or EULUMDAT file. The far field can be written back as an LM-63 candela table for the lighting designer. Photometry (lux, candela, color of the detected light) uses 683 lm/W × ȳ(λ).
 
 ## Going further
 

@@ -8,7 +8,7 @@
 //! aperture; a flat annulus carries it out to the element's radius (the larger
 //! clear aperture plus `edge_margin`), and a cylinder joins the two rims.
 //!
-//! * `drawing`: an SVG element drawing (meridional section with the centre and
+//! * `drawing`: an SVG element drawing (meridional section with the center and
 //!   edge thickness and diameter dimensioned, surface data, ISO 10110 style
 //!   tolerance codes) for one element, plus the data of every element.
 //! * `cad_export`: `format` `"stl"` (ASCII, any surface shape, `segments`
@@ -76,7 +76,7 @@ struct Elem {
     chamfer: f64,
 }
 
-/// Whether a row sits square on the running axis (no tilt, decentre or placement of its own).
+/// Whether a row sits square on the running axis (no tilt, decenter or placement of its own).
 fn square(r: &RowSpec) -> bool {
     r.tilt.iter().all(|t| *t == 0.0) && r.decenter.iter().all(|d| *d == 0.0) && r.global.is_none()
 }
@@ -101,7 +101,7 @@ fn glob(s: &Surface, p: V3) -> V3 {
 }
 
 /// Height, in the frame of `sf`, at which the line through (x, y) parallel to
-/// `sf`'s axis meets surface `s` (tilted and decentred surfaces included).
+/// `sf`'s axis meets surface `s` (tilted and decentered surfaces included).
 fn cap_z(sf: &Surface, s: &Surface, x: f64, y: f64) -> Result<f64, String> {
     let o = glob(sf, V3::new(x, y, -1.0e3));
     let d = sf.rotation * V3::z();
@@ -412,7 +412,7 @@ fn elements(p: &Prescription, sys: &System, wl: f64, req: &Value) -> Result<Vec<
 }
 const NO_ELEMENTS: &str = "no lens or mirror elements (rows with glass after them, or mirrors, with clear apertures)";
 
-/// One round cap: a fan at the centre, `nr` rings out to `sd`, then a flat
+/// One round cap: a fan at the center, `nr` rings out to `sd`, then a flat
 /// annulus out to `rmax`; `zf` gives the height in the front frame. Returns
 /// the rim (global).
 #[allow(clippy::too_many_arguments)]
@@ -558,7 +558,7 @@ fn mat_label(m: &pt_core::material::Material) -> String {
     match m {
         M::Catalog { name } | M::Zemax { name, .. } | M::Rii { name, .. } => name.clone(),
         M::Constant { n, .. } => format!("n = {}", fmt(*n, 4)),
-        // a database page: the glass for a catalogue page (specs/SCHOTT-optical/N-BK7), else the material (main/SiO2/Malitson)
+        // a database page: the glass for a catalog page (specs/SCHOTT-optical/N-BK7), else the material (main/SiO2/Malitson)
         M::RiiDb { page, .. } => {
             let q: Vec<&str> = page.split('/').collect();
             if q.len() >= 3 { if q[0] == "specs" { q[2] } else { q[1] } } else { page.as_str() }.to_string()
@@ -991,7 +991,7 @@ fn fit_json(f: &[(usize, f64, usize)]) -> Value {
 const FIT_TOL: f64 = 1e-5;
 
 /// Largest height error (mm, along the local axis) of the bicubic B-spline through `grid` (local points), sampled
-/// at the centres of its cells against the true face `f`.
+/// at the centers of its cells against the true face `f`.
 fn grid_fit_error(grid: &[Vec<V3>], f: &dyn Fn(f64, f64) -> Result<f64, String>) -> Result<f64, String> {
     let net = interp_grid(grid)?;
     let (nu, nv) = (net.len(), net[0].len());
@@ -1314,7 +1314,7 @@ fn net_normal(net: &[Vec<V3>]) -> V3 {
 
 /// Solid of an element that is not a coaxial lens of revolution: a prism, a cube half or a rectangular part
 /// (rectangular outline: plane faces exactly, curved faces as interpolating bicubic B-splines, plane walls), or a
-/// round part with a tilted, decentred or freeform face (faces as polar B-spline patches, a ruled annulus out to
+/// round part with a tilted, decentered or freeform face (faces as polar B-spline patches, a ruled annulus out to
 /// the edge, a cylindrical wall).
 fn step_general(st: &mut Step, sys: &System, e: &Elem) -> Result<usize, String> {
     let sf = &sys.surfaces[e.axis];
@@ -1704,7 +1704,7 @@ fn step_solid(st: &mut Step, p: &Prescription, sys: &System, e: &Elem) -> Result
     let z2 = sag_r(r2, e.sd_b, tb)?;
     let et = if up { z2 - z1 } else { z1 - z2 };
     if et <= 0.0 {
-        return Err(format!("row {}: the two faces of this element meet before its edge (edge thickness {} mm); add centre thickness or reduce the clear apertures", e.front + 1, fmt(et, 3)));
+        return Err(format!("row {}: the two faces of this element meet before its edge (edge thickness {} mm); add center thickness or reduce the clear apertures", e.front + 1, fmt(et, 3)));
     }
     // circles: (z, radius) → (edge id, vertex id)
     let circle = |st: &mut Step, z: f64, r: f64| -> (usize, usize) {
@@ -1975,7 +1975,7 @@ fn svg(p: &Prescription, sys: &System, e: &Elem, d: &Value, req: &Value) -> Resu
     s += &format!("<polygon points=\"{}\" fill=\"url(#h)\" stroke=\"#222\" stroke-width=\"1.4\"/>\n", pts.join(" "));
     // axis
     s += &format!("<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"#c33\" stroke-width=\"0.8\" stroke-dasharray=\"12 3 2 3\"/>\n", fmt(px(zlo) - 25.0, 2), fmt(cy, 2), fmt(px(zhi) + 25.0, 2), fmt(cy, 2));
-    // centre thickness dimension below the part
+    // center thickness dimension below the part
     let yd = py(-e.rmax) + 28.0;
     let za = front[m / 2].0;
     let zb_ = if e.back.is_some() { back[m / 2].0 } else { e.zb };
@@ -2043,7 +2043,7 @@ fn svg(p: &Prescription, sys: &System, e: &Elem, d: &Value, req: &Value) -> Resu
     } else {
         row(&mut s, &mut y, "Back", "flat, fine ground".into(), false);
     }
-    row(&mut s, &mut y, "Centre thickness", format!("{} ± {}", fmt(d["center_thickness"].as_f64().unwrap_or(0.0), 3), fmt(t_ct, 3)), false);
+    row(&mut s, &mut y, "Center thickness", format!("{} ± {}", fmt(d["center_thickness"].as_f64().unwrap_or(0.0), 3), fmt(t_ct, 3)), false);
     row(&mut s, &mut y, "Edge thickness", fmt(d["edge_thickness"].as_f64().unwrap_or(0.0), 3), false);
     row(&mut s, &mut y, "Diameter", format!("{} +0/−{}", fmt(2.0 * e.rmax, 3), fmt(t_dia, 3)), false);
     row(&mut s, &mut y, "Sag 1 / 2", format!("{} / {}", fmt(d["sag_front"].as_f64().unwrap_or(0.0), 4), fmt(d["sag_back"].as_f64().unwrap_or(0.0) - if e.back.is_some() { 0.0 } else { e.zb }, 4)), false);
@@ -2052,7 +2052,7 @@ fn svg(p: &Prescription, sys: &System, e: &Elem, d: &Value, req: &Value) -> Resu
     row(&mut s, &mut y, "ISO 10110", "".into(), true);
     row(&mut s, &mut y, "  0/ stress birefr.", fmt(stress, 0) + " nm/cm", false);
     row(&mut s, &mut y, "  3/ form (both)", format!("3/ {}({})", fmt(f_pow, 0), fmt(f_irr, 0)), false);
-    row(&mut s, &mut y, "  4/ centring", format!("4/ {}′", fmt(t_cen, 1)), false);
+    row(&mut s, &mut y, "  4/ centering", format!("4/ {}′", fmt(t_cen, 1)), false);
     row(&mut s, &mut y, "  5/ imperfections", esc(&digs), false);
     s += &format!("<text x=\"30\" y=\"572\" fill=\"#888\" font-size=\"9\">Polartrace · form tolerances in fringes at 546.07 nm · design wavelength {} µm · ISO 10110 codes as given in the request</text>\n", fmt(req["wl"].as_f64().unwrap_or(0.55), 4));
     s += "</svg>\n";
@@ -2159,7 +2159,7 @@ pub fn run_cad(req: &Value) -> Result<Value, String> {
                 let (ct, et) = (summaries[k]["center_thickness"].as_f64().unwrap_or(0.0), summaries[k]["edge_thickness"].as_f64().unwrap_or(0.0));
                 if ct * et <= 0.0 {
                     let s = if ct < 0.0 { -1.0 } else { 1.0 };
-                    warnings.push(format!("{nm}: its faces meet before the edge (edge thickness {} mm), so the mesh crosses itself; add centre thickness or reduce the clear apertures", fmt(et * s, 3)));
+                    warnings.push(format!("{nm}: its faces meet before the edge (edge thickness {} mm), so the mesh crosses itself; add center thickness or reduce the clear apertures", fmt(et * s, 3)));
                 }
             }
             let sf = &sys.surfaces[e.axis];

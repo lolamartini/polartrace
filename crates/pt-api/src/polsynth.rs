@@ -1,6 +1,6 @@
 //! `pol_synth`: polarization synthesis on the Poincaré sphere.
 //!
-//! A non-depolarizing, non-diattenuating element acts on the normalised Stokes
+//! A non-depolarizing, non-diattenuating element acts on the normalized Stokes
 //! vector s = (s₁, s₂, s₃) as a rotation R ∈ SO(3). With this engine's
 //! conventions (`exp[i(kz − ωt)]`, S₃ > 0 for (1, −i)/√2):
 //!
@@ -26,7 +26,7 @@
 //!   or a crystal's Δn(λ)) with free azimuths, fitted so that the stack equals
 //!   the target operator over the band (least squares over K wavelengths).
 //! * `compensate` — the system's chief-ray Jones matrix (from `jones_pupil` of
-//!   the request's design) is cancelled (R_comp R_sys = I), or a `preserve`
+//!   the request's design) is canceled (R_comp R_sys = I), or a `preserve`
 //!   state is restored; the residual retardance over the whole pupil is reported.
 //! * `geometric_phase` — solid angle Ω and Pancharatnam phase −Ω/2 of the
 //!   closed geodesic polygon through the given states.
@@ -35,7 +35,7 @@
 //!   (1 + ε·t_ret/100), ε standard normal (Box–Muller) or uniform on [−1, 1],
 //!   drawn from mulberry32 seeded by `item_seed(seed, trial)` in element
 //!   order (axis, then retardance). Optionally the `adjust` parameters are
-//!   re-optimised (LM) to the goal, as on a bench. The error is the angle on
+//!   re-optimized (LM) to the goal, as on a bench. The error is the angle on
 //!   the sphere between the output and the target state (`from`/`to`) or the
 //!   rotation angle of R R_tᵀ (operator), worst over `band` when given.
 //!   Reported: mean, RMS, nearest-rank percentiles, yield ≤ `spec_deg`, a
@@ -1749,7 +1749,7 @@ pub fn validation(rep: &mut pt_core::validation::Report) {
     let (a, b) = (o2["error_deg"]["rms"].as_f64().unwrap_or(f64::NAN), o3["error_deg"]["rms"].as_f64().unwrap_or(f64::NAN));
     rep.add("SYN-13", g, "Q-H-Q retarder (operator error) with small errors (0.02°, 0.05 %), 6000 trials: Monte Carlo RMS against the first-order budget; and re-clocking the last plate on the bench (adjust)", "Equal within sampling (±3 %); re-alignment lowers the RMS state error", "MC / budget", 1.0, rms / lin * if a < b { 1.0 } else { f64::NAN }, 0.03,
         &format!("MC {rms:.5}°, budget {lin:.5}°; state RMS {b:.3}° → {a:.3}° with the last plate re-clocked"));
-    // SYN-14: the lens optimiser's state_error target and tilt variable: a bare aluminium-like fold mirror
+    // SYN-14: the lens optimizer's state_error target and tilt variable: a bare aluminum-like fold mirror
     // (n = 1.4 + 7.6i) with 45° linear input; the target is the analytic Fresnel state at 50° incidence.
     {
         use pt_core::math::C as Cx;
@@ -1771,7 +1771,7 @@ pub fn validation(rep: &mut pt_core::validation::Report) {
             "polarization": {"jones": [[h, 0], [h, 0]]}, "variables": [{"row": 0, "param": "tilt", "term": 0, "min": 30, "max": 60}],
             "operands": {"spot_weight": 0, "state_error": {"target": tg, "weight": 1}}, "max_iter": 40}));
         let ang = o["variables"][0]["value"].as_f64().unwrap_or(f64::NAN);
-        rep.add("SYN-14", g, "Lens optimiser with the state_error operand: a bare metal fold mirror (n = 1.4 + 7.6i), 45° linear input, tilt variable from 45° toward the analytic Fresnel output state at 50° incidence", "Tilt converges to 50° (Fresnel rₛ, rₚ)", "mirror tilt (deg)", 50.0, ang, 1e-3,
+        rep.add("SYN-14", g, "Lens optimizer with the state_error operand: a bare metal fold mirror (n = 1.4 + 7.6i), 45° linear input, tilt variable from 45° toward the analytic Fresnel output state at 50° incidence", "Tilt converges to 50° (Fresnel rₛ, rₚ)", "mirror tilt (deg)", 50.0, ang, 1e-3,
             &format!("target S = ({:.4}, {:.4}, {:.4}); state error {:.3}° → {:.2e}°", tg[0], tg[1], tg[2], o["start"]["state_err_mean_deg"].as_f64().unwrap_or(f64::NAN), o["now"]["state_err_mean_deg"].as_f64().unwrap_or(f64::NAN)));
     }
 }

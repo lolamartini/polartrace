@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths: ["site/**", "web/**", "docs/**", ".github/workflows/site.yml"]
   pull_request:
-    paths: ["site/**", "web/**", ".github/workflows/site.yml"]
+    paths: ["site/**", "web/**", "docs/**", ".github/workflows/site.yml"]
   workflow_dispatch:
 
 permissions:
@@ -26,7 +26,9 @@ jobs:
         with:
           python-version: "3.12"
       - name: Build site
-        run: python3 site/build.py
+        run: |
+          pip install markdown==3.11.4
+          python3 site/build.py
       - uses: actions/setup-node@v4
         with:
           node-version: "22"

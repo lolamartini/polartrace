@@ -10,7 +10,7 @@
 2. Drag to orbit. Right-drag (or Shift-drag) pans, the wheel or a pinch zooms, and a double-click fits the part. **Front**, **Side**, **Top** and **Iso** jump to the standard views, and **Orthographic** removes the perspective.
 3. Switch to **Opaque** to judge the shape as a solid, and to **Wireframe** to see through it. Turn on **Section** to cut a quarter away; the cut faces are capped so you can read the thickness profile.
 
-**What to look for:** the tiles above the form. L1 has a 4.09 mm centre and a 1.10 mm edge, and **Checks** reads OK: the example keeps at least 1 mm of edge on every lens. To see what a problem looks like, set L1's thickness to 3.3 mm in the Lens tab and come back: Checks now flags a 0.31 mm edge. Undo (Ctrl+Z) before you go on.
+**What to look for:** the tiles above the form. L1 has a 4.09 mm center and a 1.10 mm edge, and **Checks** reads OK: the example keeps at least 1 mm of edge on every lens. To see what a problem looks like, set L1's thickness to 3.3 mm in the Lens tab and come back: Checks now flags a 0.31 mm edge. Undo (Ctrl+Z) before you go on.
 
 ## Step 2: Give it a mountable edge
 
@@ -33,9 +33,9 @@ Crossing surfaces are an error, and no solid is built until you fix them. The **
 
 ## Step 4: See the assembly
 
-1. Turn on **Assembly**. Every element sits in its place, with the traced rays. Click a part to select it, and it is outlined in the accent colour.
+1. Turn on **Assembly**. Every element sits in its place, with the traced rays. Click a part to select it, and it is outlined in the accent color.
 2. Drag **Explode** to pull the parts apart along their axes; this helps when you are explaining spacers.
-3. Tilted and decentred elements keep their placement, because the frames come from the layout. Try *Cassegrain telescope (aluminium mirrors)*: each mirror gets a substrate on the side away from the light. Set its **Thickness at the edge**, a flat or contoured back, and the material (Zerodur, fused silica, aluminium …).
+3. Tilted and decentered elements keep their placement, because the frames come from the layout. Try *Cassegrain telescope (aluminum mirrors)*: each mirror gets a substrate on the side away from the light. Set its **Thickness at the edge**, a flat or contoured back, and the material (Zerodur, fused silica, aluminum …).
 
 ## Step 5: Hand it over
 
@@ -45,19 +45,19 @@ Crossing surfaces are an error, and no solid is built until you fix them. The **
 
 ## Step 6: Put it in a barrel
 
-1. With **Assembly** on, click **Housing**. A barrel, two spacers, a centring sleeve and a retaining ring appear, with a quarter cut away. The triplet loads from the front: L2 (Ø 17) is narrower than L3 (Ø 20) behind it, so it gets a sleeve.
+1. With **Assembly** on, click **Housing**. A barrel, two spacers, a centering sleeve and a retaining ring appear, with a quarter cut away. The triplet loads from the front: L2 (Ø 17) is narrower than L3 (Ø 20) behind it, so it gets a sleeve.
 2. The **Housing** section at the top of the form lists every part with its OD, ID, length and mass. Here the barrel is OD 27.05 with bores Ø 23.05 / 20.05, the spacers are 4.83 and 4.70 mm long, and the assembly weighs 28.7 g.
 3. Try **Load the lenses from → The back**, a different **Material**, or a larger **Contact past the clear aperture**. The parts are rebuilt as you change them, and the notes under the table say what needs a decision (a spacer that is too short, lenses that touch, a cemented pair).
 4. The **Drawing** panel now shows the assembly half-section, and **SVG** exports it. **Housing STL** writes the metal parts. **Lenses and housing, STEP** writes true solids: spheres, planes, cylinders and cones exactly, and aspheres as surfaces of revolution. Every solid opens as valid in Open CASCADE-based CAD.
 
-Tip: File → Units switches every length to inches if your shop works in them; designs stay in millimetres underneath.
+Tip: File → Units switches every length to inches if your shop works in them; designs stay in millimeters underneath.
 
 ## Step 7: Tolerances, callouts and cost
 
 1. Back on a single element, under **Tolerances and finish (ISO 10110)**, set the **Grade** to *Precision*. The drawing's table now carries the tolerances (CT ±0.05, Ø +0/−0.05) and the ISO 10110 codes: 0/10 · 1/2×0.16 · 2/2;2 for the material, and 3/3(0.5) · 4/1′ · 5/3×0.16 for each surface. You can override any of them, for example 4/ wedge after a tolerance run.
-2. Under **Cost estimate**, choose the **Quantity**. The table splits the price into blank, surfacing, centring, coating and set-up, and the **Cost each** tile follows along.
+2. Under **Cost estimate**, choose the **Quantity**. The table splits the price into blank, surfacing, centering, coating and set-up, and the **Cost each** tile follows along.
 3. Compare options: switch the grade back to *Commercial*, try a different glass, or make one surface an asphere and watch the surfacing and tooling lines. The model is rough and says so; use it to choose between options, then ask a shop for a quote.
-4. Tip: Materials → **Glass map** shows where your glasses sit among about 1,660 catalogue glasses, and lists the nearest equivalents from other makers. That helps when a glass is hard to buy.
+4. Tip: Materials → **Glass map** shows where your glasses sit among about 1,660 catalog glasses, and lists the nearest equivalents from other makers. That helps when a glass is hard to buy.
 
 **Done when:** every element shows **Checks OK**, and the STL and drawing are with the mechanical engineer. Pin the 3D view to the **Board** if you want it next to the spot diagrams.
 
@@ -141,7 +141,7 @@ with pt.Engine() as eng:
             nd, vd, pgf = ndvd(r["n"])
             if 1.3 < nd < 2.3 and 10 < vd < 110:
                 cat.append((p["page"].split("/")[1][:-8], p["name"], nd, vd, pgf))
-    print("Glass map: %d catalogue glasses" % len(cat))
+    print("Glass map: %d catalog glasses" % len(cat))
     for g in ("N-SK16", "N-F2"):
         nd, vd, pgf = ndvd(eng.material(material=pt.catalog(g), wavelengths=WLS)["n"])
         near = sorted((((x[2] - nd) / 0.005) ** 2 + ((x[3] - vd) / 1.0) ** 2 + ((x[4] - pgf) / 0.004) ** 2, x) for x in cat
@@ -165,7 +165,7 @@ Edge margin 0.75 mm
 Step 5  wrote Cooke_triplet.step (13 kB)
 Step 5  wrote Cooke_triplet.stl (2346 kB)
 Step 5  wrote cooke_L1.svg
-Glass map: 1662 catalogue glasses
+Glass map: 1662 catalog glasses
   N-SK16  nd 1.6204 Vd 60.32: CDGM H-ZK9B, HIKARI SK16, HIKARI J-SK16, CDGM H-ZK9A
   N-F2    nd 1.6201 Vd 36.43: HIKARI J-F2, CDGM H-F4, OHARA S-TIM2, HIKARI E-F2
 ```
