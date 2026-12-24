@@ -928,7 +928,7 @@ struct Pending {
 fn sum_blocks(bytes: &[u8], w: usize) -> pt_core::reduce::Reduced {
     let run = |part: &[u8]| {
         let mut acc = pt_core::reduce::Reduced::default();
-        for b in part.chunks_exact(RW * 4) {
+        for b in part.as_chunks::<{ RW * 4 }>().0 {
             let u = |j: usize| u32::from_le_bytes([b[4 * j], b[4 * j + 1], b[4 * j + 2], b[4 * j + 3]]);
             let f = |j: usize| f32::from_bits(u(j));
             let val = |j: usize| match w {
@@ -937,8 +937,8 @@ fn sum_blocks(bytes: &[u8], w: usize) -> pt_core::reduce::Reduced {
                 _ => Qf([f(j), f(j + 1), f(j + 2), f(j + 3)]).to_dd(),
             };
             let pair = |j: usize| pt_core::hprec::ef64::two_sum(f(j) as f64, f(j + 1) as f64);
-            for j in 0..5 {
-                acc.counts[j] += u(j) as u64;
+            for (j, count) in acc.counts.iter_mut().enumerate() {
+                *count += u(j) as u64;
             }
             acc.outside += u(5) as u64;
             acc.moments.add_about(u(0) as u64, val(6), val(10), std::array::from_fn(|k| pair(14 + 2 * k)));
@@ -1331,7 +1331,7 @@ impl Reducer {
         rx.recv().map_err(|e| e.to_string())?.map_err(|e| format!("GPU read-back failed: {e}"))?;
         {
             let view = slice.get_mapped_range().map_err(|e| format!("GPU read-back failed: {e}"))?;
-            for (c, b) in self.image.iter_mut().zip(view.chunks_exact(4)) {
+            for (c, b) in self.image.iter_mut().zip(view.as_chunks::<4>().0) {
                 *c += u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as u64;
             }
         }
