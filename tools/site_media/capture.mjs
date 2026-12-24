@@ -28,7 +28,7 @@ async function open(browser, opts = {}) {
   return { ctx, page };
 }
 async function app(page, hash) {
-  await page.goto(BASE + 'app.html' + (hash ? '#' + hash : ''));
+  await page.goto(BASE + 'app.html?preview' + (hash ? '#' + hash : ''));   // ?preview: the badge reads “Preview”, so pictures do not date with each release
   await page.waitForSelector('#tabbtn-lens');
   await sleep(2500);
   await page.keyboard.press('Escape');            // the welcome card

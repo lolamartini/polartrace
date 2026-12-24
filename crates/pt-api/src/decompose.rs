@@ -416,7 +416,7 @@ pub(crate) fn psf_maps(mpsf: &[Vec<f64>], floor: f64, flip: bool, depol: bool) -
 
 /// Polarization across the field: one Jones pupil per field point (a grid
 /// `grid = {nx, ny, x_max, y_max}` of field angles, or of object positions for
-/// a point source, or the source's own fields), each summarised by the
+/// a point source, or the source's own fields), each summarized by the
 /// Lu–Chipman decomposition of the pupil-summed Mueller matrix, pupil means and
 /// maxima of diattenuation and retardance, the chief ray, and the fraction of
 /// light leaking into the state orthogonal to the input.

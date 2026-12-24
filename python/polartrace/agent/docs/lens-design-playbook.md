@@ -14,7 +14,7 @@ are µm.
 1. Write the brief down as requirements.
 2. Get a starting design.
 3. Evaluate it with the review on, and read what fails.
-4. Change one thing (an edit or an optimisation), evaluate, keep or undo.
+4. Change one thing (an edit or an optimization), evaluate, keep or undo.
 5. When the requirements pass, tolerance it.
 6. Save it, write the report, and say what was traded off.
 
@@ -57,11 +57,11 @@ the primary with `field:"wl"`. The field of view lives in `source.fields`
 | kind | for |
 |---|---|
 | `singlet` | one lens, slow (f/8+), narrow field, single wavelength |
-| `achromat` | cemented doublet: colour-corrected, ≤ ~2° field, f/4 and slower |
+| `achromat` | cemented doublet: color-corrected, ≤ ~2° field, f/4 and slower |
 | `triplet` | Cooke triplet: ~±20° field, f/3.5–f/5 |
-| `paraboloid` | a mirror (no colour), on-axis |
+| `paraboloid` | a mirror (no color), on-axis |
 
-It is already optimised for RMS spot at the focal length you give. For a
+It is already optimized for RMS spot at the focal length you give. For a
 design the user supplies, use `load_design` (request JSON, workbench file or
 Zemax `.zmx`), or `create_design` with rows you write.
 
@@ -79,7 +79,7 @@ aberration and the row that contributes most, with the usual cure, for example:
 
 * **Spherical aberration**: bend the lens, split the power over more elements,
   use higher-index glass, or put an asphere (`a4`) near the stop.
-* **Axial colour**: a crown–flint pair (achromat condition φ₁/V₁ + φ₂/V₂ = 0).
+* **Axial color**: a crown–flint pair (achromat condition φ₁/V₁ + φ₂/V₂ = 0).
 * **Field curvature (Petzval)**: negative power away from the stop, a field
   flattener near the image, high-index positive and low-index negative glasses.
 * **Coma / astigmatism**: bend elements, move the stop, use symmetry about the stop.
@@ -89,7 +89,7 @@ aberration and the row that contributes most, with the usual cure, for example:
 smaller than `rms_spot_um` means the image distance is wrong; free the last
 thickness.
 
-## 4. Optimise
+## 4. Optimize
 
 `optimize` writes the result into the design; `undo` takes it back.
 
@@ -126,7 +126,7 @@ stalls close to the optimum, `options: {"jacobian": "central"}` gives more
 accurate derivatives at twice the cost. With `method:"global"`, `algorithm` is
 the polish of every start.
 
-Keep the lens buildable while optimising: bound glass thicknesses (`min`
+Keep the lens buildable while optimizing: bound glass thicknesses (`min`
 ≈ 1.5–2.5 mm), air gaps (`min` ≈ 1 mm) and the image distance (`min` = the
 back clearance the mount needs, e.g. a C-mount's 17.5 mm flange distance).
 
@@ -154,17 +154,17 @@ AIR, N-BK7, N-SF11, N-SK16, N-F2, SIO2, MGF2, AL2O3, CALCITE-O/E, QUARTZ-O/E.
 
 **Adding an element.** Use `copy_design` to make a variant, `edit_design` to
 insert two rows (front surface with the glass, back surface with AIR) and
-shorten the neighbouring air gap, then optimise. Compare the variant with the
+shorten the neighboring air gap, then optimize. Compare the variant with the
 original using `compare_designs`, and keep the better one.
 
 **AR coating.** A quarter wave of MgF₂ on a surface:
 `{op:"set", row:i, field:"coating", value:{"name":"MgF2 AR","items":[{"Layer":{"medium":{"Iso":{"Catalog":{"name":"MGF2"}}},"thickness":{"Qwot":{"at_um":0.55}}}}]}}`.
 Multilayers are designed with `run_command` `coating_optimize` (help('optimization')).
 
-**Is it buildable?** `run_command` `drawing` lists every element's centre and
+**Is it buildable?** `run_command` `drawing` lists every element's center and
 edge thickness and its diameter. Edge thickness under ~1 mm (positive lenses)
-or a centre thickness under ~1 mm (negative lenses) needs a fix: bound that
-thickness and re-optimise.
+or a center thickness under ~1 mm (negative lenses) needs a fix: bound that
+thickness and re-optimize.
 
 ## 5. Polarization
 
@@ -175,7 +175,7 @@ display, a fold mirror, metal coatings or high angles of incidence:
   `diattenuation_max` (peaks over every field's pupil).
 * `run_command` `jones_pupil` (one field) shows where in the pupil retardance
   and diattenuation arise; `pupil_decompose` fits them.
-* Optimiser operands `retardance`, `diattenuation`, `leak`, or `state_error`
+* Optimizer operands `retardance`, `diattenuation`, `leak`, or `state_error`
   hold them (help('optimization')).
 * `pol_synth` designs waveplate sequences that map one state to another
   (help('pol_synth')).
@@ -209,7 +209,7 @@ against a budget.
 ## Save context
 
 * `show_design` is short; `run_command` answers are compacted. Arrays are
-  summarised as min/max/mean.
+  summarized as min/max/mean.
 * Need the full numbers (a ray table, an MTF curve)? Pass `save_to` and read
   the file selectively.
 * Read help one section at a time: `help()` for the index, `help("mtf")` for a
@@ -219,14 +219,14 @@ against a budget.
 
 ## Pitfalls
 
-* Optimising before the requirements are set, then judging by eye.
+* Optimizing before the requirements are set, then judging by eye.
 * Freeing every thickness at once with no bounds: lenses go to zero thickness
   or the track explodes.
 * Hitting the f-number by shrinking the beam: `f_number` follows
   `source.radius`. Change the beam, not the lens, for a different f/#.
 * Forgetting that `efl_mm` is the image-space value n′/Φ; with the image in
   air, it equals `efl_air_mm`.
-* A mirror's `material` is its substrate (aluminium, silver); a mirror of AIR
+* A mirror's `material` is its substrate (aluminum, silver); a mirror of AIR
   reflects nothing.
 * Renumbering: inserting or deleting rows shifts the row numbers that follow.
   Re-read `show_design` before writing more variables.

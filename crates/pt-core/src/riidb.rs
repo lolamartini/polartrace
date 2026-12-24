@@ -102,7 +102,7 @@ fn keys() -> &'static HashMap<String, (usize, usize, usize)> {
     })
 }
 
-/// Look a page up by its `shelf/book/page` id (case-sensitive, as in the catalogue).
+/// Look a page up by its `shelf/book/page` id (case-sensitive, as in the catalog).
 pub fn find(page: &str) -> Option<(&'static Shelf, &'static Book, &'static Page)> {
     let &(si, bi, pi) = keys().get(page)?;
     let s = &index().shelves[si];
@@ -260,7 +260,7 @@ pub fn page_info(page: &str, with_data: bool) -> Result<Value, String> {
     }))
 }
 
-/// Catalogue listing. With `query`, the pages whose shelf, book or page name
+/// Catalog listing. With `query`, the pages whose shelf, book or page name
 /// or id contain every word of it (case-insensitive), at most `limit`.
 pub fn catalog(query: Option<&str>, shelf: Option<&str>, limit: usize) -> Value {
     let ix = index();
@@ -302,10 +302,10 @@ pub fn catalog(query: Option<&str>, shelf: Option<&str>, limit: usize) -> Value 
     json!({ "source": ix.source, "commit": ix.commit, "query": query, "matches": total, "pages": hits })
 }
 
-/// A glass of a supplier catalogue (the `specs` shelf) by name, for importers:
+/// A glass of a supplier catalog (the `specs` shelf) by name, for importers:
 /// a page whose id or name equals `name` (case-insensitive) and that gives n.
 /// With several suppliers, the one closest to `nd` at 587.5618 nm (if `nd` > 1),
-/// else the first in catalogue order. Returns (page id, book name).
+/// else the first in catalog order. Returns (page id, book name).
 pub fn find_glass(name: &str, nd: f64) -> Option<(String, String)> {
     let up = name.to_uppercase();
     let ix = index();

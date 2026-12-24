@@ -40,7 +40,7 @@ The example *Material database: achromat in OHARA S-BSL7 / S-TIM2* is a ready-ma
 
 ## Step 3: reproduce the performance
 
-Run the same analyzes the original report shows: first-order data, spots and fans, MTF, distortion, field curves. Differences come from three places:
+Run the same analyses the original report shows: first-order data, spots and fans, MTF, distortion, field curves. Differences come from three places:
 
 - glass data (model glass against the real melt);
 - ray aiming (turn on aiming at the stop for wide-angle designs);
@@ -189,7 +189,7 @@ Expected output:
 
 ```text
 Step 1  4 rows, 3 wavelengths, fields [[0.0, 0.0], [0.0, 0.7], [0.0, 1.0]], aimed at the stop
-Step 1  warning: glass SF5-MELT7: not in the built-in catalog, modelled from n_d = 1.6727 and V_d = 32.25
+Step 1  warning: glass SF5-MELT7: not in the built-in catalog, modeled from n_d = 1.6727 and V_d = 32.25
 Step 2  row 1: Catalog {"Catalog": {"name": "N-BK7"}}
 Step 2  row 2: Cauchy {"Cauchy": {"a": 1.6410599910977743, "b": 0.01092304448274605, "c": 0.
 Step 2  database specs/SCHOTT-optical/N-SF5: nd 1.6727, Vd 32.25 (the file says 1.6727, 32.25)

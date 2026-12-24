@@ -114,7 +114,7 @@
   // theme: a palette (Studio, Kawaii, Paper, Ocean) and a mode (follow the system, light, dark, high contrast).
   // Each palette has a light and a dark scheme; high contrast is its own palette. The header button opens both.
   const THEMES = [['auto', 'Theme: follows the system', 'auto'], ['light', 'Theme: light', 'sun'], ['dark', 'Theme: dark', 'moon'], ['contrast', 'Theme: high contrast', 'moon']];
-  const PALETTES = [['studio', 'Studio', 'Cool greys and blue: the default', ['#f6f8fb', '#2a6fdb', '#eb6834', '#111720']],
+  const PALETTES = [['studio', 'Studio', 'Cool grays and blue: the default', ['#f6f8fb', '#2a6fdb', '#eb6834', '#111720']],
     ['kawaii', 'Kawaii', 'Pastel pink and lavender, soft and round \u2661', ['#fff4f9', '#cf3f86', '#7f5fd9', '#9eeef6']],
     ['paper', 'Paper', 'Warm paper and ink, with serif headings', ['#f4eee2', '#a94b24', '#2c6a89', '#2e251c']],
     ['ocean', 'Ocean', 'Teal and coral', ['#edf5f6', '#0a7b8a', '#d85b30', '#061419']]];
@@ -128,7 +128,7 @@
     if (p === 'studio' || t === 'contrast') root.removeAttribute('data-palette'); else root.setAttribute('data-palette', p);
     const th = THEMES.find((x) => x[0] === t) || THEMES[0], b = $('#themeBtn'), pn = (PALETTES.find((x) => x[0] === p) || PALETTES[0])[1];
     if (b) { b.replaceChildren(svgIcon(th[2])); b.title = 'Appearance: ' + pn + ', ' + th[1].replace('Theme: ', ''); b.setAttribute('aria-label', b.title); }
-    // canvases read their colours on draw: the attribute observer redraws; 'auto' may not change an attribute
+    // canvases read their colors on draw: the attribute observer redraws; 'auto' may not change an attribute
     if (refreshers[active]) requestAnimationFrame(() => { if (state) refreshers[active](); });
   }
   function themeSet(t) { try { localStorage.setItem('polartrace.theme', t); } catch (e) { /* storage unavailable */ } themeApply(); }
@@ -145,7 +145,7 @@
         h('i', null, sw.map((c) => h('b', { style: 'background:' + c }))), h('span', null, name)))),
       h('h4', null, 'Mode'),
       h('div', { class: 'modes', role: 'group', 'aria-label': 'Mode' }, [['auto', 'System'], ['light', 'Light'], ['dark', 'Dark'], ['contrast', 'Contrast']].map(([id, name]) =>
-        h('button', { type: 'button', 'aria-pressed': String(id === t), title: id === 'contrast' ? 'High contrast: black, white and saturated colours' : '', onclick: () => { themeSet(id); openAppearance(); openAppearance(); } }, name))));
+        h('button', { type: 'button', 'aria-pressed': String(id === t), title: id === 'contrast' ? 'High contrast: black, white and saturated colors' : '', onclick: () => { themeSet(id); openAppearance(); openAppearance(); } }, name))));
     el.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeLayer(); btn.focus(); } });
     openLayer(el, btn);
     const cur = el.querySelector('.pal[aria-pressed="true"]'); if (cur) cur.focus();
@@ -155,7 +155,7 @@
   function paletteCommands() {
     const cmds = [], tn = TAB_NAME();
     // other words people use for a tab, so "spot diagram" or "stray light" finds it
-    const TAB_WORDS = { lens: 'prescription surfaces radius thickness', spots: 'spot diagram footprint', rays: 'source fields wavelengths pupil', ana: 'mtf psf seidel aberrations fans wavefront', opt: 'optimise optimization merit', tol: 'tolerancing monte carlo sensitivity yield', coat: 'thin film layers ar', grat: 'diffraction rcwa', pol: 'jones mueller retardance waveplate', ghost: 'stray light flare scatter', env: 'temperature thermal laser athermal', spec: 'requirements specifications metrics', mat: 'glass catalogue index dispersion', script: 'notebook javascript', board: 'pins compare', elem: 'element designer cad housing drawing barrel', verify: 'conformance checks' };
+    const TAB_WORDS = { lens: 'prescription surfaces radius thickness', spots: 'spot diagram footprint', rays: 'source fields wavelengths pupil', ana: 'mtf psf seidel aberrations fans wavefront', opt: 'optimize optimization merit', tol: 'tolerancing monte carlo sensitivity yield', coat: 'thin film layers ar', grat: 'diffraction rcwa', pol: 'jones mueller retardance waveplate', ghost: 'stray light flare scatter', env: 'temperature thermal laser athermal', spec: 'requirements specifications metrics', mat: 'glass catalog index dispersion', script: 'notebook javascript', board: 'pins compare', elem: 'element designer cad housing drawing barrel', verify: 'conformance checks' };
     for (const [gname, ids] of TAB_GROUPS) for (const id of ids) cmds.push({ t: tn[id], k: 'Go to tab', g: gname, icon: 'tab', kw: TAB_WORDS[id], key: hkKeyOf('tab.' + id), run: () => showTab(id) });
     for (const [v, l] of VIEWS) cmds.push({ t: l, k: 'Polarization view', icon: 'view', run: () => { pol.view = v; showTab('pol'); if (refreshers.pol) refreshers.pol(); drawPol(); } });
     for (const [v, l] of ANA_VIEWS) cmds.push({ t: l, k: 'Analysis view', icon: 'view', run: () => { ana.view = v; showTab('ana'); computeAna(false); } });
@@ -165,7 +165,7 @@
     cmds.push({ t: 'Undo', k: 'Edit', icon: 'undo', key: hkKeyOf('undo'), run: () => histGo(-1) }, { t: 'Redo', k: 'Edit', icon: 'redo', key: hkKeyOf('redo'), run: () => histGo(1) });
     for (const e of recentCache) cmds.push({ t: e.name + (e.file ? ' (' + e.file + ')' : ''), k: 'Recent design', icon: 'hist', sub: ago(e.time), run: () => recentOpen(e) });
     cmds.push({ t: 'Accessibility: high contrast, reduced motion', k: 'Settings', icon: 'gear', run: () => showA11y() });
-    cmds.push({ t: 'Units: millimetres or inches, decimal point or comma', k: 'Settings', icon: 'gear', run: () => showUnits() });
+    cmds.push({ t: 'Units: millimeters or inches, decimal point or comma', k: 'Settings', icon: 'gear', run: () => showUnits() });
     cmds.push({ t: 'Keyboard shortcuts: view and change', k: 'Settings', icon: 'gear', key: hkKeyOf('keys'), run: () => showKeys() });
     for (const c of HK || []) if (c.scope !== 'global' && c.scope === active) cmds.push({ t: c.label, k: HK_SCOPES[c.scope], icon: 'view', key: c.keys[0] ? hkLabel(c.keys[0]) : null, run: c.run });
     for (const [t, l, ic] of THEMES) cmds.push({ t: l.replace('Theme: ', 'Theme ').replace('follows the system', 'from the system'), k: 'Appearance', icon: ic, run: () => themeSet(t) });

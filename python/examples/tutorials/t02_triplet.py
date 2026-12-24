@@ -1,6 +1,6 @@
 """Tutorial 2: a wide-field camera lens (Cooke triplet), f = 50 mm, f/4, ±20°.
 
-Start and diagnose, optimise the shape and then the glasses, tolerance with compensators (a 10 µm shim kit
+Start and diagnose, optimize the shape and then the glasses, tolerance with compensators (a 10 µm shim kit
 on the L2-L3 space plus refocus), and allocate tolerances by cost. Run:  python t02_triplet.py  (under a minute)
 """
 import copy
@@ -38,7 +38,7 @@ with pt.Engine() as eng:
     for f in eng.design_review(prescription=p, **base)["findings"][:4]:
         print("Step 1  [%s] %s" % (f["severity"], f["title"]))
 
-    # Step 2a: optimise the shape (six curvatures, two air spaces, the image distance), track at most 65 mm
+    # Step 2a: optimize the shape (six curvatures, two air spaces, the image distance), track at most 65 mm
     V = [{"row": i, "param": "curvature"} for i in range(6)] + [
         {"row": 1, "param": "thickness", "min": 1}, {"row": 3, "param": "thickness", "min": 1},
         {"row": 5, "param": "thickness"}]

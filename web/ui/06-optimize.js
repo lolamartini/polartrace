@@ -44,7 +44,7 @@
     for (const slot of pool.slice()) {
       if (slot.busy <= 0) continue;
       try { slot.w.terminate(); } catch (e) { /* already gone */ }
-      for (const id of slot.jobs) { const f = pending.get(id); pending.delete(id); if (f) { f({ error: 'Cancelled', cancelled: true }, 0); n++; } }
+      for (const id of slot.jobs) { const f = pending.get(id); pending.delete(id); if (f) { f({ error: 'Canceled', cancelled: true }, 0); n++; } }
       pool.splice(pool.indexOf(slot), 1);
     }
     if (optUi.running) optUi.stop = true;
@@ -237,7 +237,7 @@
     }
     return out;
   }
-  /** Write optimiser results: shared and active-configuration values into the rows, others into the configuration table. */
+  /** Write optimizer results: shared and active-configuration values into the rows, others into the configuration table. */
   function applyVariablesAll(res, asked) {
     const mc = state.mc, here = [], hereAsked = [];
     res.forEach((v, j) => {
@@ -258,8 +258,8 @@
     ['w040', 'Seidel spherical W040', 'waves', () => ({ cmd: 'seidel' }), 'wavefront_waves.W040'],
     ['w131', 'Seidel coma W131', 'waves', () => ({ cmd: 'seidel' }), 'wavefront_waves.W131'],
     ['w222', 'Seidel astigmatism W222', 'waves', () => ({ cmd: 'seidel' }), 'wavefront_waves.W222'],
-    ['axc', 'Axial colour (paraxial)', 'mm', () => ({ cmd: 'seidel' }), 'longitudinal_mm.axial_color'],
-    ['latc', 'Lateral colour (paraxial)', 'mm', () => ({ cmd: 'seidel' }), 'transverse_mm.lateral_color'],
+    ['axc', 'Axial color (paraxial)', 'mm', () => ({ cmd: 'seidel' }), 'longitudinal_mm.axial_color'],
+    ['latc', 'Lateral color (paraxial)', 'mm', () => ({ cmd: 'seidel' }), 'transverse_mm.lateral_color'],
     ['mtft', 'MTF, tangential, at a frequency', '', (q) => ({ cmd: 'mtf', field_index: q.field || 0, nu_max: q.nu, nu_steps: 2, n: 17, m: 64 }), 'tangential[-1]'],
     ['mtfs', 'MTF, sagittal, at a frequency', '', (q) => ({ cmd: 'mtf', field_index: q.field || 0, nu_max: q.nu, nu_steps: 2, n: 17, m: 64 }), 'sagittal[-1]'],
     ['custom', 'Custom request…', '', null, '']];
@@ -321,7 +321,7 @@
       o.custom.push({ q: 'efl', op: 'target', value: v, weight: 1 }); save(); renderOpt();
     };
     return h('div', null, h('div', { class: 'subh', style: 'margin-top:6px' }, 'Operands'),
-      h('p', { class: 'hint', style: 'margin:2px 0 6px' }, 'Any quantity the analyses compute, held to a target (=) or a limit (≥, ≤) with a weight; each adds (value − target)² × weight² to the merit (limits only when broken). "Custom request" runs any command (its JSON, without the prescription, which is the design being optimised) and picks a number from its output by a path such as planes[-1].power or curves[*].tangential (* takes every element). Values update after each iteration.'),
+      h('p', { class: 'hint', style: 'margin:2px 0 6px' }, 'Any quantity the analyses compute, held to a target (=) or a limit (≥, ≤) with a weight; each adds (value − target)² × weight² to the merit (limits only when broken). "Custom request" runs any command (its JSON, without the prescription, which is the design being optimized) and picks a number from its output by a path such as planes[-1].power or curves[*].tangential (* takes every element). Values update after each iteration.'),
       ...rows,
       h('div', { class: 'acts', style: 'margin-top:6px' }, h('button', { class: 'btn sm', type: 'button', id: 'mf-add', disabled: optUi.running, onclick: add }, 'Add operand')));
   }
@@ -384,14 +384,14 @@
         h('td', null, std || r.kind === 'polynomial' || r.kind === 'zernike' || r.kind === 'qcon' ? box(i, 'conic') : '—'), h('td', null, std ? box(i, 'a4') : '—'), h('td', null, std ? box(i, 'a6') : '—'),
         h('td', null, ffTerms(i, r)),
         h('td', { style: 'white-space:nowrap' }, geoBox(i, 'tilt', 0, 'tilt x'), ' ', geoBox(i, 'tilt', 1, 'tilt y')),
-        h('td', { style: 'white-space:nowrap' }, geoBox(i, 'decenter', 0, 'decentre x'), ' ', geoBox(i, 'decenter', 1, 'decentre y')),
+        h('td', { style: 'white-space:nowrap' }, geoBox(i, 'decenter', 0, 'decenter x'), ' ', geoBox(i, 'decenter', 1, 'decenter y')),
         h('td', null, r.cry ? geoBox(i, 'crystal_euler', 0, 'crystal angle φ') : '—'));
     });
     const count = optVariables().length;
     $('#optVarCount').textContent = count + ' selected';
     $('#optVars').replaceChildren(
-      h('p', { class: 'hint', style: 'margin-bottom:8px' }, 'Tick what the optimiser may change. R varies the curvature (so a surface may pass through flat), t the distance to the next surface (give bounds to keep glass and air gaps sensible), k the conic constant, a4 and a6 the first asphere terms; Freeform terms lists the Zernike (Z1 = 1), Q-con (a₀ = 1) or polynomial (line number) coefficients to vary; tilt and decentre move a surface (degrees, mm), crystal φ turns a crystal’s axes about z. The thickness before the image surface is the image distance.'),
-      h('div', { class: 'rtable' }, h('table', { style: 'width:100%' }, h('thead', null, h('tr', null, ['Surface', 'R', 't (min, max)', 'k', 'a4', 'a6', 'Freeform terms', 'Tilt x, y', 'Decentre x, y', 'Crystal φ'].map((c, j) => h('th', { style: j ? '' : 'text-align:left' }, c)))), h('tbody', null, rows))),
+      h('p', { class: 'hint', style: 'margin-bottom:8px' }, 'Tick what the optimizer may change. R varies the curvature (so a surface may pass through flat), t the distance to the next surface (give bounds to keep glass and air gaps sensible), k the conic constant, a4 and a6 the first asphere terms; Freeform terms lists the Zernike (Z1 = 1), Q-con (a₀ = 1) or polynomial (line number) coefficients to vary; tilt and decenter move a surface (degrees, mm), crystal φ turns a crystal’s axes about z. The thickness before the image surface is the image distance.'),
+      h('div', { class: 'rtable' }, h('table', { style: 'width:100%' }, h('thead', null, h('tr', null, ['Surface', 'R', 't (min, max)', 'k', 'a4', 'a6', 'Freeform terms', 'Tilt x, y', 'Decenter x, y', 'Crystal φ'].map((c, j) => h('th', { style: j ? '' : 'text-align:left' }, c)))), h('tbody', null, rows))),
       h('div', { class: 'acts', style: 'margin-top:8px' },
         h('button', { class: 'btn sm', type: 'button', disabled: optUi.running, onclick: () => { state.rows.forEach((r, i) => { if (i < n - 1 && r.kind !== 'mesh') o.vars[i + ':curvature'] = o.vars[i + ':curvature'] || {}; }); save(); renderOpt(); } }, 'All curvatures'),
         h('button', { class: 'btn sm', type: 'button', disabled: optUi.running, onclick: () => { if (n >= 2) o.vars[(n - 2) + ':thickness'] = o.vars[(n - 2) + ':thickness'] || {}; save(); renderOpt(); } }, 'Image distance'),
@@ -400,7 +400,7 @@
     const num0 = (obj, key) => (v) => { obj[key] = v; save(); };
     const ck = (label, obj, id) => h('label', { class: 'ck' }, (() => { const c = h('input', { type: 'checkbox', id }); c.checked = !!obj.on; c.addEventListener('change', () => { obj.on = c.checked; save(); renderOpt(); }); return c; })(), label);
     $('#optForm').replaceChildren(...[
-      h('p', { class: 'hint', style: 'margin-bottom:8px' }, 'Minimises the RMS spot radius over every field and wavelength of the current ray source (a grid across the pupil, aimed at the stop if rays fill the stop), plus the targets ticked below and the operands you add. A spot weight of 0 leaves only the targets. Method: damped least squares is the robust default; the trust region usually needs fewer traces and moves better along a bound that stops other variables; Nelder–Mead needs no derivatives, for a few variables when the merit is noisy or kinked (it runs as one search, without the live plot).'),
+      h('p', { class: 'hint', style: 'margin-bottom:8px' }, 'Minimizes the RMS spot radius over every field and wavelength of the current ray source (a grid across the pupil, aimed at the stop if rays fill the stop), plus the targets ticked below and the operands you add. A spot weight of 0 leaves only the targets. Method: damped least squares is the robust default; the trust region usually needs fewer traces and moves better along a bound that stops other variables; Nelder–Mead needs no derivatives, for a few variables when the merit is noisy or kinked (it runs as one search, without the live plot).'),
       h('div', { class: 'form' },
         field('Spot weight', o.spot, (v) => { if (v >= 0) o.spot = v; save(); }, { id: 'opt-spot' }),
         select('Rays across the pupil', String(o.n), [['3', '3 × 3'], ['5', '5 × 5'], ['7', '7 × 7'], ['9', '9 × 9']], (v) => { o.n = +v; save(); }, 'opt-n'),
@@ -419,11 +419,11 @@
       o.state.on ? h('div', { class: 'form' }, select('Target state', o.state.target, OPT_STATES.map((x) => [x[0], x[1]]), (v) => { o.state.target = v; save(); renderOpt(); }, 'opt-state-t'),
         o.state.target === 'custom' ? field('s₁ s₂ s₃', o.state.custom, (v) => { o.state.custom = String(v || ''); save(); }, { text: true, id: 'opt-state-c' }) : null,
         field('Weight', o.state.weight, num0(o.state, 'weight'), { id: 'opt-state-w' }),
-        h('p', { class: 'hint', style: 'grid-column:1/-1;margin:0' }, 'drives every ray’s output state (Lens-tab input polarization, linear x if unpolarized) toward this point on the Poincaré sphere; the residual is the angle on the sphere. Pair it with tilt, decentre, crystal-angle or coating-layer variables.')) : null,
+        h('p', { class: 'hint', style: 'grid-column:1/-1;margin:0' }, 'drives every ray’s output state (Lens-tab input polarization, linear x if unpolarized) toward this point on the Poincaré sphere; the residual is the angle on the sphere. Pair it with tilt, decenter, crystal-angle or coating-layer variables.')) : null,
       mfForm(o),
       h('div', { class: 'acts' }, h('label', { class: 'ck' }, (() => { const c = h('input', { type: 'checkbox', id: 'opt-ign' }); c.checked = !!o.ignoreAp; c.addEventListener('change', () => { o.ignoreAp = c.checked; save(); }); return c; })(), 'Ignore clear apertures except the stop')),
       h('div', { class: 'acts', style: 'margin-top:4px' },
-        h('button', { class: 'btn pri', type: 'button', disabled: optUi.running || !count, onclick: runOpt }, optUi.running ? 'Optimising…' : 'Optimize'),
+        h('button', { class: 'btn pri', type: 'button', disabled: optUi.running || !count, onclick: runOpt }, optUi.running ? 'Optimizing…' : 'Optimize'),
         h('button', { class: 'btn', type: 'button', disabled: !optUi.running, onclick: () => { optUi.stop = true; } }, 'Stop'),
         h('button', { class: 'btn', type: 'button', disabled: optUi.running || !optUi.undo, onclick: () => { state.rows = optUi.undo; if (optUi.undoMc !== undefined) state.mc = optUi.undoMc; optUi.undo = null; optUi.msg = 'Restored the design from before the last run.'; changed(true); renderOpt(); } }, 'Undo')),
       globalForm(o, count)].filter(Boolean));
@@ -457,7 +457,7 @@
           h('td', null, nIn(cs[k], 'weight', 'opt-mcw-' + k, 'Weight of configuration ' + (k + 1))), o.efl.on ? h('td', null, nIn(cs[k], 'efl', 'opt-mce-' + k, 'EFL target of configuration ' + (k + 1))) : null))))),
       o.efl.on ? h('div', { class: 'acts', style: 'margin-top:6px' }, h('button', { class: 'btn sm', type: 'button', onclick: useEfl }, 'Targets from current EFLs')) : null);
   }
-  /** Coating layers the optimiser may thicken or thin, one row per coating in use. */
+  /** Coating layers the optimizer may thicken or thin, one row per coating in use. */
   function coatVarTable(o) {
     const used = [...new Set(state.rows.map((r) => r.coating).filter((c) => c && state.coatings[c]))];
     if (!used.length) return h('p', { class: 'hint', style: 'margin-top:10px' }, 'No surface has a coating, so there are no layer thicknesses to vary.');
@@ -472,7 +472,7 @@
           const mn = it.kind === 'biaxial' ? 'birefringent' : String(it.material || ''); return h('label', { class: 'lbox', title: mn + ', ' + (it.mode === 'qwot' ? 'quarter-wave at ' + it.v + ' nm' : it.v + ' nm') }, c, String(k + 1), h('small', null, mn.replace(/^n=/, ''))); }))));
     });
     return h('div', { style: 'margin-top:12px' }, h('div', { class: 'subh' }, 'Coating layers'),
-      h('p', { class: 'hint', style: 'margin:4px 0 6px' }, 'Tick layers whose physical thickness may change (kept ≥ 0). A coating used on several surfaces changes on all of them; quarter-wave layers become nanometre thicknesses.'),
+      h('p', { class: 'hint', style: 'margin:4px 0 6px' }, 'Tick layers whose physical thickness may change (kept ≥ 0). A coating used on several surfaces changes on all of them; quarter-wave layers become nanometer thicknesses.'),
       h('div', { class: 'rtable' }, h('table', { style: 'width:100%' }, h('thead', null, h('tr', null, h('th', { style: 'text-align:left' }, 'Coating'), h('th', { style: 'text-align:left' }, 'Layers (front first)'))), h('tbody', null, rows))));
   }
   function drawOptChart() {
@@ -486,7 +486,7 @@
     const o = optDefaults(), vars = optVariables();
     if (!vars.length || optUi.running) return;
     const all = optAllCfg(o), wire = all ? optVariablesAll(vars) : vars;
-    snapshot('Before optimisation', true);
+    snapshot('Before optimization', true);
     histRecord(true); hist.hold = 'start'; optUi.undo = clone(state.rows); optUi.undoMc = state.mc ? clone(state.mc) : null; optUi.running = true; optUi.stop = false; optUi.hist = []; optUi.msg = 'starting…';
     renderOpt();
     let lambda = 1e-3, radius = 1;
@@ -559,7 +559,7 @@
       field('Candidate glasses (blank = every glass in Materials)', g.cands, (v) => { g.cands = String(v === null ? '' : v); save(); }, { text: true, id: 'og-cands', placeholder: 'all glasses' }),
       field('Passes over the surfaces', g.passes, (v) => { g.passes = clamp(Math.round(v || 1), 1, 5); save(); }, { id: 'og-passes' }));
     const out = [h('div', { class: 'subh', style: 'margin-top:10px' }, 'Global search'),
-      h('p', { class: 'hint' }, 'Runs the optimiser (up to "Most iterations" each time) from the current design, then tries every candidate glass on the listed surfaces (re-optimising each), then from random starts around the best design so far (or, with differential evolution, evolves a population spread over the variables’ bounds, or ± the spread where a variable has none, and polishes the best member); keeps the best. Uses the variables, targets and method above. Several minutes for big searches; the result can be undone.'),
+      h('p', { class: 'hint' }, 'Runs the optimizer (up to "Most iterations" each time) from the current design, then tries every candidate glass on the listed surfaces (re-optimizing each), then from random starts around the best design so far (or, with differential evolution, evolves a population spread over the variables’ bounds, or ± the spread where a variable has none, and polishes the best member); keeps the best. Uses the variables, targets and method above. Several minutes for big searches; the result can be undone.'),
       box, h('div', { class: 'acts' }, h('button', { class: 'btn', type: 'button', id: 'og-run', disabled: optUi.running || !count, onclick: runGlobal }, optUi.running && optUi.globalRunning ? 'Searching…' : 'Global search'))];
     if (res) {
       const st = res.starts || [], gl = res.glass || [];

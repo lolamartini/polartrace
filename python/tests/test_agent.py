@@ -49,10 +49,10 @@ def test_material_shorthand():
 
 
 def test_help_index_sections_and_commands():
-    assert "playbook/4-optimise" in help_text()
+    assert "playbook/4-optimize" in help_text()
     assert help_text("optimization").startswith("## Optimization")
     assert "nu_max" in help_text("mtf")
-    assert "Glass choice" in help_text("playbook/optimise")
+    assert "Glass choice" in help_text("playbook/optimize")
     assert help_text("no-such-thing").startswith("No section")
 
 
@@ -120,7 +120,7 @@ def test_optimize_writes_the_result_back(ws):
     assert 1 / rows[1]["radius"] == pytest.approx(got[(1, "curvature")], rel=1e-5)
     assert rows[2]["thickness"] == pytest.approx(got[(2, "thickness")], rel=1e-5)
     assert rows[0]["asphere"][0] == pytest.approx(got[(0, "a4")], rel=1e-5)
-    # the design as written back reproduces what the optimiser reported
+    # the design as written back reproduces what the optimizer reported
     assert out["after"]["efl_mm"] == pytest.approx(out["operands_now"]["efl"], rel=1e-4)
     assert out["after"]["rms_spot_um"] < out["before"]["rms_spot_um"]
     ws.undo("o")

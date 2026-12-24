@@ -118,7 +118,7 @@ with pt.Engine() as eng:
 
     # 9.3 Over temperature: three mounts, then mount stress on surface 1
     sweep = dict(base, prescription=doublet, from_c=-20, to_c=60, steps=8, reference_c=20, pupil_n=9)
-    for name, cte in (("Aluminium", 23.6), ("Titanium", 8.6), ("Stainless steel", 17.3)):
+    for name, cte in (("Aluminum", 23.6), ("Titanium", 8.6), ("Stainless steel", 17.3)):
         s = eng.thermal_sweep(sweep, mount_cte=cte * 1e-6)["summary"]
         print("9.3     %-16s focus %+.2f µm/K, %.1f µm over the range, depth of focus ±%.1f µm, athermal: %s"
               % (name, s["focus_um_per_k"], 1000 * s["max_focus_shift_mm"], 1000 * s["depth_of_focus_mm"], "yes" if s["athermal"] else "no"))
@@ -172,7 +172,7 @@ Expected output:
         strehl                     0.0229 ->     0.1227  (+436.8 %)
         wavefront_rms_waves        2.1854 ->     0.9743  (-55.4 %)
         total_track_mm           122.8626 ->   124.1567  (+1.1 %)
-9.3     Aluminium        focus -1.31 µm/K, 57.9 µm over the range, depth of focus ±35.1 µm, athermal: no
+9.3     Aluminum        focus -1.31 µm/K, 57.9 µm over the range, depth of focus ±35.1 µm, athermal: no
 9.3     Titanium         focus -0.82 µm/K, 38.6 µm over the range, depth of focus ±35.1 µm, athermal: no
 9.3     Stainless steel  focus -1.10 µm/K, 49.8 µm over the range, depth of focus ±35.1 µm, athermal: no
         mount stress 0.2 nm/cm per K on surface 1: peak retardance 1.35° at -20 °C, 0.365° at 10 °C, 0.684° at 40 °C

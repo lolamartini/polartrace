@@ -2,7 +2,7 @@
 
 Engine answers can be large (a ``trace`` of a few hundred rays is ~150 kB of
 JSON). :func:`compact` keeps the structure and every scalar, but rounds floats,
-cuts long lists to their first few items and summarises numeric arrays, and
+cuts long lists to their first few items and summarizes numeric arrays, and
 says so in place, so an agent can tell what it is not seeing and ask for the
 full answer (``save_to`` a file) when it needs it.
 """

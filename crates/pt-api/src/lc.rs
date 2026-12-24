@@ -1,5 +1,5 @@
 //! `lc_cell`: liquid-crystal cells — director profile against voltage, and
-//! the cell's optics between polarizers (V–T curve, colour, viewing angle).
+//! the cell's optics between polarizers (V–T curve, color, viewing angle).
 //!
 //! **Director.** n = (cos θ cos φ, cos θ sin φ, sin θ), θ the tilt from the
 //! substrates, φ the azimuth, both functions of the depth z ∈ [0, d] only,
@@ -11,8 +11,8 @@
 //! F = ∫ ½(K₁₁cos²θ + K₃₃sin²θ)θ′² + ½cos²θ(K₂₂cos²θ + K₃₃sin²θ)φ′²
 //!       − K₂₂q₀cos²θ φ′ dz − ½ε₀V² / ∫dz/ε_zz,
 //!
-//! q₀ = 2π/p (chiral pitch, `d_over_p`), is discretised on `layers` equal
-//! intervals (midpoint rule) and minimised by Newton steps with a banded
+//! q₀ = 2π/p (chiral pitch, `d_over_p`), is discretized on `layers` equal
+//! intervals (midpoint rule) and minimized by Newton steps with a banded
 //! Hessian (finite differences of the analytic gradient; the electric term's
 //! dense rank-one part is left to the line search), Levenberg damping and a
 //! backtracking line search on F. Voltages are solved in increasing order,
@@ -261,13 +261,13 @@ fn band_solve(a: &[Vec<f64>], w: usize, b: &[f64]) -> Option<Vec<f64>> {
     Some(x)
 }
 
-/// Minimise the free energy from `x0`; returns the unknowns and the Newton steps taken.
+/// Minimize the free energy from `x0`; returns the unknowns and the Newton steps taken.
 fn relax(e: &Energy, x0: Vec<f64>) -> (Vec<f64>, usize) {
     let m = x0.len();
     if m == 0 {
         return (x0, 0);
     }
-    let w = 3usize; // interleaved θ, φ: neighbours up to 3 apart
+    let w = 3usize; // interleaved θ, φ: neighbors up to 3 apart
     let mut x = x0;
     let mut f = e.energy(&x);
     let mut lam = 1e-6;
@@ -278,7 +278,7 @@ fn relax(e: &Energy, x0: Vec<f64>) -> (Vec<f64>, usize) {
         if gn < 1e-11 {
             break;
         }
-        // banded Hessian by coloured finite differences of the gradient
+        // banded Hessian by colored finite differences of the gradient
         let hstep = 1e-6;
         let mut hb = vec![vec![0.0; 2 * w + 1]; m];
         for col in 0..(2 * w + 1) {
@@ -298,7 +298,7 @@ fn relax(e: &Energy, x0: Vec<f64>) -> (Vec<f64>, usize) {
                 j += 2 * w + 1;
             }
         }
-        // symmetrise
+        // symmetrize
         for i in 0..m {
             for j in i + 1..(i + w + 1).min(m) {
                 let v = 0.5 * (hb[i][j + w - i] + hb[j][i + w - j]);
@@ -460,7 +460,7 @@ pub(crate) fn transmittance(c: &Cell, p: &Profile, wl: f64, aoi: f64, az: f64, p
     let kz = (c.ng * c.ng - al * al - be * be).max(1e-12).sqrt();
     let ez = -(ex * al + ey * be) / kz;
     let t = ex * e2[0] + ey * e2[1] + ez * e2[2];
-    // normalise by the input field's tangential projection (|e1| = 1 in full)
+    // normalize by the input field's tangential projection (|e1| = 1 in full)
     t.norm_sqr()
 }
 

@@ -3,14 +3,14 @@
 //! coefficient).
 //!
 //! **Pupil.** The Jones pupil of the field at the primary wavelength gives the
-//! scalar pupil P(p) = √(mean intensity of J)·e^{i2π OPD} on the normalised
+//! scalar pupil P(p) = √(mean intensity of J)·e^{i2π OPD} on the normalized
 //! pupil grid (bilinear interpolation, 0 outside the traced pupil). A pupil
 //! coordinate p corresponds to the image-plane spatial frequency
 //! f = n′ s_α p / λ, so the coherent cutoff is f_c = NA/λ with NA = n′ s_α.
 //!
 //! **Illumination.** Köhler illumination by an incoherent source filling a
 //! disk of radius σ (`sigma`), an annulus (`sigma_in`…`sigma_out`) or a dipole
-//! (two disks of radius `radius` centred at ±`sigma_c` along x), in units of the
+//! (two disks of radius `radius` centered at ±`sigma_c` along x), in units of the
 //! pupil radius, sampled on a square grid of `source_n` points across the
 //! largest σ.
 //!
@@ -21,7 +21,7 @@
 //! (default 40 λ/NA) seen around one edge. Orders O_m with |p_m| ≤ 1 + σ_max are
 //! kept.
 //!
-//! **Image.** I(x) = Σ_s w_s |Σ_m O_m P(p_m + s) e^{i2π m x/Λ}|², normalised to
+//! **Image.** I(x) = Σ_s w_s |Σ_m O_m P(p_m + s) e^{i2π m x/Λ}|², normalized to
 //! the clear field Σ_s w_s |P(s)|². Output: the image over one period (or
 //! around the edge), its contrast (I_max − I_min)/(I_max + I_min), the edge's
 //! 10–90 % width and overshoot, and optionally the contrast against frequency
@@ -37,8 +37,8 @@ struct Pupil {
     ok: Vec<bool>,
 }
 impl Pupil {
-    /// Bilinear interpolation at normalised pupil coordinates over the traced
-    /// samples only (weights renormalised), so a round pupil keeps a hard edge
+    /// Bilinear interpolation at normalized pupil coordinates over the traced
+    /// samples only (weights renormalized), so a round pupil keeps a hard edge
     /// at |p| = 1; 0 outside.
     fn at(&self, x: f64, y: f64) -> (f64, f64) {
         if x * x + y * y > 1.0 + 1e-12 {
@@ -63,7 +63,7 @@ impl Pupil {
     }
 }
 
-/// Overlap area of two disks (radii a, b, centres d apart).
+/// Overlap area of two disks (radii a, b, centers d apart).
 pub fn disk_overlap(a: f64, b: f64, d: f64) -> f64 {
     if d >= a + b {
         return 0.0;
@@ -206,7 +206,7 @@ pub fn run(req: &Value) -> Result<Value, String> {
     }
     let nx = req["nx"].as_u64().unwrap_or(if okind == "edge" { 201 } else { 64 }) as usize;
     let xs: Vec<f64> = if okind == "edge" {
-        // around the rising edge at x = −Λ/4 (bars are centred on 0): window ±6 λ/NA
+        // around the rising edge at x = −Λ/4 (bars are centered on 0): window ±6 λ/NA
         let half = (6.0 * t.wl / na).min(0.24 * lam_um);
         (0..nx).map(|k| -0.25 * lam_um - half + 2.0 * half * k as f64 / (nx - 1).max(1) as f64).collect()
     } else {

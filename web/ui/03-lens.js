@@ -127,7 +127,7 @@
       };
       const preview = parsed.rays.slice(0, 12);
       specific = [
-        h('p', { class: 'hint' }, 'One ray per line: x, y, z, kx, ky, kz, and optionally a wavelength in nm and a polarization (unpol, x, y, an angle such as 30, rcp or lcp). A blank wavelength or polarization uses the settings below. The direction need not be normalised. Lines starting with # are ignored.'),
+        h('p', { class: 'hint' }, 'One ray per line: x, y, z, kx, ky, kz, and optionally a wavelength in nm and a polarization (unpol, x, y, an angle such as 30, rcp or lcp). A blank wavelength or polarization uses the settings below. The direction need not be normalized. Lines starting with # are ignored.'),
         h('label', { class: 'f' }, 'Rays', ta),
         h('div', { class: 'acts' },
           h('button', { class: 'btn sm', type: 'button', onclick: () => readTextFile('.csv,.txt,text/csv,text/plain', (txt) => { sr.csv = String(txt); changed(true); toast('Rays imported'); }) }, 'Import CSV file'),
@@ -143,7 +143,7 @@
       h('div', { class: 'subh' }, 'Pupil'),
       h('div', { class: 'form' },
         select('Rays fill', sr.fill, [['first', 'A circle on the first surface'], ['stop', 'The aperture stop']], (v) => { sr.fill = v; changed(true); }, 'src-fill'),
-        fieldList().length > 1 ? select('Colour rays by', colorByField() ? 'field' : 'wavelength', [['field', 'Field'], ['wavelength', 'Wavelength']], (v) => { state.colorBy = v; changed(true); }, 'src-colour') : null),
+        fieldList().length > 1 ? select('Color rays by', colorByField() ? 'field' : 'wavelength', [['field', 'Field'], ['wavelength', 'Wavelength']], (v) => { state.colorBy = v; changed(true); }, 'src-color') : null),
       sr.fill === 'stop' && stopIndex() === null ? h('p', { class: 'hint', style: 'color:var(--bad)' }, 'No surface is marked as the aperture stop. Open a surface and tick "Aperture stop", or rays will fill the first surface instead.') : null,
       sr.fill === 'stop' && stopIndex() !== null ? h('p', { class: 'hint' }, 'Each ray is aimed by iteration so the pupil samples land on a grid across the stop (surface ' + (stopIndex() + 1) + '), for every field and wavelength.') : null];
     body.replaceChildren(h('div', { style: 'display:flex;flex-direction:column;gap:10px' }, h('div', null, kindSeg), ...specific, ...fill, ...common));
@@ -181,7 +181,7 @@
   function surfaceSummary(r) {
     const shape = r.kind === 'mesh' ? 'mesh ' + (r.mesh ? r.mesh.length + ' tri' : 'empty') : r.kind === 'polynomial' ? 'freeform' : r.kind === 'zernike' ? 'Zernike (' + (r.zern || []).filter((x) => x).length + ')' : r.kind === 'qcon' ? 'Q-con' : r.kind === 'biconic' ? 'Ry ' + (r.radius ? num(r.radius, 2) : 'flat') + ', Rx ' + (r.rx ? num(r.rx, 2) : 'flat') : (r.radius ? 'R ' + lenNum(r.radius, 2) : 'flat') + ((r.asph || []).length ? ' asph' : '');
     if (r.ns) return 'side face (non-sequential) · ' + shape + ' · ' + (r.nsFront || 'amb').replace('amb', 'ambient').replace(/^row:(\d+)/, (m, k) => 'after ' + (+k + 1)).replace('mat:', '') + ' | ' + (r.nsBack === 'self' || !r.nsBack ? (r.cry ? r.cry + ' crystal' : r.material) : 'after ' + (+r.nsBack.slice(4) + 1));
-    return (r.dep ? 'depolarizer · ' : '') + (r.smode ? r.smode + ' · ' : '') + shape + ' · t ' + lenNum(r.thickness, 2) + ' · ' + (r.mirror ? 'mirror' : r.cry ? r.cry + ' crystal (' + r.cryMode + ')' : r.material) + (r.place === 'global' ? ' · global' : (r.tx || r.ty || r.tz ? ' · tilted' : '') + (r.dx || r.dy ? ' · decentred' : ''));
+    return (r.dep ? 'depolarizer · ' : '') + (r.smode ? r.smode + ' · ' : '') + shape + ' · t ' + lenNum(r.thickness, 2) + ' · ' + (r.mirror ? 'mirror' : r.cry ? r.cry + ' crystal (' + r.cryMode + ')' : r.material) + (r.place === 'global' ? ' · global' : (r.tx || r.ty || r.tz ? ' · tilted' : '') + (r.dx || r.dy ? ' · decentered' : ''));
   }
   // the medium met before surface i is a crystal (static: mirrors keep the medium)
   function crystalBefore(i) {
@@ -220,7 +220,7 @@
       const ta = h('textarea', { class: 'in', id: nid('s-depm'), rows: 4, spellcheck: 'false', style: 'font-family:var(--mono)' });
       ta.value = r.depM || '';
       ta.addEventListener('change', () => { r.depM = ta.value; if (!depMatrix(r)) toast('The Mueller matrix needs 16 numbers, row by row'); changed(true); });
-      out.push(h('label', { class: 'f', style: 'grid-column:1/-1' }, 'Mueller matrix, 4 rows of 4 (normalised or not)', ta));
+      out.push(h('label', { class: 'f', style: 'grid-column:1/-1' }, 'Mueller matrix, 4 rows of 4 (normalized or not)', ta));
     }
     const m = depMatrix(r);
     let info = 'Enter 16 numbers.';
@@ -260,18 +260,18 @@
       ta.addEventListener('change', () => { const l = coefList(ta.value); if (!l) { toast('Coefficients must be numbers'); ta.value = (r[key] || []).join(', '); return; } if (zk && r.zset !== 'standard' && l.length > 37) toast('Fringe Zernike has 37 terms; the rest are ignored'); r[key] = l; changed(true); });
       const names = zk ? (r.zset === 'standard' ? ZS_NAMES : ZF_NAMES).map((nm, j) => 'Z' + (j + 1) + ' ' + nm).join(' · ') : '';
       shape = [field('Base radius (mm, blank = flat)', r.radius, upd('radius'), { id: nid('s-r'), placeholder: 'flat' }), field('Base conic', r.conic, num0('conic'), { id: nid('s-k') }),
-        zk ? select('Zernike set', r.zset || 'fringe', [['fringe', 'Fringe (37 terms, unnormalised)'], ['standard', 'Standard (Noll, normalised)']], upd('zset'), nid('s-zset')) : null,
-        field('Normalisation radius (mm, blank = semi-diameter)', r.normR, (v) => { r.normR = v > 0 ? v : null; changed(true); }, { id: nid('s-nr'), placeholder: 'semi-diameter' }),
+        zk ? select('Zernike set', r.zset || 'fringe', [['fringe', 'Fringe (37 terms, unnormalized)'], ['standard', 'Standard (Noll, normalized)']], upd('zset'), nid('s-zset')) : null,
+        field('Normalization radius (mm, blank = semi-diameter)', r.normR, (v) => { r.normR = v > 0 ? v : null; changed(true); }, { id: nid('s-nr'), placeholder: 'semi-diameter' }),
         h('label', { class: 'f', style: 'grid-column:1/-1' }, zk ? 'Zernike sag coefficients Z1, Z2, … (mm), comma or space separated' : 'Q-con coefficients a₀, a₁, … (mm)', ta),
-        h('p', { class: 'hint', style: 'grid-column:1/-1' }, zk ? 'Sag = conic base + Σ Zⱼ(r/R, θ) with R the normalisation radius. ' + names + ' …' : 'Forbes Q-con: sag = conic base + u⁴ Σ aₘ Qₘ(u²), u = r/R. Q₀ = 1, so a₀ alone is the r⁴ term a₀/R⁴; the higher terms are orthogonal in slope and tolerate large departures well.')];
+        h('p', { class: 'hint', style: 'grid-column:1/-1' }, zk ? 'Sag = conic base + Σ Zⱼ(r/R, θ) with R the normalization radius. ' + names + ' …' : 'Forbes Q-con: sag = conic base + u⁴ Σ aₘ Qₘ(u²), u = r/R. Q₀ = 1, so a₀ alone is the r⁴ term a₀/R⁴; the higher terms are orthogonal in slope and tolerate large departures well.')];
     } else if (r.kind === 'mesh') {
       shape = [h('div', { style: 'grid-column:1/-1;display:flex;flex-direction:column;gap:6px' },
-        h('p', { class: 'hint' }, r.mesh && r.mesh.length ? (r.meshName || 'Mesh') + ': ' + r.mesh.length + ' triangles. Coordinates are in the surface frame; "Centre on vertex" moves the centre of the model onto the axis and its lowest point to z = 0. Faceted surfaces have no paraxial power, so first-order data is not shown.' : 'No mesh loaded. Import an STL file exported from your CAD program (binary or ASCII).'),
+        h('p', { class: 'hint' }, r.mesh && r.mesh.length ? (r.meshName || 'Mesh') + ': ' + r.mesh.length + ' triangles. Coordinates are in the surface frame; "Center on vertex" moves the center of the model onto the axis and its lowest point to z = 0. Faceted surfaces have no paraxial power, so first-order data is not shown.' : 'No mesh loaded. Import an STL file exported from your CAD program (binary or ASCII).'),
         h('div', { class: 'acts' }, h('button', { class: 'btn sm', type: 'button', onclick: () => readTextFile('.stl,model/stl,application/sla', (buf, name) => {
           try { r.mesh = parseStl(buf); r.meshName = name; changed(true); toast(name + ': ' + r.mesh.length + ' triangles'); if (r.mesh.length > 60000) toast('Large mesh: saving it in this browser may fail'); } catch (e) { toast('Could not read ' + name + ': ' + e.message); }
         }) }, r.mesh && r.mesh.length ? 'Replace STL' : 'Import STL'))),
         field('Scale (mm per file unit)', r.meshScale, (v) => { if (v > 0) r.meshScale = v; changed(true); }, { id: nid('s-ms') }),
-        select('Model placement', r.meshCenter ? 'c' : 'f', [['c', 'Centre on vertex'], ['f', 'File coordinates']], (v) => { r.meshCenter = v === 'c'; changed(true); }, nid('s-mc'))];
+        select('Model placement', r.meshCenter ? 'c' : 'f', [['c', 'Center on vertex'], ['f', 'File coordinates']], (v) => { r.meshCenter = v === 'c'; changed(true); }, nid('s-mc'))];
     } else {
       const as = field('Asphere a4, a6, a8, … (comma separated)', (r.asph || []).join(', '), (v) => {
         const list = String(v === null ? '' : v).split(/[,;\s]+/).filter((x) => x !== '').map(Number);
@@ -295,7 +295,7 @@
     }, nid('s-place'));
     const placeFields = r.place === 'global'
       ? vecFields(['Vertex x (mm)', 'Vertex y (mm)', 'Vertex z (mm)', 'Tilt about x (deg)', 'Tilt about y (deg)', 'Tilt about z (deg)'], r.g, ['x', 'y', 'z', 'tx', 'ty', 'tz'].map((k) => nid('s-g' + k)), () => changed(true))
-      : [field('Decentre x (mm)', r.dx || 0, num0('dx'), { id: nid('s-dx') }), field('Decentre y (mm)', r.dy || 0, num0('dy'), { id: nid('s-dy') }),
+      : [field('Decenter x (mm)', r.dx || 0, num0('dx'), { id: nid('s-dx') }), field('Decenter y (mm)', r.dy || 0, num0('dy'), { id: nid('s-dy') }),
         field('Tilt about x (deg)', r.tx || 0, num0('tx'), { id: nid('s-tx') }), field('Tilt about y (deg)', r.ty || 0, num0('ty'), { id: nid('s-ty') }), field('Tilt about z (deg)', r.tz || 0, num0('tz'), { id: nid('s-tz') })];
     return h('div', { class: 'edit' },
       h('div', { class: 'form' }, field('Name', r.name, (v) => { r.name = v; changed(true); }, { text: true, id: nid('s-name') }),
@@ -373,8 +373,8 @@
       h('div', { class: 'form' }, select('Pattern', r.st || '', [['', 'None'], ['uniform', 'Uniform'], ['radial', 'Radial (r/R)^p, edge-loaded disc'], ['thermal', 'From a radial temperature difference']], (v) => { r.st = v; if ((v === 'radial' || v === 'thermal') && !(r.stR > 0)) r.stR = r.sd || 10; changed(true); }, nid('s-st')))];
     if (!r.st) return out;
     if (r.st === 'thermal') {
-      out.push(h('p', { class: 'hint', style: 'margin:2px 0 6px' }, 'The element is ΔT warmer at radius R than at its centre, the temperature rising as r² (heating by absorbed light makes ΔT negative). A free disc then has σ_r − σ_θ = αEΔT·r²/(2R²) and birefringence K(σ_r − σ_θ); α comes from the glass’s thermal data (else 7.1e-6/K).'),
-        h('div', { class: 'form' }, field('ΔT edge − centre (K)', r.stDT, n0('stDT'), { id: nid('s-stdt') }), field('R (mm)', r.stR, n0('stR', 0), { id: nid('s-str2') }),
+      out.push(h('p', { class: 'hint', style: 'margin:2px 0 6px' }, 'The element is ΔT warmer at radius R than at its center, the temperature rising as r² (heating by absorbed light makes ΔT negative). A free disc then has σ_r − σ_θ = αEΔT·r²/(2R²) and birefringence K(σ_r − σ_θ); α comes from the glass’s thermal data (else 7.1e-6/K).'),
+        h('div', { class: 'form' }, field('ΔT edge − center (K)', r.stDT, n0('stDT'), { id: nid('s-stdt') }), field('R (mm)', r.stR, n0('stR', 0), { id: nid('s-str2') }),
           field('Young’s modulus (GPa)', r.stE, n0('stE', 0), { id: nid('s-ste') }), field('Stress-optic K (10⁻¹²/Pa)', r.stK, n0('stK'), { id: nid('s-stk') })));
       return out;
     }
@@ -447,7 +447,7 @@
           h('span', null, r.stop ? h('span', { class: 'tag' }, 'stop') : null, ' ', r.mirror ? h('span', { class: 'tag m' }, 'mirror') : null, ' ', r.coating ? h('span', { class: 'tag' }, 'coated') : null, ' ', r.cry && !r.mirror ? h('span', { class: 'tag' }, 'crystal') : null, ' ', r.dep ? h('span', { class: 'tag' }, 'depolarizer') : null, ' ', r.gr ? h('span', { class: 'tag' }, 'grating ' + (r.grOrder > 0 ? '+' : '') + r.grOrder) : null, ' ', r.st && !r.mirror ? h('span', { class: 'tag' }, 'stressed') : null, ' ', r.sc ? h('span', { class: 'tag' }, 'scatters') : null));
         return h('div', { class: 'srow' + (open ? ' open' : '') }, head, open ? surfaceEditor(r, i) : null);
       }));
-      body.replaceChildren(h('p', { class: 'hint', style: 'margin-bottom:8px' }, 'Surfaces are visited in this order. Coating layers are listed from the side that light travelling toward +z meets first.'), list);
+      body.replaceChildren(h('p', { class: 'hint', style: 'margin-bottom:8px' }, 'Surfaces are visited in this order. Coating layers are listed from the side that light traveling toward +z meets first.'), list);
     } else if (lens.side === 'nsc') renderNsc(body);
     else if (lens.side === 'rays') renderRays(body);
     else if (lens.side === 'configs') renderConfigs(body);
@@ -484,7 +484,7 @@
       select('Pixels', String(d.nx || 64), [['32', '32 × 32'], ['64', '64 × 64'], ['128', '128 × 128'], ['256', '256 × 256']], (v) => { d.nx = +v; rerun(); }, 'nsc-dn' + k),
       n.detectors.length > 1 ? h('label', { class: 'f' }, ' ', h('button', { class: 'btn sm danger', type: 'button', onclick: () => { n.detectors.splice(k, 1); rerun(); } }, 'Remove')) : null));
     const r = lens.nscRes, mapCv = h('canvas', { id: 'nscMap', style: 'width:100%;height:260px', 'aria-label': 'Irradiance on the detector' });
-    const out = [h('p', { class: 'hint' }, 'Monte Carlo ray tracing: rays from the sources meet every surface in any order; at each one a ray reflects, refracts, diffracts or scatters with probability equal to that wave’s share of the power, so detectors receive the right power on average. Set each surface’s mode (absorb for baffles and dumps, pass for dummies) in Surfaces. Colours: direct path, ghosts, scattered light.'),
+    const out = [h('p', { class: 'hint' }, 'Monte Carlo ray tracing: rays from the sources meet every surface in any order; at each one a ray reflects, refracts, diffracts or scatters with probability equal to that wave’s share of the power, so detectors receive the right power on average. Set each surface’s mode (absorb for baffles and dumps, pass for dummies) in Surfaces. Colors: direct path, ghosts, scattered light.'),
       illumPanel(),
       h('div', { class: 'subh' }, 'Sources'), ...srcCards,
       h('div', { class: 'acts' }, h('button', { class: 'btn sm', type: 'button', onclick: () => { n.sources.push({ kind: 'point', pos: [0, 0, -50], dir: [0, 0, 1], cone: 10, power: 1 }); rerun(); } }, 'Add source')),
@@ -494,7 +494,7 @@
       h('div', { class: 'form' }, field('Rays', n.rays, (v) => { n.rays = clamp(Math.round(v || 1000), 100, 500000); rerun(); }, { id: 'nsc-rays' }), field('Seed', n.seed, (v) => { n.seed = Math.max(0, Math.round(v || 0)); rerun(); }, { id: 'nsc-seed' }),
         field('Paths drawn', n.paths, (v) => { n.paths = clamp(Math.round(v || 0), 0, 2000); rerun(); }, { id: 'nsc-paths' }), field('Most scatter events per ray', n.maxScatter, (v) => { n.maxScatter = clamp(Math.round(v || 0), 0, 10); rerun(); }, { id: 'nsc-ms' }),
         select('Map', n.show, [['total', 'All light'], ['stray', 'Stray light only (ghosts + scatter)'], ['lux', 'Illuminance (lux, per W launched)']], (v) => { n.show = v; save(); drawNscMap(); }, 'nsc-show'),
-        select('Housing walls', n.housing || 'off', [['off', 'Not traced'], ['0.05', 'Traced: black paint (5 % diffuse)'], ['0.02', 'Traced: black anodised (2 %)'], ['0.1', 'Traced: bare metal, matte (10 %)'], ['0', 'Traced: perfect absorber']], (v) => { n.housing = v; rerun(); }, 'nsc-hs'),
+        select('Housing walls', n.housing || 'off', [['off', 'Not traced'], ['0.05', 'Traced: black paint (5 % diffuse)'], ['0.02', 'Traced: black anodized (2 %)'], ['0.1', 'Traced: bare metal, matte (10 %)'], ['0', 'Traced: perfect absorber']], (v) => { n.housing = v; rerun(); }, 'nsc-hs'),
         select('Map scale', n.log ? 'log' : 'lin', [['lin', 'Linear'], ['log', 'Logarithmic (5 decades)']], (v) => { n.log = v === 'log'; save(); drawNscMap(); }, 'nsc-log'),
         select('Far field (escaping light)', n.far === 'angular' ? 'angular' : n.far ? 'map' : 'off', [['off', 'Off'], ['map', 'Direction-cosine map'], ['angular', 'Candela table (for an IES file)']], (v) => { n.far = v === 'off' ? false : v === 'map' ? true : 'angular'; rerun(); }, 'nsc-far'),
         r && r.far_field && r.far_field.ies ? h('label', { class: 'f' }, 'Peak ' + num(Math.max(...r.far_field.candela.flat()), 4) + ' cd per W', h('button', { class: 'btn sm', type: 'button', id: 'nsc-ies', onclick: () => download(fileStem() + '_farfield.ies', 'text/plain', r.far_field.ies) }, 'Download .ies')) : null),
@@ -727,7 +727,7 @@
     if (g.prof === 'ring') tg.inner_mm = g.inner;
     const r = { cmd: 'illum_design', kind: g.kind, max_angle_deg: g.maxA, vertex_mm: g.vtx, target: tg, wl: state.wl / 1000,
       source: g.src === 'luminaire' && lum ? { luminaire: lum } : { intensity: g.src === 'isotropic' ? 'isotropic' : 'lambertian' } };
-    if (g.kind === 'lens') { r.material = matWire(g.glass); r.inner_radius_mm = g.ri; } else r.mirror_material = matWire('Aluminium-like 0.96+6.7i');
+    if (g.kind === 'lens') { r.material = matWire(g.glass); r.inner_radius_mm = g.ri; } else r.mirror_material = matWire('Aluminum-like 0.96+6.7i');
     if (verify) { r.verify_rays = verify; r.seed = 1; }
     return r;
   }
@@ -738,7 +738,7 @@
     const srcOpts = [['lambertian', 'Lambertian LED (cos θ)'], ['isotropic', 'Isotropic lamp (point)']].concat(hasLum ? [['luminaire', 'Source 1’s luminaire file']] : []);
     const body = [h('p', { class: 'hint' }, 'Inverse design: give the source and the light pattern you want on a target disk; Polartrace finds a rotationally symmetric freeform lens or reflector by mapping the source’s energy onto the target, integrating Snell’s law into a surface profile and fitting it with an even asphere. “Use this design” replaces the current design with it and traces it here.'),
       h('div', { class: 'form' },
-        select('Optic', g.kind, [['lens', 'Lens (inner sphere + freeform outer face)'], ['reflector', 'Reflector (aluminium)']], pick('kind'), 'ill-kind'),
+        select('Optic', g.kind, [['lens', 'Lens (inner sphere + freeform outer face)'], ['reflector', 'Reflector (aluminum)']], pick('kind'), 'ill-kind'),
         select('Source', g.src === 'luminaire' && !hasLum ? 'lambertian' : g.src, srcOpts, pick('src'), 'ill-src'),
         field(g.kind === 'lens' ? 'Largest source angle collected (deg)' : 'Largest source angle collected (deg, up to 150)', g.maxA, upd('maxA', 5, g.kind === 'lens' ? 75 : 150), { id: 'ill-max' }),
         g.kind === 'lens' ? select('Glass', g.glass, ILL_GLASS, pick('glass'), 'ill-glass') : null,
@@ -746,7 +746,7 @@
         field(g.kind === 'lens' ? 'Source to outer vertex (mm)' : 'Source to reflector vertex (mm)', g.vtx, upd('vtx', 0.5, 500), { id: 'ill-vtx' }),
         field('Target distance (mm)', g.dist, upd('dist', 10, 1e6), { id: 'ill-dist' }),
         field('Target radius (mm)', g.R, upd('R', 0.5, 1e6), { id: 'ill-R' }),
-        select('Target pattern', g.prof, [['uniform', 'Uniform disk'], ['gaussian', 'Gaussian spot'], ['ring', 'Ring (dark centre)']], pick('prof'), 'ill-prof'),
+        select('Target pattern', g.prof, [['uniform', 'Uniform disk'], ['gaussian', 'Gaussian spot'], ['ring', 'Ring (dark center)']], pick('prof'), 'ill-prof'),
         g.prof === 'gaussian' ? field('Gaussian σ (mm)', g.sigma, upd('sigma', 0.1, 1e6), { id: 'ill-sig' }) : null,
         g.prof === 'ring' ? field('Ring inner radius (mm)', g.inner, upd('inner', 0, 1e6), { id: 'ill-in' }) : null),
       h('div', { class: 'acts' },
@@ -767,7 +767,7 @@
     const g = illState(), rowsIn = res.prescription.rows, n = nscState();
     const lum = g.src === 'luminaire' && n.sources[0] && n.sources[0].lum;
     state.rows = rowsIn.map((r, i) => {
-      const mat = g.kind === 'lens' && i === 0 ? g.glass : r.mirror ? 'Aluminium-like 0.96+6.7i' : 'Air';
+      const mat = g.kind === 'lens' && i === 0 ? g.glass : r.mirror ? 'Aluminum-like 0.96+6.7i' : 'Air';
       return row(r.name, r.radius, r.thickness, mat, r.semi_diameter, { conic: r.conic || 0, asph: (r.asphere || []).slice(), mirror: !!r.mirror });
     });
     state.ambient = 'Air';
@@ -821,7 +821,7 @@
         $('#lensTiles').replaceChildren(tile('On the detector', pc(t.detected), r.detectors.length > 1 ? r.detectors.length + ' detectors' : 'of the launched power'), tile('Direct', pc(d0.direct), 'the design path'),
           tile('Ghosts', pc(d0.ghost), 'other specular paths'), tile('Scattered', pc(d0.scattered), 'surface scatter'), tile('Absorbed', pc(t.absorbed + t.surface_loss), 'baffles, coatings, detectors elsewhere'), tile('Escaped', pc(t.escaped), 'left the system'),
           ...(d0.luminous_lm !== undefined ? [tile('Luminous flux', num(d0.luminous_lm, 4) + ' lm', 'on the detector, per W launched'), tile('Peak illuminance', num(d0.illuminance_peak_lx, 4) + ' lx', 'brightest pixel'),
-            (() => { const tl = tile('Colour', d0.colour ? 'x ' + num(d0.colour.x, 3) + ' y ' + num(d0.colour.y, 3) : '—', d0.colour ? Math.round(d0.colour.cct_k) + ' K correlated' : 'nothing detected'); if (d0.colour) tl.prepend(h('span', { style: 'float:right;width:14px;height:14px;border-radius:50%;background:' + d0.colour.hex + ';border:1px solid var(--line)' })); return tl; })()] : []));
+            (() => { const tl = tile('Color', d0.colour ? 'x ' + num(d0.colour.x, 3) + ' y ' + num(d0.colour.y, 3) : '—', d0.colour ? Math.round(d0.colour.cct_k) + ' K correlated' : 'nothing detected'); if (d0.colour) tl.prepend(h('span', { style: 'float:right;width:14px;height:14px;border-radius:50%;background:' + d0.colour.hex + ';border:1px solid var(--line)' })); return tl; })()] : []));
         $('#wlLegend').replaceChildren(...[['direct', 'direct'], ['ghost', 'ghost'], ['scattered', 'scattered']].map(([k, lab]) => h('span', null, h('i', { style: 'border-color:' + css(NSC_COL[k]) }), lab)));
       }
       drawLens();

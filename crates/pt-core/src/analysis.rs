@@ -7,7 +7,7 @@ use crate::system::*;
 use serde::Serialize;
 
 /// Collimated bundle on a square grid clipped to a circular pupil of the given
-/// radius, starting at plane `z = z0`, travelling along direction `dir`.
+/// radius, starting at plane `z = z0`, traveling along direction `dir`.
 pub fn collimated_grid(radius: f64, n: usize, z0: f64, dir: V3, wl_um: f64) -> Vec<Ray> {
     let dir = dir.normalize();
     let mut rays = vec![];
@@ -152,7 +152,7 @@ pub fn polarization_pupil_map(sys: &System, radius: f64, n: usize, wl_um: f64) -
 
 // ───────────── ray aiming ─────────────
 
-/// How a ray is launched. Both kinds are parameterised by the point `(x, y)`
+/// How a ray is launched. Both kinds are parameterized by the point `(x, y)`
 /// where the straight, unrefracted ray crosses the plane `z = 0`.
 #[derive(Clone, Copy, Debug)]
 pub enum Launch {
@@ -320,7 +320,7 @@ impl FocusSums {
         self.n += o.n;
         self.terms.extend_from_slice(&o.terms);
     }
-    /// Shift that minimises the RMS radius (0 if the beam is collimated).
+    /// Shift that minimizes the RMS radius (0 if the beam is collimated).
     pub fn best_shift(&self) -> f64 {
         if self.c > 0.0 { -self.b / self.c } else { 0.0 }
     }

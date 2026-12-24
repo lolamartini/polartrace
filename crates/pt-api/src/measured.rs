@@ -11,7 +11,7 @@
 //! * the header is the first line with at least nine Mueller-element names:
 //!   `M11`…`M44` (or `m00`…`m33`, zero-based when any index 0 appears), with
 //!   optional `MM`, separators, units in brackets and a `/M11` suffix;
-//! * other columns are recognised by name (units in brackets dropped):
+//! * other columns are recognized by name (units in brackets dropped):
 //!   wavelength (`wavelength`, `lambda`, `wl`; nm, or µm when the header says
 //!   µm/um or every value is below 3), angle of incidence (`aoi`,
 //!   `incidence`, `tilt`, `theta`, `polar`, `inclination`), the plane of
@@ -29,16 +29,16 @@
 //! instrument whose S₃ has the opposite sign: row and column 4 change sign),
 //! `frame_rotation_deg` a (the instrument's x axis at a from this engine's:
 //! M = P M_i Pᵀ, P rotating (S₁, S₂) by 2a), `wavelength_nm` (when the file
-//! has none). Matrices are normalised by m₁₁; a transmittance column, or an
-//! unnormalised m₁₁, is kept as `m00`.
+//! has none). Matrices are normalized by m₁₁; a transmittance column, or an
+//! unnormalized m₁₁, is kept as `m00`.
 //!
 //! **Check and decompose** (every point): Lu–Chipman (diattenuation,
 //! polarizance, retardance and its linear part with fast and slow axes,
 //! circular part, depolarization index and power) and Cloude's coherency
-//! eigenvalues λ (normalised to Σλ = 1). A measured matrix is `physical` when
+//! eigenvalues λ (normalized to Σλ = 1). A measured matrix is `physical` when
 //! λ_min ≥ −`physical_tol` (default 0.005); `negativity` = max(0, −λ_min);
 //! `filtered` is the nearest physical matrix (negative λ set to zero,
-//! renormalised). With a wavelength the linear retardance is also given in nm.
+//! renormalized). With a wavelength the linear retardance is also given in nm.
 //!
 //! **Models** (`fit`, `simulate`):
 //!
@@ -61,9 +61,9 @@
 //!   reflections: a thick film's echoes add incoherently and are small), so
 //!   J = R(φ) T_out diag(e^{+iΔ/2}, e^{−iΔ/2}) T_in R(φ)ᵀ in the (p, s)
 //!   basis, Δ = 2πd(q₁ − q₂)/λ. The interfaces' Fresnel diattenuation is
-//!   included; normalised by m₁₁.
+//!   included; normalized by m₁₁.
 //!
-//! **Fit**: Levenberg–Marquardt on the normalised elements (all 15, or the
+//! **Fit**: Levenberg–Marquardt on the normalized elements (all 15, or the
 //! lower-right 3 × 3 with `elements: "retarder"`), from several starts (film:
 //! R₀ from the most normal point and λ − R₀, λ + R₀, times R_th ∈ {0, ±100,
 //! ±300} nm; sequence: Halton starts); the lowest cost wins (ties broken by
@@ -78,7 +78,7 @@ const D2R: f64 = std::f64::consts::PI / 180.0;
 
 #[derive(Clone, Default)]
 pub(crate) struct Point {
-    pub(crate) m: M4, // normalised, m[0][0] = 1
+    pub(crate) m: M4, // normalized, m[0][0] = 1
     pub(crate) m00: Option<f64>,
     pub(crate) wl: Option<f64>, // nm
     pub(crate) aoi: f64,
@@ -494,7 +494,7 @@ pub(crate) fn parse_text(text: &str) -> Result<Parsed, String> {
     Ok(Parsed { points, meta, columns, layout, skipped, warnings })
 }
 
-/// Normalisation, options and the sign of the angle of incidence.
+/// Normalization, options and the sign of the angle of incidence.
 fn finish_points(points: &mut [Point], req: &Value, warnings: &mut Vec<String>) -> Result<(), String> {
     let transpose = req["transpose"].as_bool().unwrap_or(false);
     let csign = req["circular_sign"].as_f64().unwrap_or(1.0);
@@ -518,7 +518,7 @@ fn finish_points(points: &mut [Point], req: &Value, warnings: &mut Vec<String>) 
         }
         let m00 = m[0][0];
         if !(m00.abs() > 1e-300) {
-            return Err("a matrix has M11 = 0: it cannot be normalised".into());
+            return Err("a matrix has M11 = 0: it cannot be normalized".into());
         }
         if (m00 - 1.0).abs() > 1e-6 {
             unnorm += 1;
@@ -563,7 +563,7 @@ fn finish_points(points: &mut [Point], req: &Value, warnings: &mut Vec<String>) 
         }
     }
     if unnorm > 0 && unnorm < points.len() {
-        warnings.push(format!("{unnorm} of {} matrices were not normalised (M11 ≠ 1); all are shown normalised, M11 kept as m00", points.len()));
+        warnings.push(format!("{unnorm} of {} matrices were not normalized (M11 ≠ 1); all are shown normalized, M11 kept as m00", points.len()));
     }
     Ok(())
 }
@@ -633,7 +633,7 @@ fn axis180(a: f64) -> f64 {
     wrap(a, 180.0)
 }
 
-/// Lu–Chipman summary of a normalised matrix (and the retardance in nm).
+/// Lu–Chipman summary of a normalized matrix (and the retardance in nm).
 fn summary(m: &M4, wl: Option<f64>) -> Value {
     match lu_chipman(m) {
         Some(lc) => {
@@ -821,7 +821,7 @@ fn r3_to_m4(r: &[[f64; 3]; 3]) -> M4 {
     m
 }
 
-/// Normalised Mueller matrix of a biaxial film (see the module notes).
+/// Normalized Mueller matrix of a biaxial film (see the module notes).
 pub(crate) fn film_mueller(r0: f64, rth: f64, slow: f64, nbar: f64, d_um: f64, wl_nm: f64, aoi: f64, plane: f64, rot: f64) -> M4 {
     let dd = d_um * 1000.0; // nm
     let s = 2.0 * nbar + (2.0 / 3.0) * rth / dd;
@@ -1313,7 +1313,7 @@ fn run_parse(req: &Value) -> Result<Value, String> {
 }
 
 /// Model matrices at given points, with optional Gaussian noise on every
-/// normalised element (σ = `noise`, mulberry32 from `seed`) and the result
+/// normalized element (σ = `noise`, mulberry32 from `seed`) and the result
 /// as AxoScan-style CSV text (`format: "csv"`).
 fn run_simulate(req: &Value) -> Result<Value, String> {
     let model = parse_model(req)?;
@@ -1544,7 +1544,7 @@ fn path_set(v: &mut Value, path: &str, x: f64) -> Result<(), String> {
     Err("an empty path".into())
 }
 
-/// Normalised chief-ray Mueller matrix of the design at a field (deg) and wavelength (µm).
+/// Normalized chief-ray Mueller matrix of the design at a field (deg) and wavelength (µm).
 fn design_mueller(base: &Value, fx: f64, fy: f64, wl: f64) -> Result<M4, String> {
     let mut jr = base.clone();
     jr["cmd"] = json!("jones_pupil");
@@ -1780,7 +1780,7 @@ pub fn validation(rep: &mut pt_core::validation::Report) {
         && (p[1]["mueller"][2][3].as_f64().unwrap_or(0.0) - 0.866025).abs() < 1e-12
         && p[0]["reported"]["Retardance (nm)"].as_f64() == Some(10.0);
     let lin = p[0]["analysis"]["linear_retardance_deg"].as_f64().unwrap_or(f64::NAN);
-    rep.add("MEA-3", g, "Import a CSV in the AxoScan layout (title and tilt-axis metadata, CRLF, a negative tilt, an unnormalised row, an extra reported column)", "Two points: tilt −20° becomes 20° in the opposite plane; M normalised by M11 (kept as m00); the extra column kept; Lu–Chipman retardance 60°", "retardance (deg)", 60.0, if ok { lin } else { f64::NAN }, 1e-4, &format!("{} points, layout {}", o["n_points"], o["import"]["layout"]));
+    rep.add("MEA-3", g, "Import a CSV in the AxoScan layout (title and tilt-axis metadata, CRLF, a negative tilt, an unnormalized row, an extra reported column)", "Two points: tilt −20° becomes 20° in the opposite plane; M normalized by M11 (kept as m00); the extra column kept; Lu–Chipman retardance 60°", "retardance (deg)", 60.0, if ok { lin } else { f64::NAN }, 1e-4, &format!("{} points, layout {}", o["n_points"], o["import"]["layout"]));
     // MEA-4: fit R0, Rth and the slow axis to a simulated noisy tilt scan
     let mut pts = vec![];
     for k in 0..13 {
@@ -1797,7 +1797,7 @@ pub fn validation(rep: &mut pt_core::validation::Report) {
     let z = (0..3).map(|i| ((gv(i, "value") - truth[i]) / gv(i, "sigma")).abs()).fold(0.0f64, f64::max);
     rep.add("MEA-4", g, "Fit a biaxial film (R₀ = 140 nm, R_th = 70 nm, slow axis 15°) to a simulated tilt scan (−60°…60° in two planes, 550 nm, noise σ = 0.002 on every element)", "Every parameter recovered within 4σ of its reported uncertainty; residual RMS ≈ the noise", "max |fit − truth| / σ", 0.0, z, 4.0,
         &format!("R₀ {:.2} ± {:.2} nm, R_th {:.2} ± {:.2} nm, slow {:.3} ± {:.3}°, RMS residual {:.5}", gv(0, "value"), gv(0, "sigma"), gv(1, "value"), gv(1, "sigma"), gv(2, "value"), gv(2, "sigma"), fit["rms_residual"].as_f64().unwrap_or(f64::NAN)));
-    // MEA-5: Cloude check flags a non-physical matrix and returns a physical neighbour
+    // MEA-5: Cloude check flags a non-physical matrix and returns a physical neighbor
     let bad = json!([[1, 0, 0, 0], [0, 1.04, 0, 0], [0, 0, 1.04, 0], [0, 0, 0, 1.04]]);
     let o = call(json!({"cmd": "mueller_data", "points": [{"mueller": bad}, {"mueller": [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 1], [0, 0, -1, 0]]}]}));
     let a = &o["points"][0]["analysis"];

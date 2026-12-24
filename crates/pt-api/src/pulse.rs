@@ -268,7 +268,7 @@ pub fn validation(rep: &mut pt_core::validation::Report) {
         let want = rho * rho / (2.0 * C_MM_FS * f) * (-0.8 * dndl) / (n - 1.0);
         let r = call(json!({"cmd": "pulse", "prescription": p, "wl": 0.8, "source": {"kind": "collimated", "fields": [[0, 0]], "radius": rho}, "n": 11, "pulse": {"fwhm_fs": 20.0}}));
         let edge = r["pupil"].as_array().unwrap().iter().filter(|q| (q["px"].as_f64().unwrap().abs() - 1.0).abs() < 1e-12 && q["py"].as_f64().unwrap() == 0.0).map(|q| q["pfd_fs"].as_f64().unwrap().abs()).fold(0.0, |a: f64, b| a.max(b));
-        rep.add("PUL-3", g, "Plano-convex N-BK7 singlet (R = 51.68 mm, 2 mm thick, f ≈ 101 mm) at 800 nm: pulse-front delay at a pupil radius of 10 mm", "Bor's propagation-time difference ΔT = ρ²/(2cf) · (−λ dn/dλ)/(n − 1) for a thin lens: the pulse front at the rim leads the phase front by ΔT relative to the centre (Bor, J. Mod. Opt. 35, 1907 (1988))", "|ΔT| (fs)", want, edge, 0.02 * want, "The 2 % tolerance covers the thin-lens approximation (the lens is 2 mm thick).");
+        rep.add("PUL-3", g, "Plano-convex N-BK7 singlet (R = 51.68 mm, 2 mm thick, f ≈ 101 mm) at 800 nm: pulse-front delay at a pupil radius of 10 mm", "Bor's propagation-time difference ΔT = ρ²/(2cf) · (−λ dn/dλ)/(n − 1) for a thin lens: the pulse front at the rim leads the phase front by ΔT relative to the center (Bor, J. Mod. Opt. 35, 1907 (1988))", "|ΔT| (fs)", want, edge, 0.02 * want, "The 2 % tolerance covers the thin-lens approximation (the lens is 2 mm thick).");
     }
     // PUL-4: an achromatic (reflective) system
     {

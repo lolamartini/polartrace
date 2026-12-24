@@ -109,7 +109,7 @@
     };
   });
 
-  // 11. nodal aberration theory: astigmatism and coma of a two-mirror telescope with a decenterd secondary ──────
+  // 11. nodal aberration theory: astigmatism and coma of a two-mirror telescope with a decentered secondary ──────
   demo('na', (d) => {
     const A_P = 1.6, A_S = -0.6, C_P = 1, C_S = -1; // illustrative W222 and W131 of the primary and secondary (aplanatic: the comas cancel)
     let sg = sliderBind('na-s', (v) => v.toFixed(2), (v) => { sg = v; redraw(d); });

@@ -52,23 +52,27 @@ every deploy, and on pull requests that touch `site/` or `web/`.
 
 ## Rules that keep the project consistent
 
-* **Two engines, one answer.** Any change to engine behaviour goes into the
+* **Two engines, one answer.** Any change to engine behavior goes into the
   Rust code *and* `web/engine.js`. Add cases to `web/conformance.mjs` (the worst
   deviation today is ~1e-8 relative); `--write` refreshes
   `web/conformance_cases.json`, which the app replays on the device.
 * **A new or changed command** must be documented in `docs/agent-spec.md` (one
   dense line, same style), and the copies refreshed with
-  `python3 tools/sync_agent_docs.py` (a test checks they match). New optimiser
+  `python3 tools/sync_agent_docs.py` (a test checks they match). New optimizer
   parameters also go into `apply_variable` in `python/polartrace/agent/workspace.py`.
 * **Conventions** (never change them silently):
   * time dependence `exp[i(k·r − ωt)]`, `N = n + iκ`;
   * Jones vectors `(E_s, E_p)`, `ŝ = k̂×η/|k̂×η|`;
   * units: mm, µm (wavelength), nm (film thickness), degrees.
 * **Physics changes need validation.** Add a literature case to `crates/pt-core/src/validation.rs` or
-  `crates/pt-api/src/validation.rs`, with its reference. For behaviour over a range, sweep the input and
+  `crates/pt-api/src/validation.rs`, with its reference. For behavior over a range, sweep the input and
   compare every sample (`crates/pt-api/src/physics.rs`). [docs/validation.md](docs/validation.md) is the public account of what is checked.
 * Generated, don't edit: `web/dist/`, `site/dist/`, `target/`, `python/polartrace/agent/docs/`.
 * Public docs do not mention internal version history.
+* Spelling is American everywhere people read it (color, center, optimize, catalog, fiber, aluminum). The API keeps its
+  existing names (`coating_colour`, `centring_arcmin`, `centre_deg`, the `colour` command): never rename those.
+* The workbench badge shows the version from `Cargo.toml`; `?preview` in the address shows "Preview" instead, for
+  screenshots and demos (see `site/README.md`).
 * Licence: MIT OR Apache-2.0.
 
 ## Context-saving tips for agents

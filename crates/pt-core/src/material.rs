@@ -40,10 +40,10 @@ pub enum Material {
     /// Another material with its real index shifted by `dn` at every wavelength
     /// (melt deviations, tolerancing).
     Offset { base: Box<Material>, dn: f64 },
-    /// A glass from a Zemax glass catalogue (`.agf`): dispersion formula
+    /// A glass from a Zemax glass catalog (`.agf`): dispersion formula
     /// `formula` (Zemax numbering 1–13, see [`zemax_formula`]) with its `CD`
     /// coefficients, and an extinction coefficient interpolated from the
-    /// catalogue's internal transmittance (`IT` lines) at `k_wl` (µm).
+    /// catalog's internal transmittance (`IT` lines) at `k_wl` (µm).
     Zemax {
         name: String,
         formula: u8,
@@ -52,7 +52,7 @@ pub enum Material {
         k_wl: Vec<f64>,
         #[serde(default)]
         k: Vec<f64>,
-        /// Thermal data from the catalogue's `TD` and `ED` lines.
+        /// Thermal data from the catalog's `TD` and `ED` lines.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         thermal: Option<ThermalData>,
     },
@@ -160,7 +160,7 @@ impl Material {
         }
     }
 
-    /// Thermal data of a material, if it has any: catalogue glasses with `TD`
+    /// Thermal data of a material, if it has any: catalog glasses with `TD`
     /// lines, built-in N-BK7 (Schott datasheet), and those wrapped by `Offset`.
     pub fn thermal(&self) -> Option<ThermalData> {
         match self {
@@ -247,7 +247,7 @@ impl Material {
 }
 
 /// Cached dispersion data of a [`Material::RiiDb`] page: filled on the first
-/// evaluation, cloned with the material, ignored by comparison and serialisation.
+/// evaluation, cloned with the material, ignored by comparison and serialization.
 #[derive(Clone, Default)]
 pub struct RiiCache(pub std::sync::OnceLock<Option<std::sync::Arc<Vec<RiiData>>>>);
 impl PartialEq for RiiCache {
@@ -377,7 +377,7 @@ pub fn rii_formula(kind: u8, cf: &[f64], l: f64) -> f64 {
     }
 }
 
-/// Zemax glass-catalogue dispersion formulas (λ in µm; coefficients in `CD` order):
+/// Zemax glass-catalog dispersion formulas (λ in µm; coefficients in `CD` order):
 /// 1 Schott n² = a₀ + a₁λ² + a₂λ⁻² + a₃λ⁻⁴ + a₄λ⁻⁶ + a₅λ⁻⁸;
 /// 2 Sellmeier 1 n² − 1 = Σ₃ Kλ²/(λ² − L) (K₁ L₁ K₂ L₂ K₃ L₃);
 /// 3 Herzberger n = A + B·L + C·L² + Dλ² + Eλ⁴ + Fλ⁶, L = 1/(λ² − 0.028);
@@ -429,7 +429,7 @@ pub fn zemax_formula(kind: u8, cf: &[f64], l: f64) -> f64 {
     }
 }
 
-/// One glass read from a Zemax `.agf` catalogue.
+/// One glass read from a Zemax `.agf` catalog.
 #[derive(Clone, Debug, Serialize)]
 pub struct AgfGlass {
     pub name: String,
@@ -438,11 +438,11 @@ pub struct AgfGlass {
     pub vd: f64,
     /// Wavelength range of validity (µm), from the `LD` line.
     pub range: Option<[f64; 2]>,
-    /// Catalogue status: 0 standard, 1 preferred, 2 obsolete, 3 special, 4 melt.
+    /// Catalog status: 0 standard, 1 preferred, 2 obsolete, 3 special, 4 melt.
     pub status: i64,
 }
 
-/// Parse a Zemax glass catalogue (`.agf`, text; a UTF-16 file must be decoded
+/// Parse a Zemax glass catalog (`.agf`, text; a UTF-16 file must be decoded
 /// first). Every `NM` line starts a glass; `CD` gives the coefficients, `LD`
 /// the wavelength range and `IT λ τ d` lines (µm, internal transmittance,
 /// thickness in mm) the absorption: k = −λ·ln τ / (4π d) at each wavelength,

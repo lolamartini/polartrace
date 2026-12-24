@@ -69,3 +69,15 @@ On a desktop the title and the carousel fill the first screen together; the corn
 button puts the whole carousel in full screen, where the bar, arrows, swipes and the
 arrow keys still switch demos. The rail on the left (wide screens) marks the section in
 view and jumps to any other; scrolling snaps gently to section starts.
+
+## The version badge and preview mode
+
+The badge beside the name in the workbench shows the release version and links to the commit the copy was built
+from. `web/build.py` reads the version from `Cargo.toml` (and stops if `web/engine.js` reports a different one) and
+the commit from git, so nothing is typed by hand: change the version in `Cargo.toml`, `python/pyproject.toml` and
+`web/engine.js` together and the badge follows.
+
+Add `?preview` to the address and the badge reads "Preview" instead, with no link:
+`app.html?preview`, or `https://polartrace.studio/?preview` for the playground on the landing page. Use it for any
+screenshot, video or demo that should not date when the version changes. `tools/site_media/capture.mjs` always
+uses it, so the pictures and videos in `img/` and `media/` never show a version number.

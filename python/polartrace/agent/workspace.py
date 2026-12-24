@@ -1,14 +1,14 @@
 """A workspace of named lens designs, for AI agents (and scripts).
 
 An agent should not have to resend a whole prescription with every request,
-remember to copy optimiser results back, or read 150 kB of ray data. The
+remember to copy optimizer results back, or read 150 kB of ray data. The
 workspace holds designs by name and does those chores:
 
 * every design is a request (``prescription``, ``wl``, ``wavelengths``,
   ``source``, ``polarization``) plus the ``requirements`` it is judged by;
 * edits are small operations, checked by the engine before they are kept,
   with undo;
-* ``optimize`` writes the optimiser's values back into the design (and the
+* ``optimize`` writes the optimizer's values back into the design (and the
   winning glass, for a glass search) and reports before → after;
 * every answer is compacted (see :mod:`polartrace.agent.compact`); the full
   answer can be written to a file instead.
@@ -90,12 +90,12 @@ def _num(x: Optional[float], digits: int = 6) -> Optional[float]:
     return float("%.*g" % (digits, x)) if math.isfinite(x) and x != 0 else x
 
 
-# the optimiser's parameters, written back exactly as crates/pt-api/src/optimize.rs `set_var` does
+# the optimizer's parameters, written back exactly as crates/pt-api/src/optimize.rs `set_var` does
 _ASPHERE = {"a4": 0, "a6": 1, "a8": 2}
 
 
 def apply_variable(p: Dict[str, Any], v: Dict[str, Any], value: float) -> None:
-    """Write one optimiser variable's value into prescription ``p`` (in place)."""
+    """Write one optimizer variable's value into prescription ``p`` (in place)."""
     r = p["rows"][v["row"]]
     param = v["param"]
     term = v.get("term") or 0
@@ -223,7 +223,7 @@ class Workspace:
     def new(self, name: str, kind: str = "achromat", efl: float = 100.0, fno: float = 5.0, field_deg: float = 1.0,
             requirements: Optional[List[Dict[str, Any]]] = None, **options: Any) -> Dict[str, Any]:
         """A starting design from the engine's ``design_start`` (kinds: singlet, achromat, triplet,
-        paraboloid; ``crown``/``flint`` pick glasses), already optimised for RMS spot at fixed f."""
+        paraboloid; ``crown``/``flint`` pick glasses), already optimized for RMS spot at fixed f."""
         if kind not in DESIGN_KINDS:
             raise WorkspaceError("kind must be one of %s" % ", ".join(DESIGN_KINDS))
         s = self.engine.design_start(kind=kind, efl=efl, fno=fno, field_deg=field_deg, **options)
@@ -358,7 +358,7 @@ class Workspace:
         return i
 
     def undo(self, name: str) -> Dict[str, Any]:
-        """Go back to the design before the last edit or optimisation."""
+        """Go back to the design before the last edit or optimization."""
         self.get(name)
         h = self.history.get(name) or []
         if not h:
@@ -473,7 +473,7 @@ class Workspace:
     def optimize(self, name: str, variables: List[Dict[str, Any]], operands: Optional[Dict[str, Any]] = None,
                  max_iter: int = 30, method: str = "local", apply: bool = True, algorithm: Optional[str] = None,
                  **options: Any) -> Dict[str, Any]:
-        """Run the optimiser (``method="global"``: several starts or, with ``strategy="differential_evolution"``,
+        """Run the optimizer (``method="global"``: several starts or, with ``strategy="differential_evolution"``,
         a population search; an optional ``glass`` search) and, with ``apply``, write the result into the
         design (undo restores it).
 
@@ -524,7 +524,7 @@ class Workspace:
         d = copy.deepcopy(self.get(name))
         got = o.get("variables", [])
         if len(got) != len(variables) or any((g.get("row"), g.get("param")) != (v.get("row"), v.get("param")) for g, v in zip(got, variables)):
-            raise WorkspaceError("the optimiser's variables do not match the request; nothing applied")
+            raise WorkspaceError("the optimizer's variables do not match the request; nothing applied")
         for v, g in zip(variables, got):
             apply_variable(d["prescription"], v, g["value"])
         glass_note = []
@@ -557,7 +557,7 @@ class Workspace:
 
     def tolerance(self, name: str, tolerances: Optional[Dict[str, Any]] = None, monte_carlo: Optional[Dict[str, Any]] = None,
                   top: int = 8, **options: Any) -> Dict[str, Any]:
-        """Sensitivity and Monte Carlo tolerancing, summarised: the criterion's nominal value, the RSS
+        """Sensitivity and Monte Carlo tolerancing, summarized: the criterion's nominal value, the RSS
         estimate, the ``top`` worst single tolerances and the Monte Carlo percentiles."""
         req = self.request(name, cmd="tolerance", **options)
         req.pop("requirements", None)

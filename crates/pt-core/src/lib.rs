@@ -16,8 +16,8 @@
 //! * **Jones vectors** are ordered `(E_s, E_p)`; Jones matrices map
 //!   `(E_s,E_p)_in → (E_s,E_p)_out`. Stokes `S1 = |E_s|² − |E_p|²`,
 //!   `S3 > 0` for right-circular light (`(1, −i)/√2`).
-//! * Lengths: wavelengths in **micrometres**, film thicknesses in **nanometres**,
-//!   system geometry in **millimetres**.
+//! * Lengths: wavelengths in **micrometers**, film thicknesses in **nanometers**,
+//!   system geometry in **millimeters**.
 
 // House style, kept on purpose:
 // * `!(x > 0.0)` and friends are how this code rejects NaN together with out-of-range values;

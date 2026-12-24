@@ -14,7 +14,7 @@
     const { g } = fitCanvas(cv); g.textAlign = 'left'; g.font = '14px ' + css('--body'); g.fillStyle = bad ? css('--bad') : css('--mute');
     (String(text).match(/.{1,86}(\s|$)/g) || [String(text)]).forEach((l, i) => g.fillText(l.trim(), 16, 28 + 19 * i));
   }
-  /** colour for t in [0, 1] on the sequential ramp, or the diverging ramp for t in [−1, 1] */
+  /** color for t in [0, 1] on the sequential ramp, or the diverging ramp for t in [−1, 1] */
   function divRamp(t) {
     const hx = (s, i) => parseInt(s.slice(1 + 2 * i, 3 + 2 * i), 16), m = css('--div-mid'), e = t < 0 ? css('--div-neg') : css('--div-pos'), a = Math.min(1, Math.abs(t));
     return 'rgb(' + [0, 1, 2].map((i) => Math.round(hx(m, i) + (hx(e, i) - hx(m, i)) * a)).join(',') + ')';
@@ -45,7 +45,7 @@
     g.strokeStyle = css('--line'); g.lineWidth = 1; g.strokeRect(x0 + 0.5, y0 + 0.5, side, side);
     g.fillStyle = css('--mute'); g.font = '11px ' + css('--body'); g.textAlign = 'center'; g.textBaseline = 'top';
     g.fillText(num(xs[0], 2), x0 + cw / 2, y0 + side + 4); g.fillText(num(xs[nx - 1], 2), x0 + side - cw / 2, y0 + side + 4); g.fillText(opts.xlabel || 'x', x0 + side / 2, y0 + side + 4);
-    // colour bar
+    // color bar
     const bx = x0 + side + 18, bh = side;
     for (let k = 0; k < bh; k++) { const t = 1 - k / bh; g.fillStyle = opts.diverging ? divRamp(2 * t - 1) : ramp(t); g.fillRect(bx, y0 + k, 12, 1.2); }
     g.strokeStyle = css('--line'); g.strokeRect(bx + 0.5, y0 + 0.5, 12, bh);
@@ -167,7 +167,7 @@
   const PM_TYPES = [['rotating_retarder', 'Rotating retarder + fixed analyzer'], ['drr', 'Dual rotating retarder (Mueller)'], ['lcvr', 'Two liquid-crystal retarders']];
   const ST_PM = {
     formT: 'Instrument',
-    hint: 'Figures of merit from WᵀW: condition number κ (√3 is the best a Stokes polarimeter can reach) and equally weighted variance. Optimising moves the angles (or retardances) from Halton starts by Nelder–Mead. The calibration demo simulates a dual-rotating-retarder instrument with small errors and recovers them from four reference samples.',
+    hint: 'Figures of merit from WᵀW: condition number κ (√3 is the best a Stokes polarimeter can reach) and equally weighted variance. Optimizing moves the angles (or retardances) from Halton starts by Nelder–Mead. The calibration demo simulates a dual-rotating-retarder instrument with small errors and recovers them from four reference samples.',
     defaults: () => ({ type: 'rotating_retarder', n: 4, ret: 132, ret2: 132, opt: true, show: 'scan', cal: null, calErr: null, scan: null }),
     seg: (s, rd) => select('', s.show, [['scan', 'Condition number against retardance'], ['states', 'Analyzer states on the sphere (S₁S₂ view)']], (x) => { s.show = x; rd(true); }, 'pm-show'),
     form: (s, re) => [
@@ -175,7 +175,7 @@
       field('Measurements', s.n, (x) => { s.n = Math.max(s.type === 'drr' ? 16 : 4, Math.round(numOr(x, 4))); re(); }, { id: 'pm-n' }),
       s.type !== 'lcvr' ? field(s.type === 'drr' ? 'Retardance, first plate (°)' : 'Retardance (°)', s.ret, (x) => { s.ret = numOr(x, 132); re(); }, { id: 'pm-ret' }) : null,
       s.type === 'drr' ? field('Retardance, second plate (°)', s.ret2, (x) => { s.ret2 = numOr(x, 132); re(); }, { id: 'pm-ret2' }) : null,
-      s.type !== 'drr' ? chk('Optimise the settings', s.opt, (v) => { s.opt = v; re(); }, 'pm-opt') : null,
+      s.type !== 'drr' ? chk('Optimize the settings', s.opt, (v) => { s.opt = v; re(); }, 'pm-opt') : null,
       s.type === 'drr' ? btnF(s.cal ? 'Run the calibration demo again' : 'Calibration demo', () => pmCalibrate(s), 'pm-cal') : null],
     req: (s) => {
       const r = { cmd: 'polarimeter', type: s.type, n: s.n };
@@ -239,7 +239,7 @@
     defaults: () => ({ ridge: 'N-BK7', groove: '1', fill: 0.5, period: 0.2, depth: 1, wmin: 400, wmax: 1000, model: 'rytov', show: 'n' }),
     seg: (s, rd) => select('', s.show, [['n', 'Effective indices'], ['ret', 'Retardance of the layer'], ['pb', 'Geometric-phase efficiency']], (x) => { s.show = x; rd(true); }, 'fb-show'),
     form: (s, re) => [
-      field('Ridge (index or catalogue name)', s.ridge, (x) => { s.ridge = String(x || 'N-BK7'); re(); }, { id: 'fb-ridge', text: true }),
+      field('Ridge (index or catalog name)', s.ridge, (x) => { s.ridge = String(x || 'N-BK7'); re(); }, { id: 'fb-ridge', text: true }),
       field('Groove (index or name)', s.groove, (x) => { s.groove = String(x || '1'); re(); }, { id: 'fb-groove', text: true }),
       field('Fill factor', s.fill, (x) => { s.fill = numOr(x, 0.5); re(); }, { id: 'fb-fill' }),
       field('Period (µm)', s.period, (x) => { s.period = numOr(x, 0.2); re(); }, { id: 'fb-per' }),
@@ -304,7 +304,7 @@
       const f = s.res.fit;
       if (!f || !Array.isArray(f.terms)) return h('p', { class: 'hint' }, 'No fit.');
       return h('div', null, stTable(['Term', 'cos 2θ part', 'sin 2θ part', 'Magnitude'], f.terms.map((t) => ['Z' + t.j + ' ' + t.name, fmtv(t.c_cos, 4), fmtv(t.c_sin, 4), fmtv(t.magnitude, 4)])),
-        h('p', { class: 'hint', style: 'margin-top:6px' }, 'Centre (' + num(f.centre[0], 2) + ', ' + num(f.centre[1], 2) + ') mm, radius ' + num(f.radius, 2) + ' mm. Residual RMS ' + f.residual_rms.map((v) => fmtv(v, 4)).join(', ') + '°.'));
+        h('p', { class: 'hint', style: 'margin-top:6px' }, 'Center (' + num(f.centre[0], 2) + ', ' + num(f.centre[1], 2) + ') mm, radius ' + num(f.radius, 2) + ' mm. Residual RMS ' + f.residual_rms.map((v) => fmtv(v, 4)).join(', ') + '°.'));
     },
   };
 
@@ -327,7 +327,7 @@
   function pathSetUi(o, path, v) { const ks = path.split('/'); let a = o; for (let i = 0; i < ks.length - 1; i++) a = a[/^\d+$/.test(ks[i]) ? +ks[i] : ks[i]]; a[ks[ks.length - 1]] = v; }
   const ST_MF = {
     formT: 'Variables and measurements',
-    hint: 'Every point is the chief ray of the current design traced at that angle of incidence (polarization ray tracing through coatings and crystals), normalised to m₀₀, and the ticked prescription values are fitted by Levenberg–Marquardt with 1σ uncertainties. The demo simulates noisy measurements of the design with each variable offset by the amount given, then fits them back. The normalised Mueller matrix of a lens near normal incidence carries little information; mirrors, crystals and oblique coatings are well determined.',
+    hint: 'Every point is the chief ray of the current design traced at that angle of incidence (polarization ray tracing through coatings and crystals), normalized to m₀₀, and the ticked prescription values are fitted by Levenberg–Marquardt with 1σ uncertainties. The demo simulates noisy measurements of the design with each variable offset by the amount given, then fits them back. The normalized Mueller matrix of a lens near normal incidence carries little information; mirrors, crystals and oblique coatings are well determined.',
     defaults: () => {
       let m = 0; try { m = Math.max(...(state.fields || []).map((f) => Math.hypot(f[0] || 0, f[1] || 0))); } catch (e) { m = 0; }
       if (!(m > 0) || state.src.kind !== 'collimated') m = 2;
@@ -394,7 +394,7 @@
       field('From (°C)', s.from, (x) => { s.from = numOr(x, -20); re(); }, { id: 'th-from' }), field('To (°C)', s.to, (x) => { s.to = numOr(x, 60); re(); }, { id: 'th-to' }),
       select('Steps', String(s.steps), [['4', '4'], ['8', '8'], ['16', '16']], (x) => { s.steps = +x; re(); }, 'th-steps'),
       field('Reference (°C)', s.ref, (x) => { s.ref = numOr(x, 20); re(); }, { id: 'th-ref' }),
-      select('Mount', s.mount, [['23.6', 'Aluminium (23.6 ppm/K)'], ['17.3', 'Stainless steel (17.3)'], ['8.6', 'Titanium (8.6)'], ['1.2', 'Invar (1.2)'], ['0', 'No expansion']], (x) => { s.mount = x; re(); }, 'th-mount'),
+      select('Mount', s.mount, [['23.6', 'Aluminum (23.6 ppm/K)'], ['17.3', 'Stainless steel (17.3)'], ['8.6', 'Titanium (8.6)'], ['1.2', 'Invar (1.2)'], ['0', 'No expansion']], (x) => { s.mount = x; re(); }, 'th-mount'),
       select('Mount stress on', String(s.msRow), [['-1', 'None']].concat(state.rows.slice(0, -1).map((r, i) => [String(i), 'Surface ' + (i + 1) + (r.name ? ' ' + r.name : '')])), (x) => { s.msRow = +x; re(); }, 'th-msrow'),
       s.msRow >= 0 ? field('Stress (nm/cm per K)', s.ms, (x) => { s.ms = numOr(x, 0.2); re(); }, { id: 'th-ms' }) : null],
     req: (s) => {

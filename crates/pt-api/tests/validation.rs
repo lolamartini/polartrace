@@ -1,7 +1,7 @@
 //! `cargo test` runs the whole validation suite, as `pt validate` does: the
-//! pt-core cases plus every case that lives in this crate (optimisation,
+//! pt-core cases plus every case that lives in this crate (optimization,
 //! literature classics, continuity sweeps, the independent thin-film code,
-//! the randomised invariants, …).
+//! the randomized invariants, …).
 #[test]
 fn whole_validation_suite_passes() {
     let mut rep = pt_core::validation::run();

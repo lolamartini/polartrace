@@ -200,8 +200,8 @@ pub fn validation(rep: &mut pt_core::validation::Report) {
     let o3 = run(&json!({"prescription": p, "wl": wl, "source": src, "temperatures": [-20, 0, 20, 40, 60]})).unwrap_or(json!({}));
     let s2 = o2["summary"]["focus_um_per_k"].as_f64().unwrap_or(f64::NAN);
     let s3 = o3["summary"]["focus_um_per_k"].as_f64().unwrap_or(f64::NAN);
-    rep.add("TSW-2", g, "The singlet in a mount with α_m = d ln f/dT (passive athermalisation) against an aluminium mount", "Focus drift ≈ 0 (vs f(slope − α_Al))", "µm/K", 0.0, s2, 0.02 * s3.abs(),
-        &format!("aluminium mount {s3:.3} µm/K (thin-lens {:.3}); matched mount {s2:.4} µm/K", 100.0 * (a - 23.6e-6) * 1e3));
+    rep.add("TSW-2", g, "The singlet in a mount with α_m = d ln f/dT (passive athermalisation) against an aluminum mount", "Focus drift ≈ 0 (vs f(slope − α_Al))", "µm/K", 0.0, s2, 0.02 * s3.abs(),
+        &format!("aluminum mount {s3:.3} µm/K (thin-lens {:.3}); matched mount {s2:.4} µm/K", 100.0 * (a - 23.6e-6) * 1e3));
     // TSW-3: a mount-stress coefficient on a 5 mm N-BK7 window: edge retardance b(ΔT)·t at the rim (radial r² profile)
     let win = json!({"name": "window", "ambient": air, "rows": [row(Value::Null, 5.0, &bk7, json!(12)), row(Value::Null, 10.0, &air, json!(14)), row(Value::Null, 0.0, &air, Value::Null)]});
     let o4 = run(&json!({"prescription": win, "wl": wl, "source": {"kind": "collimated", "fields": [[0, 0]], "radius": 11.999, "n": 9}, "temperatures": [20, 60], "pupil_n": 9,

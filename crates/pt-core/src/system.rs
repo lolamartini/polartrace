@@ -744,13 +744,13 @@ pub fn from_prescription(name: &str, ambient: Material, rows: &[Row]) -> System 
     sys
 }
 
-/// How the optical axis continues after a tilted or decentred surface.
+/// How the optical axis continues after a tilted or decentered surface.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Follow {
-    /// Only this surface is tilted/decentred; later vertices stay on the old axis.
+    /// Only this surface is tilted/decentered; later vertices stay on the old axis.
     #[default]
     None,
-    /// Later surfaces are placed in the tilted, decentred frame (a coordinate break).
+    /// Later surfaces are placed in the tilted, decentered frame (a coordinate break).
     Tilt,
     /// The axis is folded as by a reflection: the tilt is applied twice
     /// (coordinate break – mirror – coordinate break). Use for fold mirrors and
@@ -793,7 +793,7 @@ pub struct RowSpec {
     pub coating: Coating,
     #[serde(default)]
     pub mirror: bool,
-    /// Decentre (x, y) in mm in the current frame, applied before the tilt.
+    /// Decenter (x, y) in mm in the current frame, applied before the tilt.
     #[serde(default)]
     pub decenter: [f64; 2],
     /// Tilt angles (degrees) about the local x, y, z axes: `R = Rx·Ry·Rz`.
@@ -825,7 +825,7 @@ pub struct RowSpec {
     /// Q-con coefficients a₀, a₁, … (mm).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub qcon: Vec<f64>,
-    /// Normalisation radius of Zernike and Q-con terms (mm; default the semi-diameter).
+    /// Normalization radius of Zernike and Q-con terms (mm; default the semi-diameter).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub norm_radius: Option<f64>,
     /// Clear aperture; overrides `semi_diameter` when given.
@@ -983,7 +983,7 @@ pub struct SystemThermal {
     /// Temperature at which the prescription's dimensions hold (°C, default 20).
     #[serde(default = "twenty_c")]
     pub reference_c: f64,
-    /// Expansion of the mount, which sets the air spaces (1/K; default aluminium 23.6e-6).
+    /// Expansion of the mount, which sets the air spaces (1/K; default aluminum 23.6e-6).
     #[serde(default = "al_cte")]
     pub mount_cte: f64,
 }
@@ -994,14 +994,14 @@ fn al_cte() -> f64 {
     23.6e-6
 }
 
-/// A radial temperature difference across an element (edge minus centre, the
+/// A radial temperature difference across an element (edge minus center, the
 /// temperature rising as r²), which stresses it (plane-stress free disc):
 /// σ_r − σ_θ = αEΔT·r²/(2R²), birefringence Δn = −K(σ_r − σ_θ) between the
 /// radial and tangential directions (K > 0: tension makes the stress direction
 /// the fast axis, as in most glasses).
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct ThermalGradient {
-    /// Edge minus centre temperature (K).
+    /// Edge minus center temperature (K).
     pub delta_k: f64,
     /// Radius R where ΔT is reached (mm; default the semi-diameter, else 10).
     #[serde(default)]
@@ -1034,7 +1034,7 @@ impl Prescription {
     /// before it, else (mirrors, air–air) the mount: radius and semi-diameter
     /// × s, asphere terms aₚ rᵖ × s^(1−p), conic unchanged. Glasses with thermal
     /// data become `Material::Thermal` at T − t_ref (absolute index; the air's
-    /// change is not modelled).
+    /// change is not modeled).
     pub fn at_temperature(&self) -> Prescription {
         let mut p = self.clone();
         p.thermal = None;

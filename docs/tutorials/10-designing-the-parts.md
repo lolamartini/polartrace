@@ -35,7 +35,7 @@ Crossing surfaces are an error, and no solid is built until you fix them. The **
 
 1. Turn on **Assembly**. Every element sits in its place, with the traced rays. Click a part to select it, and it is outlined in the accent color.
 2. Drag **Explode** to pull the parts apart along their axes; this helps when you are explaining spacers.
-3. Tilted and decenterd elements keep their placement, because the frames come from the layout. Try *Cassegrain telescope (aluminium mirrors)*: each mirror gets a substrate on the side away from the light. Set its **Thickness at the edge**, a flat or contoured back, and the material (Zerodur, fused silica, aluminum …).
+3. Tilted and decentered elements keep their placement, because the frames come from the layout. Try *Cassegrain telescope (aluminum mirrors)*: each mirror gets a substrate on the side away from the light. Set its **Thickness at the edge**, a flat or contoured back, and the material (Zerodur, fused silica, aluminum …).
 
 ## Step 5: Hand it over
 
@@ -141,7 +141,7 @@ with pt.Engine() as eng:
             nd, vd, pgf = ndvd(r["n"])
             if 1.3 < nd < 2.3 and 10 < vd < 110:
                 cat.append((p["page"].split("/")[1][:-8], p["name"], nd, vd, pgf))
-    print("Glass map: %d catalogue glasses" % len(cat))
+    print("Glass map: %d catalog glasses" % len(cat))
     for g in ("N-SK16", "N-F2"):
         nd, vd, pgf = ndvd(eng.material(material=pt.catalog(g), wavelengths=WLS)["n"])
         near = sorted((((x[2] - nd) / 0.005) ** 2 + ((x[3] - vd) / 1.0) ** 2 + ((x[4] - pgf) / 0.004) ** 2, x) for x in cat
@@ -165,7 +165,7 @@ Edge margin 0.75 mm
 Step 5  wrote Cooke_triplet.step (13 kB)
 Step 5  wrote Cooke_triplet.stl (2346 kB)
 Step 5  wrote cooke_L1.svg
-Glass map: 1662 catalogue glasses
+Glass map: 1662 catalog glasses
   N-SK16  nd 1.6204 Vd 60.32: CDGM H-ZK9B, HIKARI SK16, HIKARI J-SK16, CDGM H-ZK9A
   N-F2    nd 1.6201 Vd 36.43: HIKARI J-F2, CDGM H-F4, OHARA S-TIM2, HIKARI E-F2
 ```

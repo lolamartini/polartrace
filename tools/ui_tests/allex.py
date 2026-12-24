@@ -1,4 +1,4 @@
-# For every example: run tolerance analysis, the optimiser, and a ghost search; report errors and odd output.
+# For every example: run tolerance analysis, the optimizer, and a ghost search; report errors and odd output.
 import os as _os
 ROOT = _os.path.abspath(_os.path.join(_os.path.dirname(__file__), '..', '..'))
 CHROME = _os.environ.get('CHROME', '/usr/bin/google-chrome')
@@ -36,7 +36,7 @@ async def main(which):
                     await btns[0].click()
                     for _ in range(80):
                         await pg.wait_for_timeout(500)
-                        if not await pg.evaluate("[...document.querySelectorAll('#tab-opt button')].some(b=>/Optimising/.test(b.innerText))"): break
+                        if not await pg.evaluate("[...document.querySelectorAll('#tab-opt button')].some(b=>/Optimizing/.test(b.innerText))"): break
                 txt = await pg.evaluate("document.querySelector('#tab-opt').innerText")
             log = await pg.evaluate("window.__log")
             out += errs; errs.clear()

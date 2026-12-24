@@ -51,7 +51,7 @@ Every calculation uses the same units and sign conventions in both engines, so a
 
 A design is an ordered list of rows. Each row is a surface plus the medium after it. A running frame starts at the global origin with axes x, y, z. At each row:
 
-1. The frame is decenterd by (dx, dy) and then rotated by R = Rx·Ry·Rz (tilts about local x, y, z).
+1. The frame is decentered by (dx, dy) and then rotated by R = Rx·Ry·Rz (tilts about local x, y, z).
 2. The surface sits at the frame's origin, with its local z along the frame's z.
 3. `follow` decides how the running axis continues: `None` (default: only this surface is moved; later vertices stay on the old axis), `Tilt` (a coordinate break: later rows live in the moved frame) or `Fold` (the tilt is applied twice, as for a fold mirror or a TIR face; thicknesses after it are negative).
 4. The vertex of the next row lies `thickness` along the running z.
@@ -722,7 +722,7 @@ Sums from separate ray batches simply add, which is how the parallel workers mer
 
 ### 9.2 Ray fans, OPD and the reference sphere
 
-Transverse aberration (εₓ, ε\_y) is the landing point minus that of the primary-wavelength chief ray, so lateral color appears as an offset. OPD is the optical path to a reference sphere minus the chief ray's. The sphere is centerd on the chief ray's image point and passes through the exit pupil. The exit pupil sits where the chief ray crosses the chief ray of a slightly displaced field; if the two are parallel (telecentric), the radius is set to 10⁵ mm. The path from a ray's end point p along k̂ to the sphere (center c, radius |s|) takes the root nearer the exit-pupil side:
+Transverse aberration (εₓ, ε\_y) is the landing point minus that of the primary-wavelength chief ray, so lateral color appears as an offset. OPD is the optical path to a reference sphere minus the chief ray's. The sphere is centered on the chief ray's image point and passes through the exit pupil. The exit pupil sits where the chief ray crosses the chief ray of a slightly displaced field; if the two are parallel (telecentric), the radius is set to 10⁵ mm. The path from a ray's end point p along k̂ to the sphere (center c, radius |s|) takes the root nearer the exit-pupil side:
 
 ```latex
 t = -\,(\mathbf p-\mathbf c)\!\cdot\!\hat k \;-\; \operatorname{sgn}(s)\sqrt{\big((\mathbf p-\mathbf c)\!\cdot\!\hat k\big)^2 - |\mathbf p-\mathbf c|^2 + s^2},\qquad \mathrm{OPD} = \big(\mathrm{OPL} + n' t\big) - \big(\mathrm{OPL} + n' t\big)_{\text{chief}}
@@ -780,7 +780,7 @@ Both are fitted to the OPD at transmitted samples by least squares (normal equat
 
 ### 9.6a Full-field aberrations and nodal aberration theory (`nodal_aberrations`)
 
-Seidel sums assume a rotationally symmetric system. Once an element is tilted or decenterd, the aberration field is no longer centerd on the axis: each surface's contribution is centerd on its own point σ in the field. Shack and Thompson showed that, to third order, the total stays a polynomial in the normalized complex field H = (H\_x + iH\_y)/H\_max, with the zeros ("nodes") moved off axis (K. P. Thompson, JOSA A 22, 1389 (2005)).
+Seidel sums assume a rotationally symmetric system. Once an element is tilted or decentered, the aberration field is no longer centered on the axis: each surface's contribution is centered on its own point σ in the field. Shack and Thompson showed that, to third order, the total stays a polynomial in the normalized complex field H = (H\_x + iH\_y)/H\_max, with the zeros ("nodes") moved off axis (K. P. Thompson, JOSA A 22, 1389 (2005)).
 
 The command measures this directly from real rays:
 
@@ -793,12 +793,12 @@ C(H)=d_0+d_1H,\qquad A(H)=c_0+c_1H+c_2H^2,\qquad Z_4=e_0+e_xH_x+e_yH_y+e_2|H|^2
 
 3. **Nodes.**
    - Coma vanishes at one node, H = −d₀/d₁.
-   - Astigmatism vanishes at the two roots of the quadratic. A centerd system has a double node at the origin. Tilts usually split it into two ("binodal astigmatism").
+   - Astigmatism vanishes at the two roots of the quadratic. A centered system has a double node at the origin. Tilts usually split it into two ("binodal astigmatism").
    - The image surface is a paraboloid in field whose vertex sits at −(e\_x + ie\_y)/(2e₂): a tilted, displaced Petzval surface.
 
-Two checks link the fits to § 9.3. For a centerd system, c₀ = c₁ = d₀ = 0, c₂ = −W₂₂₂/2 and d₁ = −W₁₃₁/3. The minus sign comes from the OPD convention (ray path minus reference). The checks agree to 0.03 % and 0.5 % at f/38 (NAT-1, NAT-2). At f/9.5 and 3°, coma differs from the Seidel value by 12 %, which is fifth-order coma. Turning the whole system rigidly about the stop moves every node by the same angle the other way (NAT-4).
+Two checks link the fits to § 9.3. For a centered system, c₀ = c₁ = d₀ = 0, c₂ = −W₂₂₂/2 and d₁ = −W₁₃₁/3. The minus sign comes from the OPD convention (ray path minus reference). The checks agree to 0.03 % and 0.5 % at f/38 (NAT-1, NAT-2). At f/9.5 and 3°, coma differs from the Seidel value by 12 %, which is fifth-order coma. Turning the whole system rigidly about the stop moves every node by the same angle the other way (NAT-4).
 
-- **Image plane at best focus.** The reference sphere is centerd on the chief ray's landing point. Far from focus, the asymmetry of the cone about an oblique chief ray adds a coma-like term proportional to the defocus. In the test singlet, 4.4 mm of defocus halved the fitted coma, so fit at focus.
+- **Image plane at best focus.** The reference sphere is centered on the chief ray's landing point. Far from focus, the asymmetry of the cone about an oblique chief ray adds a coma-like term proportional to the defocus. In the test singlet, 4.4 mm of defocus halved the fitted coma, so fit at focus.
 
 ### 9.7 Image simulation
 
@@ -846,7 +846,7 @@ Not covered: CGH substrate and writing errors, alignment fiducials, and the othe
 
 ### 10.1 Gaussian beams
 
-A (possibly elliptical, M² > 1) Gaussian beam is carried with the complex beam parameter. The ABCD matrices come from real rays traced next to the beam's central ray, offset in position and in angle along each transverse direction. Tilted, decenterd and folded systems therefore work. Reduced slopes n·u keep det = 1:
+A (possibly elliptical, M² > 1) Gaussian beam is carried with the complex beam parameter. The ABCD matrices come from real rays traced next to the beam's central ray, offset in position and in angle along each transverse direction. Tilted, decentered and folded systems therefore work. Reduced slopes n·u keep det = 1:
 
 ```latex
 \tilde q' = \frac{A\tilde q + B}{C\tilde q + D},\qquad \tilde q = q/n,\qquad q = z + i z_R,\qquad z_R = \frac{\pi n w_0^2}{M^2\lambda},\qquad \frac1q = \frac1R - \frac{i M^2\lambda}{\pi n w^2}
@@ -1108,7 +1108,7 @@ Check: SYN-14, a bare metal fold mirror (n = 1.4 + 7.6i) with 45° linear input 
 
 ### 13.8 Requirements and design comparison (`metrics`, `compare`)
 
-`metrics` gathers the numbers a design is judged by from existing analyzes at `wl`: EFL, BFL, working f-number EFL/(2r) for a collimated beam of radius r, total track Σ|t|, RMS spot (mean and worst field, at the image plane and refocused), best-focus shift, Airy radius 0.61λ/NA, worst RMS/Airy, transmission (rays through / launched), distortion of the chief ray against EFL·tan θ (worst field), and from the first field's Jones pupil the RMS wavefront, Strehl and, with `polarization`, peak retardance and diattenuation.
+`metrics` gathers the numbers a design is judged by from existing analyses at `wl`: EFL, BFL, working f-number EFL/(2r) for a collimated beam of radius r, total track Σ|t|, RMS spot (mean and worst field, at the image plane and refocused), best-focus shift, Airy radius 0.61λ/NA, worst RMS/Airy, transmission (rays through / launched), distortion of the chief ray against EFL·tan θ (worst field), and from the first field's Jones pupil the RMS wavefront, Strehl and, with `polarization`, peak retardance and diattenuation.
 
 A requirement is {metric, op, value} with op ≤, <, ≥, >, or = with `tol`, or {metric, min, max}. Its margin is signed so that ≥ 0 passes: target − value for upper limits, value − target for lower ones, tol − |value − target| for equality, and the distance to the nearer bound for a range (strict ops need a margin above 0). `compare` computes the metrics and requirements of two prescriptions, each metric's Δ and Δ %, and every prescription value that differs row by row (numbers equal within 1e-12 relative count as equal).
 
@@ -1179,7 +1179,7 @@ Checks: TSW-1 the EFL slope of a thin N-BK7 singlet against this thin-lens formu
 
 ### 14.7 Laser ghost focus (`ghost_focus`)
 
-The beam is a Gaussian of 1/e² radius w and quality M² with its waist `waist_z` before the first surface; the system is taken on axis (centerd and refracting). The reduced complex beam parameter q̂ = q/n, 1/q = 1/R − iM²λ/(πnw²), is carried by reduced ABCD matrices: transfer \[\[1, d/n\], \[0, 1\]\], refraction \[\[1, 0\], \[−(n₂ − n₁)c, 1\]\] and an unfolded reflection \[\[1, 0\], \[2nc·s, 1\]\] with s = ±1 the direction of travel.
+The beam is a Gaussian of 1/e² radius w and quality M² with its waist `waist_z` before the first surface; the system is taken on axis (centered and refracting). The reduced complex beam parameter q̂ = q/n, 1/q = 1/R − iM²λ/(πnw²), is carried by reduced ABCD matrices: transfer \[\[1, d/n\], \[0, 1\]\], refraction \[\[1, 0\], \[−(n₂ − n₁)c, 1\]\] and an unfolded reflection \[\[1, 0\], \[2nc·s, 1\]\] with s = ±1 the direction of travel.
 
 A ghost (i, j) runs to surface j, reflects, returns to i, reflects and runs to the image. On each segment the waist is where Re q = 0, z\* = −n Re q̂, with w₀² = −M²λ/(π Im(1/q̂)); otherwise the smaller end. The smallest beam on the path gives the concentration C = (w\_in/w\_min)² and the ghost's peak fluence
 
@@ -1215,7 +1215,7 @@ Surface sags are evaluated analytically for standard, conic and even-asphere sur
 
 ### 14.9 Housing: barrel, spacers, sleeves and retainer
 
-The **Housing** button on the Elements tab builds the mechanical parts around the coaxial lenses, in a coordinate u along the axis of the first lens. A lens whose frame is tilted or decenterd relative to that axis, or a mirror, is left out, with a note.
+The **Housing** button on the Elements tab builds the mechanical parts around the coaxial lenses, in a coordinate u along the axis of the first lens. A lens whose frame is tilted or decentered relative to that axis, or a mirror, is left out, with a note.
 
 - **Loading direction.** Bores may not grow toward the closed end, so the bore at lens i is the largest lens radius from i to the closed end, plus the radial clearance. *Automatic* picks the end with fewer lenses narrower than their bore.
 - **Centering sleeves.** A lens more than 0.25 mm narrower than its bore gets a centering sleeve. Below that, the app suggests a shim or an RTV bead.
@@ -1242,7 +1242,7 @@ The drawing panel shows an assembly half-section with the overall length and Ø.
 Each element and housing part is written as a MANIFOLD\_SOLID\_BREP in an AP214 file: millimeters, global coordinates, and colors as styled items. One face is made per run of the half-profile: an edge belongs to the feature named at its end point.
 
 - **Straight runs** become a PLANE (constant z), a CYLINDRICAL\_SURFACE (constant r) or a CONICAL\_SURFACE (semi-angle atan |Δr/Δz|, with the axis chosen so the radius grows along it).
-- **Spherical optical surfaces** become exact SPHERICAL\_SURFACEs, centerd on the axis at the vertex + R.
+- **Spherical optical surfaces** become exact SPHERICAL\_SURFACEs, centered on the axis at the vertex + R.
 - **Aspheres, conics and freeform cuts** become a SURFACE\_OF\_REVOLUTION of a clamped cubic B-spline through the sampled profile.
 
 Faces meet at shared circular edges, one vertex each. Each loop's orientation is chosen so the face lies to the left of the edge, seen along the outward normal. same\_sense compares the surface's natural normal with the outward normal of the profile. Faces of revolution carry their profile curve as a seam edge, used once in each direction, with a vertex at the pole where they reach the axis.
@@ -1253,7 +1253,7 @@ In the engine's own STEP writer an aspheric face is a SURFACE\_OF\_REVOLUTION bo
 
 **Flat-faced prisms** are built as convex polyhedra from their optical planes. Three cases qualify: flat faces joined by total internal reflection (a right-angle prism, a Fresnel rhomb), a pair of flat faces that meet inside the outline (each half of a beamsplitter cube), and a flat pair with a rectangular outline (a plate, a wedge). Each optical plane bounds the solid on its glass side: the side the axis arrives from, or for the first face the side it leaves into. The side walls are the convex hull of the two end faces for a reflection run (each end face its aperture rectangle, a round aperture its circumscribed square), and otherwise the outline of the face square to the axis, drawn along that axis. The corners are the intersections of every three planes that satisfy all the others; faces are ordered anticlockwise from outside, and the export stops unless every edge is used once in each direction. The same solid is written as exact PLANE faces in STEP and as triangles in the meshes. A `chamfers` entry adds one bevel plane per edge, on the bisector of the two face normals and cutting the given width on each face. The right-angle prism (20 mm legs) is 4000 mm³ and the rhomb 20·20·(2L₁ + D·cos(180° − 2θ)), exactly (validation CAD-7).
 
-Every other element (tilted or decenterd lenses, cylindrical lenses, freeforms, curved prisms) is written as a solid with B-spline or plane faces:
+Every other element (tilted or decentered lenses, cylindrical lenses, freeforms, curved prisms) is written as a solid with B-spline or plane faces:
 
 - **Faces.** Each optical surface is sampled on a net in the element's frame: over a rectangular aperture from 32 cells along the longer side, or 128 angles × 24 radii over a round one. A flat net becomes an exact PLANE (also when the face is tilted); a curved one becomes a bicubic B\_SPLINE\_SURFACE that interpolates the samples (uniform parameters u = i/(n − 1), averaged knots (j + 1)/(n − 1), a pivoted solve along each direction). The B-spline is then sampled at the center of every cell and compared with the true surface along the axis; while the largest departure exceeds 10 nm the net is doubled (to 128 cells, or 96 radii). The export reports it as `spline_fit` (the examples' freeform mirror, cylindrical lens and grating faces are within 0.4 nm at the first net). A round face beyond its clear aperture continues as a ruled annulus to the edge.
 - **Walls.** A rectangular outline gets four planar walls; a corner where the two faces meet shares one vertex, and a wall of zero height is dropped. A round outline gets a cylinder with a seam line.
@@ -1281,7 +1281,7 @@ The importer reads `COAT` by name, first against the request's `coatings`, then 
 ### 14.11 Working conditions
 
 - **Units and number format** (File → Units). Lengths can be shown in mm or inches, with a decimal point or comma. Any field labeled “(mm, …)” becomes “(in, …)”, shows the value ÷ 25.4 and stores the typed value × 25.4. Tiles whose unit begins with mm are converted. So are the status bar, the surface list, the layout scale bar, and the element and assembly drawings. Designs are always stored in mm. Number fields accept either separator, and with a decimal comma CSV exports use semicolons.
-- **Background runs.** Spots, ghost and stray-light searches, the analyzes, tolerancing and non-sequential Monte Carlo run in the Web Worker pool (§15.2). After 1.5 s the status bar shows the elapsed time and a **Stop** button (Ctrl+.). Stop terminates the busy workers, whose runs answer “Canceled”; fresh workers start with the next request.
+- **Background runs.** Spots, ghost and stray-light searches, the analyses, tolerancing and non-sequential Monte Carlo run in the Web Worker pool (§15.2). After 1.5 s the status bar shows the elapsed time and a **Stop** button (Ctrl+.). Stop terminates the busy workers, whose runs answer “Canceled”; fresh workers start with the next request.
 - **Recent designs and drag-and-drop.** A design opened from a file or link, or one with edits, is kept (up to 12, in IndexedDB) when another design replaces it. Dropping a .ptdesign.json, .json, .zmx or shortcuts file on the page opens it.
 - **Keyboard.** One registry of commands, each with up to two shortcuts: combos, two-key sequences (G then a letter), and keys that apply on one tab only. Only changes are stored. The editor detects conflicts within a scope, between global and tab keys, and with sequence prefixes. It refuses browser-reserved keys, and imports, exports and prints the set.
 - **Phones** (≤ 640 px) get a bottom bar of the four tab groups plus Search. Each opens a sheet of its tabs; dialogs fill the screen, and touch targets are at least 40 px on coarse pointers.
@@ -1436,14 +1436,14 @@ None of these checks shows that a model fits a particular physical situation. Se
 
 | Area | Assumption or limitation | Consequence / what to do |
 | --- | --- | --- |
-| Ray model | Geometrical optics between surfaces; diffraction only in the wave-optics analyzes (PSF, MTF, POP, RCWA) | Features near λ in size need POP or RCWA |
+| Ray model | Geometrical optics between surfaces; diffraction only in the wave-optics analyses (PSF, MTF, POP, RCWA) | Features near λ in size need POP or RCWA |
 | Media | Gradient index as a polynomial in r² and z with the base glass's dispersion; no wavelength-dependent gradient terms | Fit a wavelength-dependent profile at each wavelength as separate prescriptions |
 | Absorption | Bulk absorption follows the material's κ; the built-in Sellmeier glasses carry κ = 0 | Load a Zemax catalog or n,k data to get a glass's internal transmittance |
 | Temperature | Glass dn/dT (Schott model) and expansion are temperature dependent; the ambient air index is not | Air-spaced designs over large temperature ranges are slightly optimistic |
 | Coatings | Locally plane-parallel stacks; thickness may taper across a lens by the stated deposition model; thick substrates incoherent through the environment model | Measure the real taper on a witness part and enter it as the profile |
 | Gratings | Blazed, sinusoidal and slanted profiles are staircases of lamellar slices (isotropic media only); diffractive surfaces use the locally periodic approximation | Raise `slices` until the efficiencies settle; very fast diffractive zones lose accuracy |
 | Scatter | BSDF models keep the specular Jones matrix; depolarization is a single fraction per surface, not a full Mueller BSDF | Use a depolarizing surface where a measured Mueller BSDF matters |
-| Seidel sums | Coaxial systems only (no tilts or decenters) | Use `nodal_aberrations` (fitted from real-ray wavefronts) for tilted and decenterd systems |
+| Seidel sums | Coaxial systems only (no tilts or decenters) | Use `nodal_aberrations` (fitted from real-ray wavefronts) for tilted and decentered systems |
 | Nodal fit | Third-order field dependence (astigmatism ∝ H², coma ∝ H) fitted over the sampled field; higher-order field terms land in the fit residual | Sample fields inside the region of interest |
 | Null test design | Rotationally symmetric concave mirrors; one on-axis CGH in double pass with an ideal first-order phase | Add CGH substrate errors, alignment zones and fabrication error separately |
 | Housing stray light | Housing parts are revolved meshes with Lambertian scatter of one reflectance; no threads, vane edges or measured BRDFs | Enter vanes as extra non-sequential parts |

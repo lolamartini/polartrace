@@ -124,7 +124,7 @@ If you need a higher yield, lower the budget and re-run; always judge by the Mon
 
 ## Step 7: document
 
-File → Design report gives an HTML report with the prescription, analyzes and tolerance table. In Python, use `pt.report(eng, {"prescription": p, **base}, "doublet.html")`. Then use File → Element drawings and Export CAD (STEP) for the mechanical team.
+File → Design report gives an HTML report with the prescription, analyses and tolerance table. In Python, use `pt.report(eng, {"prescription": p, **base}, "doublet.html")`. Then use File → Element drawings and Export CAD (STEP) for the mechanical team.
 
 ## Going further
 
@@ -193,7 +193,7 @@ with pt.Engine() as eng:
     print("Step 3  merit %.2f -> %.2f, field-average RMS %.2f µm" % (g["merit_initial"], g["merit"], g["now"]["rms_um"]))
     p = apply(p, g)
 
-    # Step 4: coat the air-glass faces and re-analyse
+    # Step 4: coat the air-glass faces and re-analyze
     p["rows"][0]["coating"] = AR
     p["rows"][2]["coating"] = AR
     s = eng.spots(prescription=p, **base)
@@ -230,7 +230,7 @@ Expected output:
 Step 1  f = 100.006 mm, RMS spot [3.7, 4.4, 5.6] µm
 Step 2  [info] f = 100.006 mm, f/4.94
 Step 2  [info] RMS spot up to 1.9× the Airy radius (field 3)
-Step 2  [info] Axial colour: 0.0169 mm transverse, 4.8× the Airy radius
+Step 2  [info] Axial color: 0.0169 mm transverse, 4.8× the Airy radius
 Step 2  [info] Coma: 0.0118 mm transverse, 3.3× the Airy radius
 Step 2  [warn] 2 uncoated surfaces reflect more than 1 %
 Step 3  row 1, pass 0: N-BK7 21.57, N-BAK4 33.31, N-K5 64.02, N-PK52A 73.17

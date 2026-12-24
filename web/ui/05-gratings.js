@@ -3,7 +3,7 @@
   const GR_SCANS = [['theta', 'Angle of incidence θ (°)'], ['wl', 'Wavelength (nm)'], ['depth', 'Ridge height (µm)'], ['period', 'Period (µm)'], ['fill', 'Ridge width (fill)']];
   function grLab() {
     if (state.grLab && state.grLab.grProfile === undefined) Object.assign(state.grLab, { grProfile: 'lamellar', grBire: false, grNo: 'Liquid crystal (o) 1.52', grNe: 'Liquid crystal (e) 1.73', grAxTh: 90, grAxPh: 0, basis: 'lin' });
-    if (!state.grLab) state.grLab = { grProfile: 'lamellar', grBire: false, grNo: 'Liquid crystal (o) 1.52', grNe: 'Liquid crystal (e) 1.73', grAxTh: 90, grAxPh: 0, basis: 'lin', src: 'free', period: 0.14, depth: 0.15, fill: 0.5, ridge: 'Aluminium-like 0.96+6.7i', groove: 'Air', inc: 'Air', sub: 'N-BK7', N: 15, wl: 550, th: 0, ph: 0, scan: 'theta', from: 0, to: 60, steps: 41, side: 't', log: false };
+    if (!state.grLab) state.grLab = { grProfile: 'lamellar', grBire: false, grNo: 'Liquid crystal (o) 1.52', grNe: 'Liquid crystal (e) 1.73', grAxTh: 90, grAxPh: 0, basis: 'lin', src: 'free', period: 0.14, depth: 0.15, fill: 0.5, ridge: 'Aluminum-like 0.96+6.7i', groove: 'Air', inc: 'Air', sub: 'N-BK7', N: 15, wl: 550, th: 0, ph: 0, scan: 'theta', from: 0, to: 60, steps: 41, side: 't', log: false };
     return state.grLab;
   }
   /** The grating, media and incidence the explorer uses: its own, or those of a grating surface. */

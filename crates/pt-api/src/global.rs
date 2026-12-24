@@ -1,15 +1,15 @@
-//! `global_optimize`: searches around the local optimiser.
+//! `global_optimize`: searches around the local optimizer.
 //!
-//! 1. A local optimisation of the design as given (`max_iter`, default 20).
+//! 1. A local optimization of the design as given (`max_iter`, default 20).
 //! 2. **Glass substitution** (`glass`: `rows`, `candidates` [{name, material}],
 //!    `passes`): for each listed row in turn, every candidate glass replaces the
-//!    row's material and the variables are re-optimised; the best candidate is
+//!    row's material and the variables are re-optimized; the best candidate is
 //!    kept if it lowers the merit. Rows are visited in order, `passes` times.
 //! 3. **Multi-start** (`starts`, default 8; `spread`, default 1; `seed`): each
 //!    start moves every variable from the best design so far by
-//!    spread·(2U − 1)·max(0.3|x|, s) (s the optimiser's scale for that kind of
+//!    spread·(2U − 1)·max(0.3|x|, s) (s the optimizer's scale for that kind of
 //!    variable; U from the same mulberry32 generator as the tolerancing),
-//!    clamps it to its bounds and optimises locally; a better result replaces
+//!    clamps it to its bounds and optimizes locally; a better result replaces
 //!    the best design and later starts spread around it.
 //!
 //! 3′. **Differential evolution** instead of multi-start (`strategy:
@@ -21,13 +21,13 @@
 //!    previous population (DE/rand/1/bin: a + F(b − c), F = `mutation` 0.7,
 //!    crossover `crossover` 0.9, one coordinate always crossed), evaluates the
 //!    trials, and keeps a trial that is no worse than its parent. The best member
-//!    is then polished by the local optimiser; it replaces the best design if better.
+//!    is then polished by the local optimizer; it replaces the best design if better.
 //!
 //! The local runs use the request's `algorithm` and `jacobian`.
 //!
 //! The answer is the best local run's result (variables, merit, diagnostics)
 //! plus `merit_initial`, the list of `starts` and the `glass` changes. Both
-//! engines run the same sequence, so they agree to the optimiser's tolerance.
+//! engines run the same sequence, so they agree to the optimizer's tolerance.
 use super::*;
 use crate::optimize::{self, VarSpec};
 use crate::tolerance::Rng;
@@ -109,7 +109,7 @@ pub fn run(req: &Value) -> Result<Value, String> {
         let cands: Vec<(String, Value)> = gs["candidates"].as_array().map(|a| a.iter().map(|c| (c["name"].as_str().unwrap_or("").to_string(), c["material"].clone())).collect()).unwrap_or_default();
         let passes = gs["passes"].as_u64().unwrap_or(1).clamp(1, 5) as usize;
         let nrows = cur["prescription"]["rows"].as_array().map_or(0, |a| a.len());
-        // the materials as the request wrote them (the working copy is re-serialised)
+        // the materials as the request wrote them (the working copy is re-serialized)
         let mut mats: Vec<Value> = (0..nrows).map(|i| req["prescription"]["rows"][i]["material"].clone()).collect();
         for pass in 0..passes {
             let mut changed = false;
@@ -119,7 +119,7 @@ pub fn run(req: &Value) -> Result<Value, String> {
                 }
                 let mut ranked: Vec<(f64, usize)> = vec![];
                 let mut best_row: Option<(f64, Value, Value, usize)> = None;
-                // every candidate glass is an independent re-optimisation: parallel when worth it, then
+                // every candidate glass is an independent re-optimization: parallel when worth it, then
                 // ranked in candidate order exactly as before
                 let todo: Vec<usize> = (0..cands.len()).filter(|&ci| mats[row] != cands[ci].1).collect();
                 calls += todo.len();

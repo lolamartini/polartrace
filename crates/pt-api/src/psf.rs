@@ -4,7 +4,7 @@
 //! Optical Systems* (CRC 2018), chs. 15–17, and J. P. McGuire & R. A. Chipman,
 //! "Polarization aberrations. 1", Appl. Opt. 33, 5080 (1994).
 //!
-//! **Jones pupil.** A square grid of `n × n` pupil samples (normalised pupil
+//! **Jones pupil.** A square grid of `n × n` pupil samples (normalized pupil
 //! coordinates in [−1, 1]; on the stop when rays are aimed at it, otherwise on
 //! the first vertex plane) is traced at the primary wavelength. For each ray the
 //! cumulative PRT matrix `P` gives `J = [x̂′ₒ ŷ′ₒ]ᵀ · P · [x̂′ᵢ ŷ′ᵢ]`, where the
@@ -14,7 +14,7 @@
 //!
 //! **OPD.** Optical path from a common start (the plane through the origin
 //! normal to a collimated beam, or the object point) to the reference sphere,
-//! minus that of the chief ray. The sphere is centred on the chief ray's image
+//! minus that of the chief ray. The sphere is centered on the chief ray's image
 //! point and passes through the exit pupil, located where the chief ray crosses
 //! the chief ray of a slightly displaced field (image-space rays). If those are
 //! parallel (telecentric) the radius is taken as 10⁵ mm.
@@ -22,9 +22,9 @@
 //! **ARM / MPSF / OTM.** The pupil is zero-padded to `m × m` (power of two) and
 //! Fourier transformed element by element: `ARM(x) = (1/N) Σ J(p) e^{+2πi x·p/m}`
 //! with `N` the number of transmitted samples, so an aberration-free,
-//! non-polarizing, lossless pupil has `ARM = I` at the centre. The MPSF is the
+//! non-polarizing, lossless pupil has `ARM = I` at the center. The MPSF is the
 //! Mueller matrix of the ARM at every image point; the OTM is the Fourier
-//! transform of the MPSF, normalised by `OTM₀₀(0)`. Image sampling
+//! transform of the MPSF, normalized by `OTM₀₀(0)`. Image sampling
 //! `dx = λ / (n_img · m · Δα)` with `Δα` the change in image-space direction
 //! cosine per pupil sample (fitted from the traced rays).
 use super::*;
@@ -60,17 +60,17 @@ pub struct JonesPupil {
     pub chief_local: (f64, f64),
     pub ref_radius: f64,
     pub n_img: f64,
-    /// Fitted image-space direction-cosine change per unit normalised pupil coordinate.
+    /// Fitted image-space direction-cosine change per unit normalized pupil coordinate.
     pub s_alpha: f64,
     pub s_beta: f64,
     pub strehl: f64,
     pub rms_waves: f64,
     pub pv_waves: f64,
-    /// Largest OPD change between neighbouring pupil samples (waves); above 0.5 the grid aliases.
+    /// Largest OPD change between neighboring pupil samples (waves); above 0.5 the grid aliases.
     pub max_step_waves: f64,
     /// Reflections (mirror or TIR) along the chief ray.
     pub chief_reflections: usize,
-    /// Reference sphere: centre, chief direction in image space, signed distance to the exit pupil.
+    /// Reference sphere: center, chief direction in image space, signed distance to the exit pupil.
     pub p0: V3,
     pub kc: V3,
     pub s: f64,
@@ -94,7 +94,7 @@ fn line_closest(p1: &V3, d1: &V3, p2: &V3, d2: &V3) -> Option<f64> {
 }
 
 /// Total optical path from the common start reference to the image point.
-/// The same pupil on another reference sphere (centre `p0`, exit pupil at
+/// The same pupil on another reference sphere (center `p0`, exit pupil at
 /// `p0 + k_chief·s`): OPD and Jones phases recomputed from the stored ray ends,
 /// without tracing again (used for through-focus scans).
 pub(crate) fn reref(jp: &JonesPupil, p0: V3, s: f64) -> JonesPupil {
@@ -122,7 +122,7 @@ pub(crate) fn reref(jp: &JonesPupil, p0: V3, s: f64) -> JonesPupil {
 }
 
 /// Signed path from a ray's end point `p` along `k` to the reference sphere
-/// (centre `p0`, radius |s|), taking the root nearer −s (the exit-pupil side).
+/// (center `p0`, radius |s|), taking the root nearer −s (the exit-pupil side).
 pub(crate) fn sphere_t(p: &V3, k: &V3, p0: &V3, s: f64) -> f64 {
     let dvec = p - p0;
     let b = k.dot(&dvec);
@@ -782,7 +782,7 @@ pub(crate) fn run_psf(req: &Value) -> Result<Value, String> {
     let k_psf = req.get("crop").and_then(|v| v.as_u64()).unwrap_or(32).min(m as u64 / 2 - 1) as usize;
     let PsfCore { jp, valid, arm_re, arm_im, mpsf, labels, corr } = psf_core(&t, n, m)?;
     let mm = m * m;
-    // OTM: 16 complex arrays, normalised by OTM00(0)
+    // OTM: 16 complex arrays, normalized by OTM00(0)
     let mut otm_re = mpsf.clone();
     let mut otm_im = vec![vec![0.0; mm]; 16];
     for e in 0..16 {

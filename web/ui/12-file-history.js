@@ -52,7 +52,7 @@
   }
   /** Turn an engine prescription + source (from import_zmx) into a workbench design. */
   // ═════════ VERSION HISTORY (0.28) ═════════
-  // Named versions and automatic checkpoints (before an optimisation, a global search, an assistant fix or
+  // Named versions and automatic checkpoints (before an optimization, a global search, an assistant fix or
   // a stock-lens substitution) are kept in the design itself (state.versions, saved with it), newest first,
   // at most 40 (the oldest automatic ones go first).
   const VER_MAX = 40;
@@ -79,9 +79,9 @@
       return { efl: fo && typeof fo.efl === 'number' ? fo.efl : null, rms };
     } catch (e) { return { efl: null, rms: null }; }
   }
-  // differences between two designs, row by row (radius, thickness, material, coating, aperture, conic, tilt/decentre)
+  // differences between two designs, row by row (radius, thickness, material, coating, aperture, conic, tilt/decenter)
   function verDiff(a, b) {
-    const out = [], keys = [['radius', 'R'], ['thickness', 't'], ['material', 'material'], ['coating', 'coating'], ['sd', 'semi-diameter'], ['conic', 'conic'], ['dx', 'decentre x'], ['dy', 'decentre y'], ['tx', 'tilt x'], ['ty', 'tilt y'], ['mirror', 'mirror'], ['stop', 'stop']];
+    const out = [], keys = [['radius', 'R'], ['thickness', 't'], ['material', 'material'], ['coating', 'coating'], ['sd', 'semi-diameter'], ['conic', 'conic'], ['dx', 'decenter x'], ['dy', 'decenter y'], ['tx', 'tilt x'], ['ty', 'tilt y'], ['mirror', 'mirror'], ['stop', 'stop']];
     const n = Math.max(a.rows.length, b.rows.length);
     for (let i = 0; i < n; i++) {
       const ra = a.rows[i], rb = b.rows[i];
@@ -118,7 +118,7 @@
         d.length ? h('ul', null, d.slice(0, 60).map((x) => h('li', null, x))) : h('p', null, 'No differences in the lens data.'));
     }
     const body = [
-      h('p', { class: 'hint' }, 'Versions are kept in this design and saved with it. Automatic checkpoints are taken before an optimisation, a global search, a design-assistant fix or a stock-lens substitution; up to ' + VER_MAX + ' versions are kept (the oldest automatic ones go first).'),
+      h('p', { class: 'hint' }, 'Versions are kept in this design and saved with it. Automatic checkpoints are taken before an optimization, a global search, a design-assistant fix or a stock-lens substitution; up to ' + VER_MAX + ' versions are kept (the oldest automatic ones go first).'),
       h('div', { class: 'acts', style: 'margin:6px 0 10px;gap:6px;display:flex' }, nameIn, h('button', { class: 'btn pri', type: 'button', id: 'ver-save', onclick: () => { snapshot((verUi.name || '').trim() || 'Version ' + (vs.filter((v) => !v.auto).length + 1), false); verUi.name = ''; showVersions(); toast('Version saved'); } }, 'Save version')),
       cmpBox,
       vs.length ? h('div', { id: 'ver-list' }, vs.map((v, i) => h('div', { style: 'border-top:1px solid var(--line);padding:6px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap' },

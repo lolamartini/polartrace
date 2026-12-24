@@ -321,7 +321,7 @@ pub fn run(req: &Value) -> Result<Value, String> {
                         tr["n"] = json!(7);
                     }
                     let rays = run(tr).unwrap_or(json!({}));
-                    format!("{}<p class=\"note\">Meridional section (y–z), rays of each field in its own colour, shaded glass.</p>", layout_svg(&lay, &rays))
+                    format!("{}<p class=\"note\">Meridional section (y–z), rays of each field in its own color, shaded glass.</p>", layout_svg(&lay, &rays))
                 }
                 "prescription" => {
                     let mut rr = vec![];
@@ -380,8 +380,8 @@ pub fn run(req: &Value) -> Result<Value, String> {
                     let t = &s["transverse_mm"];
                     let names = [("W040", "Spherical", "spherical"), ("W131", "Coma", "coma_tangential"), ("W222", "Astigmatism", "astigmatism"), ("W220", "Field curvature (Petzval)", "petzval"), ("W311", "Distortion", "distortion")];
                     let mut rr: Vec<Vec<String>> = names.iter().map(|(k, n, tk)| vec![n.to_string(), k.to_string(), fx(f(&w[*k]), 4), fx(f(&t[*tk]).map(|v| v * 1e3), 3)]).collect();
-                    rr.push(vec!["Axial colour".into(), "W020 (Δλ)".into(), fx(f(&w["W020"]), 4), fx(f(&t["axial_color"]).map(|v| v * 1e3), 3)]);
-                    rr.push(vec!["Lateral colour".into(), "W111 (Δλ)".into(), fx(f(&w["W111"]), 4), fx(f(&t["lateral_color"]).map(|v| v * 1e3), 3)]);
+                    rr.push(vec!["Axial color".into(), "W020 (Δλ)".into(), fx(f(&w["W020"]), 4), fx(f(&t["axial_color"]).map(|v| v * 1e3), 3)]);
+                    rr.push(vec!["Lateral color".into(), "W111 (Δλ)".into(), fx(f(&w["W111"]), 4), fx(f(&t["lateral_color"]).map(|v| v * 1e3), 3)]);
                     format!("{}<p class=\"note\">Third-order (Seidel) sums at the edge of the field and pupil: wavefront coefficients in waves and transverse aberrations in µm. Distortion {} %.</p>", table(&["Aberration", "Coefficient", "Waves", "Transverse (µm)"], &rr), fx(f(&s["distortion_percent"]), 4))
                 }
                 "field" => {

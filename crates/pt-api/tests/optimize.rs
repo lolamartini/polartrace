@@ -1,4 +1,4 @@
-//! The optimiser's validation cases (also shown by `pt validate`) must pass.
+//! The optimizer's validation cases (also shown by `pt validate`) must pass.
 #[test]
 fn api_validation_cases_pass() {
     let mut rep = pt_core::validation::Report::default();

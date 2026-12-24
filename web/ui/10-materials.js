@@ -1,6 +1,6 @@
   // ═════════ MATERIALS TAB ═════════
   const mat = { skipObsolete: true, sel: 'N-BK7', from: 400, to: 1000, preview: null, db: { q: '', shelf: '', book: '', page: '', hits: null, timer: 0 } };
-  // ═════════ GLASS MAP: nd against Vd for every maker's catalogue, the design's glasses, and equivalents ═════════
+  // ═════════ GLASS MAP: nd against Vd for every maker's catalog, the design's glasses, and equivalents ═════════
   // ~1,660 optical glasses from the embedded refractiveindex.info database (SCHOTT, OHARA, HIKARI, CDGM, HOYA, SUMITA, LZOS).
   // nd, Vd = (nd − 1)/(nF − nC) and PgF = (ng − nF)/(nF − nC) are evaluated once and kept in IndexedDB.
   const GM_WL = [0.4358343, 0.4861327, 0.5875618, 0.6562725]; // g, F, d, C
@@ -40,7 +40,7 @@
     const cv = $('#gmCv'); if (!cv || gm.mode !== 'map' || active !== 'mat') return;
     const { g, w, h: hh } = fitCanvas(cv), ml = 56, mr = 16, mt = 14, mb = 40;
     g.font = '12px ' + css('--body'); g.fillStyle = css('--mute');
-    if (!gm.data) { g.fillText(gm.busy ? 'Reading the glass catalogues… ' + Math.round(gm.prog * 100) + ' %' : gm.err || 'Loading…', ml, mt + 20); return; }
+    if (!gm.data) { g.fillText(gm.busy ? 'Reading the glass catalogs… ' + Math.round(gm.prog * 100) + ' %' : gm.err || 'Loading…', ml, mt + 20); return; }
     const shown = gmShown(), des = gmDesign(), yk = gm.y, all = shown.concat(des);
     const ys = all.map((p) => p[yk]).filter(Number.isFinite);
     const y0 = yk === 'nd' ? Math.min(1.42, ...ys) - 0.02 : Math.min(...ys) - 0.01, y1 = yk === 'nd' ? Math.max(2.05, ...ys) + 0.02 : Math.max(...ys) + 0.01;
@@ -68,7 +68,7 @@
     if (gm.sel) { const x = X(gm.sel.vd), y = Y(gm.sel[yk]); g.strokeStyle = css('--accent'); g.lineWidth = 2.5; g.beginPath(); g.arc(x, y, 8, 0, 2 * Math.PI); g.stroke(); }
     if (gm.hover) { const p = gm.hover, x = X(p.vd), y = Y(p[yk]), t = (p.design ? p.name : p.maker + ' ' + p.name) + '  nd ' + num(p.nd, 4) + '  Vd ' + num(p.vd, 2) + '  PgF ' + num(p.pgf, 4); g.font = '12px ' + css('--body'); const tw = g.measureText(t).width + 14, bx = Math.min(x + 10, w - tw - 4), by = Math.max(mt, y - 30); g.fillStyle = css('--ink'); g.fillRect(bx, by, tw, 22); g.fillStyle = css('--surf'); g.fillText(t, bx + 7, by + 15); }
     gm.geom = { X, Y, shown, des };
-    cv.setAttribute('aria-label', 'Glass map: ' + shown.length + ' catalogue glasses plotted as ' + (yk === 'nd' ? 'nd' : 'PgF') + ' against Abbe number; the design uses ' + des.map((d) => d.name + ' (nd ' + num(d.nd, 4) + ', Vd ' + num(d.vd, 2) + ')').join(', ') + '.');
+    cv.setAttribute('aria-label', 'Glass map: ' + shown.length + ' catalog glasses plotted as ' + (yk === 'nd' ? 'nd' : 'PgF') + ' against Abbe number; the design uses ' + des.map((d) => d.name + ' (nd ' + num(d.nd, 4) + ', Vd ' + num(d.vd, 2) + ')').join(', ') + '.');
   }
   function gmPick(e, click) {
     const cv = $('#gmCv'); if (!gm.geom || !cv) return;
@@ -123,7 +123,7 @@
   function describe(m) {
     if (m.Constant) return 'constant ' + m.Constant.n + (m.Constant.k ? ' + ' + m.Constant.k + 'i' : '');
     if (m.Catalog) return 'built-in Sellmeier';
-    if (m.Zemax) return 'glass catalogue, formula ' + m.Zemax.formula + (m.Zemax.k && m.Zemax.k.length ? ' + absorption' : '');
+    if (m.Zemax) return 'glass catalog, formula ' + m.Zemax.formula + (m.Zemax.k && m.Zemax.k.length ? ' + absorption' : '');
     if (m.Rii) return 'RefractiveIndex.info: ' + m.Rii.data.map((d) => (d.Formula ? 'formula ' + d.Formula.kind : 'table, ' + d.Table.wl.length + ' rows')).join(' + ');
     if (m.RiiDb) return 'refractiveindex.info database: ' + m.RiiDb.page;
     return 'dispersion formula';
@@ -140,9 +140,9 @@
     $('#matAdd').replaceChildren(
       h('div', { class: 'form' }, h('label', { class: 'f' }, 'Name', nm), h('label', { class: 'f' }, 'Index n', nn), h('label', { class: 'f' }, 'Extinction κ', kk)),
       h('div', { class: 'acts', style: 'margin:8px 0' }, h('button', { class: 'btn sm', type: 'button', onclick: () => { const n = Number(nn.value), k = Number(kk.value || 0); if (!(n > 0 && Number.isFinite(n)) || !Number.isFinite(k)) return toast('Enter a positive index n'); add(nm.value, K(n, k)); } }, 'Add constant index')),
-      h('div', { class: 'subh', style: 'margin-top:4px' }, 'Glass catalogue'),
-      h('p', { class: 'hint', style: 'margin:4px 0 6px' }, 'Adds every glass of a Zemax glass catalogue (.agf, as shipped by Schott, Ohara, Hoya, CDGM, …) to this library, with its exact dispersion formula and the absorption from its internal-transmittance data. Glasses already in the library under the same name are replaced. Zemax files imported afterwards use these glasses by name.'),
-      h('div', { class: 'acts', style: 'margin-bottom:10px' }, h('button', { class: 'btn sm', type: 'button', id: 'mat-agf', onclick: importAgf }, 'Import glass catalogue (.agf)'),
+      h('div', { class: 'subh', style: 'margin-top:4px' }, 'Glass catalog'),
+      h('p', { class: 'hint', style: 'margin:4px 0 6px' }, 'Adds every glass of a Zemax glass catalog (.agf, as shipped by Schott, Ohara, Hoya, CDGM, …) to this library, with its exact dispersion formula and the absorption from its internal-transmittance data. Glasses already in the library under the same name are replaced. Zemax files imported afterwards use these glasses by name.'),
+      h('div', { class: 'acts', style: 'margin-bottom:10px' }, h('button', { class: 'btn sm', type: 'button', id: 'mat-agf', onclick: importAgf }, 'Import glass catalog (.agf)'),
         h('label', { class: 'ck' }, (() => { const c = h('input', { type: 'checkbox', id: 'mat-agf-obs' }); c.checked = !!mat.skipObsolete; c.addEventListener('change', () => { mat.skipObsolete = c.checked; }); return c; })(), 'Skip obsolete glasses')),
       h('label', { class: 'f' }, 'RefractiveIndex.info entry (YAML)', ya),
       h('div', { class: 'acts', style: 'margin-top:8px' }, h('button', { class: 'btn sm', type: 'button', onclick: () => { try { add(nm.value, call({ cmd: 'parse_rii', name: nm.value || 'rii', yaml: ya.value })); } catch (e) { toast('Could not read that entry: ' + e.message); } } }, 'Parse and add')));
@@ -260,7 +260,7 @@
       const first = res.glasses.find((g) => state.materials[g.name] === g.material);
       if (first) mat.sel = first.name;
       changed(true); renderMat();
-      showDialog('Glass catalogue ' + name, [h('p', null, res.count + ' glasses read: ' + added + ' added, ' + replaced + ' replaced' + (skipped ? ', ' + skipped + ' obsolete skipped' : '') + '.'),
+      showDialog('Glass catalog ' + name, [h('p', null, res.count + ' glasses read: ' + added + ' added, ' + replaced + ' replaced' + (skipped ? ', ' + skipped + ' obsolete skipped' : '') + '.'),
         res.warnings.length ? h('ul', null, res.warnings.slice(0, 30).map((w) => h('li', null, w))) : null]);
     });
   }

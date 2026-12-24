@@ -12,6 +12,6 @@ toasts and suspicious text (`undefined`, `NaN`, `bad … request`). Build first 
 | `flows.py` | editing, invalid input, undo/redo, share links, save/open, units, phone layout, palette, focus |
 | `flows2.py` | script examples, notebook, shortcut editor, compare, board, downloads, report, Zemax import |
 | `edge.py` | degenerate designs built in the UI (one surface, image first, zero thicknesses) on every tab |
-| `allex.py tol\|opt` | runs the tolerance analysis or the optimiser on every example |
+| `allex.py tol\|opt` | runs the tolerance analysis or the optimizer on every example |
 
 `CHROME=/path/to/chrome` selects the browser (default `/usr/bin/google-chrome`); `pip install playwright`.

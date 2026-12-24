@@ -137,7 +137,7 @@
       default: return NaN;
     }
   }
-  // Zemax glass-catalogue formulas 1–13 (mirrors material::zemax_formula)
+  // Zemax glass-catalog formulas 1–13 (mirrors material::zemax_formula)
   function zemaxFormula(kind, cf, l) {
     const g = (i) => (cf[i] === undefined ? 0 : cf[i]), l2 = l * l;
     const sell = (pairs) => { let n2 = 1; for (let j = 0; j < pairs; j++) n2 += g(2 * j) * l2 / (l2 - g(2 * j + 1)); return Math.sqrt(n2); };
@@ -159,7 +159,7 @@
       default: return NaN;
     }
   }
-  /** Parse a Zemax glass catalogue (mirrors material::parse_agf). */
+  /** Parse a Zemax glass catalog (mirrors material::parse_agf). */
   function parseAgf(text) {
     const out = [], warn = [];
     let cur = null;
@@ -2227,7 +2227,7 @@
   }
 
   // ───────── RCWA: lamellar gratings, conical incidence (mirrors rcwa.rs) ─────────
-  // Fields e^{i(kx x + ky y + kz z − ωt)}, k normalised by k0. Layer 0 < z < d between region I (z < 0)
+  // Fields e^{i(kx x + ky y + kz z − ωt)}, k normalized by k0. Layer 0 < z < d between region I (z < 0)
   // and region II (z > d). Orders m = −N…N, kx_m = kx0 + m·λ/Λ. Tangential E and H' = iη0·H:
   // dE/dz = P H', dH'/dz = Q E, P = [[Kx Z Ky, I − Kx Z Kx], [Ky Z Ky − I, −Ky Z Kx]], Q = [[Kx Ky, ε − Kx²], [Ky² − εxx, −Ky Kx]],
   // Z = ⟦ε⟧⁻¹ (Laurent), εxx = ⟦1/ε⟧⁻¹ (Li's inverse rule: Ex is normal to the ridge walls).
@@ -2396,7 +2396,7 @@
     if (m < 1e-12) { a = 1e-12; b = 0; }
     return [a, b];
   }
-  /** Fourier coefficients c_m (m = −2N…2N) of a centred ridge (value vr, width fill·Λ) in grooves (value vg). */
+  /** Fourier coefficients c_m (m = −2N…2N) of a centered ridge (value vr, width fill·Λ) in grooves (value vg). */
   function lamellar(vr, vg, fill, N) {
     const out = [];
     for (let m = -2 * N; m <= 2 * N; m++) {
@@ -2408,7 +2408,7 @@
   const cinv = (z) => cdv(1, 0, z[0], z[1]);
   const cmulz = (a, b) => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
   /**
-   * One lamellar layer: eps1 (incidence), eps2 (substrate), ridge and groove permittivities, fill factor, normalised
+   * One lamellar layer: eps1 (incidence), eps2 (substrate), ridge and groove permittivities, fill factor, normalized
    * thickness d = k0·h, ratio = λ/Λ, kx0, ky0, N harmonics; inc = [[Ex, Ey] complex, …] tangential incident fields.
    * Returns per incident field the reflected and transmitted tangential amplitudes of every order, and the kz.
    */
@@ -2593,7 +2593,7 @@
       c[idx] = [z[0] * co - z[1] * si, z[0] * si + z[1] * co];
     }
   }
-  // slices of a grating profile from the incidence side: [fill, centre shift / Λ, thickness / depth] (mirrors profile_slices)
+  // slices of a grating profile from the incidence side: [fill, center shift / Λ, thickness / depth] (mirrors profile_slices)
   function profileSlices(g) {
     const kind = g.profile || 'lamellar', ns = g.slices === undefined || g.slices === null ? 16 : g.slices;
     if (!(Number.isInteger(ns) && ns >= 1 && ns <= 200)) throw new Error('grating slices must be between 1 and 200');
@@ -2916,7 +2916,7 @@
     const w = vsub(b.end.r, a.end.r), w0 = vsub(w, vsc(kb, dot(w, ka) / dot(kb, ka)));
     return -dot(w0, ye) / slope;
   }
-  // ───────── damped least-squares optimiser (mirrors optimize.rs) ─────────
+  // ───────── damped least-squares optimizer (mirrors optimize.rs) ─────────
   const OPT_SCALE = { curvature: 0.01, thickness: 1, conic: 1, a4: 1e-5, a6: 1e-8, a8: 1e-11, layer_nm: 10, zernike: 1e-3, qcon: 1e-3, poly: 1e-5, tilt: 0.1, decenter: 0.01, crystal_euler: 1 };
   const ASPH_INDEX = { a4: 0, a6: 1, a8: 2 };
   function getVar(p, v) {
@@ -3030,7 +3030,7 @@
     }
   }
   const OPT_NO_NEST = ['optimize', 'global_optimize', 'tolerance', 'coating_optimize', 'validate', 'report'];
-  // fields a custom operand's command inherits from the optimisation (mirrors optimize::CUSTOM_INHERIT)
+  // fields a custom operand's command inherits from the optimization (mirrors optimize::CUSTOM_INHERIT)
   const OPT_INHERIT = ['source', 'wavelengths', 'polarization'];
   const optContext = (req) => { const o = {}; for (const k of OPT_INHERIT) if (req[k] !== undefined && req[k] !== null) o[k] = req[k]; return o; };
   function optCustom(ops, p, wl, ctx) {
@@ -3038,7 +3038,7 @@
     ops.forEach((op, k) => {
       const name = op.cmd && typeof op.cmd.cmd === 'string' ? op.cmd.cmd : null;
       if (!name) throw new Error('custom operand ' + (k + 1) + ': the request has no cmd');
-      if (OPT_NO_NEST.includes(name)) throw new Error('custom operand ' + (k + 1) + ": '" + name + "' cannot be used inside an optimisation");
+      if (OPT_NO_NEST.includes(name)) throw new Error('custom operand ' + (k + 1) + ": '" + name + "' cannot be used inside an optimization");
       const key = canon(op.cmd);
       let out;
       if (cache.has(key)) out = cache.get(key);
@@ -4130,7 +4130,7 @@
   }
   /** Orientations in degrees on (−90, 90], with values within 1e-6° of −90 sent to +90 so both engines agree at the cut. */
   const wrapO = (o) => (Number.isFinite(o) && o < -90 + 1e-6 ? o + 180 : o);
-  /** Polarization across the field: one Jones pupil per field point, summarised (mirrors decompose::run_field_map). */
+  /** Polarization across the field: one Jones pupil per field point, summarized (mirrors decompose::run_field_map). */
   // nodal_aberrations: Fringe Z1–Z9 per field point, then the nodal fits (see crates/pt-api/src/nodal.rs)
   function natFringe9(x, y) { const r2 = x * x + y * y; return [1, x, y, 2 * r2 - 1, x * x - y * y, 2 * x * y, (3 * r2 - 2) * x, (3 * r2 - 2) * y, 6 * r2 * r2 - 6 * r2 + 1]; }
   function natLsq(a, b, k) {
@@ -4738,7 +4738,7 @@
   function seidelCmd(req) {
     const p = req.prescription, wl = req.wl, wls = wavelengths(req), rows = p.rows.map((r, i) => [i, r]).filter(([, r]) => !r.nonsequential);
     for (const [i, r] of rows) {
-      if ((r.tilt || []).some((x) => x) || (r.decenter || []).some((x) => x) || r.global) throw new Error('Seidel sums need a coaxial system: row ' + (i + 1) + ' is tilted, decentred or placed globally');
+      if ((r.tilt || []).some((x) => x) || (r.decenter || []).some((x) => x) || r.global) throw new Error('Seidel sums need a coaxial system: row ' + (i + 1) + ' is tilted, decentered or placed globally');
       if ((r.kind || 'standard').toLowerCase() !== 'standard') throw new Error('Seidel sums support standard (conic / even asphere) surfaces only; row ' + (i + 1) + ' is not');
       if (r.grin) throw new Error('Seidel sums need homogeneous media: row ' + (i + 1) + ' has a gradient index; use real-ray fans and spots');
     }
@@ -4908,7 +4908,7 @@
     if (fg) { warn.push('glass ' + name + ': from the refractiveindex.info database (' + fg[1] + ', ' + fg[0] + ')'); return { RiiDb: { page: fg[0] } }; }
     if (nd > 1 && vd > 0) {
       const ld = 0.5875618, lf = 0.4861327, lc = 0.6562725, b = (nd - 1) / vd / (1 / (lf * lf) - 1 / (lc * lc));
-      warn.push('glass ' + name + ': not in the built-in catalog, modelled from n_d = ' + nd + ' and V_d = ' + vd);
+      warn.push('glass ' + name + ': not in the built-in catalog, modeled from n_d = ' + nd + ' and V_d = ' + vd);
       return { Cauchy: { a: nd - b / (ld * ld), b, c: 0 } };
     }
     if (nd > 1 && vd === 0) { warn.push('glass ' + name + ': not in the built-in catalog and V_d = 0: a constant index n = ' + nd); return { Constant: { n: nd, k: 0 } }; }
@@ -4998,7 +4998,7 @@
       const row = { name: s.comm || 'S' + (i + 1), radius: null, thickness: last || !Number.isFinite(s.disz) ? 0 : s.disz * unit, material: medium, semi_diameter: s.diam > 0 ? s.diam * unit : null };
       if (s.kind === 'COORDBRK') {
         row.decenter = [s.parm[1] * unit, s.parm[2] * unit]; row.tilt = [s.parm[3], s.parm[4], s.parm[5]]; row.follow = 'Tilt'; row.semi_diameter = null;
-        if (s.parm[6] !== 0) warn.push('surface ' + (i + 1) + ': coordinate break with order flag ' + s.parm[6] + '; imported as decentre then tilt');
+        if (s.parm[6] !== 0) warn.push('surface ' + (i + 1) + ': coordinate break with order flag ' + s.parm[6] + '; imported as decenter then tilt');
         rows.push(row); gnames.push(curName); return;
       }
       const ff = s.kind === 'FZERNSAG' || s.kind === 'SZERNSAG' || s.kind === 'XPOLYNOM';
@@ -5026,7 +5026,7 @@
         const x = (k) => (s.xdat[k] === undefined ? 0 : s.xdat[k]);
         const nterm = Math.min(Math.trunc(Math.max(x(1), 0)), Math.max(s.xdat.length - 3, 0)), rn = x(2) * unit;
         if ([1, 2, 3, 4, 5, 6, 7, 8].some((k) => s.parm[k] !== 0)) warn.push('surface ' + (i + 1) + ': the even-asphere terms of the ' + s.kind + ' surface are not supported and were ignored');
-        if (!(rn > 0)) warn.push('surface ' + (i + 1) + ': ' + s.kind + ' has no normalisation radius; imported as a standard surface');
+        if (!(rn > 0)) warn.push('surface ' + (i + 1) + ': ' + s.kind + ' has no normalization radius; imported as a standard surface');
         else if (s.kind === 'XPOLYNOM') {
           const terms = []; let d = 1, j = 0;
           for (let t = 0; t < nterm; t++) {
@@ -5035,13 +5035,13 @@
             j += 1; if (j > d) { d += 1; j = 0; }
           }
           row.kind = 'polynomial'; row.poly = terms;
-          warn.push('surface ' + (i + 1) + ': XY polynomial imported from extra data (' + nterm + ' terms, normalisation radius ' + rn + ' mm); please verify the sag');
+          warn.push('surface ' + (i + 1) + ': XY polynomial imported from extra data (' + nterm + ' terms, normalization radius ' + rn + ' mm); please verify the sag');
         } else {
           let z = []; for (let t = 0; t < nterm; t++) z.push(x(3 + t) * unit);
           while (z.length && z[z.length - 1] === 0) z.pop();
           if (s.kind === 'FZERNSAG' && z.length > 37) { warn.push('surface ' + (i + 1) + ': Fringe Zernike terms beyond 37 were ignored'); z = z.slice(0, 37); }
           row.kind = 'zernike'; row.zernike = z; row.zernike_set = s.kind === 'SZERNSAG' ? 'standard' : 'fringe'; row.norm_radius = rn;
-          warn.push('surface ' + (i + 1) + ': ' + (s.kind === 'SZERNSAG' ? 'Standard' : 'Fringe') + ' Zernike sag imported from extra data (' + nterm + ' terms, normalisation radius ' + rn + ' mm); please verify the sag');
+          warn.push('surface ' + (i + 1) + ': ' + (s.kind === 'SZERNSAG' ? 'Standard' : 'Fringe') + ' Zernike sag imported from extra data (' + nterm + ' terms, normalization radius ' + rn + ' mm); please verify the sag');
         }
       }
       if (s.stop) stop = i;
@@ -6359,7 +6359,7 @@
         let m = p.m.map((r) => r.slice());
         if (transpose) m = [0, 1, 2, 3].map((i) => [0, 1, 2, 3].map((j) => m[j][i]));
         const m00 = m[0][0];
-        if (!(Math.abs(m00) > 1e-300)) throw new Error('a matrix has M11 = 0: it cannot be normalised');
+        if (!(Math.abs(m00) > 1e-300)) throw new Error('a matrix has M11 = 0: it cannot be normalized');
         if (Math.abs(m00 - 1) > 1e-6) { unnorm++; if (p.m00 === null) p.m00 = m00; }
         m = m.map((r) => r.map((x) => x / m00));
         if (csign < 0) for (let k = 0; k < 4; k++) { m[3][k] = -m[3][k]; m[k][3] = -m[k][3]; }
@@ -6374,7 +6374,7 @@
         if (p.aoi < 0) { p.aoi = -p.aoi; p.plane += 180; }
         if (p.wl === null) p.wl = wlDef;
       }
-      if (unnorm > 0 && unnorm < points.length) warnings.push(unnorm + ' of ' + points.length + ' matrices were not normalised (M11 ≠ 1); all are shown normalised, M11 kept as m00');
+      if (unnorm > 0 && unnorm < points.length) warnings.push(unnorm + ' of ' + points.length + ' matrices were not normalized (M11 ≠ 1); all are shown normalized, M11 kept as m00');
     }
     function m4OfJson(v) {
       if (!Array.isArray(v) || v.length !== 4 || v.some((r) => !Array.isArray(r) || r.length !== 4)) throw new Error('mueller must be a 4 × 4 array');
@@ -7405,8 +7405,8 @@
       if (rows.length < 2) throw new Error('the prescription needs at least one surface and an image');
       const wl = typeof req.wl === 'number' ? req.wl : 1.064;
       rows.forEach((r, k) => {
-        if (r.mirror === true) throw new Error(`row ${k} is a mirror: ghost_focus handles centred refracting systems`);
-        if (nz(r.tilt) || nz(r.decenter) || (r.global !== undefined && r.global !== null)) throw new Error(`row ${k} is tilted or decentred: ghost_focus works on axis`);
+        if (r.mirror === true) throw new Error(`row ${k} is a mirror: ghost_focus handles centered refracting systems`);
+        if (nz(r.tilt) || nz(r.decenter) || (r.global !== undefined && r.global !== null)) throw new Error(`row ${k} is tilted or decentered: ghost_focus works on axis`);
       });
       const amb = matIndex(p.ambient, wl);
       const sys = { z: [], c: [], n: [], amb, names: [], matNames: [matName(p.ambient, amb)] };
@@ -7802,7 +7802,7 @@
   }
 
 
-  // ───────── Gaussian beams and fibre coupling (mirrors gauss.rs) ─────────
+  // ───────── Gaussian beams and fiber coupling (mirrors gauss.rs) ─────────
   function gbPair(v, d) {
     if (Array.isArray(v) && v.length >= 2) return [typeof v[0] === 'number' ? v[0] : d, typeof v[1] === 'number' ? v[1] : d];
     if (typeof v === 'number') return [v, v];
@@ -7889,8 +7889,8 @@
   function fiberCoupling(req) {
     const p = gbPrs(req), wl = typeof req.wl === 'number' ? req.wl : 0.55, bm = gbBeam(req), fb = req.fiber || {};
     let wf;
-    if (typeof fb.mode_radius === 'number') wf = fb.mode_radius; else if (typeof fb.mfd_um === 'number') wf = fb.mfd_um * 5e-4; else throw new Error('the fibre needs a mode_radius (mm) or mfd_um');
-    if (!(wf > 0)) throw new Error('the fibre mode radius must be positive');
+    if (typeof fb.mode_radius === 'number') wf = fb.mode_radius; else if (typeof fb.mfd_um === 'number') wf = fb.mfd_um * 5e-4; else throw new Error('the fiber needs a mode_radius (mm) or mfd_um');
+    if (!(wf > 0)) throw new Error('the fiber mode radius must be positive');
     const pm = fb.kind === 'pm', off = gbPair(fb.offset, 0), dz = typeof fb.defocus === 'number' ? fb.defocus : 0, tilt = gbPair(fb.tilt_deg, 0), rd = Math.PI / 180;
     const slow = (typeof fb.slow_axis_deg === 'number' ? fb.slow_axis_deg : 0) * rd;
     const jv = (req.polarization && req.polarization.jones) || [];
@@ -8658,7 +8658,7 @@
     return W;
   }
   const CAD_FIT_TOL = 1e-5;
-  // largest height error (mm, local axis) of the bicubic B-spline through grid (local points) at its cell centres, against f
+  // largest height error (mm, local axis) of the bicubic B-spline through grid (local points) at its cell centers, against f
   function cadGridFitError(grid, f) {
     const net = cadInterpGrid(grid), nu = net.length, nv = net[0].length, ku = cadUniformKnots(nu), kv = cadUniformKnots(nv);
     let worst = 0;
@@ -8831,7 +8831,7 @@
     const up = tb > 0, gp = (z, r) => vadd(vadd(sf.origin, vsc(zx, z)), vsc(xx, r));
     const sagR = (rad, r, v) => { if (rad !== null && typeof rad === 'object') return v + cadSag(sys.surfaces[rad.rev], r, 0); if (rad === null) return v; const c = 1 / rad, q = 1 - c * c * r * r; if (q < 0) throw new Error('a clear aperture is larger than its sphere'); return v + c * r * r / (1 + Math.sqrt(q)); };
     const z1 = sagR(r1, e.sdF, 0), z2 = sagR(r2, e.sdB, tb);
-    if ((up ? z2 - z1 : z1 - z2) <= 0) throw new Error('row ' + (e.front + 1) + ': the two faces of this element meet before its edge (edge thickness ' + cadFmt(up ? z2 - z1 : z1 - z2, 3) + ' mm); add centre thickness or reduce the clear apertures');
+    if ((up ? z2 - z1 : z1 - z2) <= 0) throw new Error('row ' + (e.front + 1) + ': the two faces of this element meet before its edge (edge thickness ' + cadFmt(up ? z2 - z1 : z1 - z2, 3) + ' mm); add center thickness or reduce the clear apertures');
     const tf = (b) => (b ? '.T.' : '.F.');
     const circle = (z, r) => { const a = ax(vadd(sf.origin, vsc(zx, z)), zx, xx), c = add("CIRCLE('',#" + a + ',' + cadFmt(r, 6) + ')'), pv = pt(gp(z, r)), v = add("VERTEX_POINT('',#" + pv + ')'), ec = add("EDGE_CURVE('',#" + v + ',#' + v + ',#' + c + ',.T.)'); return [ec, v]; };
     const faces = [];
@@ -8992,7 +8992,7 @@
     if (coat(e.front) !== null) row('  coating', coat(e.front), false);
     if (e.back !== null) { row('Surface 2', rad(d.radius_back) + surfTxt(e.back), false); row('  clear aperture', '⌀ ' + ca(e.sdB), false); if (coat(e.back) !== null) row('  coating', coat(e.back), false); }
     else row('Back', 'flat, fine ground', false);
-    row('Centre thickness', F(d.center_thickness, 3) + ' ± ' + F(tCt, 3), false);
+    row('Center thickness', F(d.center_thickness, 3) + ' ± ' + F(tCt, 3), false);
     row('Edge thickness', F(d.edge_thickness, 3), false);
     row('Diameter', F(2 * e.rmax, 3) + ' +0/−' + F(tDia, 3), false);
     row('Sag 1 / 2', F(d.sag_front, 4) + ' / ' + F(d.sag_back - (e.back !== null ? 0 : e.zb), 4), false);
@@ -9001,7 +9001,7 @@
     row('ISO 10110', '', true);
     row('  0/ stress birefr.', F(stress, 0) + ' nm/cm', false);
     row('  3/ form (both)', '3/ ' + F(fPow, 0) + '(' + F(fIrr, 0) + ')', false);
-    row('  4/ centring', '4/ ' + F(tCen, 1) + '′', false);
+    row('  4/ centering', '4/ ' + F(tCen, 1) + '′', false);
     row('  5/ imperfections', cadEsc(digs), false);
     s += '<text x="30" y="572" fill="#888" font-size="9">Polartrace · form tolerances in fringes at 546.07 nm · design wavelength ' + F(typeof req.wl === 'number' ? req.wl : 0.55, 4) + ' µm · ISO 10110 codes as given in the request</text>\n';
     return s + '</svg>\n';
@@ -9054,7 +9054,7 @@
         else if (e.back === null && rn(e.front)) nm = rn(e.front);
         else nm = (e.mirror ? 'Mirror' : 'Element') + ' ' + (k + 1);
         if (m.clamped) warnings.push(nm + ': its faces cross inside the outline; the solid was closed where they meet');
-        else if (e.back !== null && e.outline === null && summaries[k].center_thickness * summaries[k].edge_thickness <= 0) warnings.push(nm + ': its faces meet before the edge (edge thickness ' + cadFmt(summaries[k].edge_thickness * Math.sign(summaries[k].center_thickness || 1), 3) + ' mm), so the mesh crosses itself; add centre thickness or reduce the clear apertures');
+        else if (e.back !== null && e.outline === null && summaries[k].center_thickness * summaries[k].edge_thickness <= 0) warnings.push(nm + ': its faces meet before the edge (edge thickness ' + cadFmt(summaries[k].edge_thickness * Math.sign(summaries[k].center_thickness || 1), 3) + ' mm), so the mesh crosses itself; add center thickness or reduce the clear apertures');
         const sf = sys.surfaces[e.axis];
         bodies.push({ name: nm, kind: e.mirror ? 'mirror' : 'lens', tris: m.tris, origin: sf.origin, rot: sf.rot });
       });
@@ -9720,8 +9720,8 @@
     summary.worst_swim_deg = Number.isFinite(ws) ? ws : null;
     return { eye: { model: 'navarro', accommodation_d: acc, pupil_mm: pupil, relief_mm: relief, efl_mm: fEye, power_d: pEye }, grid: { nx, ny, half: [hx, hy], x: xs, y: ys }, fields: outFields, summary };
   }
-  // ───────── colour and photometry (mirrors colour.rs) ─────────
-  // CIE 1931 2° colour-matching functions and the D65 and A illuminants, 380–780 nm in 5 nm steps (CIE 015:2018 tables).
+  // ───────── color and photometry (mirrors color.rs) ─────────
+  // CIE 1931 2° color-matching functions and the D65 and A illuminants, 380–780 nm in 5 nm steps (CIE 015:2018 tables).
   const CIE_X = [0.001368, 0.002236, 0.004243, 0.00765, 0.01431, 0.02319, 0.04351, 0.07763, 0.13438, 0.21477, 0.2839, 0.3285, 0.34828, 0.34806, 0.3362, 0.3187, 0.2908, 0.2511, 0.19536, 0.1421, 0.09564, 0.05795001, 0.03201, 0.0147, 0.0049, 0.0024, 0.0093, 0.0291, 0.06327, 0.1096, 0.1655, 0.2257499, 0.2904, 0.3597, 0.4334499, 0.5120501, 0.5945, 0.6784, 0.7621, 0.8425, 0.9163, 0.9786, 1.0263, 1.0567, 1.0622, 1.0456, 1.0026, 0.9384, 0.8544499, 0.7514, 0.6424, 0.5419, 0.4479, 0.3608, 0.2835, 0.2187, 0.1649, 0.1212, 0.0874, 0.0636, 0.04677, 0.0329, 0.0227, 0.01584, 0.01135916, 0.008110916, 0.005790346, 0.004109457, 0.002899327, 0.00204919, 0.001439971, 0.000999949, 0.000690079, 0.000476021, 0.000332301, 0.000234826, 0.000166151, 0.000117413, 8.3075e-05, 5.8707e-05, 4.151e-05];
   const CIE_Y = [3.9e-05, 6.4e-05, 0.00012, 0.000217, 0.000396, 0.00064, 0.00121, 0.00218, 0.004, 0.0073, 0.0116, 0.01684, 0.023, 0.0298, 0.038, 0.048, 0.06, 0.0739, 0.09098, 0.1126, 0.13902, 0.1693, 0.20802, 0.2586, 0.323, 0.4073, 0.503, 0.6082, 0.71, 0.7932, 0.862, 0.9148501, 0.954, 0.9803, 0.9949501, 1.0, 0.995, 0.9786, 0.952, 0.9154, 0.87, 0.8163, 0.757, 0.6949, 0.631, 0.5668, 0.503, 0.4412, 0.381, 0.321, 0.265, 0.217, 0.175, 0.1382, 0.107, 0.0816, 0.061, 0.04458, 0.032, 0.0232, 0.017, 0.01192, 0.00821, 0.005723, 0.004102, 0.002929, 0.002091, 0.001484, 0.001047, 0.00074, 0.00052, 0.0003611, 0.0002492, 0.0001719, 0.00012, 8.48e-05, 6e-05, 4.24e-05, 3e-05, 2.12e-05, 1.499e-05];
   const CIE_Z = [0.006450001, 0.01054999, 0.02005001, 0.03621, 0.06785001, 0.1102, 0.2074, 0.3713, 0.6456, 1.0390501, 1.3856, 1.62296, 1.74706, 1.7826, 1.77211, 1.7441, 1.6692, 1.5281, 1.28764, 1.0419, 0.8129501, 0.6162, 0.46518, 0.3533, 0.272, 0.2123, 0.1582, 0.1117, 0.07824999, 0.05725001, 0.04216, 0.02984, 0.0203, 0.0134, 0.008749999, 0.005749999, 0.0039, 0.002749999, 0.0021, 0.0018, 0.001650001, 0.0014, 0.0011, 0.001, 0.0008, 0.0006, 0.00034, 0.00024, 0.00019, 0.0001, 5e-05, 3e-05, 2e-05, 1e-05, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
@@ -9936,7 +9936,7 @@
           const lay = run(base('layout')), tr = base('trace');
           if (tr.source && typeof tr.source === 'object') tr.source = Object.assign({}, tr.source, { pattern: 'fan_y', n: 7 }); else { tr.pattern = 'fan_y'; tr.n = 7; }
           const rays = tryRun(tr) || {};
-          html = repLayout(lay, rays) + '<p class="note">Meridional section (y–z), rays of each field in its own colour, shaded glass.</p>';
+          html = repLayout(lay, rays) + '<p class="note">Meridional section (y–z), rays of each field in its own color, shaded glass.</p>';
         } else if (sec === 'prescription') {
           const rr = rows.map((r, i) => {
             const rad = typeof r.radius === 'number' && Number.isFinite(r.radius) && r.radius !== 0 ? repFx(r.radius, 4) : '∞', extra = [];
@@ -9968,8 +9968,8 @@
           const s2 = run(base('seidel')), w = s2.wavefront_waves || {}, t = s2.transverse_mm || {}, um = (v) => (typeof v === 'number' ? v * 1e3 : undefined);
           const names = [['W040', 'Spherical', 'spherical'], ['W131', 'Coma', 'coma_tangential'], ['W222', 'Astigmatism', 'astigmatism'], ['W220', 'Field curvature (Petzval)', 'petzval'], ['W311', 'Distortion', 'distortion']];
           const rr = names.map(([k, n, tk]) => [n, k, repFx(repNum(w[k]), 4), repFx(um(t[tk]), 3)]);
-          rr.push(['Axial colour', 'W020 (Δλ)', repFx(repNum(w.W020), 4), repFx(um(t.axial_color), 3)]);
-          rr.push(['Lateral colour', 'W111 (Δλ)', repFx(repNum(w.W111), 4), repFx(um(t.lateral_color), 3)]);
+          rr.push(['Axial color', 'W020 (Δλ)', repFx(repNum(w.W020), 4), repFx(um(t.axial_color), 3)]);
+          rr.push(['Lateral color', 'W111 (Δλ)', repFx(repNum(w.W111), 4), repFx(um(t.lateral_color), 3)]);
           html = repTable(['Aberration', 'Coefficient', 'Waves', 'Transverse (µm)'], rr) + '<p class="note">Third-order (Seidel) sums at the edge of the field and pupil: wavefront coefficients in waves and transverse aberrations in µm. Distortion ' + repFx(repNum(s2.distortion_percent), 4) + ' %.</p>';
         } else if (sec === 'field') {
           const o = run(base('field_curves')), x = (o.fields || []).map((v) => (typeof v === 'number' ? v : NaN)), cv = o.curves || [];
@@ -10223,14 +10223,14 @@
     const near = Math.max(typeof req.near === 'number' ? req.near : 1, 0.01), sys = buildSystem(p), nAmb = index(p.ambient, wl)[0];
     p.rows.forEach((r, i) => {
       if (r.nonsequential) return;
-      if (r.global || (r.tilt || [0, 0, 0]).some((t) => t !== 0) || (r.decenter || [0, 0]).some((d) => d !== 0)) throw new Error('row ' + (i + 1) + ': physical optics propagation needs a coaxial system (no tilts, decentres or global placement)');
+      if (r.global || (r.tilt || [0, 0, 0]).some((t) => t !== 0) || (r.decenter || [0, 0]).some((d) => d !== 0)) throw new Error('row ' + (i + 1) + ': physical optics propagation needs a coaxial system (no tilts, decenters or global placement)');
     });
     const b = req.beam || {}, kind = typeof b.kind === 'string' ? b.kind : 'gaussian', startZ = typeof b.start_z === 'number' ? b.start_z : -1;
     const pair = (v, d) => (Array.isArray(v) && v.length >= 2 ? [typeof v[0] === 'number' ? v[0] : d, typeof v[1] === 'number' ? v[1] : d] : typeof v === 'number' ? [v, v] : [d, d]);
     let w0, waistZ, tophat = null;
     if (kind === 'gaussian') { w0 = pair(b.waist, 1); waistZ = typeof b.waist_z === 'number' ? b.waist_z : startZ; }
     else if (kind === 'tophat') { const r = typeof b.radius === 'number' ? b.radius : 1; w0 = [r, r]; waistZ = startZ; tophat = r; }
-    else if (kind === 'fiber') { const w = typeof b.mode_radius === 'number' ? b.mode_radius : typeof b.mfd_um === 'number' ? b.mfd_um * 5e-4 : null; if (w === null) throw new Error('a fibre beam needs mode_radius (mm) or mfd_um'); w0 = [w, w]; waistZ = startZ; }
+    else if (kind === 'fiber') { const w = typeof b.mode_radius === 'number' ? b.mode_radius : typeof b.mfd_um === 'number' ? b.mfd_um * 5e-4 : null; if (w === null) throw new Error('a fiber beam needs mode_radius (mm) or mfd_um'); w0 = [w, w]; waistZ = startZ; }
     else throw new Error("unknown beam kind '" + kind + "' (gaussian, tophat, fiber)");
     if (!(w0[0] > 0 && w0[1] > 0)) throw new Error('the beam size must be positive');
     const wp = 0.5 * (w0[0] + w0[1]);
@@ -10329,7 +10329,7 @@
     out.image = { m, dx: dxm, irradiance: irr, far: f.far !== null };
     if (req.fiber) {
       const fb = req.fiber, wf = typeof fb.mode_radius === 'number' ? fb.mode_radius : typeof fb.mfd_um === 'number' ? fb.mfd_um * 5e-4 : null;
-      if (wf === null) throw new Error('the fibre needs mode_radius (mm) or mfd_um');
+      if (wf === null) throw new Error('the fiber needs mode_radius (mm) or mfd_um');
       const off = pair(fb.offset, 0);
       let orr = 0, oi = 0, fp = 0;
       for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
@@ -10530,7 +10530,7 @@
         p.rows[i][key] = cur;
       }
       if (typeof m.dz === 'number') {
-        if (i === 0) throw new Error('dz on the first row would move the object space: decentre/tilt it or shift the source instead');
+        if (i === 0) throw new Error('dz on the first row would move the object space: decenter/tilt it or shift the source instead');
         p.rows[i - 1].thickness = (p.rows[i - 1].thickness || 0) + m.dz; p.rows[i].thickness = (p.rows[i].thickness || 0) - m.dz;
       }
     }
@@ -11129,9 +11129,9 @@
       return info;
     },
     parse_agf(req) {
-      if (typeof req.text !== 'string') throw new Error("parse_agf needs the catalogue contents in 'text'");
+      if (typeof req.text !== 'string') throw new Error("parse_agf needs the catalog contents in 'text'");
       const r = parseAgf(req.text);
-      if (!r.glasses.length) throw new Error('no glasses found: is this a Zemax glass catalogue (.agf)?');
+      if (!r.glasses.length) throw new Error('no glasses found: is this a Zemax glass catalog (.agf)?');
       return { glasses: r.glasses, warnings: r.warnings, count: r.glasses.length };
     },
   };
@@ -11146,9 +11146,9 @@
     if (Array.isArray(req.sources)) for (const s of req.sources) if (s) take(s.wavelengths);
     return out;
   }
-  // ───────── request shape (mirrors the Rust engine's typed deserialisation) ─────────
+  // ───────── request shape (mirrors the Rust engine's typed deserialization) ─────────
   // The Rust engine reads prescriptions, coatings and materials into typed structs and refuses a request whose
-  // fields have the wrong type; these checks give the JavaScript engine the same behaviour, instead of failing later
+  // fields have the wrong type; these checks give the JavaScript engine the same behavior, instead of failing later
   // with a TypeError deep inside a trace (or, worse, tracing a half-understood row).
   const shapeErr = (path, what, v) => { throw new Error(path + ': expected ' + what + ', got ' + (v === null ? 'null' : Array.isArray(v) ? 'an array' : typeof v === 'string' ? 'the string "' + v.slice(0, 40) + '"' : typeof v === 'object' ? 'an object' : typeof v + ' ' + String(v))); };
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -11313,7 +11313,7 @@
   // Rust's {:.3e}: mantissa with three decimals, exponent without '+'
   function rustExp3(x) { return x.toExponential(3).replace('e+', 'e'); }
   // Row arrays (mirrors lib.rs expand_arrays): a row with `array` {nx, ny, pitch: [px, py], rows} stands for
-  // `rows` consecutive rows repeated on an nx × ny grid centred on their own position (offsets along global x, y,
+  // `rows` consecutive rows repeated on an nx × ny grid centered on their own position (offsets along global x, y,
   // added to global.origin or else to decenter); row references are renumbered.
   function expandArrays(p) {
     const rows = p && Array.isArray(p.rows) ? p.rows : null;
@@ -11448,7 +11448,7 @@
     let stop = 0, aim = 'first', mirror = false, rows;
     if (kind === 'singlet') {
       const n = aN(aCat(crown), wl), k = 2 * (n * n - 1) / (n + 2), c1 = phi / (n - 1) * (k + 1) / 2, c2 = phi / (n - 1) * (k - 1) / 2;
-      notes.push('Best-form singlet in ' + crown + ' (n = ' + n.toFixed(4) + '): Coddington shape factor K = 2(n² − 1)/(n + 2) = ' + k.toFixed(3) + ', R₁ = ' + (1 / c1).toFixed(2) + ' mm, R₂ = ' + (1 / c2).toFixed(2) + ' mm, before optimisation.');
+      notes.push('Best-form singlet in ' + crown + ' (n = ' + n.toFixed(4) + '): Coddington shape factor K = 2(n² − 1)/(n + 2) = ' + k.toFixed(3) + ', R₁ = ' + (1 / c1).toFixed(2) + ' mm, R₂ = ' + (1 / c2).toFixed(2) + ' mm, before optimization.');
       const tc = centre(c1, c2, sd0);
       rows = [aRow('Lens front (stop)', 1 / c1, tc, aCat(crown), sd0), aRow('Lens back', 1 / c2, efl, aCat('AIR'), sd0), aRow('Image', null, 0, aCat('AIR'), null)];
     } else if (kind === 'achromat') {
@@ -11514,7 +11514,7 @@
     if (optimise) {
       const [q, o] = runOpt(p, iters);
       p = q; mStart = o.merit_start; mEnd = o.merit; its = o.iterations || 0;
-      notes.push('Optimised ' + ncurv + ' curvatures' + (kind === 'triplet' ? ', both air spaces' : '') + ' and the image distance for RMS spot over ' + fields.length + ' field' + (fields.length > 1 ? 's' : '') + ' and ' + wls.length + ' wavelength' + (wls.length > 1 ? 's' : '') + ', f held at ' + efl + ' mm (' + its + ' iterations).');
+      notes.push('Optimized ' + ncurv + ' curvatures' + (kind === 'triplet' ? ', both air spaces' : '') + ' and the image distance for RMS spot over ' + fields.length + ' field' + (fields.length > 1 ? 's' : '') + ' and ' + wls.length + ' wavelength' + (wls.length > 1 ? 's' : '') + ', f held at ' + efl + ' mm (' + its + ' iterations).');
       sizeStop(p);
     }
     const sei = acall(base(p, { cmd: 'seidel' }));
@@ -11590,8 +11590,8 @@
           ['coma_tangential', 'Coma', 'Bend the elements or move the stop; symmetry about the stop cancels it.'],
           ['astigmatism', 'Astigmatism', 'Move the stop or bend the elements away from it; a meniscus concentric with the stop helps.'],
           ['petzval', 'Field curvature (Petzval)', 'Add negative power far from the stop or a field flattener near the image; high-index positive and low-index negative glasses reduce the Petzval sum.'],
-          ['axial_color', 'Axial colour', 'Achromatise: pair a crown and a flint (φa/V₁ + φb/V₂ = 0).'],
-          ['lateral_color', 'Lateral colour', 'Make the design more symmetric about the stop, or correct colour in each group.']];
+          ['axial_color', 'Axial color', 'Achromatise: pair a crown and a flint (φa/V₁ + φb/V₂ = 0).'],
+          ['lateral_color', 'Lateral color', 'Make the design more symmetric about the stop, or correct color in each group.']];
         const ranked = cures.map((c, i) => [Math.abs(typeof tr[c[0]] === 'number' ? tr[c[0]] : 0), i]);
         ranked.sort((x, y) => (y[0] < x[0] ? -1 : y[0] > x[0] ? 1 : x[1] - y[1]));
         const poor = !(spotRatio <= 3);
@@ -11618,8 +11618,8 @@
       if (!Number.isFinite(s1) || !Number.isFinite(s2)) { const j = Number.isFinite(s1) ? i + 1 : i; out.push(aFinding('aperture', 'issue', 'Row ' + (j + 1) + ': the clear aperture is larger than the surface', 'The semi-diameter exceeds the extent of the sphere or conic; reduce it.', null)); continue; }
       const t = typeof a.thickness === 'number' ? a.thickness : 0, edge = t - s1 + s2;
       if (aN(a.material, wl) > 1.01) {
-        if (edge < 0.5) out.push(aFinding('edge', 'issue', 'Row ' + (i + 1) + ': edge thickness ' + edge.toFixed(3) + ' mm', 'Too thin to make (at least about 0.5–1 mm). Thicken the element to an edge of 1 mm: centre ' + (t + 1 - edge).toFixed(3) + ' mm.', { kind: 'set', row: i, param: 'thickness', value: t + 1 - edge }));
-        if (t < 0.5) out.push(aFinding('centre', 'warn', 'Row ' + (i + 1) + ': centre thickness ' + t.toFixed(3) + ' mm', 'Very thin at the centre: fragile and hard to polish.', null));
+        if (edge < 0.5) out.push(aFinding('edge', 'issue', 'Row ' + (i + 1) + ': edge thickness ' + edge.toFixed(3) + ' mm', 'Too thin to make (at least about 0.5–1 mm). Thicken the element to an edge of 1 mm: center ' + (t + 1 - edge).toFixed(3) + ' mm.', { kind: 'set', row: i, param: 'thickness', value: t + 1 - edge }));
+        if (t < 0.5) out.push(aFinding('centre', 'warn', 'Row ' + (i + 1) + ': center thickness ' + t.toFixed(3) + ' mm', 'Very thin at the center: fragile and hard to polish.', null));
       } else if (edge < 0) out.push(aFinding('overlap', 'issue', 'Rows ' + (i + 1) + ' and ' + (i + 2) + ' intersect at the edge (' + edge.toFixed(3) + ' mm)', 'Widen the air space to clear the edges by 0.2 mm: ' + (t - edge + 0.2).toFixed(3) + ' mm.', { kind: 'set', row: i, param: 'thickness', value: t - edge + 0.2 }));
     }
     const bare = []; let loss = 1, nprev = aN(p.ambient, wl);

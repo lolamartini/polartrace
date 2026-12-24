@@ -12,7 +12,7 @@ document.addEventListener('DOMContentLoaded',()=>{ const t=document.getElementBy
 window.alert=(m)=>window.__log.push('ALERT '+m); window.confirm=(m)=>{window.__log.push('CONFIRM '+m); return true;}; window.prompt=(m)=>{window.__log.push('PROMPT '+m); return null;};
 """
 BAD = re.compile(r"(bad [a-z_]+ request|a field is missing|internal error|Cannot read|is not a function|\bundefined\b|\bNaN\b|\[object Object\]|Infinity|null\b)")
-TOASTOK = re.compile(r"toast: (Loaded|Copied|Saved|Pinned|Undo|Redo|Stopping|Optimis|Running|Done|Applied|Restored|Switched|Opened|Added|Removed|Kept|Reset|Theme|Units)", re.I)
+TOASTOK = re.compile(r"toast: (Loaded|Copied|Saved|Pinned|Undo|Redo|Stopping|Optimiz|Running|Done|Applied|Restored|Switched|Opened|Added|Removed|Kept|Reset|Theme|Units)", re.I)
 ENUMJS = """() => { const els=[...document.querySelectorAll('main button, main [role=tab], main input[type=checkbox], main select')].filter(e=>e.offsetParent&&!e.disabled); els.forEach((e,i)=>e.dataset.mk=i); return els.length; }"""
 async def main(exname, tabs):
     async with async_playwright() as p:

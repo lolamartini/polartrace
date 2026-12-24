@@ -15,13 +15,13 @@
     $('#tolForm').replaceChildren(
       field('Radius ± (% of R)', tol.radiusPct, (v) => { tol.radiusPct = Math.max(v || 0, 0); }, { id: 'tol-r' }),
       field('Thickness ± (mm)', tol.thick, (v) => { tol.thick = Math.max(v || 0, 0); }, { id: 'tol-t' }),
-      field('Decentre ± (mm)', tol.dec, (v) => { tol.dec = Math.max(v || 0, 0); }, { id: 'tol-d' }),
+      field('Decenter ± (mm)', tol.dec, (v) => { tol.dec = Math.max(v || 0, 0); }, { id: 'tol-d' }),
       field('Surface tilt ± (deg)', tol.tilt, (v) => { tol.tilt = Math.max(v || 0, 0); }, { id: 'tol-a' }),
       field('Index ±', tol.index, (v) => { tol.index = Math.max(v || 0, 0); }, { id: 'tol-n' }),
       field('Coating thickness ± (%)', tol.coatPct, (v) => { tol.coatPct = Math.max(v || 0, 0); }, { id: 'tol-c' }),
       field('Stress birefringence ± (nm/cm)', tol.stress, (v) => { tol.stress = Math.max(v || 0, 0); }, { id: 'tol-s' }),
       select('Criterion', tol.crit, TOL_CRIT.map(([k, l]) => [k, l]), (v) => { tol.crit = v; }, 'tol-crit'),
-      select('Compensator', tol.comp, [['focus', 'Refocus (image plane)'], ['opt', 'Re-optimise the Optimize tab’s variables'], ['focusopt', 'Refocus + Optimize-tab variables'], ['none', 'None']], (v) => { tol.comp = v; renderTolForm(); }, 'tol-comp'),
+      select('Compensator', tol.comp, [['focus', 'Refocus (image plane)'], ['opt', 'Re-optimize the Optimize tab’s variables'], ['focusopt', 'Refocus + Optimize-tab variables'], ['none', 'None']], (v) => { tol.comp = v; renderTolForm(); }, 'tol-comp'),
       tol.comp === 'opt' || tol.comp === 'focusopt' ? field('Compensator iterations per trial', tol.citer || 5, (v) => { tol.citer = Math.max(1, Math.min(50, Math.round(v || 5))); }, { id: 'tol-citer' }) : null,
       select('Rays per field', String(tol.n), [['5', '5 × 5 grid'], ['7', '7 × 7'], ['9', '9 × 9'], ['13', '13 × 13']], (v) => { tol.n = +v; }, 'tol-rays'),
       field('Monte Carlo trials', tol.trials, (v) => { tol.trials = Math.max(0, Math.min(2000, Math.round(v || 0))); }, { id: 'tol-mc' }),
@@ -61,7 +61,7 @@
   function drawTolCost() {
     const box = $('#tolCost'); if (!box) return;
     const d = tol.cost;
-    if (!d) { box.replaceChildren(h('p', { class: 'hint' }, tol.costErr || 'Give the allowed rise of the criterion and press Allocate: tolerances are loosened where the design is insensitive and tightened where it is not, at the least total cost (cost ∝ 1/tolerance, 1 unit per perturbation at commercial tolerances: radius 0.5 %, thickness 0.1 mm, decentre 0.05 mm, tilt 0.05°, index 0.001), then checked by Monte Carlo.')); return; }
+    if (!d) { box.replaceChildren(h('p', { class: 'hint' }, tol.costErr || 'Give the allowed rise of the criterion and press Allocate: tolerances are loosened where the design is insensitive and tightened where it is not, at the least total cost (cost ∝ 1/tolerance, 1 unit per perturbation at commercial tolerances: radius 0.5 %, thickness 0.1 mm, decenter 0.05 mm, tilt 0.05°, index 0.001), then checked by Monte Carlo.')); return; }
     const fmt = (k, t) => (k === 'radius' || k === 'coating' ? num(t * 100, 3) + ' %' : k.startsWith('tilt') ? num(t, 4) + '°' : k === 'index' ? num(t, 5) : k === 'stress' ? num(t, 3) + ' nm/cm' : num(t, 4) + ' mm');
     box.replaceChildren(h('div', { class: 'tiles' }, tile('Cost', num(d.cost, 4), 'units (at your tolerances ' + num(d.cost_nominal, 4) + ')'), tile('RSS', num(d.rss, 4), 'budget ' + num(d.budget, 4)), tile('Yield', num(100 * d.yield, 3) + ' %', 'builds within nominal + budget'), tile('Monte Carlo 90 %', num(d.monte_carlo.p90, 4), 'nominal ' + num(d.nominal, 4))),
       h('div', { class: 'rtable' }, h('table', null, h('thead', null, h('tr', null, ['Surface', 'Parameter', 'Sensitivity', 'Yours', 'Allocated', 'Cost'].map((x) => h('th', null, x)))),
@@ -79,7 +79,7 @@
       renderTolForm(); drawTol();
     });
   }
-  const TOL_KIND = { radius: 'Radius', thickness: 'Thickness', decenter_x: 'Decentre x', decenter_y: 'Decentre y', tilt_x: 'Tilt x', tilt_y: 'Tilt y', index: 'Index', coating: 'Coating thickness', stress: 'Stress birefringence' };
+  const TOL_KIND = { radius: 'Radius', thickness: 'Thickness', decenter_x: 'Decenter x', decenter_y: 'Decenter y', tilt_x: 'Tilt x', tilt_y: 'Tilt y', index: 'Index', coating: 'Coating thickness', stress: 'Stress birefringence' };
   // criterion key, label, unit, digits
   const TOL_CRIT = [['rms_spot_um', 'RMS spot radius', 'µm', 3], ['retardance_rms_deg', 'RMS retardance', '°', 4], ['diattenuation_mean', 'Mean diattenuation', '', 5], ['leak_mean', 'Mean cross-polarized leak', '', 6], ['transmission_mean', 'Mean transmission', '', 5]];
   function drawTol() {
@@ -94,7 +94,7 @@
     const fmtTol = (p) => (p.kind === 'radius' || p.kind === 'coating' ? num(p.tolerance * 100, 3) + ' %' : p.kind.startsWith('tilt') ? num(p.tolerance, 4) + '°' : p.kind === 'index' ? num(p.tolerance, 5) : p.kind === 'stress' ? num(p.tolerance, 3) + ' nm/cm' : num(p.tolerance, 4) + ' mm');
     const dm = (p, k) => { const a = p.metrics_plus && p.metrics_plus[k], b = p.metrics_minus && p.metrics_minus[k], n0 = nm[k]; if (![a, b, n0].every(Number.isFinite)) return '—'; return num(Math.abs(a - n0) > Math.abs(b - n0) ? a - n0 : b - n0, 4); };
     const extra = d.criterion === 'retardance_rms_deg' ? [['leak_mean', 'Δ leak']] : d.criterion === 'leak_mean' ? [['retardance_rms_deg', 'Δ ret. (°)']] : [['retardance_rms_deg', 'Δ ret. (°)'], ['leak_mean', 'Δ leak']];
-    $('#tolTable').replaceChildren(h('p', { class: 'hint', style: 'margin-bottom:6px' }, 'Change of the criterion (' + C[1].toLowerCase() + us + ') for each tolerance applied alone, both signs; sorted by the worse sign' + (fall ? ' (a fall in transmission counts as worse)' : '') + '. The last columns give the larger change of the other polarization figures. Compensator: ' + (d.compensator === 'focus' ? 'refocus' : 'none') + ((d.compensators || []).length ? ' + re-optimised ' + d.compensators.map((c) => c.param + ' of surface ' + (c.row + 1) + ' (Monte Carlo moves ' + num(c.mean_move, 3) + ' ± ' + num(c.std_move, 3) + ', at most ' + num(c.max_move, 3) + ')').join(', ') : '') + '.'),
+    $('#tolTable').replaceChildren(h('p', { class: 'hint', style: 'margin-bottom:6px' }, 'Change of the criterion (' + C[1].toLowerCase() + us + ') for each tolerance applied alone, both signs; sorted by the worse sign' + (fall ? ' (a fall in transmission counts as worse)' : '') + '. The last columns give the larger change of the other polarization figures. Compensator: ' + (d.compensator === 'focus' ? 'refocus' : 'none') + ((d.compensators || []).length ? ' + re-optimized ' + d.compensators.map((c) => c.param + ' of surface ' + (c.row + 1) + ' (Monte Carlo moves ' + num(c.mean_move, 3) + ' ± ' + num(c.std_move, 3) + ', at most ' + num(c.max_move, 3) + ')').join(', ') : '') + '.'),
       h('div', { class: 'rtable' }, h('table', null, h('caption', null, 'Sensitivities' + (U ? ' (' + U + ')' : '')), h('thead', null, h('tr', null, ['Surface', 'Tolerance', '±', 'Δ +', 'Δ −', 'Worse', ...extra.map((x) => x[1])].map((x) => h('th', null, x)))),
         h('tbody', null, d.perturbations.slice(0, 60).map((p) => h('tr', null, h('td', { style: 'text-align:left' }, (p.row + 1) + (p.name ? ' ' + p.name : '')), h('td', null, TOL_KIND[p.kind] || p.kind), h('td', null, fmtTol(p)), h('td', null, num(p.delta_plus, 4)), h('td', null, num(p.delta_minus, 4)), h('td', null, h('b', null, num(p.worst, 4))), ...extra.map((x) => h('td', null, dm(p, x[0])))))))));
     const cv = $('#tolHist');

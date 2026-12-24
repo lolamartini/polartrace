@@ -105,12 +105,12 @@
     if (v.length !== 16 || v.some((x) => !Number.isFinite(x))) return null;
     return [0, 1, 2, 3].map((i) => v.slice(4 * i, 4 * i + 4));
   }
-  /** Which glasses in the design have thermal data (catalogue TD lines, built-in N-BK7). */
+  /** Which glasses in the design have thermal data (catalog TD lines, built-in N-BK7). */
   function thermalNote() {
     const has = (k) => { const m = state.materials[k]; return !!(m && ((m.Zemax && m.Zemax.thermal) || (m.Catalog && /^N?-?BK7$/i.test(m.Catalog.name)))); };
     const glassy = [...new Set(state.rows.filter((r) => !r.mirror && r.material && !/^air$/i.test(r.material) && !(state.materials[r.material] && state.materials[r.material].Constant && state.materials[r.material].Constant.n <= 1.01)).map((r) => r.material))];
     const miss = glassy.filter((k) => !has(k));
-    return 'Glass expands and its index changes (Schott dn/dT) from its thermal data; air spaces follow the mount. ' + (miss.length ? 'No thermal data for ' + miss.join(', ') + ': they keep their index and thickness (load a Zemax .agf catalogue in Materials for exact data).' : 'Every glass here has thermal data.');
+    return 'Glass expands and its index changes (Schott dn/dT) from its thermal data; air spaces follow the mount. ' + (miss.length ? 'No thermal data for ' + miss.join(', ') + ': they keep their index and thickness (load a Zemax .agf catalog in Materials for exact data).' : 'Every glass here has thermal data.');
   }
   function prescription() {
     const thermal = Number.isFinite(state.tempC) ? { temperature_c: state.tempC, reference_c: Number.isFinite(state.tempRef) ? state.tempRef : 20, mount_cte: (Number.isFinite(state.mountCte) ? state.mountCte : 23.6) * 1e-6 } : undefined;
@@ -198,7 +198,7 @@
       }
       if (f[7] !== undefined) {
         const j = polToken(f[7]);
-        if (j === null) { errors.push('Line ' + (i + 1) + ': polarization "' + f[7] + '" not recognised'); return; }
+        if (j === null) { errors.push('Line ' + (i + 1) + ': polarization "' + f[7] + '" not recognized'); return; }
         if (j !== undefined) ray.jones = j;
       }
       rays.push(ray);
@@ -368,7 +368,7 @@
   // ───────── tabs ─────────
   const TABS = [['lens', 'Lens'], ['spots', 'Spots'], ['rays', 'Rays'], ['ana', 'Analysis'], ['opt', 'Optimize'], ['tol', 'Tolerance'], ['coat', 'Coatings'], ['grat', 'Gratings'], ['pol', 'Polarization'], ['ghost', 'Ghosts'], ['env', 'Thermal & laser'], ['spec', 'Specs'], ['mat', 'Materials'], ['script', 'Script'], ['board', 'Board'], ['elem', 'Elements'], ['verify', 'Verify']];
   // the tab bar groups the tabs by what they are for
-  const TAB_GROUPS = [['Build', ['lens', 'elem', 'rays', 'mat', 'coat', 'grat']], ['Analyse', ['spots', 'ana', 'pol', 'ghost', 'env']], ['Improve', ['spec', 'opt', 'tol']], ['Tools', ['script', 'board', 'verify']]];
+  const TAB_GROUPS = [['Build', ['lens', 'elem', 'rays', 'mat', 'coat', 'grat']], ['Analyze', ['spots', 'ana', 'pol', 'ghost', 'env']], ['Improve', ['spec', 'opt', 'tol']], ['Tools', ['script', 'board', 'verify']]];
   let active = 'lens';
   const refreshers = {};
   function showTab(id) {

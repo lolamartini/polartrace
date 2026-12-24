@@ -8,7 +8,7 @@
       h('div', { class: 'col' },
         h('div', { class: 'tiles', id: 'spTiles' }),
         h('div', { class: 'panel' }, h('h2', null, 'Settings'), h('div', { class: 'body' }, h('div', { class: 'form', id: 'spForm' }),
-          h('p', { class: 'hint', style: 'margin-top:8px' }, 'One diagram per field, on the chosen surface (the image unless you pick another), in that surface’s own frame. Points are relative to the centroid of all wavelengths and coloured by wavelength. The dashed circle is the Airy disk radius 0.61 λ / NA at the primary wavelength, with NA from the real cone of rays about the chief ray.'))),
+          h('p', { class: 'hint', style: 'margin-top:8px' }, 'One diagram per field, on the chosen surface (the image unless you pick another), in that surface’s own frame. Points are relative to the centroid of all wavelengths and colored by wavelength. The dashed circle is the Airy disk radius 0.61 λ / NA at the primary wavelength, with NA from the real cone of rays about the chief ray.'))),
         h('div', { class: 'panel', style: 'flex:1' }, h('h2', null, 'By field'), h('div', { class: 'body', id: 'spTable' }))));
   }
   function computeSpots() {

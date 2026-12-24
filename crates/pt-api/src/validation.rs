@@ -1,4 +1,4 @@
-//! Validation cases for features that live in this crate (optimisation).
+//! Validation cases for features that live in this crate (optimization).
 //! `pt validate` appends them to the pt-core report.
 use super::*;
 use pt_core::system::{GlobalPose, RowSpec, SurfaceKind};
@@ -8,7 +8,7 @@ fn presc(rows: Vec<RowSpec>, stop: Option<usize>) -> Value {
     serde_json::to_value(Prescription { name: "case".into(), ambient: Material::constant(1.0), rows, stop, thermal: None  }).unwrap()
 }
 
-/// Run the optimiser to convergence and return its result.
+/// Run the optimizer to convergence and return its result.
 pub fn optimise(p: Value, wl: f64, source: Value, variables: Value, operands: Value) -> Value {
     let req = json!({"cmd": "optimize", "prescription": p, "wl": wl, "source": source, "variables": variables, "operands": operands, "max_iter": 200});
     optimize::run(&req).expect("optimize")
@@ -55,8 +55,8 @@ pub fn extend(rep: &mut Report) {
         let m00 = mp(0);
         let ideal = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0];
         let dev = (0..16).map(|e| (mp(e) / m00 - ideal[e]).abs()).fold(0.0, f64::max);
-        rep.add("PSF-6", g, "Same: Mueller PSF at the image point, normalised by m₀₀", "Ideal mirror: diag(1, 1, −1, −1) (handedness reversal; Chipman, Lam & Young, Table 6.1)", "max |Δ|", 0.0, dev, 1e-3, "Residual is the small s/p difference of Fresnel reflection at up to 5.7° incidence.");
-        rep.add("PSF-7", g, "Same: m₀₀ at the image point", "Fresnel reflectance of an n = 1.5 surface near normal incidence: ((n−1)/(n+1))² = 0.04", "", 0.04, m00, 2e-4, "ARM normalised so an ideal lossless pupil gives m₀₀ = 1.");
+        rep.add("PSF-6", g, "Same: Mueller PSF at the image point, normalized by m₀₀", "Ideal mirror: diag(1, 1, −1, −1) (handedness reversal; Chipman, Lam & Young, Table 6.1)", "max |Δ|", 0.0, dev, 1e-3, "Residual is the small s/p difference of Fresnel reflection at up to 5.7° incidence.");
+        rep.add("PSF-7", g, "Same: m₀₀ at the image point", "Fresnel reflectance of an n = 1.5 surface near normal incidence: ((n−1)/(n+1))² = 0.04", "", 0.04, m00, 2e-4, "ARM normalized so an ideal lossless pupil gives m₀₀ = 1.");
         let dz = 0.0275;
         let d = paraboloid_psf(dz);
         // edge ray of a paraboloid of focal length 100 mm at height 10 mm: distance to focus f + h²/(4f)
@@ -419,7 +419,7 @@ pub fn extend(rep: &mut Report) {
         };
         let t30 = 30f64.to_radians();
         let ray = (V3::new(0.0, -1.0, -1.0), V3::new(0.0, t30.sin(), t30.cos()));
-        rep.add("CRF-6", g, "Aluminium-backed mirror inside a degenerate crystal (n_o = n_e = 1.5), 30° in air: recombined Jones matrix vs the isotropic tracer", "Must reduce to the Macleod/Fresnel reflection of the isotropic path", "max |ΔJ|", 0.0, compare(mir(true), mir(false), ray), 1e-12, "Entrance face → mirror (n = 0.96 + 6.7i behind) → back out; four o/e branches recombined.");
+        rep.add("CRF-6", g, "Aluminum-backed mirror inside a degenerate crystal (n_o = n_e = 1.5), 30° in air: recombined Jones matrix vs the isotropic tracer", "Must reduce to the Macleod/Fresnel reflection of the isotropic path", "max |ΔJ|", 0.0, compare(mir(true), mir(false), ray), 1e-12, "Entrance face → mirror (n = 0.96 + 6.7i behind) → back out; four o/e branches recombined.");
         let ar = Coating::new("AR").layer(pt_core::thinfilm::coating::Medium::Iso(Material::named("MGF2")), pt_core::thinfilm::coating::Thickness::Qwot { at_um: 0.55 });
         let coated = |cry: bool| -> Prescription {
             let mut first = if cry { RowSpec { crystal: Some(iso_c("e")), ..row(5.0, Material::constant(1.5), 10.0) } } else { row(5.0, Material::constant(1.5), 10.0) };
@@ -507,10 +507,10 @@ pub fn extend(rep: &mut Report) {
         let h = depol::coherency(&md);
         let hp = depol::coherency_pauli(&md);
         let dmax = |a: &depol::CM4, b: &depol::CM4| (0..16).fold(0.0f64, |m, e| m.max((a[(e / 4, e % 4)] - b[(e / 4, e % 4)]).norm()));
-        let note = "M = Σ of six pure Mueller matrices of fixed pseudo-random Jones matrices, normalised to m₀₀ = 1.";
+        let note = "M = Σ of six pure Mueller matrices of fixed pseudo-random Jones matrices, normalized to m₀₀ = 1.";
         rep.add("DEP-1", g, "Coherency matrix: Pauli formula H = ½ Σ m_kl σ_k ⊗ σ_l* vs the index reshuffle of A⁻¹MA", "Martinez (2026) Eq. 4; Cloude, Optik 75, 26 (1986). σ₃ = [[0, i], [−i, 0]] in this engine's Stokes convention (S₃ > 0 for (1, −i)/√2)", "max |ΔH|", 0.0, dmax(&h, &hp), 1e-14, note);
         let herm = dmax(&h, &h.adjoint());
-        rep.add("DEP-2", g, "H Hermitian with tr H = 2 m₀₀", "Martinez Eq. 4 normalisation", "max(|H − H†|, |tr H − 2m₀₀|)", 0.0, herm.max((h.trace().re - 2.0).abs()), 1e-14, "");
+        rep.add("DEP-2", g, "H Hermitian with tr H = 2 m₀₀", "Martinez Eq. 4 normalization", "max(|H − H†|, |tr H − 2m₀₀|)", 0.0, herm.max((h.trace().re - 2.0).abs()), 1e-14, "");
         let dec = depol::decompose(&md);
         let mut resid = 0.0f64;
         for (l, v) in dec.eigenvalues.iter().zip(dec.eigenvectors.iter()) {
@@ -535,7 +535,7 @@ pub fn extend(rep: &mut Report) {
         let ray = json!({"r": [1.0, -1.5, -5.0], "k": [0.04, 0.06, 1.0]});
         let d1 = depolarize::run(&json!({"prescription": sys1, "wl": 0.55, "ray": ray, "polarization": {"stokes": [1.0, 0.3, -0.5, 0.6]}})).unwrap();
         let f = |v: &Value| v.as_f64().unwrap();
-        let note = "Five tilted, decentred-by-tilt refracting surfaces (n = 1.62, 1.75), skew ray; the depolarizer above sits on the third surface after its Fresnel response, in the local (s′, p′) frame.";
+        let note = "Five tilted, decentered-by-tilt refracting surfaces (n = 1.62, 1.75), skew ray; the depolarizer above sits on the third surface after its Fresnel response, in the local (s′, p′) frame.";
         rep.add("DEP-5", g, "One ray through a depolarizing surface: Σ M(J_tot,i) vs Mueller calculus M_A M_d M_B", "Martinez §4 (exact for a single ray path)", "max |ΔM| / max |M|", 0.0, f(&d1["max_difference"]), 1e-12, note);
         rep.add("DEP-6", g, "Same: 9 × 9 Z = Σ P ⊗ P* applied to vec Φ_in vs Σ P Φ_in P†", "Martinez Eq. 8; Zhang et al., Opt. Express 25, 26973 (2017)", "max |Δ|", 0.0, f(&d1["z_error"]), 1e-13, "");
         rep.add("DEP-7", g, "Same: the output coherency matrix is transverse", "Φ_out k̂′ = 0", "|Φk̂′| / tr Φ", 0.0, f(&d1["transversality"]), 1e-13, "");
@@ -588,8 +588,8 @@ pub fn extend(rep: &mut Report) {
         let target = pol::Mueller::from_fn(|i, k| iso(0.7, 0.5)[i][k]);
         let pg = psf_c("global");
         let psp = psf_c("sp");
-        rep.add("DEP-14", g, "Mueller PSF of an f/1.33 paraboloid whose reflection is the depolarizer diag(1, 0.7, 0.7, 0.5) (global frame): normalised MPSF at the image centre", "Components shared across the pupil in the global frame and an aberration-free pupil ⇒ MPSF(0)/m₀₀(0) = M_d", "max |ΔM|", 0.0, (pg - target).iter().fold(0.0f64, |m, x| m.max(x.abs())), 1e-9,
-            &format!("The same matrix given in each ray's (s, p) frame gives m₁₁ = {:.3} at the centre instead of 0.7: the cross-ray (PSF) result depends on the frame in which the ensemble's modes are shared, which the Mueller matrix does not fix (Martinez §5).", psp[(1, 1)]));
+        rep.add("DEP-14", g, "Mueller PSF of an f/1.33 paraboloid whose reflection is the depolarizer diag(1, 0.7, 0.7, 0.5) (global frame): normalized MPSF at the image center", "Components shared across the pupil in the global frame and an aberration-free pupil ⇒ MPSF(0)/m₀₀(0) = M_d", "max |ΔM|", 0.0, (pg - target).iter().fold(0.0f64, |m, x| m.max(x.abs())), 1e-9,
+            &format!("The same matrix given in each ray's (s, p) frame gives m₁₁ = {:.3} at the center instead of 0.7: the cross-ray (PSF) result depends on the frame in which the ensemble's modes are shared, which the Mueller matrix does not fix (Martinez §5).", psp[(1, 1)]));
     }
 
     {
@@ -624,13 +624,13 @@ pub fn extend(rep: &mut Report) {
         rep.add("COR-2", g, "ℓ → 0, zero mean (spatially uncorrelated, zero-mean scatter): m₀₀ of the Mueller PSF across the window", "No ray pair interferes: every pupil sample radiates a flat halo, m₀₀ = m₀₀(M)/N everywhere (N samples)", "", 1.0 / nv, hi, 1e-12, &format!("Flatness (max − min)/max = {:.1e}; {} modes.", (hi - lo) / hi, near["components"]));
         let tot = |r: &Value| r["m00_total"].as_f64().unwrap();
         let de = [&far, &near, &mid, &mnear].iter().fold(0.0f64, |m, r| m.max((tot(r) - tot(&shared)).abs() / tot(&shared)));
-        rep.add("COR-3", g, "Energy: m₀₀ of the Mueller PSF summed over the whole FFT field for ℓ = ∞, 5 mm, 0 and with a mean", "Correlation only redistributes light in the image (Parseval); the total is ℓ-independent", "max relative Δ", 0.0, de, 1e-11, &format!("ℓ = 5 mm: centre m₀₀ = {:.4} of the shared-mode peak.", arr(&mid, 0).iter().cloned().fold(0.0, f64::max) / peak));
+        rep.add("COR-3", g, "Energy: m₀₀ of the Mueller PSF summed over the whole FFT field for ℓ = ∞, 5 mm, 0 and with a mean", "Correlation only redistributes light in the image (Parseval); the total is ℓ-independent", "max relative Δ", 0.0, de, 1e-11, &format!("ℓ = 5 mm: center m₀₀ = {:.4} of the shared-mode peak.", arr(&mid, 0).iter().cloned().fold(0.0, f64::max) / peak));
         let w = mnear["psf_size"].as_u64().unwrap() as usize;
         let k = (w / 2) * w + w / 2;
         let mc = pol::Mueller::from_fn(|i, j| mnear["mpsf"][i * 4 + j][k].as_f64().unwrap());
         let md = pol::Mueller::from_fn(|i, j| iso(0.7, 0.5)[i][j]);
         let want = pol::Mueller::identity() * (mu * mu) + (md - pol::Mueller::identity() * (mu * mu)) / nv;
-        rep.add("COR-4", g, "ℓ → 0 with a mean ⟨J⟩ = 0.6 I: Mueller PSF at the image centre", "Coherent (specular) part focuses: M(⟨J⟩) = 0.36 I₄; the fluctuation adds its flat halo (M_d − 0.36 I₄)/N", "max |ΔM|", 0.0, (mc - want).iter().fold(0.0f64, |m, x| m.max(x.abs())), 1e-12, "Paper §5, table row 2: only the mean Jones matrix propagates coherently.");
+        rep.add("COR-4", g, "ℓ → 0 with a mean ⟨J⟩ = 0.6 I: Mueller PSF at the image center", "Coherent (specular) part focuses: M(⟨J⟩) = 0.36 I₄; the fluctuation adds its flat halo (M_d − 0.36 I₄)/N", "max |ΔM|", 0.0, (mc - want).iter().fold(0.0f64, |m, x| m.max(x.abs())), 1e-12, "Paper §5, table row 2: only the mean Jones matrix propagates coherently.");
         // two rays
         let win = |corr: Option<Correlation>| pres(vec![RowSpec { depolarizer: dz(corr, "after"), ..RowSpec::simple(None, 3.0, Material::constant(1.5), Some(20.0)) }, RowSpec::simple(None, 10.0, Material::constant(1.0), Some(20.0)), RowSpec::simple(None, 0.0, Material::constant(1.0), None)]);
         let d = 5.0f64;
@@ -670,14 +670,14 @@ pub fn extend(rep: &mut Report) {
         rep.add("ANA-4", g, "Tangential focus at 0.2°: real rays vs −(3S_III + S_IV)/(2n′u′²)", "Third-order field curvature", "mm", sd["longitudinal_mm"]["tangential_focus"].as_f64().unwrap(), zt, 2e-4 * zt.abs(), "");
         let dist = last("distortion_percent");
         rep.add("ANA-5", g, "Distortion at 0.2°: real chief ray vs −S_V/(2H)", "Third-order distortion (fractional)", "%", sd["distortion_percent"].as_f64().unwrap(), dist, 1e-5 * dist.abs(), "Real: chief-ray height against the paraxial height scaled from a field 10⁻⁴ of the maximum.");
-        // axial colour (N-BK7 singlet): longitudinal C_I vs paraxial focus difference F − C
+        // axial color (N-BK7 singlet): longitudinal C_I vs paraxial focus difference F − C
         let bk = |t: f64| serde_json::to_value(Prescription { name: "b".into(), ambient: Material::constant(1.0), stop: Some(0), rows: vec![row(None, 10.0, 1.0, Some(1.0)), RowSpec::simple(Some(100.0), 5.0, Material::named("N-BK7"), Some(30.0)), row(Some(-300.0), t, 1.0, Some(30.0)), row(None, 0.0, 1.0, None)], thermal: None  }).unwrap();
         let b0: Prescription = serde_json::from_value(bk(100.0)).unwrap();
         let bs = b0.build();
         let (ff, fc_, fd) = (pt_core::analysis::first_order(&bs, 0.4861).unwrap(), pt_core::analysis::first_order(&bs, 0.6563).unwrap(), pt_core::analysis::first_order(&bs, 0.5876).unwrap());
         let sc = analyses::run_seidel(&json!({"prescription": bk(100.0 + fd.bfl), "wl": 0.5876, "wavelengths": [0.4861, 0.5876, 0.6563], "source": {"kind": "collimated", "fields": [[0, 1]], "radius": 1.0, "aim": "stop"}})).unwrap();
         let real = ff.bfl - fc_.bfl;
-        rep.add("ANA-6", g, "Axial colour of an N-BK7 singlet: paraxial focus F − C vs the first-order chromatic sum C_I", "Longitudinal colour −C_I/(n′u′²); first order in δn", "mm", sc["longitudinal_mm"]["axial_color"].as_f64().unwrap(), real, 0.01 * real.abs(), "The ~0.6 % difference is the second-order dispersion term the linear theory drops.");
+        rep.add("ANA-6", g, "Axial color of an N-BK7 singlet: paraxial focus F − C vs the first-order chromatic sum C_I", "Longitudinal color −C_I/(n′u′²); first order in δn", "mm", sc["longitudinal_mm"]["axial_color"].as_f64().unwrap(), real, 0.01 * real.abs(), "The ~0.6 % difference is the second-order dispersion term the linear theory drops.");
         // OPD fan of a defocused paraboloid
         let dz = 0.01;
         let pd = pres(vec![RowSpec { conic: -1.0, mirror: true, ..row(Some(-200.0), -100.0 - dz, 1.5, Some(30.0)) }, row(None, 0.0, 1.0, None)], None);
@@ -875,7 +875,7 @@ pub fn extend(rep: &mut Report) {
         let want3 = 360.0 * bnm * 1.0 / 600.0;
         let fo = q["fast_orient_deg"].as_f64().unwrap();
         let e3 = (q["linear_retardance_deg"].as_f64().unwrap() - want3).abs().max(((fo + 90.0).rem_euclid(180.0) - 90.0).abs());
-        rep.add("THM-3", g, "N-BK7 window 10 mm, 5 K hotter at its edge (r = 10 mm) than at its centre, temperature ∝ r²: retardance and fast axis at the edge, 600 nm", "Free disc: σ_r − σ_θ = αEΔT/2 = 1.46 MPa; Δn = K(σ_r − σ_θ) with K = 2.77e-12/Pa, E = 82 GPa, α = 7.1e-6/K: Δn = 4.0e-6 (40 nm/cm), δ = 24.2°, fast axis radial (0° at this point)", "max |Δ| (deg)", 0.0, e3, 1e-9, &format!("{:.6}° (expected {want3:.6}°), fast axis {fo:.4}°.", q["linear_retardance_deg"].as_f64().unwrap()));
+        rep.add("THM-3", g, "N-BK7 window 10 mm, 5 K hotter at its edge (r = 10 mm) than at its center, temperature ∝ r²: retardance and fast axis at the edge, 600 nm", "Free disc: σ_r − σ_θ = αEΔT/2 = 1.46 MPa; Δn = K(σ_r − σ_θ) with K = 2.77e-12/Pa, E = 82 GPa, α = 7.1e-6/K: Δn = 4.0e-6 (40 nm/cm), δ = 24.2°, fast axis radial (0° at this point)", "max |Δ| (deg)", 0.0, e3, 1e-9, &format!("{:.6}° (expected {want3:.6}°), fast axis {fo:.4}°.", q["linear_retardance_deg"].as_f64().unwrap()));
     }
 
     {
@@ -895,7 +895,7 @@ pub fn extend(rep: &mut Report) {
                 e1 = e1.max((zx - dx).abs()).max((zy - dy).abs());
             }
         }
-        rep.add("FF-1", g, "Fringe and Standard Zernike sag (16 terms) and Q-con (5 terms), normalisation radius 5 mm, four points: analytic slopes against central differences", "Slopes agree with the numerical derivative of the sag", "max |Δ| (mm/mm)", 0.0, e1, 1e-8, "");
+        rep.add("FF-1", g, "Fringe and Standard Zernike sag (16 terms) and Q-con (5 terms), normalization radius 5 mm, four points: analytic slopes against central differences", "Slopes agree with the numerical derivative of the sag", "max |Δ| (mm/mm)", 0.0, e1, 1e-8, "");
         let nl: Vec<(u32, u32, bool)> = [1, 2, 3, 4, 5, 6, 7, 8, 11, 22].iter().map(|&j| noll(j)).collect();
         let want_nl = vec![(0, 0, false), (1, 1, false), (1, 1, true), (2, 0, false), (2, 2, true), (2, 2, false), (3, 1, true), (3, 1, false), (4, 0, false), (6, 0, false)];
         let bad = nl.iter().zip(&want_nl).filter(|(a, b)| a != b).count();
@@ -936,7 +936,7 @@ pub fn extend(rep: &mut Report) {
     }
 
     {
-        let g = "Gaussian beams and fibre coupling";
+        let g = "Gaussian beams and fiber coupling";
         let cst = |n: f64| json!({"Constant": {"n": n, "k": 0.0}});
         let lens = json!({"name": "l", "ambient": cst(1.0), "rows": [{"radius": 50.0, "thickness": 5.0, "material": cst(1.5), "semi_diameter": 10.0}, {"radius": -50.0, "thickness": 45.0, "material": cst(1.0), "semi_diameter": 10.0}, {"radius": null, "thickness": 0.0, "material": cst(1.0)}]});
         let (wl, lam) = (1.064, 1.064e-3);
@@ -981,12 +981,12 @@ pub fn extend(rep: &mut Report) {
         let eta = |f: &Value| f["efficiency"].as_f64().unwrap() / f["transmitted"].as_f64().unwrap();
         let mis = |r: f64| 4.0 / (r + 1.0 / r).powi(2);
         let e3 = (eta(&f1) - 1.0).abs().max((eta(&f2) - mis(1.5)).abs()).max((eta(&f3) - mis(0.5)).abs());
-        rep.add("FC-1", g, "Same beam focused onto a single-mode fibre at the beam waist, mode radius 1×, 1.5× and 0.5× the waist: coupling efficiency over the Fresnel transmission", "Mode mismatch: η = 4/(w₁/w₂ + w₂/w₁)² = 1, 0.852, 0.640 (lens aberrations and the overlap sampling: within 1e-3)", "max |Δ|", 0.0, e3, 1e-3, &format!("{:.5}, {:.5}, {:.5}.", eta(&f1), eta(&f2), eta(&f3)));
+        rep.add("FC-1", g, "Same beam focused onto a single-mode fiber at the beam waist, mode radius 1×, 1.5× and 0.5× the waist: coupling efficiency over the Fresnel transmission", "Mode mismatch: η = 4/(w₁/w₂ + w₂/w₁)² = 1, 0.852, 0.640 (lens aberrations and the overlap sampling: within 1e-3)", "max |Δ|", 0.0, e3, 1e-3, &format!("{:.5}, {:.5}, {:.5}.", eta(&f1), eta(&f2), eta(&f3)));
         let f4 = fc(json!({"mode_radius": w0, "defocus": d, "offset": [0.5 * w0, 0.0]}), xpol.clone());
         let th = 0.4 * lam / (pi * w0);
         let f5 = fc(json!({"mode_radius": w0, "defocus": d, "tilt_deg": [0.0, th.to_degrees()]}), xpol.clone());
         let e4 = (eta(&f4) - (-0.25f64).exp()).abs().max((eta(&f5) - (-0.16f64).exp()).abs());
-        rep.add("FC-2", g, "Same, matched fibre moved sideways by half the mode radius, and tilted by 0.4 of the mode's divergence angle", "Offset: η = exp(−d²/w²) = 0.7788; tilt: η = exp(−θ²/θ₀²) = 0.8521, θ₀ = λ/(π w)", "max |Δ|", 0.0, e4, 1e-3, &format!("{:.5}, {:.5}.", eta(&f4), eta(&f5)));
+        rep.add("FC-2", g, "Same, matched fiber moved sideways by half the mode radius, and tilted by 0.4 of the mode's divergence angle", "Offset: η = exp(−d²/w²) = 0.7788; tilt: η = exp(−θ²/θ₀²) = 0.8521, θ₀ = λ/(π w)", "max |Δ|", 0.0, e4, 1e-3, &format!("{:.5}, {:.5}.", eta(&f4), eta(&f5)));
         let a30 = 30f64.to_radians();
         let f6 = fc(json!({"mode_radius": w0, "defocus": d, "kind": "pm", "slow_axis_deg": 0.0}), json!({"jones": [[a30.cos(), 0.0], [a30.sin(), 0.0]]}));
         let per = f6["per_db"].as_f64().unwrap();
@@ -994,12 +994,12 @@ pub fn extend(rep: &mut Report) {
         let pb = json!({"waist": 1.0, "start_z": -10.0});
         let gp = run_cmd(&json!({"cmd": "gaussian_beam", "prescription": par, "wl": 1.55, "beam": pb}));
         let fp = run_cmd(&json!({"cmd": "fiber_coupling", "prescription": par, "wl": 1.55, "beam": pb, "fiber": {"mode_radius": gp["image"]["waist"][0], "defocus": gp["image"]["waist_distance"][0]}, "n": 64}));
-        rep.add("FC-4", g, "Paraboloidal mirror f = 10.5 mm, collimated beam w = 1 mm at 1.55 µm (focused NA ≈ 0.1), fibre mode matched to the Gaussian waist (w = 5.18 µm, SMF-28-like): coupling over the reflectance", "No aberration on axis: η = 1 (the paraxial waist and the sampling: within 0.5 %)", "", 1.0, eta(&fp), 5e-3, &format!("{:.5}.", eta(&fp)));
-        rep.add("FC-3", g, "Same, polarization-maintaining fibre, light linearly polarized at 30° to the slow axis: polarization extinction ratio", "P_slow/P_fast = cot² 30° = 3: PER = 4.771 dB", "dB", 10.0 * 3f64.log10(), per, 1e-3, &format!("slow {:.5}, fast {:.5}.", f6["slow"].as_f64().unwrap(), f6["fast"].as_f64().unwrap()));
+        rep.add("FC-4", g, "Paraboloidal mirror f = 10.5 mm, collimated beam w = 1 mm at 1.55 µm (focused NA ≈ 0.1), fiber mode matched to the Gaussian waist (w = 5.18 µm, SMF-28-like): coupling over the reflectance", "No aberration on axis: η = 1 (the paraxial waist and the sampling: within 0.5 %)", "", 1.0, eta(&fp), 5e-3, &format!("{:.5}.", eta(&fp)));
+        rep.add("FC-3", g, "Same, polarization-maintaining fiber, light linearly polarized at 30° to the slow axis: polarization extinction ratio", "P_slow/P_fast = cot² 30° = 3: PER = 4.771 dB", "dB", 10.0 * 3f64.log10(), per, 1e-3, &format!("slow {:.5}, fast {:.5}.", f6["slow"].as_f64().unwrap(), f6["fast"].as_f64().unwrap()));
     }
 
     {
-        let g = "Global optimisation and compensators";
+        let g = "Global optimization and compensators";
         let cat = |n: &str| json!({"Catalog": {"name": n}});
         let cst = |n: f64| json!({"Constant": {"n": n, "k": 0.0}});
         let dbl = |g2: &str| json!({"name": "d", "ambient": cst(1.0), "rows": [{"radius": 61.47, "thickness": 6.0, "material": cat("N-BK7"), "semi_diameter": 12.7}, {"radius": -44.64, "thickness": 2.5, "material": cat(g2), "semi_diameter": 12.7}, {"radius": -129.94, "thickness": 95.0, "material": cst(1.0), "semi_diameter": 12.7}, {"radius": null, "thickness": 0.0, "material": cst(1.0)}]});
@@ -1017,7 +1017,7 @@ pub fn extend(rep: &mut Report) {
         let picked = r["glass"][0]["name"].as_str().unwrap_or("").to_string();
         let (rg, rl) = (r["now"]["rms_um"].as_f64().unwrap_or(f64::NAN), l["now"]["rms_um"].as_f64().unwrap_or(f64::NAN));
         let ok = (picked == "N-F2" || picked == "N-SF11") && rg < rl / 10.0;
-        rep.add("GO-1", g, "Cemented doublet started as two crowns (N-BK7 + N-SK16), EFL 100 mm, F, d, C light: glass substitution of the second element from N-BK7, N-SK16, N-F2, N-SF11 with re-optimisation", "A flint is chosen and the polychromatic RMS spot falls at least tenfold (no crown pair can be achromatic)", "failures", 0.0, if ok { 0.0 } else { 1.0 }, 0.0, &format!("picked {picked}: RMS {rg:.3} µm against {rl:.3} µm with the crowns."));
+        rep.add("GO-1", g, "Cemented doublet started as two crowns (N-BK7 + N-SK16), EFL 100 mm, F, d, C light: glass substitution of the second element from N-BK7, N-SK16, N-F2, N-SF11 with re-optimization", "A flint is chosen and the polychromatic RMS spot falls at least tenfold (no crown pair can be achromatic)", "failures", 0.0, if ok { 0.0 } else { 1.0 }, 0.0, &format!("picked {picked}: RMS {rg:.3} µm against {rl:.3} µm with the crowns."));
         let mut mq = base(dbl("N-F2"));
         mq["cmd"] = json!("global_optimize");
         mq["starts"] = json!(6);
@@ -1039,7 +1039,7 @@ pub fn extend(rep: &mut Report) {
         let e = run_cmd(&eq);
         let (mg, ml, me) = (m["merit"].as_f64().unwrap(), l2["merit"].as_f64().unwrap(), e["merit_start"].as_f64().unwrap());
         let err = ((me - mg) / mg).abs() + if mg <= ml * (1.0 + 1e-9) { 0.0 } else { 1.0 };
-        rep.add("GO-2", g, "Same doublet with N-F2, six random starts (spread 1.5): merit of the result against the local optimiser's, and the merit recomputed from the reported variables", "Never worse than the local optimum; the reported variables reproduce the reported merit", "relative Δ", 0.0, err, 1e-9, &format!("global {mg:.6}, local {ml:.6}, recomputed {me:.6}."));
+        rep.add("GO-2", g, "Same doublet with N-F2, six random starts (spread 1.5): merit of the result against the local optimizer's, and the merit recomputed from the reported variables", "Never worse than the local optimum; the reported variables reproduce the reported merit", "relative Δ", 0.0, err, 1e-9, &format!("global {mg:.6}, local {ml:.6}, recomputed {me:.6}."));
         let s1 = json!({"name": "s", "ambient": cst(1.0), "rows": [{"radius": 51.68, "thickness": 5.0, "material": cat("N-BK7"), "semi_diameter": 12.0}, {"radius": null, "thickness": 96.6, "material": cst(1.0), "semi_diameter": 12.0}, {"radius": null, "thickness": 0.0, "material": cst(1.0)}]});
         let tq = json!({"cmd": "tolerance", "prescription": s1, "wl": 0.5876, "source": {"kind": "collimated", "fields": [[0, 0]], "radius": 6.0}, "n": 9,
             "tolerances": {"radius_frac": 0.01, "thickness_mm": 0.1, "decenter_mm": 0.0, "tilt_deg": 0.0, "index": 0.002, "coating_frac": 0.0}, "monte_carlo": {"trials": 0}});
@@ -1057,7 +1057,7 @@ pub fn extend(rep: &mut Report) {
             let (x, y) = (find(&ra, k, row), find(&rb, k, row));
             e3 = e3.max(((x - y) / x).abs());
         }
-        rep.add("GO-3", g, "Tolerancing an f/8 N-BK7 singlet on axis (radius 1 %, thickness 0.1 mm, index 0.002) with the image distance as a re-optimised compensator, against the built-in best-focus compensator", "Both find the same focus: nominal and per-perturbation RMS changes agree (15 × 15 rays for the compensator against 9 × 9 over 99 % of the pupil: within 1e-3)", "max relative Δ", 0.0, e3, 1e-3, &format!("nominal {:.5} / {:.5} µm.", ra["nominal"].as_f64().unwrap(), rb["nominal"].as_f64().unwrap()));
+        rep.add("GO-3", g, "Tolerancing an f/8 N-BK7 singlet on axis (radius 1 %, thickness 0.1 mm, index 0.002) with the image distance as a re-optimized compensator, against the built-in best-focus compensator", "Both find the same focus: nominal and per-perturbation RMS changes agree (15 × 15 rays for the compensator against 9 × 9 over 99 % of the pupil: within 1e-3)", "max relative Δ", 0.0, e3, 1e-3, &format!("nominal {:.5} / {:.5} µm.", ra["nominal"].as_f64().unwrap(), rb["nominal"].as_f64().unwrap()));
     }
 
     {
@@ -1072,7 +1072,7 @@ pub fn extend(rep: &mut Report) {
         let d = run_cmd(&json!({"cmd": "drawing", "prescription": lens, "wl": 0.5876}));
         let e0 = &d["elements"][0];
         let e1 = (e0["edge_thickness"].as_f64().unwrap() - et).abs().max((e0["sag_front"].as_f64().unwrap() - s1).abs()).max((e0["sag_back"].as_f64().unwrap() - s2).abs()).max((e0["center_thickness"].as_f64().unwrap() - t).abs());
-        rep.add("CAD-1", g, "N-BK7 biconvex lens R₁ = 61.47, R₂ = −44.64 mm, 6 mm thick, ⌀ 25.4 mm: centre and edge thickness and both sags on the drawing", "Sphere sags s = R − √(R² − r²): s₁ = 1.3262, s₂ = −1.8447, edge 2.8291 mm", "max |Δ| (mm)", 0.0, e1, 1e-9, &format!("edge {:.6} mm.", e0["edge_thickness"].as_f64().unwrap()));
+        rep.add("CAD-1", g, "N-BK7 biconvex lens R₁ = 61.47, R₂ = −44.64 mm, 6 mm thick, ⌀ 25.4 mm: center and edge thickness and both sags on the drawing", "Sphere sags s = R − √(R² − r²): s₁ = 1.3262, s₂ = −1.8447, edge 2.8291 mm", "max |Δ| (mm)", 0.0, e1, 1e-9, &format!("edge {:.6} mm.", e0["edge_thickness"].as_f64().unwrap()));
         let cap = |r: f64, h: f64| std::f64::consts::PI * h * h * (3.0 * r.abs() - h) / 3.0;
         let v_exact = std::f64::consts::PI * sd * sd * et + cap(r1, s1) + cap(r2, s2.abs());
         let st = run_cmd(&json!({"cmd": "cad_export", "prescription": lens, "wl": 0.5876, "format": "stl", "segments": 720, "rings": 120}));
@@ -1239,7 +1239,7 @@ pub fn extend(rep: &mut Report) {
         rep.add("ILL-1", g, "Freeform N-BK7 lens for a Lambertian LED (±40°) onto a uniform 300 mm disk 500 mm away; designed by energy mapping, fitted with an asphere, then traced by Monte Carlo (200 000 rays, Fresnel losses included)", "Uniform irradiance: coefficient of variation over the inner 80 % of the disk at the Monte Carlo noise (≈ 1–2 %)", "CV", 0.0, cv, 0.04, &format!("CV {:.2} %; profile fit RMS {:.2e} mm; {:.1} % of the light on the target.", 100.0 * cv, l["fit_rms_mm"].as_f64().unwrap(), 100.0 * l["verify"]["inside_target"].as_f64().unwrap()));
         let r = run_cmd(&json!({"cmd": "illum_design", "kind": "reflector", "source": {"intensity": "isotropic"}, "max_angle_deg": 100.0, "vertex_mm": 15.0, "target": {"distance_mm": 1000.0, "radius_mm": 200.0, "profile": "uniform"}, "verify_rays": 200000}));
         let cv2 = r["verify"]["uniformity_cv"].as_f64().unwrap();
-        rep.add("ILL-2", g, "Freeform aluminium reflector for an isotropic lamp (0–100° from the axis) onto a uniform 400 mm disk 1 m away", "Uniform irradiance to the Monte Carlo noise", "CV", 0.0, cv2, 0.04, &format!("CV {:.2} %; {:.1} % on the target (aluminium reflectance about 92 %).", 100.0 * cv2, 100.0 * r["verify"]["inside_target"].as_f64().unwrap()));
+        rep.add("ILL-2", g, "Freeform aluminum reflector for an isotropic lamp (0–100° from the axis) onto a uniform 400 mm disk 1 m away", "Uniform irradiance to the Monte Carlo noise", "CV", 0.0, cv2, 0.04, &format!("CV {:.2} %; {:.1} % on the target (aluminum reflectance about 92 %).", 100.0 * cv2, 100.0 * r["verify"]["inside_target"].as_f64().unwrap()));
         let ga = run_cmd(&json!({"cmd": "illum_design", "kind": "lens", "material": bk, "max_angle_deg": 35.0, "inner_radius_mm": 4.0, "vertex_mm": 8.0, "target": {"distance_mm": 400.0, "radius_mm": 120.0, "profile": "gaussian", "sigma_mm": 50.0}, "verify_rays": 200000}));
         let rad = ga["verify"]["radial"].as_array().unwrap();
         let e0 = rad[0][1].as_f64().unwrap().max(rad[1][1].as_f64().unwrap() * (rad[1][0].as_f64().unwrap().powi(2) / 5000.0).exp());
@@ -1252,7 +1252,7 @@ pub fn extend(rep: &mut Report) {
                 worst = worst.max((got - want).abs());
             }
         }
-        rep.add("ILL-3", g, "Lens for a Gaussian spot (σ = 50 mm at 400 mm) from a Lambertian LED: traced irradiance between 15 and 100 mm from the centre, normalised at the centre", "E(ρ)/E(0) = exp(−ρ²/2σ²), to the Monte Carlo noise", "max |Δ|", 0.0, worst, 0.08, "");
+        rep.add("ILL-3", g, "Lens for a Gaussian spot (σ = 50 mm at 400 mm) from a Lambertian LED: traced irradiance between 15 and 100 mm from the center, normalized at the center", "E(ρ)/E(0) = exp(−ρ²/2σ²), to the Monte Carlo noise", "max |Δ|", 0.0, worst, 0.08, "");
     }
 
     {
@@ -1449,7 +1449,7 @@ pub fn extend(rep: &mut Report) {
     }
 
     {
-        let g = "Colour and photometry";
+        let g = "Color and photometry";
         let w: Vec<f64> = (0..81).map(|k| (380.0 + 5.0 * k as f64) * 1e-3).collect();
         let flat = run_cmd(&json!({"cmd": "colour", "spectrum": {"wl": w, "values": vec![1.0; 81]}, "illuminant": "D65"}));
         let (x, y) = (flat["x"].as_f64().unwrap(), flat["y"].as_f64().unwrap());
@@ -1462,7 +1462,7 @@ pub fn extend(rep: &mut Report) {
         let (ex, ey) = (e["x"].as_f64().unwrap(), e["y"].as_f64().unwrap());
         rep.add("COL-3", g, "Planckian radiator at 2856 K (emission spectrum)", "Chromaticity of CIE illuminant A: x = 0.44757, y = 0.40745", "max |Δxy|", 0.0, (ex - 0.44757).abs().max((ey - 0.40745).abs()), 3e-4, &format!("x = {ex:.5}, y = {ey:.5}; McCamy CCT {:.1} K.", e["cct_k"].as_f64().unwrap()));
         let a = run_cmd(&json!({"cmd": "colour", "spectrum": {"wl": w, "values": vec![1.0; 81]}, "illuminant": "A"}));
-        rep.add("COL-4", g, "Correlated colour temperature of illuminant A (McCamy's formula)", "2856 K (McCamy 1992 is good to about ±2 K here)", "|Δ| (K)", 2856.0, a["cct_k"].as_f64().unwrap(), 2.0, "");
+        rep.add("COL-4", g, "Correlated color temperature of illuminant A (McCamy's formula)", "2856 K (McCamy 1992 is good to about ±2 K here)", "|Δ| (K)", 2856.0, a["cct_k"].as_f64().unwrap(), 2.0, "");
         let mono = run_cmd(&json!({"cmd": "colour", "spectrum": {"wl": [0.5549, 0.555, 0.5551], "values": [0.0, 1.0, 0.0]}, "kind": "emission"}));
         let cst = |n: f64| json!({"Constant": {"n": n, "k": 0.0}});
         let pr = json!({"name": "box", "ambient": cst(1.0), "rows": [{"radius": null, "thickness": 0.0, "material": cst(1.0), "semi_diameter": 50.0}]});
@@ -1538,7 +1538,7 @@ pub fn extend(rep: &mut Report) {
         let last = r2["planes"].as_array().unwrap().last().unwrap().clone();
         let peak = last["axis"].as_f64().unwrap() / last["power"].as_f64().unwrap();
         let airy = std::f64::consts::PI * a * a / (lam * lam * f * f);
-        rep.add("POP-2", g, "Uniform beam filling an f = 100 mm paraboloidal mirror of radius 5 mm, λ = 0.5 µm (512² field): irradiance at the centre of the focus over the focused power", "Airy pattern: I₀ = P·πa²/(λ²f²); within 0.5 %", "relative Δ", 0.0, ((peak - airy) / airy).abs(), 5e-3, &format!("{peak:.1} /mm² against {airy:.1} /mm²."));
+        rep.add("POP-2", g, "Uniform beam filling an f = 100 mm paraboloidal mirror of radius 5 mm, λ = 0.5 µm (512² field): irradiance at the center of the focus over the focused power", "Airy pattern: I₀ = P·πa²/(λ²f²); within 0.5 %", "relative Δ", 0.0, ((peak - airy) / airy).abs(), 5e-3, &format!("{peak:.1} /mm² against {airy:.1} /mm²."));
         let (ap, nf) = (1.0f64, 1.5f64);
         let z = ap * ap / (nf * lam);
         let apr = json!({"name": "a", "ambient": cst(1.0), "rows": [{"radius": null, "thickness": z, "material": cst(1.0), "semi_diameter": ap}, {"radius": null, "thickness": 0.0, "material": cst(1.0)}]});
@@ -1553,7 +1553,7 @@ pub fn extend(rep: &mut Report) {
         let cp = |ratio: f64| run_cmd(&json!({"cmd": "pop", "prescription": lens2, "wl": 1.064, "beam": beam, "n": 256, "fiber": {"mode_radius": w0 * ratio}}))["coupling"].as_f64().unwrap() / 0.9216;
         let mis = |r: f64| 4.0 / (r + 1.0 / r).powi(2);
         let e4 = (cp(1.0) - 1.0).abs().max((cp(1.5) - mis(1.5)).abs()).max((cp(0.6) - mis(0.6)).abs());
-        rep.add("POP-4", g, "Same Gaussian beam focused on a fibre at its waist (mode radius 1, 1.5 and 0.6 × the waist): coupling from the propagated field over the Fresnel transmission", "Mode overlap: 4/(w₁/w₂ + w₂/w₁)²; within 1e-4", "max |Δ|", 0.0, e4, 1e-4, "");
+        rep.add("POP-4", g, "Same Gaussian beam focused on a fiber at its waist (mode radius 1, 1.5 and 0.6 × the waist): coupling from the propagated field over the Fresnel transmission", "Mode overlap: 4/(w₁/w₂ + w₂/w₁)²; within 1e-4", "max |Δ|", 0.0, e4, 1e-4, "");
     }
 
     {
@@ -1588,16 +1588,16 @@ pub fn extend(rep: &mut Report) {
     }
 
     {
-        let g = "Zemax glass catalogues (.agf)";
+        let g = "Zemax glass catalogs (.agf)";
         let txt = include_str!("../../../data/agf/sample_catalog.agf");
         let (gs, _) = pt_core::material::parse_agf(txt);
         let get = |n: &str| gs.iter().find(|x| x.name == n).unwrap().material.clone();
         let wls: Vec<f64> = (0..12).map(|i| 0.35 + 0.15 * i as f64).collect();
         let d1 = wls.iter().map(|w| (get("N-BK7").index(*w).re - Material::named("N-BK7").index(*w).re).abs().max((get("N-SF11").index(*w).re - Material::named("N-SF11").index(*w).re).abs())).fold(0.0, f64::max);
-        rep.add("AGF-1", g, "N-BK7 and N-SF11 read from a catalogue (formula 2, Sellmeier 1), 0.35–2 µm: index vs the built-in Schott Sellmeier models", "Identical (same coefficients)", "max |Δn|", 0.0, d1, 1e-15, "data/agf/sample_catalog.agf");
+        rep.add("AGF-1", g, "N-BK7 and N-SF11 read from a catalog (formula 2, Sellmeier 1), 0.35–2 µm: index vs the built-in Schott Sellmeier models", "Identical (same coefficients)", "max |Δn|", 0.0, d1, 1e-15, "data/agf/sample_catalog.agf");
         let nd = get("BK7-SCHOTT-FORMULA").index(0.5875618).re;
         let d2 = wls.iter().filter(|w| **w >= 0.365 && **w <= 1.014).map(|w| (get("BK7-SCHOTT-FORMULA").index(*w).re - Material::named("N-BK7").index(*w).re).abs()).fold(0.0, f64::max);
-        rep.add("AGF-2", g, "Classic BK7 in the Schott power series (formula 1): n_d", "Catalogue n_d = 1.5168 (and within 5e-5 of the N-BK7 Sellmeier over 0.365–1.014 µm)", "", 1.5168, nd, 5e-6, &format!("max |Δn| vs N-BK7 Sellmeier over the range: {d2:.1e}"));
+        rep.add("AGF-2", g, "Classic BK7 in the Schott power series (formula 1): n_d", "Catalog n_d = 1.5168 (and within 5e-5 of the N-BK7 Sellmeier over 0.365–1.014 µm)", "", 1.5168, nd, 5e-6, &format!("max |Δn| vs N-BK7 Sellmeier over the range: {d2:.1e}"));
         let mut d3 = 0.0f64;
         for line in txt.lines().skip_while(|l| !l.starts_with("NM N-BK7")).skip(1).take_while(|l| !l.starts_with("NM ")) {
             if let Some(r) = line.strip_prefix("IT ") {
@@ -1606,7 +1606,7 @@ pub fn extend(rep: &mut Report) {
                 d3 = d3.max(((-4.0 * std::f64::consts::PI * k * v[2] * 1000.0 / v[0]).exp() - v[1]).abs());
             }
         }
-        rep.add("AGF-3", g, "N-BK7 internal transmittance (16 IT lines, 25 mm): exp(−4πκd/λ) from the extinction coefficient the catalogue gives", "The catalogue's transmittance at each listed wavelength", "max |Δτ|", 0.0, d3, 1e-12, "κ = −λ ln τ / (4π d), interpolated linearly between the listed wavelengths.");
+        rep.add("AGF-3", g, "N-BK7 internal transmittance (16 IT lines, 25 mm): exp(−4πκd/λ) from the extinction coefficient the catalog gives", "The catalog's transmittance at each listed wavelength", "max |Δτ|", 0.0, d3, 1e-12, "κ = −λ ln τ / (4π d), interpolated linearly between the listed wavelengths.");
         let zt = include_str!("../../../data/zmx/achromat_example.zmx");
         let lib: Vec<Value> = gs.iter().map(|x| json!({"name": x.name, "material": x.material})).collect();
         let (a, b) = (zmx::run(&json!({"text": zt})).unwrap(), zmx::run(&json!({"text": zt, "glasses": lib})).unwrap());
@@ -1614,7 +1614,7 @@ pub fn extend(rep: &mut Report) {
         let pb: Prescription = serde_json::from_value(b["prescription"].clone()).unwrap();
         let d4 = [0.4861327, 0.5875618, 0.6562725].iter().map(|w| (pt_core::analysis::first_order(&pa.build(), *w).unwrap().efl - pt_core::analysis::first_order(&pb.build(), *w).unwrap().efl).abs()).fold(0.0, f64::max);
         let used = b["prescription"]["rows"][0]["material"].get("Zemax").is_some() && b["prescription"]["rows"][1]["material"].get("Zemax").is_some();
-        rep.add("AGF-4", g, "Example .zmx imported with the catalogue loaded: EFL at F, d and C", "The catalogue glasses are used (row materials of kind Zemax) and give the built-in glasses' EFL", "mm", 0.0, if used { d4 } else { f64::NAN }, 1e-9, "");
+        rep.add("AGF-4", g, "Example .zmx imported with the catalog loaded: EFL at F, d and C", "The catalog glasses are used (row materials of kind Zemax) and give the built-in glasses' EFL", "mm", 0.0, if used { d4 } else { f64::NAN }, 1e-9, "");
     }
 
     {
@@ -1656,7 +1656,7 @@ pub fn extend(rep: &mut Report) {
         {
             let lay = |n: f64, k: f64, t: Value| json!({"Layer": {"medium": {"Iso": {"Constant": {"n": n, "k": k}}}, "thickness": t, "label": ""}});
             let ar = json!({"name": "AR 2", "items": [lay(1.38, 0.0, json!({"Qwot": {"at_um": 0.55}})), lay(2.1, 0.0, json!({"Nm": 32.0})), lay(1.38, 0.0, json!({"Waves": {"waves": 0.25, "at_um": 0.6}}))]});
-            let ag = json!({"name": "Silver", "items": [lay(0.05, 3.5, json!({"Nm": 400.0}))]}); // opaque: the imported mirror sits on aluminium
+            let ag = json!({"name": "Silver", "items": [lay(0.05, 3.5, json!({"Nm": 400.0}))]}); // opaque: the imported mirror sits on aluminum
             let cst2 = |n: f64| json!({"Constant": {"n": n, "k": 0.0}});
             let cp = json!({"name": "coated", "ambient": cst2(1.0), "stop": 0, "rows": [
                 {"name": "F", "radius": 61.47, "thickness": 6.0, "material": cst2(1.5168), "semi_diameter": 12.7, "coating": ar},
@@ -1726,7 +1726,7 @@ pub fn extend(rep: &mut Report) {
         let tr = tolerance::run(&json!({"prescription": tp, "wl": 0.55, "source": {"kind": "collimated", "fields": [[0, 0]], "radius": 10.0}, "n": 7, "monte_carlo": {"trials": 0}})).unwrap();
         let pert = tr["perturbations"].as_array().unwrap();
         let win = pert.iter().filter(|x| x["row"].as_u64().unwrap() < 2 && !x["kind"].as_str().unwrap().starts_with("tilt")).map(|x| x["worst"].as_f64().unwrap().abs()).fold(0.0, f64::max);
-        rep.add("TOL-1", g, "Window (n = 1.5, 5 mm) in a collimated beam before a perfect paraboloid: largest change of the RMS spot over its thickness, decentre and index tolerances", "A plane-parallel plate in a collimated beam only shifts the beam: no change", "µm", 0.0, win, 1e-9, &format!("{} perturbations in all; nominal RMS {:.2e} µm. Tilting one face of the window does change the spot ({:.3} µm): it makes a wedge that deviates the beam.", pert.len(), tr["nominal"].as_f64().unwrap(), pert.iter().filter(|x| x["row"].as_u64().unwrap() == 0 && x["kind"] == "tilt_x").map(|x| x["worst"].as_f64().unwrap()).next().unwrap_or(f64::NAN)));
+        rep.add("TOL-1", g, "Window (n = 1.5, 5 mm) in a collimated beam before a perfect paraboloid: largest change of the RMS spot over its thickness, decenter and index tolerances", "A plane-parallel plate in a collimated beam only shifts the beam: no change", "µm", 0.0, win, 1e-9, &format!("{} perturbations in all; nominal RMS {:.2e} µm. Tilting one face of the window does change the spot ({:.3} µm): it makes a wedge that deviates the beam.", pert.len(), tr["nominal"].as_f64().unwrap(), pert.iter().filter(|x| x["row"].as_u64().unwrap() == 0 && x["kind"] == "tilt_x").map(|x| x["worst"].as_f64().unwrap()).next().unwrap_or(f64::NAN)));
         let rad = pert.iter().find(|x| x["kind"] == "radius").map(|x| x["worst"].as_f64().unwrap().abs()).unwrap_or(f64::NAN);
         rep.add("TOL-2", g, "Same: paraboloid radius ±0.2 % with the focus compensator", "A scaled paraboloid still focuses perfectly; refocusing removes the change", "µm", 0.0, rad, 1e-6, "Without the compensator the same tolerance blurs the spot by tens of µm.");
     }
@@ -1826,7 +1826,7 @@ pub fn extend(rep: &mut Report) {
         let wg = |n: usize| eff(json!({"period_um": 0.14, "depth_um": 0.15, "fill": 0.5, "ridge": cst(0.96, 6.7), "harmonics": n}), cst(1.0, 0.0), cst(1.52, 0.0), 0.0, 0.0, 0.55);
         let (w20, w30) = (wg(20), wg(30));
         let z = |e: &Value, k: &str| e["orders"].as_array().unwrap().iter().find(|o| o["m"] == json!(0)).unwrap()[k].as_f64().unwrap();
-        rep.add("GRT-6", g, "Aluminium wire grid (Λ = 140 nm, h = 150 nm, fill 0.5) on glass, λ = 550 nm: TM zero-order transmission with 41 vs 61 Fourier orders (Li's inverse rule)", "Converged to within 0.5 %", "|ΔT_TM|", 0.0, (z(&w30, "t_tm") - z(&w20, "t_tm")).abs(), 5e-3,
+        rep.add("GRT-6", g, "Aluminum wire grid (Λ = 140 nm, h = 150 nm, fill 0.5) on glass, λ = 550 nm: TM zero-order transmission with 41 vs 61 Fourier orders (Li's inverse rule)", "Converged to within 0.5 %", "|ΔT_TM|", 0.0, (z(&w30, "t_tm") - z(&w20, "t_tm")).abs(), 5e-3,
             &format!("T_TM = {:.4} → {:.4}; T_TE = {:.2e}: extinction ratio {:.0}:1.", z(&w20, "t_tm"), z(&w30, "t_tm"), z(&w30, "t_te"), z(&w30, "t_tm") / z(&w30, "t_te")));
         // anisotropic: a uniform birefringent layer as a grating equals the anisotropic thin-film solver
         let bx = |a: f64, b: f64, cc: f64, ph: f64, th: f64, ps: f64| json!({"Biaxial": {"n": [cst(a, 0.0), cst(b, 0.0), cst(cc, 0.0)], "phi_deg": ph, "theta_deg": th, "psi_deg": ps}});
@@ -1928,7 +1928,7 @@ pub fn extend(rep: &mut Report) {
 
     let g = "Interferometric null test";
     {
-        // f/4 paraboloid, 100 mm across, tested at its centre of curvature through a CGH halfway to the focus
+        // f/4 paraboloid, 100 mm across, tested at its center of curvature through a CGH halfway to the focus
         let (rr, a): (f64, f64) = (-400.0, 50.0);
         let pres = |k: f64| json!({"name": "mirror", "ambient": {"Constant": {"n": 1.0, "k": 0.0}}, "rows": [{"name": "Primary", "radius": rr, "conic": k, "asphere": [], "thickness": 0.0, "material": {"Constant": {"n": 1.0, "k": 0.0}}, "semi_diameter": a, "mirror": true}]});
         let r = run_cmd(&json!({"cmd": "null_test", "prescription": pres(-1.0), "row": 0, "wl": 0.6328}));
@@ -1939,7 +1939,7 @@ pub fn extend(rep: &mut Report) {
         rep.add("NUL-2", g, "Same: the designed CGH (8-term radial phase) traced in double pass, focus → CGH → mirror → CGH → focus, +1 order both ways", "A perfect null returns a spherical wave to the focus", "waves RMS", 0.0, res, 1e-3, &format!("{:.1} lines/mm at most; departure {:.2} waves PV without the null.", r["cgh"]["max_line_density_per_mm"].as_f64().unwrap(), r["departure"]["pv_waves"].as_f64().unwrap()));
         let s = run_cmd(&json!({"cmd": "null_test", "prescription": pres(0.0), "row": 0, "wl": 0.6328}));
         let worst = s["departure"]["pv_waves"].as_f64().unwrap().abs().max(s["cgh"]["max_line_density_per_mm"].as_f64().unwrap().abs());
-        rep.add("NUL-3", g, "A sphere (R = 400 mm) in the same setup", "Tested at its centre it needs no null: zero departure and a blank CGH", "waves, lines/mm", 0.0, worst, 1e-6, "");
+        rep.add("NUL-3", g, "A sphere (R = 400 mm) in the same setup", "Tested at its center it needs no null: zero departure and a blank CGH", "waves, lines/mm", 0.0, worst, 1e-6, "");
     }
 
     let g = "Stray light from the housing";
@@ -1981,23 +1981,23 @@ pub fn extend(rep: &mut Report) {
         let w = &sd["wavefront_waves"];
         let ra = na["astigmatism"]["c2"][0].as_f64().unwrap() / (w["W222"].as_f64().unwrap() / 2.0);
         let rc = na["coma"]["d1"][0].as_f64().unwrap() / (w["W131"].as_f64().unwrap() / 3.0);
-        rep.add("NAT-1", g, "Centred singlet at f/38, 0.5° field: field-quadratic astigmatism coefficient c₂ of the real-ray Zernike fits against Seidel", "Third order: c₂ = −W222/2 (the wavefront fit uses OPD = ray path − reference, the opposite sign to W)", "c₂ / (W222/2)", -1.0, ra, 1e-3, "");
+        rep.add("NAT-1", g, "Centered singlet at f/38, 0.5° field: field-quadratic astigmatism coefficient c₂ of the real-ray Zernike fits against Seidel", "Third order: c₂ = −W222/2 (the wavefront fit uses OPD = ray path − reference, the opposite sign to W)", "c₂ / (W222/2)", -1.0, ra, 1e-3, "");
         rep.add("NAT-2", g, "Same: field-linear coma coefficient d₁", "Third order: d₁ = −W131/3", "d₁ / (W131/3)", -1.0, rc, 0.01, "Fifth-order coma makes up the rest; at f/9.5 and 3° the ratio is −1.12.");
         let mut off = 0.0f64;
         for v in [&na["coma"]["node_deg"], &na["astigmatism"]["nodes_deg"][0], &na["astigmatism"]["nodes_deg"][1], &na["focus"]["centre_deg"]] {
             off = off.max(v[0].as_f64().unwrap().hypot(v[1].as_f64().unwrap()));
         }
-        rep.add("NAT-3", g, "Same: coma node, both astigmatism nodes and the image-surface centre", "Rotational symmetry puts every node on axis (Thompson 2005)", "deg", 0.0, off, 1e-4, "The astigmatism nodes are the roots of c₀ + c₂H², so rounding noise in c₀ (~1e-12 waves) shows as its square root.");
+        rep.add("NAT-3", g, "Same: coma node, both astigmatism nodes and the image-surface center", "Rotational symmetry puts every node on axis (Thompson 2005)", "deg", 0.0, off, 1e-4, "The astigmatism nodes are the roots of c₀ + c₂H², so rounding noise in c₀ (~1e-12 waves) shows as its square root.");
         let src = json!({"kind": "collimated", "radius": 5.0, "fields": [[0.0, 0.0], [0.0, 3.0]]});
         let nt = run_cmd(&json!({"cmd": "nodal_aberrations", "prescription": lens(1.0), "wl": 0.5876, "source": src, "n": 21}));
         let pt = |v: &Value| (v[0].as_f64().unwrap(), v[1].as_f64().unwrap());
         let d = |p: (f64, f64)| p.0.hypot(p.1 + 1.0);
         let (a0, a1) = (pt(&nt["astigmatism"]["nodes_deg"][0]), pt(&nt["astigmatism"]["nodes_deg"][1]));
         let dev = d(pt(&nt["coma"]["node_deg"])).max(d(pt(&nt["focus"]["centre_deg"]))).max(d(((a0.0 + a1.0) / 2.0, (a0.1 + a1.1) / 2.0)));
-        rep.add("NAT-4", g, "The singlet, its image plane included, turned rigidly by 1° about the stop (f/9.5, ±3° field grid)", "The aberration field is the centred one shifted to the new axis: coma node, astigmatism node pair and image-surface centre at 1° the other way", "deg", 0.0, dev, 0.05, &format!("astigmatism nodes {:.3}° apart (higher-order binodal split).", (a0.0 - a1.0).hypot(a0.1 - a1.1)));
+        rep.add("NAT-4", g, "The singlet, its image plane included, turned rigidly by 1° about the stop (f/9.5, ±3° field grid)", "The aberration field is the centered one shifted to the new axis: coma node, astigmatism node pair and image-surface center at 1° the other way", "deg", 0.0, dev, 0.05, &format!("astigmatism nodes {:.3}° apart (higher-order binodal split).", (a0.0 - a1.0).hypot(a0.1 - a1.1)));
     }
 
-    let g = "Optimisation (damped least squares)";
+    let g = "Optimization (damped least squares)";
     {
         // A paraboloid with its image plane 2 mm out of focus; only the image distance varies.
         let mirror = RowSpec { conic: -1.0, mirror: true, ..RowSpec::simple(Some(-200.0), -102.0, Material::constant(1.5), Some(30.0)) };
@@ -2006,7 +2006,7 @@ pub fn extend(rep: &mut Report) {
             json!([{"row": 0, "param": "thickness"}]), json!({"spot_weight": 1}));
         let t = res["variables"][0]["value"].as_f64().unwrap();
         rep.add("OPT-1", g, "Focus a defocused paraboloid (R = −200 mm, image plane at −102 mm) by varying only the image distance", "Paraxial and real focus of a paraboloid coincide at R/2 = −100 mm", "mm", -100.0, t, 1e-7, "Merit: RMS spot of a 9 × 9 grid, f/4 beam.");
-        rep.add("OPT-2", g, "Same: RMS spot after optimisation", "Zero for a stigmatic focus", "µm", 0.0, res["now"]["rms_um"].as_f64().unwrap(), 1e-6, "");
+        rep.add("OPT-2", g, "Same: RMS spot after optimization", "Zero for a stigmatic focus", "µm", 0.0, res["now"]["rms_um"].as_f64().unwrap(), 1e-6, "");
     }
     {
         // Best-form singlet: bend a thin n = 1.5 lens at f/25 for minimum spherical aberration with EFL held at 100 mm.
@@ -2023,8 +2023,8 @@ pub fn extend(rep: &mut Report) {
         let q = (c1 + c2) / (c1 - c2);
         let n: f64 = 1.5;
         let q_theory = 2.0 * (n * n - 1.0) / (n + 2.0);
-        rep.add("OPT-3", g, "Best-form singlet (n = 1.5, f = 100 mm, f/25, 1 mm thick): shape factor q = (c₁+c₂)/(c₁−c₂) that minimises the spot", "Third-order thin-lens theory, object at infinity: q = 2(n²−1)/(n+2) = 0.714 (Born & Wolf §5.5; Smith, Modern Optical Engineering §10)", "", q_theory, q, 0.02, "Variables: both curvatures and the image distance; EFL held at 100 mm by a weighted target. Tolerance covers the 1 mm thickness and the finite aperture, which third-order thin-lens theory ignores.");
-        rep.add("OPT-4", g, "Same: EFL after optimisation", "Target 100 mm", "mm", 100.0, res["now"]["efl"].as_f64().unwrap(), 1e-3, "");
+        rep.add("OPT-3", g, "Best-form singlet (n = 1.5, f = 100 mm, f/25, 1 mm thick): shape factor q = (c₁+c₂)/(c₁−c₂) that minimizes the spot", "Third-order thin-lens theory, object at infinity: q = 2(n²−1)/(n+2) = 0.714 (Born & Wolf §5.5; Smith, Modern Optical Engineering §10)", "", q_theory, q, 0.02, "Variables: both curvatures and the image distance; EFL held at 100 mm by a weighted target. Tolerance covers the 1 mm thickness and the finite aperture, which third-order thin-lens theory ignores.");
+        rep.add("OPT-4", g, "Same: EFL after optimization", "Target 100 mm", "mm", 100.0, res["now"]["efl"].as_f64().unwrap(), 1e-3, "");
         // several configurations (0.21): one configuration reproduces the plain run; conflicting EFL targets on a shared variable meet at the weighted mean
         let src = json!({"kind": "collimated", "fields": [[0, 0]], "radius": 2.0, "n": 9});
         let vars = json!([{"row": 0, "param": "curvature"}, {"row": 1, "param": "curvature"}, {"row": 1, "param": "thickness"}]);
@@ -2032,7 +2032,7 @@ pub fn extend(rep: &mut Report) {
         let plain = optimize::run(&json!({"cmd": "optimize", "prescription": p, "wl": 0.55, "source": src, "variables": vars, "operands": ops, "max_iter": 200})).unwrap();
         let one = optimize::run(&json!({"cmd": "optimize", "prescription": p, "wl": 0.55, "source": src, "variables": vars, "operands": ops, "max_iter": 200, "configs": [{"prescription": p}]})).unwrap();
         let same = (0..3).map(|j| (plain["variables"][j]["value"].as_f64().unwrap() - one["variables"][j]["value"].as_f64().unwrap()).abs()).fold(0.0, f64::max).max((plain["merit"].as_f64().unwrap() - one["merit"].as_f64().unwrap()).abs());
-        rep.add("OPT-5", g, "Multi-configuration optimiser given a single configuration (the singlet above)", "Identical to the single-configuration run", "max |Δ|", 0.0, same, 0.0, "");
+        rep.add("OPT-5", g, "Multi-configuration optimizer given a single configuration (the singlet above)", "Identical to the single-configuration run", "max |Δ|", 0.0, same, 0.0, "");
         let mut worst = 0.0f64;
         let mut note = String::new();
         for (w1, w2) in [(1.0, 1.0), (1.0, 3.0)] {
@@ -2051,7 +2051,7 @@ pub fn extend(rep: &mut Report) {
             let cu = json!({"spot_weight": 1, "custom": [{"cmd": {"cmd": "first_order"}, "path": "efl", "value": 100.0, "weight": 100.0}, {"cmd": {"cmd": "seidel", "source": src}, "path": "wavefront_waves.W040", "agg": "maxabs", "op": "max", "value": 1e3}]});
             let r = optimize::run(&json!({"cmd": "optimize", "prescription": p, "wl": 0.55, "source": src, "variables": vars, "operands": cu, "max_iter": 200})).unwrap();
             let d = (0..3).map(|j| (plain["variables"][j]["value"].as_f64().unwrap() - r["variables"][j]["value"].as_f64().unwrap()).abs()).fold(0.0, f64::max).max((plain["merit"].as_f64().unwrap() - r["merit"].as_f64().unwrap()).abs());
-            rep.add("OPT-7", g, "Merit function editor: the best-form singlet with its EFL held by a custom operand (first_order → efl, target 100 mm, weight 100) plus an inactive limit (|W040| ≤ 1000 waves from seidel)", "The same optimum as the built-in EFL operand (to the optimiser’s convergence, 1e-5)", "max |Δ|", 0.0, d, 1e-5, &format!("Custom values at the end: EFL {:.6} mm, W040 {:.4} waves.", r["now"]["custom"][0].as_f64().unwrap_or(f64::NAN), r["now"]["custom"][1].as_f64().unwrap_or(f64::NAN)));
+            rep.add("OPT-7", g, "Merit function editor: the best-form singlet with its EFL held by a custom operand (first_order → efl, target 100 mm, weight 100) plus an inactive limit (|W040| ≤ 1000 waves from seidel)", "The same optimum as the built-in EFL operand (to the optimizer’s convergence, 1e-5)", "max |Δ|", 0.0, d, 1e-5, &format!("Custom values at the end: EFL {:.6} mm, W040 {:.4} waves.", r["now"]["custom"][0].as_f64().unwrap_or(f64::NAN), r["now"]["custom"][1].as_f64().unwrap_or(f64::NAN)));
         }
         // coating designer (0.21)
         {
@@ -2068,7 +2068,7 @@ pub fn extend(rep: &mut Report) {
             let b = q(json!([lay(nl, 40.0), lay(2.1, 3.0), lay(nl, 40.0)]), json!({"remove_below_nm": 2.0}));
             let nb = b["coating"]["items"].as_array().unwrap().len();
             let db = b["coating"]["items"][0]["Layer"]["thickness"]["Nm"].as_f64().unwrap();
-            rep.add("CDS-2", g, "Same target from a split low-index layer with a 3 nm high-index layer between (40 / 3 / 40 nm), removing layers that fall below 2 nm", "The high-index layer is removed, its neighbours merge into one quarter-wave layer: 1 layer of 111.527 nm", "nm", qw, if nb == 1 { db } else { f64::NAN }, 1e-3, &format!("{} layer(s) left, {} removed or merged.", nb, b["removed"]));
+            rep.add("CDS-2", g, "Same target from a split low-index layer with a 3 nm high-index layer between (40 / 3 / 40 nm), removing layers that fall below 2 nm", "The high-index layer is removed, its neighbors merge into one quarter-wave layer: 1 layer of 111.527 nm", "nm", qw, if nb == 1 { db } else { f64::NAN }, 1e-3, &format!("{} layer(s) left, {} removed or merged.", nb, b["removed"]));
             let ret = q(json!([lay(1.46, 100.0), lay(2.3, 50.0), json!({"Layer": {"medium": {"Iso": cst(0.13, 3.3)}, "thickness": {"Nm": 200.0}, "label": ""}})]), json!({"variables": [{"layer": 0}, {"layer": 1}], "n_out": cst(1.5, 0.0), "targets": [{"quantity": "retardance_r", "wl": 0.633, "aoi_deg": 45.0, "value": 0.0}]}));
             let st = ret["coating"].clone();
             let chk = run_cmd(&json!({"cmd": "coating_scan", "coating": st, "n_in": cst(1.0, 0.0), "n_out": cst(1.5, 0.0), "scan": "angle", "from": 45.0, "to": 45.0, "steps": 1, "wl": 0.633}));

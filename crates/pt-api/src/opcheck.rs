@@ -1,23 +1,23 @@
-//! Validation of the optimiser itself:
+//! Validation of the optimizer itself:
 //!
 //! * **Operands** (OPD): every operand's contribution to the merit function is
 //!   recomputed independently, from other commands or from closed forms, and
-//!   compared with the optimiser's own value. One-sided operands must vanish
+//!   compared with the optimizer's own value. One-sided operands must vanish
 //!   when satisfied; weights must act quadratically; the parts must add up;
 //!   configurations must combine with their weights; a custom operand must
 //!   read the same number its command gives when run directly; malformed
 //!   operands must be rejected instead of ignored.
 //! * **Variables** (OPD): every kind of variable is written back into the
-//!   prescription by hand (JSON fields, not the optimiser's own setter) and the
-//!   merit re-evaluated: it must equal the merit the optimiser reported.
+//!   prescription by hand (JSON fields, not the optimizer's own setter) and the
+//!   merit re-evaluated: it must equal the merit the optimizer reported.
 //! * **Algorithms** (ALG): damped least squares, central differences, the
 //!   trust region, Nelder–Mead and differential evolution on problems with
 //!   known answers, with and without active bounds.
 use pt_core::validation::Report;
 use serde_json::{json, Value};
 
-const G_OPD: &str = "Optimiser operands and variables (merit function)";
-const G_ALG: &str = "Optimiser algorithms";
+const G_OPD: &str = "Optimizer operands and variables (merit function)";
+const G_ALG: &str = "Optimizer algorithms";
 
 fn call(req: &Value) -> Value {
     serde_json::from_str(&crate::call(&req.to_string())).unwrap()
@@ -57,7 +57,7 @@ fn layer(n: f64, nm: f64) -> Value {
     json!({"Layer": {"medium": {"Iso": cst(n, 0.0)}, "thickness": {"Nm": nm}, "label": ""}})
 }
 
-/// Write an optimiser variable into a prescription through its JSON fields
+/// Write an optimizer variable into a prescription through its JSON fields
 /// (independently of `optimize::set_var`).
 fn write_var(p: &mut Value, v: &Value, x: f64) {
     let r = v["row"].as_u64().unwrap() as usize;
@@ -106,7 +106,7 @@ fn write_var(p: &mut Value, v: &Value, x: f64) {
     }
 }
 
-/// Run an optimisation, write its variables back by hand, and return the
+/// Run an optimization, write its variables back by hand, and return the
 /// relative difference between the re-evaluated merit and the reported one.
 fn writeback(req: &Value) -> (f64, Value) {
     let out = ok(req);
@@ -177,7 +177,7 @@ fn operands(rep: &mut Report) {
     let vig = presc("vignetted", vec![row(Some(60.0), 5.0, cst(1.6, 0.0), None), row(Some(-200.0), 90.0, cst(1.0, 0.0), Some(5.0)), row(None, 0.0, cst(1.0, 0.0), None)]);
     let (want, n, failed) = spot_ref(&vig);
     let mv = merit0(&with(base(&vig, json!({"spot_weight": 1})), json!({"ignore_apertures": false})));
-    rep.add("OPD-3", g, &format!("Spot operand with vignetting (apertures kept): {failed} of {n} rays fail"), "A failed ray counts as a 1 mm miss in x and in y; the centroids use the rays that arrive", "relative Δ", 0.0, rel(mv, want), 1e-12, "A ray that fails must cost more than any ray that lands, or the optimiser could improve the merit by losing rays.");
+    rep.add("OPD-3", g, &format!("Spot operand with vignetting (apertures kept): {failed} of {n} rays fail"), "A failed ray counts as a 1 mm miss in x and in y; the centroids use the rays that arrive", "relative Δ", 0.0, rel(mv, want), 1e-12, "A ray that fails must cost more than any ray that lands, or the optimizer could improve the merit by losing rays.");
 
     let fo = ok(&json!({"cmd": "first_order", "prescription": sg, "wl": 0.55}));
     let efl = num(&fo["efl"]);
@@ -239,7 +239,7 @@ fn operands(rep: &mut Report) {
         dev = dev.max((m - want).abs());
         note += &format!("{op} {v}: {} ; ", if active { "active" } else { "inactive" });
     }
-    rep.add("OPD-14", g, &format!("Custom one-sided operands on EFL = {efl:.3} mm: min 80 and max 70 active, min 70 and max 80 inactive"), "min penalises values below the limit, max values above it; a met limit adds nothing", "max |Δ merit|", 0.0, dev, 1e-9, &note);
+    rep.add("OPD-14", g, &format!("Custom one-sided operands on EFL = {efl:.3} mm: min 80 and max 70 active, min 70 and max 80 inactive"), "min penalizes values below the limit, max values above it; a met limit adds nothing", "max |Δ merit|", 0.0, dev, 1e-9, &note);
     // aggregates: spots fields[*].rms, the command run directly with the same beam
     let sp = ok(&json!({"cmd": "spots", "prescription": sg, "wl": 0.55, "wavelengths": [0.5, 0.6], "source": src}));
     let rms: Vec<f64> = sp["fields"].as_array().unwrap().iter().map(|f| num(&f["rms"])).collect();
@@ -256,7 +256,7 @@ fn operands(rep: &mut Report) {
     let o = ok(&with(base(&sg, json!({"spot_weight": 0, "custom": ops})), json!({"max_iter": 0})));
     let got: Vec<f64> = o["start"]["custom"].as_array().unwrap().iter().map(num).collect();
     let dev = aggs.iter().zip(&got).map(|((_, w), g)| rel(*g, *w)).fold(0.0, f64::max);
-    rep.add("OPD-15", g, "Custom operand aggregates (mean, max, min, sum, rms, maxabs) of spots → fields[*].rms, the spots command given no beam of its own", "The same numbers from the spots command run directly with the optimisation's source and wavelengths", "max relative Δ", 0.0, dev, 1e-12, &format!("Field RMS {:.4} and {:.4} mm. The operand's command inherits the optimisation's source, wavelengths and polarization unless it sets its own; before this, it traced a single chief ray and read 0.", rms[0], rms[1]));
+    rep.add("OPD-15", g, "Custom operand aggregates (mean, max, min, sum, rms, maxabs) of spots → fields[*].rms, the spots command given no beam of its own", "The same numbers from the spots command run directly with the optimization's source and wavelengths", "max relative Δ", 0.0, dev, 1e-12, &format!("Field RMS {:.4} and {:.4} mm. The operand's command inherits the optimization's source, wavelengths and polarization unless it sets its own; before this, it traced a single chief ray and read 0.", rms[0], rms[1]));
     let m = merit0(&cu(json!({"cmd": {"cmd": "first_order"}, "path": "no_such_key", "value": 0.0, "weight": 2.0})));
     let w = ok(&with(cu(json!({"cmd": {"cmd": "first_order"}, "path": "no_such_key", "value": 0.0, "weight": 2.0})), json!({"max_iter": 0})));
     rep.add("OPD-16", g, "Custom operand whose path matches nothing (weight 2)", "Adds the constant (1000 · weight)² and says so in warnings", "", 4e6, m, 0.0, &format!("Warning: {}", w["warnings"][0].as_str().unwrap_or("none")));
@@ -274,7 +274,7 @@ fn operands(rep: &mut Report) {
     ];
     let rejected = bad.iter().filter(|o| call(&with(base(&sg, (*o).clone()), json!({"max_iter": 0}))).get("error").is_some()).count();
     let vbad = call(&json!({"cmd": "optimize", "prescription": sg, "wl": 0.55, "source": src, "variables": [{"row": 0, "param": "curvature", "minimum": 0.0}]})).get("error").is_some();
-    rep.add("OPD-18", g, "Malformed operands and variables: a misspelt operand, weight, aggregate key, state-error field, op name, aggregate name, a nested optimisation, a misspelt variable bound", "Each is an error naming the problem; none is silently ignored", "rejected (of 8)", 8.0, (rejected + usize::from(vbad)) as f64, 0.0, "Before this, a misspelt key such as \"wieght\" or \"minimum\" was dropped without a word.");
+    rep.add("OPD-18", g, "Malformed operands and variables: a misspelt operand, weight, aggregate key, state-error field, op name, aggregate name, a nested optimization, a misspelt variable bound", "Each is an error naming the problem; none is silently ignored", "rejected (of 8)", 8.0, (rejected + usize::from(vbad)) as f64, 0.0, "Before this, a misspelt key such as \"wieght\" or \"minimum\" was dropped without a word.");
     // the parts add up
     let parts = [json!({"spot_weight": 1}), json!({"spot_weight": 0, "efl": {"value": 80.0, "weight": 2.0}}), json!({"spot_weight": 0, "track_max": {"value": 90.0, "weight": 3.0}}), json!({"spot_weight": 0, "custom": [{"cmd": {"cmd": "spots"}, "path": "fields[*].rms", "agg": "max", "value": 0.0, "weight": 1000.0}]})];
     let sum: f64 = parts.iter().map(|o| merit0(&base(&sg, o.clone()))).sum();
@@ -323,7 +323,7 @@ fn variables(rep: &mut Report) {
             }
         }
     }
-    rep.add("OPD-21", g, "Every kind of variable (curvature, thickness, conic, a4, a6, a8, tilt, decenter, Zernike, Q-con and polynomial terms, a tied coating layer, a crystal orientation), each algorithm: the reported values written back into the prescription by hand", "Re-evaluating the written-back design gives the merit the optimiser reported", "max relative Δ", 0.0, worst, 1e-9, &format!("12 runs. The write-back goes through the prescription's JSON fields, not the optimiser's setter. {note}"));
+    rep.add("OPD-21", g, "Every kind of variable (curvature, thickness, conic, a4, a6, a8, tilt, decenter, Zernike, Q-con and polynomial terms, a tied coating layer, a crystal orientation), each algorithm: the reported values written back into the prescription by hand", "Re-evaluating the written-back design gives the merit the optimizer reported", "max relative Δ", 0.0, worst, 1e-9, &format!("12 runs. The write-back goes through the prescription's JSON fields, not the optimizer's setter. {note}"));
 }
 
 fn algorithms(rep: &mut Report) {

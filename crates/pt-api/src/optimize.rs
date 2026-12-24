@@ -1,4 +1,4 @@
-//! Local lens optimisation: damped least squares (Levenberg–Marquardt), a
+//! Local lens optimization: damped least squares (Levenberg–Marquardt), a
 //! dogleg trust region, and the Nelder–Mead simplex.
 //!
 //! **Merit function** `M = Σ rₖ²` with residuals
@@ -17,7 +17,7 @@
 //!   from the first vertex to the image surface;
 //! * polarization, one residual per launched ray, each scaled by `weight / √N`
 //!   (so each part is `weight² · mean(…)²` over the rays; a ray that fails adds 0,
-//!   the spot term already penalises it):
+//!   the spot term already penalizes it):
 //!   `retardance` (deg, geometric rotation removed) minus `value`;
 //!   `diattenuation` minus `value`;
 //!   `leak`: √max(0, leak − value), leak = 1 − |ê_idealᴴ e|² / (|e|²|ê_ideal|²),
@@ -87,12 +87,12 @@ pub struct VarSpec {
     /// shares it across all of them.
     #[serde(default)]
     pub config: Option<usize>,
-    /// Tolerancing compensators only: the adjustment step (a shim kit); the optimiser ignores it.
+    /// Tolerancing compensators only: the adjustment step (a shim kit); the optimizer ignores it.
     #[serde(default)]
     pub step: Option<f64>,
 }
 
-/// One configuration of a multi-configuration optimisation.
+/// One configuration of a multi-configuration optimization.
 #[derive(Deserialize, Clone)]
 pub struct ConfigSpec {
     pub prescription: Prescription,
@@ -115,13 +115,13 @@ fn one() -> f64 {
     1.0
 }
 
-/// A user-defined operand: any (non-optimising) command, evaluated on the
-/// design being optimised, and a number picked from its output.
+/// A user-defined operand: any (non-optimizing) command, evaluated on the
+/// design being optimized, and a number picked from its output.
 #[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct CustomOp {
     /// The request; `prescription` is replaced by the design under test and
-    /// `wl` defaults to the optimisation's.
+    /// `wl` defaults to the optimization's.
     pub cmd: Value,
     /// Path into the output: keys and indices, e.g. `planes[-1].power`,
     /// `fields[*].rms_um` (`*` takes every element, negative indices count
@@ -130,7 +130,7 @@ pub struct CustomOp {
     /// How several picked numbers become one: mean (default), max, min, sum, rms, maxabs.
     #[serde(default)]
     pub agg: Option<String>,
-    /// `target` (default), `min` (penalise below value) or `max` (above value).
+    /// `target` (default), `min` (penalize below value) or `max` (above value).
     #[serde(default)]
     pub op: Option<String>,
     pub value: f64,
@@ -239,13 +239,13 @@ pub(crate) fn aggregate(xs: &[f64], agg: &str) -> Result<Option<f64>, String> {
 
 const NO_NEST: [&str; 6] = ["optimize", "global_optimize", "tolerance", "coating_optimize", "validate", "report"];
 
-/// Request fields a custom operand's command inherits from the optimisation
+/// Request fields a custom operand's command inherits from the optimization
 /// when it does not set them itself: the beam, the wavelengths and the input
 /// polarization. Without them a command such as `spots` would trace its
 /// default single ray and the operand would read a constant.
 pub(crate) const CUSTOM_INHERIT: [&str; 3] = ["source", "wavelengths", "polarization"];
 
-/// The inherited fields present in an optimisation request.
+/// The inherited fields present in an optimization request.
 pub(crate) fn custom_context(req: &Value) -> Value {
     let mut o = json!({});
     for k in CUSTOM_INHERIT {
@@ -266,7 +266,7 @@ pub(crate) fn custom_values(ops: &[CustomOp], p: &Prescription, wl: f64, ctx: &V
     for (k, op) in ops.iter().enumerate() {
         let name = op.cmd.get("cmd").and_then(|c| c.as_str()).ok_or(format!("custom operand {}: the request has no cmd", k + 1))?;
         if NO_NEST.contains(&name) {
-            return Err(format!("custom operand {}: '{name}' cannot be used inside an optimisation", k + 1));
+            return Err(format!("custom operand {}: '{name}' cannot be used inside an optimization", k + 1));
         }
         let key = op.cmd.to_string();
         let out = match cache.iter().find(|(c, _)| *c == key) {

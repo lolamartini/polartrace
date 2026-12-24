@@ -102,7 +102,7 @@ for (const [coating, nin, nout] of [[ar, C(1), cat('N-BK7')], [hr, C(1), C(1.52)
   reqs.push({ cmd: 'coating_scan', coating, n_in: nin, n_out: nout, scan: 'wavelength', from: 0.4, to: 0.75, steps: 35, aoi_deg: 25 });
   reqs.push({ cmd: 'coating_scan', coating, n_in: nin, n_out: nout, scan: 'angle', from: 0, to: 85, steps: 17, wl: 0.55 });
 }
-// colour and photometry (0.26)
+// color and photometry (0.26)
 {
   const w = []; for (let l = 0.36; l <= 0.8001; l += 0.01) w.push(+l.toFixed(3));
   const bb = w.map((l) => 1 / Math.pow(l, 5) / (Math.exp(14388 / (l * 3000)) - 1));
@@ -302,7 +302,7 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
   reqs.push({ cmd: 'spots', prescription: doublet, wl: 0.5876, source: { kind: 'point', points: [[0, 0, -300], [0, -20, -300]], radius: 8, n: 5 } });
   reqs.push({ cmd: 'spots', prescription: cyl, wl: 0.5876, source: listSrc });
   reqs.push({ cmd: 'trace', prescription: cyl, wl: 0.5876, source: aimC() });
-  // optimiser: a few iterations on the triplet (all six curvatures and the image distance, EFL target, track limit), and to convergence on a singlet
+  // optimizer: a few iterations on the triplet (all six curvatures and the image distance, EFL target, track limit), and to convergence on a singlet
   const cv = [0, 1, 2, 3, 5, 6].map((row) => ({ row, param: 'curvature' })).concat([{ row: 6, param: 'thickness', min: 30, max: 60 }]);
   reqs.push({ cmd: 'optimize', prescription: cooke, wl: 0.5876, wavelengths: W3, source: aimC({ n: 5 }), variables: cv, operands: { spot_weight: 1, efl: { value: 50, weight: 20 }, track_max: { value: 70, weight: 5 } }, max_iter: 3 });
   const singlet = { name: 'singlet', ambient: C(1), rows: [row(100, 1, C(1.5), null), row(-100, 99, C(1), null), row(null, 0, C(1), null)] };
@@ -505,7 +505,7 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
   reqs.push({ cmd: 'layout', prescription: glanS, wl: 0.6328 });
   // depolarizing surfaces (spectral decomposition)
   {
-    // physical: Σ of six pure Mueller matrices of random Jones matrices, normalised (rounded to 6 digits; the eigenvalues of H stay positive)
+    // physical: Σ of six pure Mueller matrices of random Jones matrices, normalized (rounded to 6 digits; the eigenvalues of H stay positive)
     const Mr = [[1.0, -0.018752, -0.252942, 0.065534], [0.303799, -0.299998, -0.460245, 0.148551], [0.076206, 0.260494, 0.16054, 0.059475], [0.136331, 0.019323, 0.065306, 0.141284]];
     const iso = (a, b) => [[1, 0, 0, 0], [0, a, 0, 0], [0, 0, a, 0], [0, 0, 0, b]];
     const depA = { name: 'depol random', ambient: C(1), rows: [row(40, 5, C(1.6), 12, { tilt: [5, 3, 0], depolarizer: { mueller: Mr } }), row(-60, 4, C(1), 12, { tilt: [-4, 0, 2] }),
@@ -569,7 +569,7 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
     reqs.push({ cmd: 'pupil_decompose', prescription: sp(sR, sU), wl: 0.6, source: { kind: 'collimated', fields: [[1, 2]], radius: 8 }, n: 7 });
     reqs.push({ cmd: 'field_map', prescription: { name: 'stressed window', ambient: C(1), rows: [row(null, 6, cat('N-BK7'), 12, { stress: sR }), row(null, 10, C(1), 12), row(null, 0, C(1), null)] }, wl: 0.55, source: { kind: 'collimated', radius: 6 }, grid: { nx: 3, ny: 2, x_max: 3, y_max: 3 }, n: 5, polarization: lin45 });
     reqs.push({ cmd: 'ray_table', prescription: sp(sU, sR3), wl: 0.55, source: { kind: 'collimated', fields: [[0, 1]], radius: 6, pattern: 'cross', n: 3 }, track: { jones: true } });
-    // Zemax glass catalogues (0.22)
+    // Zemax glass catalogs (0.22)
     const agf = readFileSync(new URL('../data/agf/sample_catalog.agf', import.meta.url), 'utf8');
     reqs.push({ cmd: 'parse_agf', text: agf });
     const glasses = engine.call({ cmd: 'parse_agf', text: agf }).glasses;
@@ -581,7 +581,7 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
     const hot = (T, extra) => Object.assign({}, doublet, { name: 'doublet at ' + T + ' °C', thermal: Object.assign({ temperature_c: T }, extra || {}) });
     reqs.push({ cmd: 'first_order', prescription: hot(60), wl: 0.5876 });
     reqs.push({ cmd: 'trace', prescription: hot(-20, { mount_cte: 12e-6, reference_c: 22 }), wl: 0.5876, source: { kind: 'collimated', fields: [[0, 0], [0, 2]], radius: 8, pattern: 'cross', n: 3 }, polarization: lin45 });
-    const agfLens = { name: 'catalogue lens', ambient: C(1), thermal: { temperature_c: 45 }, rows: [row(50, 5, gl['N-BK7'], 12, { asphere: [1e-5, -2e-8] }), row(-80, 2, gl['N-SF11'], 12), row(-300, 45, C(1), 12, { mirror: false }), row(null, 0, C(1), null)] };
+    const agfLens = { name: 'catalog lens', ambient: C(1), thermal: { temperature_c: 45 }, rows: [row(50, 5, gl['N-BK7'], 12, { asphere: [1e-5, -2e-8] }), row(-80, 2, gl['N-SF11'], 12), row(-300, 45, C(1), 12, { mirror: false }), row(null, 0, C(1), null)] };
     reqs.push({ cmd: 'inspect', prescription: agfLens, wl: 0.55, ray: { r: [1, 3, -5], k: [0.02, -0.03, 1] }, polarization: lin45 });
     const grad = { name: 'heated window', ambient: C(1), rows: [row(null, 10, cat('N-BK7'), 20, { thermal_gradient: { delta_k: 8 } }), row(null, 10, C(1), 20, { thermal_gradient: { delta_k: -3, radius: 15, youngs_gpa: 70, stress_optic: 3.1, cte: 5e-6 } }), row(null, 3, C(1.5), 20), row(null, 10, C(1), 20), row(null, 0, C(1), null)] };
     reqs.push({ cmd: 'pupil_decompose', prescription: grad, wl: 0.6, source: { kind: 'collimated', fields: [[0, 0]], radius: 15 }, n: 5 });
@@ -617,15 +617,15 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
     const ffz = 'VERS 1\nUNIT CM\nSURF 0\n  TYPE STANDARD\n  DISZ INFINITY\nSURF 1\n  STOP\n  TYPE SZERNSAG\n  CURV 0.1\n  DISZ 0.5\n  GLAS N-BK7 0 0 1.5168 64.17\n  XDAT 1 11 0 0\n  XDAT 2 1.2 0 0\n  XDAT 6 0.001\n  XDAT 13 -0.0002\nSURF 2\n  TYPE XPOLYNOM\n  CURV -0.0125\n  DISZ 4\n  XDAT 1 9 0 0\n  XDAT 2 1 0 0\n  XDAT 5 0.002\n  XDAT 7 -0.001\n  XDAT 11 0.0003\nSURF 3\n  TYPE FZERNSAG\n  PARM 2 0.001\n  XDAT 1 4 0 0\nSURF 4\n  TYPE STANDARD\n';
     reqs.push({ cmd: 'import_zmx', text: ffz });
   }
-  // Gaussian beams and fibre coupling (0.24)
+  // Gaussian beams and fiber coupling (0.24)
   {
-    const gl = { name: 'fibre coupler', ambient: C(1), rows: [row(25, 4, cat('N-BK7'), 6, { coating: { name: 'AR', items: [layer(iso(C(1.38)), { Nm: 280 })] } }), row(-25, 22, C(1), 6, { tilt: [0.5, 0, 0] }), row(null, 0, C(1), null)] };
+    const gl = { name: 'fiber coupler', ambient: C(1), rows: [row(25, 4, cat('N-BK7'), 6, { coating: { name: 'AR', items: [layer(iso(C(1.38)), { Nm: 280 })] } }), row(-25, 22, C(1), 6, { tilt: [0.5, 0, 0] }), row(null, 0, C(1), null)] };
     reqs.push({ cmd: 'gaussian_beam', prescription: gl, wl: 1.55, beam: { waist: [0.6, 0.4], waist_z: -80, start_z: -2, m2: 1.2, angle_deg: [0.3, -0.5], center: [0.1, 0] }, after: 5, steps: 6 });
     reqs.push({ cmd: 'gaussian_beam', prescription: doublet, wl: 0.5876, beam: { waist: 1.5 }, steps: 3 });
     reqs.push({ cmd: 'fiber_coupling', prescription: gl, wl: 1.55, beam: { waist: 0.6, waist_z: -80, start_z: -2 }, fiber: { mfd_um: 10.4, defocus: 1.5, offset: [0.002, -0.001], tilt_deg: [0.2, 0] }, n: 20, defocus_scan: { from: -0.5, to: 0.5, steps: 4 } });
     reqs.push({ cmd: 'fiber_coupling', prescription: gl, wl: 1.55, beam: { waist: [0.6, 0.5], start_z: -2 }, fiber: { mode_radius: 0.005, kind: 'pm', slow_axis_deg: 15 }, polarization: { jones: [[0.8, 0], [0, 0.6]] }, n: 16, extent: 2 });
   }
-  // global optimisation and tolerance compensators (0.24)
+  // global optimization and tolerance compensators (0.24)
   {
     const gd = (g2) => ({ name: 'doublet ' + g2, ambient: C(1), rows: [row(61.47, 6, cat('N-BK7'), 12.7), row(-44.64, 2.5, cat(g2), 12.7), row(-129.94, 95, C(1), 12.7), row(null, 0, C(1), null)] });
     const gv = [{ row: 0, param: 'curvature' }, { row: 1, param: 'curvature' }, { row: 2, param: 'curvature' }, { row: 2, param: 'thickness', min: 80, max: 110 }];
@@ -634,7 +634,7 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
       glass: { rows: [1], candidates: ['N-BK7', 'N-F2', 'N-SF11'].map((n) => ({ name: n, material: cat(n) })) } });
     // 15 iterations: the best run converges on its 16th, where the 1e-7 stopping test is a near-tie between engines
     reqs.push({ cmd: 'global_optimize', prescription: gd('N-F2'), wl: 0.5876, source: gsrc, variables: gv, max_iter: 15, starts: 3, seed: 11, spread: 0.8 });
-    // optimiser algorithms: trust region, Nelder–Mead, central differences, differential evolution. Kept short:
+    // optimizer algorithms: trust region, Nelder–Mead, central differences, differential evolution. Kept short:
     // finite differences turn the engines' ~1e-12 differences into ~1e-6, and long runs can split on a near-tie
     const sg = { name: 'singlet', ambient: C(1), rows: [row(100, 1, C(1.5), null), row(-100, 99, C(1), null), row(null, 0, C(1), null)] };
     const ssrc = { kind: 'collimated', fields: [[0, 0]], radius: 2, n: 9 };
@@ -878,9 +878,9 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
 
 // liquid-crystal cells (0.32)
 reqs.push({ cmd: 'lc_cell', preset: 'TN', voltages: [0, 1, 1.5, 2, 3, 5], view: { voltages: [0, 5], aoi_step_deg: 20, azimuth_step_deg: 45 } });
-reqs.push({ cmd: 'lc_cell', preset: 'VA', voltages: [5, 0, 2.5], layers: 24, colour: false, view: { voltages: [6, 0], max_aoi_deg: 70, aoi_step_deg: 35, azimuth_step_deg: 90, photopic: true } });
+reqs.push({ cmd: 'lc_cell', preset: 'VA', voltages: [5, 0, 2.5], layers: 24, color: false, view: { voltages: [6, 0], max_aoi_deg: 70, aoi_step_deg: 35, azimuth_step_deg: 90, photopic: true } });
 reqs.push({ cmd: 'lc_cell', preset: 'STN', cell: { ne: [1.6, 0.009], no: [1.47, 0.004] }, voltages: [0, 2, 2.4], layers: 30 });
-reqs.push({ cmd: 'lc_cell', preset: 'ECB', cell: { pretilt_deg: 0, k11: 10, eps_par: 15, eps_perp: 5 }, voltages: [1.2, 0.9], colour: false });
+reqs.push({ cmd: 'lc_cell', preset: 'ECB', cell: { pretilt_deg: 0, k11: 10, eps_par: 15, eps_perp: 5 }, voltages: [1.2, 0.9], color: false });
 reqs.push({ cmd: 'lc_cell', preset: 'XX' });
 // polarimeters (0.32)
 reqs.push({ cmd: 'polarimeter', type: 'rotating_retarder', n: 4, angles_deg: [-45, 0, 30, 60], retardance_deg: 100, optimize: true, starts: 3 });
@@ -1017,7 +1017,7 @@ function diff(a, b, path, st) {
   for (const k of ka) { if (!(k in b)) { st.mismatch.push(path + '.' + k + ' missing in js'); continue; } diff(a[k], b[k], path + '.' + k, st); }
 }
 let worst = 0, worstOpt = 0, fail = 0;
-// The optimiser (and pol_synth's solver, the LC relaxation, the calibrations) differentiates by finite differences
+// The optimizer (and pol_synth's solver, the LC relaxation, the calibrations) differentiates by finite differences
 // or iterates to a tolerance, which turns the engines' ~1e-12 differences into ~1e-6 differences; compare at 1e-4.
 // The same rule is stored with every on-device case (field "tol"), so the Verify tab applies it too.
 // null_test: the phase polynomial's high coefficients come from a 6–8 term fit and agree to ~1e-8 (the traced residual to rounding)
@@ -1029,7 +1029,7 @@ reqs.forEach((r, i) => {
   const st = { max: 0, where: '', mismatch: [] };
   diff(rust[i], js, r.cmd, st);
   const loose = isLoose(r);
-  // The freeform-lens optimisation (Zernike and Q-con terms by finite differences) is the most sensitive to the
+  // The freeform-lens optimization (Zernike and Q-con terms by finite differences) is the most sensitive to the
   // last bits of the system maths library: 4e-5 on one Linux machine, 3e-4 on GitHub's runners. Compared at 1e-3.
   const tol = (r.cmd === 'optimize' && r.prescription && r.prescription.name === 'freeform lens') ? 1e-3 : loose ? 1e-4 : 1e-8;
   const ok = st.mismatch.length === 0 && st.max < tol;
