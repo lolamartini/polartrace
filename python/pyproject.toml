@@ -6,7 +6,8 @@ build-backend = "maturin"
 # The distribution is polartrace-studio (after polartrace.studio): the name polartrace on PyPI belongs to unrelated
 # software. The module is still imported as `polartrace`.
 name = "polartrace-studio"
-version = "0.37.0"
+# the version is the engine's: maturin takes it from the workspace's Cargo.toml, the only place it is written
+dynamic = ["version"]
 description = "Python interface to the Polartrace polarization ray tracer (the Rust engine linked in-process, or the pt executable)"
 readme = "README.md"
 requires-python = ">=3.8"

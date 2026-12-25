@@ -87,11 +87,20 @@ def fonts_css():
     return "\n".join(out)
 
 
+# the release version: Cargo.toml is the only place it is written
+VERSION = re.search(r'^version = "([^"]+)"', (here.parent / "Cargo.toml").read_text(), re.M).group(1)
+
+
+def engine_js():
+    """engine.js with the release version in place of its placeholder."""
+    text = (here / "engine.js").read_text()
+    assert text.count("'@VERSION@'") == 1, "web/engine.js: the version placeholder is missing"
+    return text.replace("'@VERSION@'", "'" + VERSION + "'")
+
+
 def version_badge():
     """The badge beside the name: the release version (Cargo.toml), linked to the commit this build was made from."""
-    ver = re.search(r'^version = "([^"]+)"', (here.parent / "Cargo.toml").read_text(), re.M).group(1)
-    js = re.search(r"version: \(\) => \(\{ engine: 'js', version: '([^']+)' \}\)", (here / "engine.js").read_text()).group(1)
-    assert js == ver, "web/engine.js reports version %s but Cargo.toml says %s: change them together" % (js, ver)
+    ver = VERSION
     repo, sha = "https://github.com/lolamartini/polartrace", ""
     try:
         sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=here, capture_output=True, text=True, check=True).stdout.strip()
@@ -110,7 +119,7 @@ wasm = here / "pt_api.wasm"
 parts = {
     "<!--__VERSION_BADGE__-->": version_badge(),
     "/*__FONTS__*/": fonts_css(),
-    "/*__ENGINE__*/": (here / "engine.js").read_text(),
+    "/*__ENGINE__*/": engine_js(),
     "/*__UI__*/": UI,
     # the WebGPU driver and its kernels, as text: only the Script and Notebook workers load it
     "/*__GPU__*/": "self.PT_GPU_WGSL = " + __import__("json").dumps(gpu_wgsl()) + ";\n" + (here / "gpu.js").read_text(),

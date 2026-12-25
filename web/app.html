@@ -158,6 +158,10 @@ nav.tabs button:hover { color: var(--ink); background: color-mix(in srgb, var(--
 nav.tabs button[aria-selected="true"] { color: var(--ink); font-weight: 600; }
 nav.tabs button[aria-selected="true"]::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 3px; border-radius: 3px 3px 0 0; background: var(--iri); }
 nav.tabs button kbd { display: none; }
+/* every tab stays in sight on laptop screens: first the group names go, then the gaps; past that a fade says the bar scrolls */
+@media (max-width: 1590px) { nav.tabs .gl { display: none; } }
+@media (max-width: 1390px) { nav.tabs button { padding: 0 7px; font-size: 13px; } nav.tabs .grp { padding-right: 6px; margin-right: 5px; } }
+nav.tabs.more { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 44px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 44px), transparent); }
 .hb { border: 1px solid transparent; background: transparent; color: var(--ink2); border-radius: var(--r-ctl); padding: 0 10px; height: 32px; cursor: pointer; font-size: 13px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .hb:hover, .hb[aria-expanded="true"] { background: var(--sunk); color: var(--ink); }
 .hb.icon { width: 32px; padding: 0; justify-content: center; }

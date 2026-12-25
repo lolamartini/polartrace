@@ -167,10 +167,10 @@ Batch   19 flints optimized; best five:
           N-SF8      RMS  2.86 µm  EFL 100.001 mm
           N-SF64     RMS  3.84 µm  EFL 100.001 mm
 Check   efl_mm           99.5 … 100.5    100.0003  margin +0.4997  pass
-Check   rms_spot_um      < 3               2.6688  margin +0.3312  pass
-Check   max_rms_spot_um  < 5               4.1430  margin +0.8570  pass
+Check   rms_spot_um      < 3               2.4394  margin +0.5606  pass
+Check   max_rms_spot_um  < 5               2.7284  margin +2.2716  pass
 Check   f_number         <= 5.1            5.0000  margin +0.1000  pass
 Report  wrote doublet_N-SF5.html
 ```
 
-The optimizer's RMS (2.45 µm) and the metric `rms_spot_um` (2.67 µm) differ slightly because the metric traces its own pupil grid for every field and wavelength. `eng.metrics(...)["catalog"]` lists every metric a requirement can name.
+The optimizer's RMS (2.45 µm) and the metric `rms_spot_um` (2.44 µm) differ slightly because the metric traces its own pupil grid for every field and wavelength. `eng.metrics(...)["catalog"]` lists every metric a requirement can name.

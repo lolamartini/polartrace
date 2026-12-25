@@ -9,14 +9,14 @@ It comes with a browser workbench (`web/`, built to one offline HTML file), a co
 package (`python/`) and a physics validation suite.
 
 **AI agents** can drive the engine through an MCP server (`python -m polartrace.mcp`): give an agent a
-lens-design brief and it designs, optimises, tolerances and reports, with no need to read this
+lens-design brief and it designs, optimizes, tolerances and reports, with no need to read this
 repository. Set-up and tools: [docs/agents/README.md](docs/agents/README.md). Agents working *on* the
 code: [AGENTS.md](AGENTS.md).
 
 ## Quick start
 
 ```sh
-cargo test --release                 # engine tests; `pt validate` runs the physics validation suite (477 cases; see docs/validation.md)
+cargo test --release                 # engine tests; `pt validate` runs the physics validation suite (484 cases; see docs/validation.md)
 cargo run --release --bin pt -- validate --out report.html
 cargo run --release --example pancake
 cargo run --release --bin pt -- coating examples/reflective_polarizer.json --wl 0.55 --aoi 20 --n-in 1.57 --n-out 1.57
@@ -57,7 +57,7 @@ repository; the package named `polartrace` on PyPI is unrelated software.
 * `P = O_out · diag(J,1) · O_in⁻¹`; Jones vectors are `(E_s, E_p)`.
 * Wavelength in µm, film thickness in nm, geometry in mm.
 * Coating layers are listed from the surface's front (the side met first by a
-  ray travelling along the surface's local +z). Back-side hits reverse the
+  ray traveling along the surface's local +z). Back-side hits reverse the
   stack and transform anisotropic tensors automatically.
 
 ## Defining a large stack
@@ -100,8 +100,8 @@ The UI talks to the engine through one JSON API (`crates/pt-api`, also
 available as `pt api` on the command line). Two interchangeable back ends:
 
 * **JavaScript port** (`web/engine.js`) — what the shipped file uses. It is
-  checked against the Rust engine by `web/conformance.mjs` (765 requests, worst
-  relative deviation ~7e-9; optimiser runs compared at 1e-4), and the app's Verify tab replays 457 of those
+  checked against the Rust engine by `web/conformance.mjs` (805 requests, worst
+  relative deviation ~7e-9; optimizer runs compared at 1e-4), and the app's Verify tab replays 486 of those
   cases on the device.
 * **WebAssembly engine** — the Rust code itself, compiled for the browser. The
   shipped file leaves it out to stay small (14 MB instead of 27 MB); to build it:

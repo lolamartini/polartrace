@@ -571,6 +571,9 @@ pub(crate) fn run_mtf(req: &Value) -> Result<Value, String> {
         }
         out["through_focus"] = json!({"dz": dzs, "nu": nu0, "tangential": tt, "sagittal": ts});
     }
+    if req["encircled"] == false {
+        return Ok(out); // the caller wants the MTF alone: the encircled energy traces 41 × 41 more rays per wavelength
+    }
     // encircled energy (radius range: 5 Airy radii, or more if the geometric spot is larger)
     // geometric: ray landing points about the reference point, in the image frame
     let sys = t.prescription.build();

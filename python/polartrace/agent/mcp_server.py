@@ -77,15 +77,15 @@ TOOLS = [
           {"a": {"type": "string"}, "b": {"type": "string"}, "requirements": REQ_SCHEMA}, ["a", "b"]),
     _tool("optimize", "Local optimization (method 'global': several starts, or options.strategy 'differential_evolution'; optional glass search) and, unless apply=false, the result written into the design (undo reverts). "
           "algorithm: 'dls' (damped least squares, default), 'trust_region' (dogleg: fewer evaluations, good with bounds), 'nelder_mead' (no derivatives: noisy or kinked merits); with method 'global' it polishes each start. "
-          "variables: [{row, param, min?, max?, term?, layer?}], param: curvature thickness conic a4 a6 a8 tilt decenter zernike qcon poly layer_nm crystal_euler. "
-          "operands: e.g. {spot_weight:1, efl:{value:100, weight:5000}, track_max:{value:120, weight:10}}; residuals are in µm for spots, mm for lengths, so weight ≈ (µm of spot you accept)/(tolerated error). "
+          "variables: [{row, param, min?, max?, term?, layer?}], param: curvature thickness conic a4…a20 curvature_x conic_x tilt decenter zernike qcon poly layer_nm crystal_euler. "
+          "operands: e.g. {spot_weight:1, efl:{value:100, weight:5000}, track_max:{value:120, weight:10}, min_center_glass / min_edge_glass / min_center_air / min_edge_air:{value (mm), weight:100}, field_weights:[…], wavelength_weights:[…]}; residuals are in µm for spots, mm for lengths, so weight ≈ (µm of spot you accept)/(tolerated error). "
           "options: extra fields (jacobian:'central', starts, seed, strategy, population, generations, glass:{rows, candidates:[{name, material}], passes}, ignore_apertures, backend:'gpu'|'cpu' and precision:'f32'|'df64'|'f64'|'qf128'|'dd' to trace the merit with the batch tracer: plane/conic/asphere rows, isotropic coatings…). See help('optimization').",
           {"name": NAME, "variables": {"type": "array", "items": {"type": "object"}}, "operands": {"type": "object"},
            "max_iter": {"type": "integer"}, "method": {"type": "string", "enum": ["local", "global"]}, "apply": {"type": "boolean"},
            "algorithm": {"type": "string", "enum": ["dls", "trust_region", "nelder_mead"]},
            "options": {"type": "object"}}, ["name", "variables"]),
     _tool("tolerance", "Sensitivity and Monte Carlo tolerancing, summarized: nominal criterion, RSS rise, the worst single tolerances and Monte Carlo percentiles. "
-          "tolerances: {radius_frac, thickness_mm, decenter_mm, tilt_deg, index, coating_frac}; monte_carlo: {trials, seed}; options: criterion, compensator, per_row, n. See help('tolerancing').",
+          "tolerances: {radius_frac, thickness_mm, decenter_mm, tilt_deg, index, coating_frac, stress_nm_per_cm, element_decenter_mm, element_tilt_deg (whole elements)}; monte_carlo: {trials, seed}; options: criterion (rms_spot_um, rms_spot_worst_um, wavefront_rms_worst_waves, mtf with mtf_nu, retardance_rms_deg, …), compensator, per_row, n. See help('tolerancing').",
           {"name": NAME, "tolerances": {"type": "object"}, "monte_carlo": {"type": "object"}, "top": {"type": "integer"}, "options": {"type": "object"}}, ["name"]),
     _tool("run_command", "Any engine command (spots, mtf, seidel, ghosts, jones_pupil, psf_matrix, coating_scan, material, rii_catalog, pol_synth, nsc_trace, drawing, cad_export, …). "
           "With name, the design's prescription, wavelengths, beam and polarization are filled in; fields add to or override them. "

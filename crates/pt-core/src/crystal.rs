@@ -136,7 +136,7 @@ impl Sel {
 #[derive(Clone, Debug)]
 pub struct Resolved {
     pub eps: CM3,
-    /// Uniaxial optic axis (global), for o/e labelling.
+    /// Uniaxial optic axis (global), for o/e labeling.
     pub axis: Option<V3>,
     pub sel: Sel,
     /// Gyration magnitude (optical activity), 0 for none.

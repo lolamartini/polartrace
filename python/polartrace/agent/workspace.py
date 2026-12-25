@@ -91,7 +91,7 @@ def _num(x: Optional[float], digits: int = 6) -> Optional[float]:
 
 
 # the optimizer's parameters, written back exactly as crates/pt-api/src/optimize.rs `set_var` does
-_ASPHERE = {"a4": 0, "a6": 1, "a8": 2}
+_ASPHERE = {"a%d" % (4 + 2 * i): i for i in range(9)}  # a4 … a20
 
 
 def apply_variable(p: Dict[str, Any], v: Dict[str, Any], value: float) -> None:
@@ -101,7 +101,9 @@ def apply_variable(p: Dict[str, Any], v: Dict[str, Any], value: float) -> None:
     term = v.get("term") or 0
     if param == "curvature":
         r["radius"] = None if abs(value) < 1e-15 else 1.0 / value
-    elif param in ("thickness", "conic"):
+    elif param == "curvature_x":
+        r["radius_x"] = None if abs(value) < 1e-15 else 1.0 / value
+    elif param in ("thickness", "conic", "conic_x"):
         r[param] = value
     elif param in _ASPHERE:
         a = r.setdefault("asphere", [])
@@ -166,6 +168,9 @@ class Workspace:
             out = self._put(name, d, record=False)
             if z.get("warnings"):
                 out["import_warnings"] = z["warnings"]
+            for k in ("wavelength_weights", "field_weights"):
+                if len(set(z.get(k) or [])) > 1:  # for optimize's operands; a design itself has no weights
+                    out[k] = z[k]
             return out
         d = load_request(str(f))
         return self._put(name, d, record=False)
@@ -482,8 +487,10 @@ class Workspace:
         With ``method="global"`` it is the local polish of every start.
 
         ``variables``: ``[{row, param, min?, max?, term?, layer?}]``, param one of curvature, thickness,
-        conic, a4, a6, a8, tilt, decenter, zernike, qcon, poly, layer_nm, crystal_euler.
-        ``operands``: e.g. ``{"spot_weight": 1, "efl": {"value": 100, "weight": 5000}}`` (see help("optimization")).
+        conic, a4 … a20, curvature_x and conic_x (biconic), tilt, decenter, zernike, qcon, poly, layer_nm, crystal_euler.
+        ``operands``: e.g. ``{"spot_weight": 1, "efl": {"value": 100, "weight": 5000}}``; least thicknesses
+        ``min_center_glass``, ``min_edge_glass``, ``min_center_air``, ``min_edge_air`` ({value (mm), weight}); ``field_weights`` and
+        ``wavelength_weights`` (see help("optimization")).
         ``backend="gpu"`` / ``precision="qf128"`` (in ``options``): trace the merit with the batch tracer, on the GPU
         or the CPU, at f32, df64, f64, qf128 or dd (plane, conic and even-asphere rows; polarization operands through isotropic coatings).
         """
@@ -570,13 +577,17 @@ class Workspace:
             req["monte_carlo"] = monte_carlo
         t = self.engine.call(req)
         worst = [{"row": p.get("row"), "surface": p.get("name"), "kind": p.get("kind"), "tolerance": _num(p.get("tolerance")),
-                  "worst_rise": _num(p.get("worst"), 4)} for p in t.get("perturbations", [])[:top]]
+                  "worst_rise": _num(p.get("worst"), 4), **({"rows": p["rows"]} if p.get("rows") else {})} for p in t.get("perturbations", [])[:top]]
         out = {"design": name, "criterion": t.get("criterion"), "compensator": t.get("compensator"),
                "nominal": _num(t.get("nominal"), 5), "rss_rise": _num(t.get("rss"), 5), "estimated": _num(t.get("estimated"), 5),
                "tolerances": t.get("tolerances"), "worst": worst, "perturbations_in_all": len(t.get("perturbations", []))}
+        if t.get("warnings"):
+            out["warnings"] = t["warnings"]
         mc = t.get("monte_carlo")
         if isinstance(mc, dict):
             out["monte_carlo"] = {k: _num(mc[k], 5) for k in ("trials", "mean", "std", "p50", "p90", "p98", "max", "lost") if k in mc}
+            if t.get("criterion") in ("mtf", "transmission_mean"):  # a fall is worse: 90 % of builds are above p10
+                out["monte_carlo"]["p10"] = _num((mc.get("metrics") or {}).get(t["criterion"], {}).get("p10"), 5)
         return out
 
     def report(self, name: str, path: Optional[str] = None, title: Optional[str] = None, sections: Optional[List[str]] = None) -> Dict[str, Any]:

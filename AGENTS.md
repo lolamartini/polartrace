@@ -73,7 +73,8 @@ every deploy, and on pull requests that touch `site/` or `web/`.
 * Public docs do not mention internal version history.
 * Spelling is American everywhere people read it (color, center, optimize, catalog, fiber, aluminum). The API keeps its
   existing names (`coating_colour`, `centring_arcmin`, `centre_deg`, the `colour` command): never rename those.
-* The workbench badge shows the version from `Cargo.toml`; `?preview` in the address shows "Preview" instead, for
+* The version is written once, in `Cargo.toml` (`workspace.package`); everything that shows it (engines, badge, saved
+  files, Python package) reads it from there. Never type it anywhere else. `?preview` in the address shows "Preview" instead, for
   screenshots and demos (see `site/README.md`).
 * Licence: MIT OR Apache-2.0.
 

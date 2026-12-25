@@ -1020,13 +1020,16 @@ The merit is M = Σrₖ², built from these operand types:
 | spot | per launched ray (all fields, wavelengths, pupil grid): x and y offset from its field's centroid in µm, × spot\_weight/√N, so this part equals spot\_weight²·RMS². A failed ray counts as a 1 mm offset. |
 | `efl` | (EFL − target)·weight |
 | `track_max` | max(0, track − limit)·weight |
+| `min_center_glass`, `min_edge_glass`, `min_center_air`, `min_edge_air` | for every glass (index above 1.01) or air space, max(0, limit − thickness)·weight in mm, along the light; edges between the two surfaces at their own semi-diameters |
 | `retardance`, `diattenuation` | per ray, (q − value)·weight/√N (retardance with the geometric rotation removed) |
 | `leak` | √max(0, leak − value), leak = 1 − \|ê\_idealᴴe\|²/(\|e\|²\|ê\_ideal\|²), with ê\_ideal carried by the non-polarizing transport Q |
 | `transmission_min` | max(0, value − T) |
 | `state_error` | per ray, max(0, angle − value)·weight/√N (§13.7) |
 | `custom` | any analysis command with a value picked by a path: target (v − value)w, min max(0, value − v)w, max max(0, v − value)w; 1000w if it fails or the path matches nothing (reported in `warnings`). The command inherits the request's source, wavelengths and polarization unless it sets its own. |
 
-Variables per row are curvature, thickness, conic, a₄, a₆, a₈, tilt, decenter, Zernike, Q-con and polynomial terms, crystal orientation and coating layer thickness (nm, optionally tied across rows), each with optional bounds. Variables are scaled by a per-kind scale s. Unknown fields in a variable or operand are errors, so a misspelt weight cannot silently drop out.
+Variables per row are curvature, thickness, conic, a₄ to a₂₀, a biconic surface's x curvature and conic, tilt, decenter, Zernike, Q-con and polynomial terms, crystal orientation and coating layer thickness (nm, optionally tied across rows), each with optional bounds. Variables are scaled by a per-kind scale s. Unknown fields in a variable or operand are errors, so a misspelled weight cannot silently drop out.
+
+`field_weights` and `wavelength_weights` give each field and wavelength a relative weight w ≥ 0: each per-ray residual's square is multiplied by the ray's w (field × wavelength) over the mean w, and the centroids are weighted the same way. A run that ends with a thickness limit unmet, or with two surfaces crossing, says so in `warnings`.
 
 ### 13.2 Damped least squares (Levenberg–Marquardt)
 
@@ -1112,19 +1115,19 @@ Check: SYN-14, a bare metal fold mirror (n = 1.4 + 7.6i) with 45° linear input 
 
 ### 13.8 Requirements and design comparison (`metrics`, `compare`)
 
-`metrics` gathers the numbers a design is judged by from existing analyses at `wl`: EFL, BFL, working f-number EFL/(2r) for a collimated beam of radius r, total track Σ|t|, RMS spot (mean and worst field, at the image plane and refocused), best-focus shift, Airy radius 0.61λ/NA, worst RMS/Airy, transmission (rays through / launched), distortion of the chief ray against EFL·tan θ (worst field), and from the first field's Jones pupil the RMS wavefront, Strehl and, with `polarization`, peak retardance and diattenuation.
+`metrics` gathers the numbers a design is judged by from existing analyses, the spots over every wavelength of the request (`monochromatic: true`: at `wl` only) and the rest at `wl`: EFL, BFL, working f-number EFL/(2r) for a collimated beam of radius r, total track Σ|t|, RMS spot (mean and worst field, at the image plane and refocused), best-focus shift, Airy radius 0.61λ/NA, worst RMS/Airy, transmission (rays through / launched), distortion of the chief ray against EFL·tan θ (worst field), and from each field's Jones pupil the RMS wavefront and Strehl (of the first field and of the worst) and, with `polarization`, the peak retardance and diattenuation over all fields. `mtf` is the lowest polychromatic diffraction MTF at one spatial frequency (`mtf_nu`, or a requirement's own `nu`, in cycles/mm) over the fields and the tangential and sagittal directions. A field that loses every ray leaves the worst-field values empty, so a requirement on them fails.
 
-A requirement is {metric, op, value} with op ≤, <, ≥, >, or = with `tol`, or {metric, min, max}. Its margin is signed so that ≥ 0 passes: target − value for upper limits, value − target for lower ones, tol − |value − target| for equality, and the distance to the nearer bound for a range (strict ops need a margin above 0). `compare` computes the metrics and requirements of two prescriptions, each metric's Δ and Δ %, and every prescription value that differs row by row (numbers equal within 1e-12 relative count as equal).
+A requirement is {metric, op, value} with op ≤, <, ≥, >, or = with `tol`, or {metric, min, max} with either limit or both. Its margin is signed so that ≥ 0 passes: target − value for upper limits, value − target for lower ones, tol − |value − target| for equality, and the distance to the nearer bound for a range (strict ops need a margin above 0). `compare` computes the metrics and requirements of two prescriptions, each metric's Δ and Δ %, and every prescription value that differs, row by row and then for the whole system (ambient medium, stop, temperature) (numbers equal within 1e-12 relative count as equal).
 
 In the app, requirements and comments are stored in the design (so they travel in saved files and share links), requirements are re-checked after every edit (status bar), and the design report has Requirements and Comments sections.
 
-Checks: REQ-1 a plano-convex singlet's f-number = EFL/(2r) and the signed margins of three requirements (one failing), REQ-2 a comparison against the same lens 0.5 mm thicker reporting one change with ΔEFL = 0 and ΔBFL = −Δt/n.
+Checks: REQ-1 a plano-convex singlet's f-number = EFL/(2r) and the signed margins of three requirements (one failing), REQ-2 a comparison against the same lens 0.5 mm thicker reporting one change with ΔEFL = 0 and ΔBFL = −Δt/n, REQ-3 the MTF of an f/10 paraboloid against the diffraction limit of a circular pupil, REQ-4 the polychromatic spot against the `spots` command.
 
 ## 14. Tolerancing
 
 ### 14.1 Criterion and ray set
 
-The default criterion is the polychromatic RMS spot radius (µm), averaged over fields, each field about its own centroid. It is evaluated at the best common focus (`compensator: "focus"`) or with the image left in place. The pupil rays (an n × n grid over 99 % of the pupil) are launched once from the nominal system and reused. This fixes the entrance pupil in object space, as on a real bench, and keeps rays off the aperture edges. Alternative criteria are RMS retardance, mean diattenuation, mean cross-polarized leak and mean transmission (for transmission, a fall counts as worse). A system that vignettes more than half of any field's rays is reported as lost.
+The default criterion is the polychromatic RMS spot radius (µm), averaged over fields, each field about its own centroid. It is evaluated at the best common focus (`compensator: "focus"`) or with the image left in place. The pupil rays (an n × n grid over 99 % of the pupil) are launched once from the nominal system and reused. This fixes the entrance pupil in object space, as on a real bench, and keeps rays off the aperture edges. Alternative criteria are the worst field's RMS spot, the worst field's RMS wavefront (primary wavelength), the lowest polychromatic MTF at one frequency over fields and directions, RMS retardance, mean diattenuation, mean cross-polarized leak and mean transmission. For MTF and transmission a fall counts as worse, and the Monte Carlo figure to read is the 10 % value. Wavefront and MTF trace a pupil per field for every build, so they run slower. A system that vignettes more than half of any field's rays is reported as lost.
 
 ### 14.2 Perturbations, sensitivities and RSS
 
@@ -1137,6 +1140,13 @@ Per row, the perturbations are:
 - index ±Δn, at all wavelengths;
 - coating thickness scaled by 1 ± f\_c;
 - uniform stress birefringence ±σ nm/cm, with the slow axis at ±45°.
+
+Per glass element (a cemented group counts as one; off by default):
+
+- decenter x and y of the whole element;
+- tilt of the whole element about x and y through its front vertex. Each surface takes the decenter and tilt of the rigid motion, and its small axial shift goes into the thickness before it.
+
+A single row or element can have its own tolerance (`per_row`), and unknown tolerance names are errors.
 
 Each is applied with both signs. The table lists both changes and the worse of the two, Δᵢ. The combined estimate is
 
@@ -1158,7 +1168,7 @@ The linear sensitivity is sᵢ = max(Δᵢ, 0)/tᵢ⁰. A reciprocal cost law c(
 \min_t \sum_i \frac{b_i}{t_i}\;\;\text{s.t.}\;\sqrt{\sum_i (s_i t_i)^2}=B \;\Rightarrow\; t_i=\kappa\left(\frac{b_i}{s_i^2}\right)^{1/3},\quad \kappa = B\Big/\sqrt{\textstyle\sum_i s_i^2 (b_i/s_i^2)^{2/3}}
 ```
 
-Here bᵢ = c₀t₀. Tolerances that hit their manufacturable limits \[t\_min, t\_max\] are fixed there, and the rest are re-solved with the remaining budget (an active set) until none moves. Insensitive items get t\_max. A Monte Carlo of the allocation then gives the yield, the fraction of builds within nominal + B.
+Here bᵢ = c₀t₀. Tolerances that hit their manufacturable limits \[t\_min, t\_max\] are fixed there, and the rest are re-solved with the remaining budget (an active set) until none moves. Insensitive items get t\_max. A Monte Carlo of the allocation then gives the yield, the fraction of builds within nominal + B (at or above nominal − B for MTF and transmission).
 
 ### 14.5 STOP analysis
 
@@ -1276,9 +1286,9 @@ Checked with Open CASCADE, every solid the engine writes for the 46 examples is 
 - **Extras:** the housing parts (revolved), the traced rays as 8-sided tubes (0.2 mm), a stop plate (an annulus from the stop semi-diameter outward) and a detector plate at the image surface.
 - **Options:** mesh quality (segments and rings, or a chord tolerance), millimeters or inches, global coordinates or each part in its own frame, and one file or a zip with a file per part. 3MF stores the unit in the file; the other formats are unitless.
 
-**Zemax export** (File → Export Zemax) writes a sequential .zmx: the wavelengths and primary, the fields and entrance pupil from the ray source, and per surface the type (STANDARD, EVENASPH, FZERNSAG or SZERNSAG, XPOLYNOM, BINARY\_2, DGRATING), curvature, conic, terms, semi-diameter or a rectangular (SQAP) or elliptical (ELAP) aperture, stop, glass (catalog name with n_d and V_d, or a model glass) and coating name. Shapes a .zmx has no type for are fitted: a Q-con or an asphere with terms past r¹⁶ to EVENASPH (r⁴…r¹⁶, least squares over 48 radii), a cylinder, biconic or freeform to XPOLYNOM (even monomials to degree 14 over a 25 × 25 grid); the largest deviation on a finer grid is in the warnings. A radial diffractive phase becomes BINARY\_2 (the same ρ²ⁱ series in radians) and a ruled grating DGRATING (lines per µm and order, turned by coordinate breaks when its lines do not run along x). The ambient medium is the object surface's glass; a global placement becomes a dummy surface and coordinate breaks; a total-internal-reflection fold is written as a mirror tagged `[TIR]` in its comment, which the importer turns back into an air-backed fold. The header lists the glass catalogs used (GCAT) and names the coating file (COFN). A tilt that later surfaces follow is a coordinate break before the surface; a tilt on its own is a break, the surface and the inverse break; a fold mirror is break, mirror, break. Exporting an aspheric doublet with a fold mirror and a tilted plate and importing it again gives the same spot centroids and RMS radii at three fields. What a .zmx cannot hold (crystals, gratings, non-sequential rows, global placement, rectangular apertures) is listed in the warnings. Every coating used is written to a companion coating file, `<file>_coatings.dat`, in Zemax's COATING.DAT syntax: a `MATE` table of n and k (k negative for absorbing media) for each layer and substrate material over 0.35–1.8 µm, and a `COAT` block of layers in µm. Exported with the .zmx (as a zip in the app), it lets Zemax load the coatings themselves, not just their names; a metal mirror and a multilayer survive the round trip to 1e-9 in transmission with constant indices.
+**Zemax export** (File → Export Zemax) writes a sequential .zmx: the wavelengths and primary, the fields and entrance pupil from the ray source, and per surface the type (STANDARD, EVENASPH, FZERNSAG or SZERNSAG, XPOLYNOM, BINARY\_2, DGRATING), curvature, conic, terms, semi-diameter or a rectangular (SQAP) or elliptical (ELAP) aperture, stop, glass (catalog name with n_d and V_d, or a model glass) and coating name. Shapes a .zmx has no type for are fitted: a Q-con or an asphere with terms past r¹⁶ to EVENASPH (r⁴…r¹⁶, least squares over 48 radii), a cylinder, biconic or freeform to XPOLYNOM (even monomials to degree 14 over a 25 × 25 grid); the largest deviation on a finer grid is in the warnings. A radial diffractive phase becomes BINARY\_2 (the same ρ²ⁱ series in radians) and a ruled grating DGRATING (lines per µm and order, turned by coordinate breaks when its lines do not run along x). The ambient medium is the object surface's glass; a global placement becomes a dummy surface and coordinate breaks; a total-internal-reflection fold is written as a mirror tagged `[TIR]` in its comment, which the importer turns back into an air-backed fold. The header lists the glass catalogs used (GCAT) and names the coating file (COFN). A tilt that later surfaces follow is a coordinate break before the surface; a tilt on its own is a break, the surface and the inverse break; a fold mirror is break, mirror, break. Exporting an aspheric doublet with a fold mirror and a tilted plate and importing it again gives the same spot centroids and RMS radii at three fields. What a .zmx cannot hold (crystals, non-sequential rows, surface deformation, stress, scatter, depolarizers, thermal gradients, coating tapers, the design temperature) is listed in the warnings. Every coating used is written to a companion coating file, `<file>_coatings.dat`, in Zemax's COATING.DAT syntax: a `MATE` table of n and k (k negative for absorbing media) for each layer and substrate material over 0.35–1.8 µm, and a `COAT` block of layers in µm. Exported with the .zmx (as a zip in the app), it lets Zemax load the coatings themselves, not just their names; a metal mirror and a multilayer survive the round trip to 1e-9 in transmission with constant indices.
 
-The importer reads `COAT` by name, first against the request's `coatings`, then against a coating file passed with the .zmx (`MATE` and `COAT` blocks; relative thicknesses are waves of optical thickness at the primary wavelength; ideal and table coatings are skipped with a warning). It reads `MNUM` by keeping the base configuration. Exporting and importing the examples gives identical ray paths for all but the two calcite designs, whose crystals a sequential .zmx cannot hold (validation ZMX-5 checks seven designs: Q-con, cylinder, hybrid diffractive, metalens, off-axis mirror, a lens in water and a Fresnel rhomb). The formats follow the OpticStudio manual; the files have been read back by Polartrace but not opened in OpticStudio itself.
+The importer reads `COAT` by name, first against the request's `coatings`, then against a coating file passed with the .zmx (`MATE` and `COAT` blocks; relative thicknesses are waves of optical thickness at the primary wavelength; ideal and table coatings are skipped with a warning). It returns the field and wavelength weights when they are unequal, for the optimizer, and warns that vignetting factors are not read (rays are clipped by the surfaces' apertures instead). It reads `MNUM` by keeping the base configuration. Exporting and importing the examples gives identical ray paths for all but the two calcite designs, whose crystals a sequential .zmx cannot hold (validation ZMX-5 checks seven designs: Q-con, cylinder, hybrid diffractive, metalens, off-axis mirror, a lens in water and a Fresnel rhomb). The formats follow the OpticStudio manual; the files have been read back by Polartrace but not opened in OpticStudio itself.
 
 **Release package** (File → Release package) collects into one zip: the design and its Python request, a prescription CSV, the .zmx, STEP solids (with the housing when it is on), a 3MF of every part, the coating file, an ISO 10110 drawing per element, the design report (optionally with tolerancing) and a README listing the files and any notes.
 
@@ -1434,7 +1444,7 @@ Positions agree with the dd reference to about 10³u of the system's scale: on a
 
 ### 16.1 The physics validation suite
 
-`pt validate` runs 477 cases in 68 groups, all passing in this build ([how the physics is checked](validation.md) explains the kinds of evidence and the known gaps). Each case compares the engine with an independent answer:
+`pt validate` runs 484 cases in 68 groups, all passing in this build ([how the physics is checked](validation.md) explains the kinds of evidence and the known gaps). Each case compares the engine with an independent answer:
 
 - a closed form (Fresnel, Airy, Seidel sums, the Strehl ratio of pure defocus);
 - a published value (Born & Wolf, Welford, Macleod, Chipman, Moharam);
@@ -1467,7 +1477,7 @@ Every case states its tolerance and the reason for it.
 
 ### 16.2 Two-engine conformance
 
-`web/conformance.mjs` sends the same JSON requests to the Rust engine and the JavaScript port and compares every number in the responses. The current run gives 765/765 requests in agreement, with a worst relative deviation of 6.8 × 10⁻⁹. Optimizer outputs are compared at 10⁻⁴ (worst 8.1 × 10⁻⁵), because an iteration-count tie can end one step apart. The app's Verify tab replays 457 of these cases on the user's own device.
+`web/conformance.mjs` sends the same JSON requests to the Rust engine and the JavaScript port and compares every number in the responses. The current run gives 805/805 requests in agreement, with a worst relative deviation of 6.8 × 10⁻⁹. Optimizer outputs are compared at 10⁻⁴ (worst 8.1 × 10⁻⁵), because an iteration-count tie can end one step apart. The app's Verify tab replays 457 of these cases on the user's own device.
 
 ### 16.3 What each check guarantees
 

@@ -1,5 +1,5 @@
 // Conformance check: the JavaScript engine must reproduce the Rust engine.
-// Usage: node web/conformance.mjs [--write]   (needs target/release/pt)
+// Usage: node web/conformance.mjs [--write]   (needs target/release/pt; SHARD=i/n and LAST=n run a part, see below)
 // --write also saves web/conformance_cases.json, which the app re-runs on device.
 import { createRequire } from 'module';
 import { execFileSync } from 'child_process';
@@ -640,6 +640,11 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
     reqs.push({ cmd: 'import_zmx', text: zmxText.replace('UNIT MM', 'UNIT IN').replace('ENPD 2.54E+1', 'ENPD 1').replace(/DISZ ([0-9.]+)/g, (m, v) => 'DISZ ' + (v / 25.4)).replace(/CURV (\S+)/g, (m, v) => 'CURV ' + (v * 25.4)) + '\nSURF 9\n  TYPE TOROIDAL\n' });
     reqs.push({ cmd: 'import_zmx', text: 'VERS 1\nUNIT MM\nWAVL 0.55 0.65\nPWAV 2\nFTYP 1 0 2\nYFLN 0 5\nSURF 0\n DISZ 200\nSURF 1\n TYPE EVENASPH\n CURV 0.01\n PARM 1 0.001\n PARM 2 1e-6\n DISZ 5\n GLAS MYGLASS 0 0 1.6 40\n STOP\nSURF 2\n TYPE COORDBRK\n PARM 3 5\n DISZ 10\nSURF 3\n GLAS MIRROR\n DISZ -50\nSURF 4\n' });
     reqs.push({ cmd: 'import_zmx', text: 'not a lens file' });
+    // weights, vignetting, unused wavelength slots; then what an export cannot hold
+    reqs.push({ cmd: 'import_zmx', text: 'VERS 1\nUNIT MM\nENPD 10\nFTYP 0 0 3 2 0 0 0\nXFLN 0 0 0\nYFLN 0 3 5\nFWGN 1 2 0.5 1 1\nVDXN 0 0 0 0\nVDYN 0 0.1 0.2\nVCYN 0 0 0.3\nWAVM 1 0.5 1\nWAVM 2 0.6 3\nWAVM 3 0.55 1\nWAVM 4 0.55 1\nPWAV 1\nSURF 0\n DISZ INFINITY\nSURF 1\n STOP\n CURV 0.02\n DISZ 4\n GLAS XG 0 0 1.62 40\n DIAM 8\nSURF 2\n DISZ 30\nSURF 3\n' });
+    const odd = Object.assign({}, doublet, { thermal: { temperature_c: 40 }, rows: doublet.rows.map((r, i) => Object.assign({}, r, i === 0 ? { stress: { kind: 'uniform', nm_per_cm: 5, angle_deg: 0 }, scatter: { model: 'gaussian', tis: 0.01, sigma_deg: 1 }, aperture: { Annular: { inner: 2, outer: 10 } } } : i === 1 ? { deformation: { zernike: [0, 0, 0, 1e-4] }, thermal_gradient: { delta_k: 2 }, coating_taper: { power: 1 } } : {})) });
+    reqs.push({ cmd: 'export_zmx', prescription: odd, wl: 0.5876, wavelengths: [0.4861, 0.5876], wavelength_weights: [1, 2], field_weights: [1, 0.5], source: { kind: 'collimated', fields: [[0, 0], [0, 3]], radius: 8 } });
+    reqs.push({ cmd: 'export_zmx', prescription: doublet, wl: 0.5876, field_weights: [1], source: { kind: 'collimated', fields: [[0, 0], [0, 3]], radius: 8 } });
     // stress birefringence (0.22)
     const sp = (st, st2) => ({ name: 'stressed lens', ambient: C(1), rows: [row(40, 6, cat('N-BK7'), 12, { stress: st }), row(-60, 3, C(1), 12, st2 ? { tilt: [2, 0, 0] } : {}), row(null, 4, C(1.52), 12, st2 ? { stress: st2 } : {}), row(null, 50, C(1), 12), row(null, 0, C(1), null)] });
     const sU = { kind: 'uniform', nm_per_cm: 400, angle_deg: 25 }, sR = { kind: 'radial', nm_per_cm: -900, radius: 12, power: 2 }, sR3 = { kind: 'radial', nm_per_cm: 300, radius: 10, power: 3 };
@@ -1093,13 +1098,59 @@ reqs.push({ cmd: 'catalog' });
   const g0 = { name: 'grating period 0', ambient: C(1), rows: [{ name: '', radius: null, thickness: 10, material: C(1), semi_diameter: 10, grating: { period_um: 0, model: 'ideal', order: 1 } }, { name: '', radius: null, thickness: 0, material: C(1), semi_diameter: null }] };
   reqs.push({ cmd: 'trace', prescription: g0, wl: 0.55, source: { kind: 'collimated', radius: 2, fields: [[0, 0]], pattern: 'fan_y', n: 3 } });
 }
+// specs over every wavelength, MTF requirements, lone limits
+{
+  const src = { kind: 'collimated', fields: [[0, 0], [0, 3]], radius: 9, n: 7 }, W = [0.5876, 0.4861, 0.6563];
+  const rq = [{ metric: 'mtf', nu: 20, min: 0.3 }, { metric: 'mtf', op: '>', value: 0.2 }, { metric: 'strehl_worst', max: 0.9 }, { metric: 'wavefront_rms_worst_waves', op: '<', value: 0.2 }, { metric: 'max_rms_spot_um', max: 40, label: 'Sharp' }];
+  reqs.push({ cmd: 'metrics', prescription: doublet, wl: 0.5876, wavelengths: W, source: src, requirements: rq, mtf_nu: 10, weights: [2, 1, 1] });
+  reqs.push({ cmd: 'metrics', prescription: doublet, wl: 0.5876, wavelengths: W, source: src, monochromatic: true });
+  reqs.push({ cmd: 'metrics', prescription: doublet, wl: 0.5876, wavelengths: W, source: { kind: 'point', points: [[0, 0, -400], [0, 8, -400]], radius: 9, n: 7 }, polarization: true, pupil_n: 7 });
+  reqs.push({ cmd: 'metrics', prescription: doublet, wl: 0.5876, source: src, requirements: [{ metric: 'mtf', min: 0.3 }] });
+  reqs.push({ cmd: 'metrics', prescription: doublet, wl: 0.5876, source: src, requirements: [{ metric: 'mtf', nu: -1, min: 0.3 }] });
+  reqs.push({ cmd: 'compare', a: doublet, b: Object.assign({}, doublet, { stop: 1, ambient: C(1) }), wl: 0.5876, source: src, wavefront: false });
+  // tolerancing: whole elements, image-quality criteria, per-row tolerances, and what is refused
+  const tq = (o) => Object.assign({ cmd: 'tolerance', prescription: doublet, wl: 0.5876, wavelengths: W, source: { kind: 'collimated', fields: [[0, 0], [0, 2]], radius: 9 }, n: 5, monte_carlo: { trials: 6, seed: 3 } }, o);
+  const osrc0 = { kind: 'collimated', fields: [[0, 0], [0, 10]], radius: 4 };
+  const off = { radius_frac: 0, thickness_mm: 0, decenter_mm: 0, tilt_deg: 0, index: 0 };
+  reqs.push(tq({ tolerances: { element_decenter_mm: 0.05, element_tilt_deg: 0.1 } }));
+  reqs.push(tq({ prescription: cooke, source: osrc0, criterion: 'rms_spot_worst_um', tolerances: Object.assign({}, off, { element_decenter_mm: 0.02, element_tilt_deg: 0.05 }), per_row: [{ row: 0, kind: 'radius', tol: 0.002 }, { row: 2, kind: 'element_tilt_x', tol: 0 }], monte_carlo: { trials: 5, distribution: 'normal' } }));
+  reqs.push(tq({ criterion: 'wavefront_rms_worst_waves', tolerances: Object.assign({}, off, { element_tilt_deg: 0.1, decenter_mm: 0.02 }) }));
+  reqs.push(tq({ criterion: 'mtf', mtf_nu: 20, pupil_n: 9, tolerances: Object.assign({}, off, { element_decenter_mm: 0.05, radius_frac: 0.005 }), monte_carlo: { trials: 2 } }));
+  reqs.push(tq({ cmd: 'tolerance_cost', criterion: 'transmission_mean', budget: 0.001, per_row: [{ row: 0, kind: 'tilt_x', tol: 0 }] }));
+  reqs.push(tq({ tolerances: { thicknes_mm: 0.1 } }), tq({ tolerances: { index: -1 } }), tq({ tolerances: { index: 'x' } }), tq({ compensator: 'refocus' }), tq({ monte_carlo: { trials: 3, distribution: 'gauss' } }), tq({ monte_carlo: { trails: 3 } }),
+    tq({ monte_carlo: { trials: 2.5 } }), tq({ criterion: 'mtf' }), tq({ criterion: 'rms' }), tq({ per_row: [{ row: 0, kind: 'radus', tol: 0.1 }] }), tq({ per_row: [{ row: 2, kind: 'index', tol: 0.1 }] }), tq({ per_row: [{ row: 9, kind: 'radius', tol: 0.1 }] }), tq({ per_row: [{ row: 0, kind: 'radius' }] }), tq({ per_row: {} }));
+  // misspelled fields are named in the warnings
+  reqs.push({ cmd: 'spots', prescription: Object.assign({ sotp: 1 }, doublet, { rows: doublet.rows.map((r, i) => (i ? r : Object.assign({ semi_diamter: 4 }, r))) }), wl: 0.5876, wavelenghts: W, source: Object.assign({ patern: 'grid', whatever: 1 }, src), _mine: 1 });
+  // optimizer: thickness limits, field and wavelength weights, higher asphere terms, the x section of a biconic
+  const osrc = { kind: 'collimated', fields: [[0, 0], [0, 10], [0, 18]], radius: 5, n: 7 }, ops = { spot_weight: 1, efl: { value: 50, weight: 50 } };
+  const gv = [0, 1, 2, 3, 5, 6].flatMap((r) => [{ row: r, param: 'curvature' }, { row: r, param: 'thickness' }]);
+  const lim = { min_center_glass: { value: 1.5, weight: 100 }, min_edge_glass: { value: 1, weight: 100 }, min_center_air: { value: 0.5, weight: 100 }, min_edge_air: { value: 0.3, weight: 100 } };
+  reqs.push({ cmd: 'optimize', prescription: cooke, wl: 0.5876, wavelengths: W, source: osrc, variables: gv, max_iter: 2, operands: Object.assign({}, ops, lim, { field_weights: [1, 2, 0.5], wavelength_weights: [2, 1, 1] }) });
+  reqs.push({ cmd: 'optimize', prescription: cooke, wl: 0.5876, source: osrc, variables: gv, max_iter: 0, operands: Object.assign({}, ops, { min_center_glass: { value: 3, weight: 1 }, min_edge_air: { value: 6, weight: 1 } }) });
+  reqs.push({ cmd: 'optimize', prescription: cass, wl: 0.633, source: { kind: 'collimated', fields: [[0, 0]], radius: 25, n: 7 }, variables: [{ row: 0, param: 'conic' }], max_iter: 1, operands: { spot_weight: 1, min_center_air: { value: 70, weight: 1 }, min_edge_air: { value: 70, weight: 1 } } });
+  reqs.push({ cmd: 'optimize', prescription: cooke, wl: 0.5876, source: osrc, variables: gv, operands: { field_weights: [1, 2] } });
+  reqs.push({ cmd: 'optimize', prescription: cooke, wl: 0.5876, source: osrc, variables: gv, operands: { wavelength_weights: [0] } });
+  reqs.push({ cmd: 'optimize', prescription: asphere, wl: 0.55, source: { kind: 'collimated', fields: [[0, 0]], radius: 9, n: 9 }, variables: [{ row: 0, param: 'a10' }], max_iter: 1 });
+  reqs.push({ cmd: 'optimize', prescription: cyl, wl: 0.55, source: { kind: 'collimated', fields: [[0, 0]], radius: 6, n: 9 }, variables: [{ row: 1, param: 'curvature_x' }, { row: 1, param: 'conic_x' }], max_iter: 2, operands: { spot_weight: 1, min_edge_glass: { value: 7, weight: 1 } } });
+  reqs.push({ cmd: 'optimize', prescription: cyl, wl: 0.55, source: osrc, variables: [{ row: 1, param: 'a10' }] });
+  reqs.push({ cmd: 'optimize', prescription: cooke, wl: 0.55, source: osrc, variables: [{ row: 1, param: 'curvature_x' }] });
+}
+reqs.push({ cmd: 'mtf', prescription: doublet, wl: 0.5876, source: { kind: 'collimated', fields: [[0, 1]], radius: 6 }, n: 11, m: 32, nu_max: 40, nu_steps: 4, encircled: false });
+// a report whose tolerance criterion falls when the lens gets worse: it quotes the 10 % value
+reqs.push({ cmd: 'report', prescription: doublet, wl: 0.5876, wavelengths: [0.5876], source: { kind: 'collimated', fields: [[0, 0]], radius: 5, pattern: 'fan_y', n: 5, aim: 'first' }, sections: ['tolerance'], date: '2025-01-01', tolerance: { n: 5, criterion: 'mtf', mtf_nu: 20, tolerances: { decenter_mm: 0.05 }, monte_carlo: { trials: 6, seed: 3 } } });
+// SHARD=2/4 runs the second quarter of the requests (four at once take a third of the time), LAST=20 the last twenty
+const [shard, shards] = (process.env.SHARD || '1/1').split('/').map(Number), last = +(process.env.LAST || reqs.length);
+{ const all = reqs.splice(0); all.forEach((r, i) => { if (i % shards === shard - 1 && i >= all.length - last) reqs.push(r); }); }
+if (process.argv.includes('--write') && (shards > 1 || process.env.LAST)) { console.error('--write needs every request: leave out SHARD and LAST'); process.exit(2); }
+// PT_BIN: another build of the command-line tool to compare with
+const PT = process.env.PT_BIN || new URL('../target/release/pt', import.meta.url).pathname;
 const input = reqs.map((r) => JSON.stringify(r)).join('\n') + '\n';
 if (process.env.DUMP_REQS) { writeFileSync(process.env.DUMP_REQS, JSON.stringify(reqs)); console.log('wrote', reqs.length, 'requests to', process.env.DUMP_REQS); process.exit(0); }
-const rust = execFileSync(new URL('../target/release/pt', import.meta.url).pathname, ['api'], { input, maxBuffer: 1 << 28 }).toString().trim().split('\n').map((l) => JSON.parse(l));
+const rust = execFileSync(PT, ['api'], { input, maxBuffer: 1 << 28 }).toString().trim().split('\n').map((l) => JSON.parse(l));
 // materials parsed by each engine must also evaluate identically
-const parsed = rust[reqs.length - 3];
-reqs.push({ cmd: 'material', material: parsed, from: 0.2, to: 2.0, steps: 30 });
-rust.push(JSON.parse(execFileSync(new URL('../target/release/pt', import.meta.url).pathname, ['api'], { input: JSON.stringify(reqs[reqs.length - 1]) + '\n' }).toString()));
+const iParsed = reqs.findIndex((r) => r.cmd === 'parse_rii' && r.name === 'N-BK7');
+if (iParsed >= 0) reqs.push({ cmd: 'material', material: rust[iParsed], from: 0.2, to: 2.0, steps: 30 });
+if (iParsed >= 0) rust.push(JSON.parse(execFileSync(PT, ['api'], { input: JSON.stringify(reqs[reqs.length - 1]) + '\n' }).toString()));
 
 function diff(a, b, path, st) {
   if (/^trace_batch\.(stream|phases)\./.test(path)) return; // how the trace was cut to the memory, and its timings
@@ -1132,11 +1183,12 @@ reqs.forEach((r, i) => {
   // The freeform-lens optimization (Zernike and Q-con terms by finite differences) is the most sensitive to the
   // last bits of the system maths library: 4e-5 on one Linux machine, 3e-4 on GitHub's runners. Compared at 1e-3.
   const tol = (r.cmd === 'optimize' && r.prescription && r.prescription.name === 'freeform lens') ? 1e-3 : loose ? 1e-4 : 1e-8;
+  if (process.env.NEAR && st.max > +process.env.NEAR) console.log("NEAR #" + i, r.cmd, r.prescription ? r.prescription.name : "", st.max.toExponential(2), st.where);
   const ok = st.mismatch.length === 0 && st.max < tol;
   if (!ok) { fail++; if (process.env.DUMP) writeFileSync('/tmp/fail_' + i + '.json', JSON.stringify(r)); console.log('FAIL #' + i, r.cmd, r.prescription ? r.prescription.name : (r.coating ? r.coating.name : ''), 'max', st.max.toExponential(2), st.where, st.mismatch.slice(0, 4)); }
   if (!loose) worst = Math.max(worst, st.max); else worstOpt = Math.max(worstOpt, st.max);
 });
-console.log(`${reqs.length - fail}/${reqs.length} requests agree; worst relative deviation ${worst.toExponential(2)} (optimiser outputs: ${worstOpt.toExponential(2)}, compared at 1e-4); js time ${Date.now() - t0} ms`);
+console.log(`${reqs.length - fail}/${reqs.length} requests agree; worst relative deviation ${worst.toExponential(2)} (optimizer outputs: ${worstOpt.toExponential(2)}, compared at 1e-4); js time ${Date.now() - t0} ms`);
 if (process.argv.includes('--write')) {
   // compact on-device subset: skip bulky layout/trace bodies
   const keep = reqs.map((r, i) => [r, rust[i]]).filter(([r]) => ['inspect', 'first_order', 'coating_scan', 'coating_optimize', 'image_sim', 'parse_agf'].includes(r.cmd) || (r.cmd === 'ghosts' && r.prescription.name !== 'pancake') || (r.cmd === 'trace' && r.source) || (r.cmd === 'ray_table' && !r.max_rows) || (r.surface !== undefined && r.cmd !== 'ray_table') || r.cmd === 'stop_info' || (r.cmd === 'spots' && r.prescription.name !== 'Cooke triplet') || (r.cmd === 'optimize' && ['singlet', 'two-group zoom'].includes(r.prescription.name)) || (['jones_pupil', 'psf_matrix'].includes(r.cmd) && r.prescription.name === 'paraboloid' && r.source.kind === 'collimated' && r.source.fields) || (r.cmd === 'pupil_fit' && r.prescription.name !== 'paraboloid') || r.cmd === 'mueller_decompose' || r.cmd === 'poincare' || r.cmd === 'birefringence' || ['fans', 'seidel', 'nodal_aberrations', 'null_test', 'field_curves', 'import_zmx', 'tolerance', 'drawing', 'gaussian_beam', 'nsc_trace', 'coating_field', 'report', 'colour', 'coating_colour', 'eye_rows', 'eyebox', 'parse_ies', 'parse_ldt', 'parse_rays', 'illum_design', 'pulse', 'partial_coherence', 'sensor', 'fit_deformation', 'stop_analysis', 'tolerance_cost', 'stock_match', 'design_start', 'design_review', 'rii_page', 'pol_synth', 'mueller_data', 'lc_cell', 'polarimeter', 'form_birefringence', 'thermal_sweep', 'ghost_focus', 'metrics', 'compare'].includes(r.cmd) || (r.cmd === 'material' && r.material.RiiDb) || (r.cmd === 'rii_catalog' && r.query) || (r.cmd === 'mtf' && r.prescription.name !== 'Cooke triplet') || (r.cmd === 'split' && ['plate', 'glan-taylor', 'wollaston', 'concave grating (ghosts)'].includes(r.prescription.name)) || (r.prescription && /^depol/.test(r.prescription.name) && r.cmd !== 'psf_matrix') || (r.cmd === 'pupil_decompose' && r.prescription.name !== 'Cooke triplet'));

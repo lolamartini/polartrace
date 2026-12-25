@@ -1,5 +1,5 @@
   // ═════════ FILE: new, open, save, import Zemax, share link ═════════
-  const APP_VERSION = '0.36';
+  const APP_VERSION = PTEngineJS.call({ cmd: 'version' }).version; // from Cargo.toml, written into the engine by web/build.py
   function resetViews() {
     lens.sel = -1; lens.inspect = null; lens.open = 0; lens.side = 'surfaces';
     optUi.hist = []; optUi.now = null; optUi.start = null; optUi.undo = null;
@@ -80,25 +80,77 @@
     } catch (e) { return { efl: null, rms: null }; }
   }
   // differences between two designs, row by row (radius, thickness, material, coating, aperture, conic, tilt/decenter)
+  const VER_LAB = { radius: 'R', thickness: 't', semi_diameter: 'semi-diameter', radius_x: 'R in x', conic_x: 'conic in x', asphere: 'aspheric terms', poly: 'polynomial terms', zernike: 'Zernike terms', zernike_set: 'Zernike set', qcon: 'Q-con terms', norm_radius: 'normalization radius',
+    kind: 'surface type', follow: 'axis after the surface', global: 'global position', reflect_mode: 'mode after reflection', surface_mode: 'surface mode', grin: 'index gradient', coating_taper: 'coating taper', thermal_gradient: 'thermal gradient', nonsequential: 'non-sequential', mesh: 'mesh', deformation: 'surface deformation' };
+  /** Every difference between two designs, in words: the engine's view of both (so anything that changes a result shows), then the light and the specs. */
   function verDiff(a, b) {
-    const out = [], keys = [['radius', 'R'], ['thickness', 't'], ['material', 'material'], ['coating', 'coating'], ['sd', 'semi-diameter'], ['conic', 'conic'], ['dx', 'decenter x'], ['dy', 'decenter y'], ['tx', 'tilt x'], ['ty', 'tilt y'], ['mirror', 'mirror'], ['stop', 'stop']];
-    const n = Math.max(a.rows.length, b.rows.length);
-    for (let i = 0; i < n; i++) {
-      const ra = a.rows[i], rb = b.rows[i];
-      if (!ra) { out.push('Row ' + (i + 1) + ' added: ' + (rb.name || '')); continue; }
-      if (!rb) { out.push('Row ' + (i + 1) + ' removed: ' + (ra.name || '')); continue; }
-      for (const [k, lab] of keys) {
-        const x = ra[k], y = rb[k];
-        if (JSON.stringify(x) === JSON.stringify(y)) continue;
-        if (typeof x === 'number' && typeof y === 'number' && Math.abs(x - y) <= 1e-12 * Math.max(1, Math.abs(x))) continue;
-        const f = (v) => (typeof v === 'number' ? num(v, 6) : v === null || v === undefined ? '—' : String(v));
-        out.push('Row ' + (i + 1) + (ra.name ? ' (' + ra.name + ')' : '') + ': ' + lab + ' ' + f(x) + ' → ' + f(y));
+    const out = [], js = (v) => JSON.stringify(v === undefined ? null : v);
+    const wire = (d) => { const keep = state; try { state = normalize(clone(d)); return prescription(); } finally { state = keep; } };
+    const near = (x, y) => js(x) === js(y) || (typeof x === 'number' && typeof y === 'number' && Math.abs(x - y) <= 1e-12 * Math.max(1, Math.abs(x)));
+    const none = (v) => v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length);
+    const f = (v) => (typeof v === 'number' ? String(+v.toPrecision(9)) : none(v) ? '—' : typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v));
+    const diff = (pre, lab, x, y) => {
+      if (near(x, y) || (none(x) && none(y))) return;
+      const ox = x !== null && typeof x === 'object', oy = y !== null && typeof y === 'object';
+      if (!ox && !oy) { out.push(pre + lab + ' ' + f(x) + ' → ' + f(y)); return; }
+      if (none(x) || none(y) || !ox || !oy) { out.push(pre + lab + (none(x) ? ' added' : none(y) ? ' removed' : ' changed')); return; }
+      if (Array.isArray(x) || Array.isArray(y)) {
+        const flat = (v) => Array.isArray(v) && v.length <= 40 && v.every((q) => typeof q === 'number');
+        if (!flat(x) || !flat(y)) { out.push(pre + lab + ' changed'); return; }
+        for (let i = 0; i < Math.max(x.length, y.length); i++) if (!near(x[i] || 0, y[i] || 0)) out.push(pre + lab + (lab === VER_LAB.asphere ? ' a' + (4 + 2 * i) : lab === 'decenter' || lab === 'tilt' ? ' ' + 'xyz'[i] : ' [' + (i + 1) + ']') + ' ' + f(x[i]) + ' → ' + f(y[i]));
+        return;
       }
-      if (JSON.stringify(ra.asph || []) !== JSON.stringify(rb.asph || [])) out.push('Row ' + (i + 1) + ': aspheric terms changed');
+      const kx = Object.keys(x), ky = Object.keys(y);
+      // a tagged value (an aperture, a material) that became another kind
+      if (kx.length === 1 && ky.length === 1 && kx[0] !== ky[0]) { out.push(pre + lab + ' ' + kx[0] + ' → ' + ky[0]); return; }
+      for (const k of new Set(kx.concat(ky))) { const inner = /^[A-Z]/.test(k) ? '' : ' ' + k.replace(/_/g, ' '); diff(pre, lab + inner, x[k], y[k]); }
+    };
+    const wa = wire(a), wb = wire(b);
+    // rows are matched by their id, so an inserted row is one line and not a change to every row after it
+    const ids = new Set(a.rows.map((r) => r.uid).filter(Boolean)), byId = b.rows.some((r) => ids.has(r.uid)), pairs = [];
+    if (byId) {
+      const ib = new Map(b.rows.map((r, i) => [r.uid, i])), kept = new Set();
+      a.rows.forEach((r, i) => { const j = ib.has(r.uid) ? ib.get(r.uid) : -1; pairs.push([i, j]); if (j >= 0) kept.add(j); });
+      b.rows.forEach((r, j) => { if (!kept.has(j)) pairs.push([-1, j]); });
+      const order = pairs.filter(([i, j]) => i >= 0 && j >= 0).map((q) => q[1]);
+      if (order.some((j, k) => k && j < order[k - 1])) out.push('The order of the rows changed');
+    } else for (let i = 0; i < Math.max(a.rows.length, b.rows.length); i++) pairs.push([i < a.rows.length ? i : -1, i < b.rows.length ? i : -1]);
+    for (const [i, j] of pairs) {
+      const ra = a.rows[i], rb = b.rows[j];
+      if (!ra) { out.push('Row ' + (j + 1) + ' added: ' + (rb.name || '')); continue; }
+      if (!rb) { out.push('Row ' + (i + 1) + ' removed: ' + (ra.name || '')); continue; }
+      const pre = 'Row ' + (j + 1) + (rb.name ? ' (' + rb.name + ')' : '') + ': ', x = wa.rows[i], y = wb.rows[j];
+      if (ra.name !== rb.name) out.push('Row ' + (j + 1) + ': name “' + ra.name + '” → “' + rb.name + '”');
+      for (const k of new Set(Object.keys(x).concat(Object.keys(y)))) {
+        if (k === 'name') continue;
+        if (k === 'material') {
+          if (js(x[k]) === js(y[k])) continue;
+          out.push(pre + (ra.material !== rb.material ? 'material ' + ra.material + ' → ' + rb.material : 'the data of material ' + ra.material + ' changed'));
+        } else if (k === 'coating') {
+          if (js(x[k].items) === js(y[k].items)) continue;
+          out.push(pre + (ra.coating !== rb.coating ? 'coating ' + (ra.coating || '—') + ' → ' + (rb.coating || '—') : !!ra.flip !== !!rb.flip ? 'coating ' + ra.coating + ' turned over' : 'the layers of coating ' + ra.coating + ' changed'));
+        } else diff(pre, VER_LAB[k] || k.replace(/_/g, ' '), x[k], y[k]);
+      }
     }
-    if (JSON.stringify(a.wls) !== JSON.stringify(b.wls)) out.push('Wavelengths ' + a.wls.join(', ') + ' → ' + b.wls.join(', ') + ' nm');
-    if (JSON.stringify(a.fields) !== JSON.stringify(b.fields)) out.push('Fields changed');
-    if (a.beam !== b.beam) out.push('Beam radius ' + a.beam + ' → ' + b.beam + ' mm');
+    const nameAt = (d, i) => (i === null || i === undefined ? 'none' : 'row ' + (i + 1) + (d.rows[i].name ? ' (' + d.rows[i].name + ')' : '')), uidAt = (d, i) => (i === null || i === undefined ? null : byId ? d.rows[i].uid : i);
+    if (uidAt(a, wa.stop) !== uidAt(b, wb.stop)) out.push('Stop ' + nameAt(a, wa.stop) + ' → ' + nameAt(b, wb.stop));
+    if (js(wa.ambient) !== js(wb.ambient)) out.push('Surrounding medium ' + (a.ambient !== b.ambient ? a.ambient + ' → ' + b.ambient : a.ambient + ': its data changed'));
+    diff('', 'Temperature:', wa.thermal, wb.thermal);
+    if (js(a.wls) !== js(b.wls)) out.push('Wavelengths ' + a.wls.join(', ') + ' → ' + b.wls.join(', ') + ' nm');
+    const sa = a.src || {}, sb = b.src || {}, ka = sa.kind || 'collimated', kb = sb.kind || 'collimated', SRC = { collimated: 'collimated beam', point: 'object points', list: 'ray list' };
+    if (ka !== kb) out.push('Light: ' + SRC[ka] + ' → ' + SRC[kb]);
+    else if (ka === 'collimated') { if (js(a.fields) !== js(b.fields)) out.push('Fields ' + a.fields.map((q) => '(' + q.join(', ') + ')').join(' ') + ' → ' + b.fields.map((q) => '(' + q.join(', ') + ')').join(' ') + '°'); }
+    else if (ka === 'point') { if (js(sa.points) !== js(sb.points)) out.push('Object points changed'); if (!near(sa.aim, sb.aim)) out.push('Pupil radius ' + f(sa.aim) + ' → ' + f(sb.aim) + ' mm'); }
+    else if (sa.csv !== sb.csv) out.push('Ray list changed');
+    if (ka === 'collimated' && kb === 'collimated' && a.beam !== b.beam) out.push('Beam radius ' + f(a.beam) + ' → ' + f(b.beam) + ' mm');
+    if ((sa.fill || 'first') !== (sb.fill || 'first')) out.push('Rays fill the ' + ((sb.fill || 'first') === 'stop' ? 'aperture stop' : 'first vertex plane') + ' now');
+    const P = (d) => { const p = d.pol || { kind: 'unpol' }; return POL_NAMES[p.kind] + (p.kind === 'lin' || p.kind === 'ell' ? ' ' + f(p.angle || 0) + '°' : '') + (p.kind === 'ell' ? ', ellipticity ' + f(p.chi || 0) + '°' : ''); };
+    if (P(a) !== P(b)) out.push('Input polarization ' + P(a) + ' → ' + P(b));
+    if (a.pattern !== b.pattern || a.nrays !== b.nrays) out.push('Ray pattern ' + a.pattern + ' × ' + a.nrays + ' → ' + b.pattern + ' × ' + b.nrays);
+    if (js(a.requirements || []) !== js(b.requirements || [])) out.push('Requirements changed');
+    if (js(a.mc || null) !== js(b.mc || null)) out.push('Configurations changed');
+    const nsOn = (d) => (d.nsc && d.nsc.on ? d.nsc : null); // its form fills in defaults when it is only looked at
+    if (js(nsOn(a)) !== js(nsOn(b))) out.push('Non-sequential setup changed');
     return out;
   }
   const verUi = { name: '', cmp: null };
@@ -115,7 +167,7 @@
       const fmt = (m) => 'f = ' + (m.efl !== null ? num(m.efl, 6) + ' mm' : '—') + '; RMS spot ' + (m.rms ? m.rms.map((x) => (x === null ? '—' : num(x, 4))).join(' / ') + ' µm' : '—');
       cmpBox = h('div', { id: 'ver-cmp', style: 'border:1px solid var(--line);border-radius:8px;padding:8px;margin:8px 0' }, h('b', null, '“' + cmp.name + '” → now'),
         h('p', { class: 'hint', style: 'margin:4px 0' }, 'Then: ' + fmt(m0)), h('p', { class: 'hint', style: 'margin:4px 0' }, 'Now: ' + fmt(m1)),
-        d.length ? h('ul', null, d.slice(0, 60).map((x) => h('li', null, x))) : h('p', null, 'No differences in the lens data.'));
+        d.length ? h('ul', null, d.slice(0, 60).map((x) => h('li', null, x))) : h('p', null, 'No differences: the lens, the light and the specs are the same.'));
     }
     const body = [
       h('p', { class: 'hint' }, 'Versions are kept in this design and saved with it. Automatic checkpoints are taken before an optimization, a global search, a design-assistant fix or a stock-lens substitution; up to ' + VER_MAX + ' versions are kept (the oldest automatic ones go first).'),

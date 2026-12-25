@@ -36,6 +36,23 @@
 //! slow axis at 45° to local x for + and at −45° for −, the worst case for
 //! x or y input; in the Monte Carlo the axis
 //! azimuth is drawn uniformly in [0°, 180°) after the magnitude).
+//!
+//! **Whole elements.** `element_decenter_mm` and `element_tilt_deg` (default 0 =
+//! off) move every glass element (a cemented group counts as one) as a rigid body:
+//! decentered along x and y, and tilted about the x and y axes through its front
+//! vertex. The rows keep their places on the axis: each surface gets the decenter
+//! and tilt of the rigid motion, and the small axial shifts go into the
+//! thicknesses before it (taken back after the last surface).
+//!
+//! **Image quality.** `rms_spot_worst_um` is the worst field's spot;
+//! `wavefront_rms_worst_waves` (primary wavelength) and `mtf` (at `mtf_nu`, lowest
+//! over fields and directions, polychromatic) are those of the `metrics` command
+//! for each build, its image moved to the best common focus of the spots when
+//! focusing. The last two trace a pupil per field and build, so they are computed
+//! only as the criterion.
+//!
+//! A misspelled or impossible tolerance, compensator, distribution or `per_row`
+//! entry is an error, never a silently different analysis.
 use super::*;
 use pt_core::analysis::FocusSums;
 
@@ -55,6 +72,100 @@ struct Pert {
     row: usize,
     kind: &'static str,
     tol: f64,
+    /// The surfaces of a whole element (kinds `element_…`).
+    rows: Vec<usize>,
+}
+
+/// The kinds of perturbation, as in the table and `per_row`.
+const KINDS: [&str; 13] = ["radius", "thickness", "decenter_x", "decenter_y", "tilt_x", "tilt_y", "index", "coating", "stress", "element_decenter_x", "element_decenter_y", "element_tilt_x", "element_tilt_y"];
+/// The keys of `tolerances` and their defaults.
+const TOLS: [(&str, f64); 9] = [("radius_frac", 0.002), ("thickness_mm", 0.05), ("decenter_mm", 0.02), ("tilt_deg", 0.02), ("index", 0.0005), ("coating_frac", 0.01), ("stress_nm_per_cm", 0.0), ("element_decenter_mm", 0.0), ("element_tilt_deg", 0.0)];
+
+/// The object `req[key]` (empty when absent), with only the keys `ok`.
+fn strict<'a>(req: &'a Value, key: &str, ok: &[&str]) -> Result<Option<&'a serde_json::Map<String, Value>>, String> {
+    let v = &req[key];
+    if v.is_null() {
+        return Ok(None);
+    }
+    let o = v.as_object().ok_or(format!("{key} must be an object"))?;
+    match o.keys().find(|k| !ok.contains(&k.as_str())) {
+        Some(k) => Err(format!("{key}: unknown field `{k}`, expected one of {}", ok.join(", "))),
+        None => Ok(Some(o)),
+    }
+}
+
+/// The glass elements: runs of surfaces from air into glass and back to air (cemented surfaces included), each
+/// with whether it can be moved as a unit (no coordinate break or absolute placing inside).
+fn elements(p: &Prescription, wl: f64) -> Vec<(Vec<usize>, bool)> {
+    let mut out = vec![];
+    let mut cur: Vec<usize> = vec![];
+    let mut glass = p.ambient.index(wl).re > 1.01;
+    for (i, r) in p.rows.iter().enumerate() {
+        if r.nonsequential {
+            continue;
+        }
+        let after = if r.mirror || r.follow == Follow::Fold || r.surface_mode == Some(pt_core::surface::Behaviour::Reflect) { glass } else { r.material.index(wl).re > 1.01 };
+        if after && !glass {
+            cur = vec![i];
+        } else if !cur.is_empty() {
+            cur.push(i);
+            if !after {
+                let ok = cur.iter().all(|j| p.rows[*j].follow == Follow::None && p.rows[*j].global.is_none());
+                out.push((std::mem::take(&mut cur), ok));
+            }
+        }
+        glass = after;
+    }
+    out
+}
+
+/// Rx(a)·Ry(b)·Rz(c), degrees: the order of a row's tilt.
+fn rot_xyz(a: f64, b: f64, c: f64) -> M3 {
+    use pt_core::math::{rot_x, rot_y, rot_z};
+    rot_x(a.to_radians()) * rot_y(b.to_radians()) * rot_z(c.to_radians())
+}
+
+/// Tilt a whole element by `deg` about the x (`axis` 0) or y axis through its front vertex.
+fn tilt_element(p: &mut Prescription, rows: &[usize], axis: usize, deg: f64) {
+    let rm = if axis == 0 { rot_xyz(deg, 0.0, 0.0) } else { rot_xyz(0.0, deg, 0.0) };
+    let front = p.rows[rows[0]].decenter;
+    let (mut z, mut shift) = (0.0, 0.0);
+    for (j, &i) in rows.iter().enumerate() {
+        let r = &mut p.rows[i];
+        let v = rm * V3::new(r.decenter[0] - front[0], r.decenter[1] - front[1], z);
+        let dz = v.z - z;
+        z += r.thickness;
+        r.decenter = [front[0] + v.x, front[1] + v.y];
+        r.tilt = crate::zmx::tilt_angles(&(rm * rot_xyz(r.tilt[0], r.tilt[1], r.tilt[2])));
+        if j > 0 {
+            p.rows[rows[j - 1]].thickness += dz - shift;
+        }
+        shift = dz;
+    }
+    p.rows[rows[rows.len() - 1]].thickness -= shift;
+}
+
+/// The prescription with its image surface moved by `dz` along its own normal.
+fn refocused(p: &Prescription, dz: f64) -> Prescription {
+    let mut q = p.clone();
+    let seq: Vec<usize> = (0..q.rows.len()).filter(|i| !q.rows[*i].nonsequential).collect();
+    if dz == 0.0 || seq.len() < 2 {
+        return q;
+    }
+    let (a, b) = (seq[seq.len() - 2], seq[seq.len() - 1]);
+    let normal = |t: [f64; 3]| rot_xyz(t[0], t[1], t[2]) * V3::z();
+    if let Some(g) = q.rows[b].global.as_mut() {
+        let n = normal(g.tilt);
+        for (o, d) in g.origin.iter_mut().zip([n.x, n.y, n.z]) {
+            *o += dz * d;
+        }
+        return q;
+    }
+    let n = normal(q.rows[b].tilt);
+    q.rows[a].thickness += dz * n.z;
+    q.rows[b].decenter[0] += dz * n.x;
+    q.rows[b].decenter[1] += dz * n.y;
+    q
 }
 
 fn scale_items(items: &mut [pt_core::thinfilm::coating::StackItem], f: f64) {
@@ -68,10 +179,22 @@ fn scale_items(items: &mut [pt_core::thinfilm::coating::StackItem], f: f64) {
 }
 
 /// The figures of one evaluation: RMS spot (µm), RMS retardance (deg), mean
-/// diattenuation, mean leak, mean transmission.
-const METRICS: [&str; 5] = ["rms_spot_um", "retardance_rms_deg", "diattenuation_mean", "leak_mean", "transmission_mean"];
+/// diattenuation, mean leak, mean transmission, the worst field's RMS spot (µm); and, only as the criterion, the
+/// worst field's RMS wavefront (waves) and the lowest MTF.
+const METRICS: [&str; 8] = ["rms_spot_um", "retardance_rms_deg", "diattenuation_mean", "leak_mean", "transmission_mean", "rms_spot_worst_um", "wavefront_rms_worst_waves", "mtf"];
+type Figures = [f64; 8];
 
 fn apply(p: &mut Prescription, q: &Pert, x: f64, ang: f64) {
+    match q.kind {
+        "element_decenter_x" | "element_decenter_y" => {
+            for i in &q.rows {
+                p.rows[*i].decenter[(q.kind == "element_decenter_y") as usize] += x;
+            }
+            return;
+        }
+        "element_tilt_x" | "element_tilt_y" => return tilt_element(p, &q.rows, (q.kind == "element_tilt_y") as usize, x),
+        _ => {}
+    }
     let r = &mut p.rows[q.row];
     match q.kind {
         "coating" => scale_items(&mut r.coating.items, 1.0 + x),
@@ -93,8 +216,8 @@ fn apply(p: &mut Prescription, q: &Pert, x: f64, ang: f64) {
 
 /// Figures ([`METRICS`]) for a system and pre-launched rays grouped by field;
 /// all NaN when the system is lost.
-fn criterion(p: &Prescription, rays: &[Vec<Ray>], focus: bool, st: (C, C)) -> [f64; 5] {
-    let lost = [f64::NAN; 5];
+fn criterion(p: &Prescription, rays: &[Vec<Ray>], focus: bool, st: (C, C)) -> (Figures, f64) {
+    let lost = ([f64::NAN; 8], 0.0);
     let sys = p.build();
     let Some(ls) = sys.image() else { return lost };
     let (mut s_r, mut n_r, mut s_d, mut s_l, mut s_t, mut n_ok) = (0.0, 0usize, 0.0, 0.0, 0.0, 0usize);
@@ -131,8 +254,8 @@ fn criterion(p: &Prescription, rays: &[Vec<Ray>], focus: bool, st: (C, C)) -> [f
 }
 
 /// The figures from each field's focus sums and the polarization sums
-/// (Σ retardance², Σ diattenuation, Σ leak, Σ transmission).
-fn summary(sums: &[FocusSums], focus: bool, [s_r, s_d, s_l, s_t]: [f64; 4], n_r: usize, n_ok: usize) -> [f64; 5] {
+/// (Σ retardance², Σ diattenuation, Σ leak, Σ transmission), and the image shift to the best focus.
+fn summary(sums: &[FocusSums], focus: bool, [s_r, s_d, s_l, s_t]: [f64; 4], n_r: usize, n_ok: usize) -> (Figures, f64) {
     let dz = if focus {
         let mut all = FocusSums::default();
         for s in sums {
@@ -143,14 +266,15 @@ fn summary(sums: &[FocusSums], focus: bool, [s_r, s_d, s_l, s_t]: [f64; 4], n_r:
         0.0
     };
     let mean = |s: f64, k: usize| if k > 0 { s / k as f64 } else { f64::NAN };
-    [1000.0 * sums.iter().map(|s| s.rms_at(dz)).sum::<f64>() / sums.len() as f64, mean(s_r, n_r).sqrt(), mean(s_d, n_ok), mean(s_l, n_ok), mean(s_t, n_ok)]
+    let worst = 1000.0 * sums.iter().map(|s| s.rms_at(dz)).fold(0.0, f64::max);
+    ([1000.0 * sums.iter().map(|s| s.rms_at(dz)).sum::<f64>() / sums.len() as f64, mean(s_r, n_r).sqrt(), mean(s_d, n_ok), mean(s_l, n_ok), mean(s_t, n_ok), worst, f64::NAN, f64::NAN], dz)
 }
 
 /// [`criterion`] for many systems at once through the batch tracer (`backend`,
 /// `precision`): every system, field and wavelength in one call, so a GPU traces a
 /// whole sensitivity table or Monte Carlo run in one launch. Polarization figures
 /// where the batch tracer can trace them (else NaN; an error when `need_pol`).
-fn criteria_batch(ps: &[Prescription], rays: &[Vec<Ray>], focus: bool, st: (C, C), mode: crate::optimize::BatchMode, need_pol: bool) -> Result<Vec<[f64; 5]>, String> {
+fn criteria_batch(ps: &[Prescription], rays: &[Vec<Ray>], focus: bool, st: (C, C), mode: crate::optimize::BatchMode, need_pol: bool) -> Result<Vec<(Figures, f64)>, String> {
     use pt_core::batch::{BatchSystem, Stop};
     // the rays grouped by field and wavelength (the same for every system)
     let mut wls: Vec<f64> = vec![];
@@ -210,7 +334,7 @@ fn criteria_batch(ps: &[Prescription], rays: &[Vec<Ray>], focus: bool, st: (C, C
     }
     let nf = rays.len();
     Ok(pt_core::par::map_range(built.len(), |k| {
-        let lost = [f64::NAN; 5];
+        let lost = ([f64::NAN; 8], 0.0);
         if built[k].ls.is_none() {
             return lost;
         }
@@ -252,9 +376,10 @@ fn criteria_batch(ps: &[Prescription], rays: &[Vec<Ray>], focus: bool, st: (C, C
     }))
 }
 
-fn metrics_json(m: &[f64; 5]) -> Value {
+/// The figures as JSON; the last two only when one is the criterion (`ci`).
+fn metrics_json(m: &Figures, ci: usize) -> Value {
     let mut o = serde_json::Map::new();
-    for (k, v) in METRICS.iter().zip(m) {
+    for (_, (k, v)) in METRICS.iter().zip(m).enumerate().filter(|(i, _)| *i < 6 || *i == ci) {
         o.insert(k.to_string(), if v.is_finite() { json!(v) } else { Value::Null });
     }
     Value::Object(o)
@@ -264,15 +389,40 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
     let t: TraceReq = serde_json::from_value(req.clone()).map_err(|e| format!("bad tolerance request: {e}"))?;
     let sys = t.prescription.build();
     let n = (req.get("n").and_then(|v| v.as_u64()).unwrap_or(7) as usize).clamp(3, 31);
-    let focus = req.get("compensator").and_then(|v| v.as_str()).unwrap_or("focus") != "none";
-    let tl = req.get("tolerances").cloned().unwrap_or(json!({}));
-    let g = |k: &str, d: f64| tl.get(k).and_then(|v| v.as_f64()).unwrap_or(d);
-    let (tr, tt, td, ta, tn) = (g("radius_frac", 0.002), g("thickness_mm", 0.05), g("decenter_mm", 0.02), g("tilt_deg", 0.02), g("index", 0.0005));
-    let (tc, ts) = (g("coating_frac", 0.01), g("stress_nm_per_cm", 0.0));
+    let focus = match &req["compensator"] {
+        Value::Null => true,
+        Value::String(c) if c == "focus" => true,
+        Value::String(c) if c == "none" => false,
+        o => return Err(format!("unknown compensator {o}: \"focus\" or \"none\" (other compensators go in `compensators`)")),
+    };
+    let tkeys: Vec<&str> = TOLS.iter().map(|t| t.0).collect();
+    let tl = strict(req, "tolerances", &tkeys)?;
+    let mut tols = [0.0; 9];
+    for (x, (k, d)) in tols.iter_mut().zip(TOLS) {
+        *x = match tl.and_then(|o| o.get(k)) {
+            None | Some(Value::Null) => d,
+            Some(v) => v.as_f64().filter(|v| *v >= 0.0).ok_or(format!("tolerances: {k} must be a number ≥ 0"))?,
+        };
+    }
+    let [tr, tt, td, ta, tn, tc, ts, ed, et] = tols;
     let cname = req.get("criterion").and_then(|v| v.as_str()).unwrap_or("rms_spot_um");
-    let ci = METRICS.iter().position(|m| *m == cname).ok_or_else(|| format!("unknown tolerance criterion '{cname}'"))?;
-    // a fall in transmission is the degradation
-    let sg = if ci == 4 { -1.0 } else { 1.0 };
+    let ci = METRICS.iter().position(|m| *m == cname).ok_or_else(|| format!("unknown tolerance criterion '{cname}': one of {}", METRICS.join(", ")))?;
+    let nu = req["mtf_nu"].as_f64().filter(|v| *v > 0.0);
+    if ci == 7 && nu.is_none() {
+        return Err("the mtf criterion needs mtf_nu, the spatial frequency (cycles/mm)".into());
+    }
+    let pn = req["pupil_n"].as_u64().map(|n| (n as usize).max(3) | 1);
+    // a fall in transmission or MTF is the degradation
+    let sg = if ci == 4 || ci == 7 { -1.0 } else { 1.0 };
+    let mc = strict(req, "monte_carlo", &["trials", "distribution", "seed"])?.cloned().map(Value::Object).unwrap_or(json!({}));
+    let count = |k: &str, d: u64| match &mc[k] { Value::Null => Ok(d), v => v.as_u64().ok_or(format!("monte_carlo: {k} must be a whole number ≥ 0")) };
+    let (trials, seed) = ((count("trials", 50)?.min(2000)) as usize, count("seed", 1)? as u32);
+    let normal = match mc["distribution"].as_str() {
+        _ if mc["distribution"].is_null() => false,
+        Some("uniform") => false,
+        Some("normal") => true,
+        _ => return Err(format!("monte_carlo: unknown distribution {}: \"uniform\" or \"normal\"", mc["distribution"])),
+    };
     let st = input_state(req).unwrap_or((c(1.0, 0.0), c(0.0, 0.0)));
     // rays from the nominal system, grouped by field: an n × n grid over 99 % of the
     // pupil (on the stop when aiming), so a ray exactly on an aperture edge is not
@@ -312,11 +462,39 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
     let mode = crate::batch::mode(req)?;
     // the figures of many systems: the full tracer system by system (in parallel), or the
     // batch tracer all at once
-    let eval = |ps: &[Prescription]| -> Result<Vec<[f64; 5]>, String> {
-        match mode {
-            Some(m) => criteria_batch(ps, &rays, focus, st, m, ci > 0),
-            None => Ok(pt_core::par::map(ps, |p| criterion(p, &rays, focus, st))),
+    let eval = |ps: &[Prescription]| -> Result<Vec<Figures>, String> {
+        let base = match mode {
+            Some(m) => criteria_batch(ps, &rays, focus, st, m, (1..5).contains(&ci))?,
+            None => pt_core::par::map(ps, |p| criterion(p, &rays, focus, st)),
+        };
+        if ci < 6 {
+            return Ok(base.into_iter().map(|b| b.0).collect());
         }
+        // the wavefront or MTF of each build that is not lost, at its focus
+        pt_core::par::map_range(ps.len(), |k| -> Result<Figures, String> {
+            let (mut m, dz) = base[k];
+            if !m[0].is_finite() {
+                return Ok(m);
+            }
+            let q = refocused(&ps[k], dz);
+            if ci == 7 {
+                let mut r = json!({"wavelengths": req["wavelengths"], "weights": req["weights"], "n": pn.unwrap_or(21), "m": 64});
+                r["monochromatic"] = json!(false);
+                m[7] = crate::metrics::worst_mtf(&r, &serde_json::to_value(&q).map_err(|e| e.to_string())?, &req["source"], t.wl, nu.unwrap_or(f64::NAN))?;
+                return Ok(m);
+            }
+            let mut tq = t.clone();
+            tq.prescription = q;
+            tq.batch = None;
+            m[6] = 0.0;
+            for fi in 0..nf {
+                m[6] = match crate::psf::jones_pupil_at(&tq, pn.unwrap_or(11), fi, t.wl, None) { Ok(jp) => m[6].max(jp.rms_waves), Err(_) => f64::NAN };
+                if !m[6].is_finite() {
+                    break;
+                }
+            }
+            Ok(m)
+        }).into_iter().collect()
     };
     let compensate = |p: &Prescription, strict: bool| -> Result<(Prescription, Vec<f64>), String> {
         if comps.is_empty() {
@@ -360,50 +538,71 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
     // the perturbation list
     let rows = &t.prescription.rows;
     let last = rows.len().saturating_sub(1);
+    // every perturbation a row can have, with the general tolerance; those left at 0 are dropped after `per_row`
     let mut perts: Vec<Pert> = vec![];
+    let mut warnings: Vec<String> = vec![];
     for (i, r) in rows.iter().enumerate() {
         if i == last || r.nonsequential {
             continue;
         }
-        if r.radius.is_some() && tr > 0.0 {
-            perts.push(Pert { row: i, kind: "radius", tol: tr });
+        let mut add = |kind: &'static str, tol: f64| perts.push(Pert { row: i, kind, tol, rows: vec![] });
+        if r.radius.is_some() {
+            add("radius", tr);
         }
-        if tt > 0.0 && !(focus && i + 1 == last) {
-            perts.push(Pert { row: i, kind: "thickness", tol: tt });
+        if !(focus && i + 1 == last) {
+            add("thickness", tt);
         }
-        if td > 0.0 {
-            perts.push(Pert { row: i, kind: "decenter_x", tol: td });
-            perts.push(Pert { row: i, kind: "decenter_y", tol: td });
-        }
-        if ta > 0.0 {
-            perts.push(Pert { row: i, kind: "tilt_x", tol: ta });
-            perts.push(Pert { row: i, kind: "tilt_y", tol: ta });
-        }
+        add("decenter_x", td);
+        add("decenter_y", td);
+        add("tilt_x", ta);
+        add("tilt_y", ta);
         let glassy = !r.mirror && r.material.index(t.wl).re > 1.01;
-        if tn > 0.0 && glassy {
-            perts.push(Pert { row: i, kind: "index", tol: tn });
+        if glassy {
+            add("index", tn);
         }
-        if tc > 0.0 && r.coating.layer_count() > 0 {
-            perts.push(Pert { row: i, kind: "coating", tol: tc });
+        if r.coating.layer_count() > 0 {
+            add("coating", tc);
         }
-        if ts > 0.0 && glassy && r.stress.is_none() && r.crystal.is_none() {
-            perts.push(Pert { row: i, kind: "stress", tol: ts });
+        if glassy && r.stress.is_none() && r.crystal.is_none() {
+            add("stress", ts);
+        }
+    }
+    // after the surfaces, so a Monte Carlo without them draws the same numbers
+    for (el, ok) in elements(&t.prescription, t.wl) {
+        if !ok {
+            if ed > 0.0 || et > 0.0 {
+                warnings.push(format!("the element on rows {} to {} is not moved as a whole: a coordinate break or an absolute position is part of it", el[0] + 1, el[el.len() - 1] + 1));
+            }
+            continue;
+        }
+        for (kind, tol) in [("element_decenter_x", ed), ("element_decenter_y", ed), ("element_tilt_x", et), ("element_tilt_y", et)] {
+            perts.push(Pert { row: el[0], kind, tol, rows: el.clone() });
         }
     }
     // per-row overrides (0.27, cost-aware tolerancing): [{row, kind, tol}], tol 0 drops the perturbation
-    if let Some(ov) = req["per_row"].as_array() {
-        for o in ov {
-            let (Some(row), Some(kind), Some(tol)) = (o["row"].as_u64(), o["kind"].as_str(), o["tol"].as_f64()) else { continue };
-            for q in perts.iter_mut().filter(|q| q.row == row as usize && q.kind == kind) {
-                q.tol = tol;
+    if !req["per_row"].is_null() {
+        for (k, o) in req["per_row"].as_array().ok_or("per_row must be a list of {row, kind, tol}")?.iter().enumerate() {
+            let (Some(row), Some(kind), Some(tol)) = (o["row"].as_u64(), o["kind"].as_str(), o["tol"].as_f64().filter(|t| *t >= 0.0)) else {
+                return Err(format!("per_row {k}: give row (from 0), kind and tol (≥ 0)"));
+            };
+            if !KINDS.contains(&kind) {
+                return Err(format!("per_row {k}: unknown kind '{kind}': one of {}", KINDS.join(", ")));
+            }
+            let has: Vec<&str> = perts.iter().filter(|q| q.row == row as usize).map(|q| q.kind).collect();
+            match perts.iter_mut().find(|q| q.row == row as usize && q.kind == kind) {
+                Some(q) => q.tol = tol,
+                None if row as usize >= last => return Err(format!("per_row {k}: row {} has no tolerances (the image, or past the end)", row + 1)),
+                None => return Err(format!("per_row {k}: row {} has no {kind} tolerance; it has {}", row + 1, has.join(", "))),
             }
         }
-        perts.retain(|q| q.tol > 0.0);
     }
+    perts.retain(|q| q.tol > 0.0);
     let mut table = vec![];
     let mut rss = 0.0;
     // the sensitivity runs are independent: parallel when worth it (pt_core::par), results in list order
-    let builds = pt_core::par::map(&perts, |q| -> Result<[Prescription; 2], String> {
+    // (`_mc_only`, set by tolerance_cost's verification: the trials alone, no table)
+    let listed: &[_] = if req["_mc_only"] == true { &[] } else { &perts };
+    let builds = pt_core::par::map(listed, |q| -> Result<[Prescription; 2], String> {
         let mut pp = pnom.clone();
         apply(&mut pp, q, q.tol, if q.kind == "stress" { 45.0 } else { 0.0 });
         let mut pm = pnom.clone();
@@ -412,7 +611,7 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
     });
     let builds: Vec<Prescription> = builds.into_iter().collect::<Result<Vec<_>, _>>()?.into_iter().flatten().collect();
     let figs = eval(&builds)?;
-    for (k, q) in perts.iter().enumerate() {
+    for (k, q) in listed.iter().enumerate() {
         let (mp, mm) = (figs[2 * k], figs[2 * k + 1]);
         let (plus, minus) = (mp[ci], mm[ci]);
         let (dp, dm) = (plus - nominal, minus - nominal);
@@ -420,11 +619,15 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
         if worst.is_finite() {
             rss += worst.max(0.0) * worst.max(0.0);
         }
-        table.push((worst, json!({"row": q.row, "name": rows[q.row].name, "kind": q.kind, "tolerance": q.tol,
+        let mut line = json!({"row": q.row, "name": rows[q.row].name, "kind": q.kind, "tolerance": q.tol,
             "plus": if plus.is_finite() { json!(plus) } else { Value::Null }, "minus": if minus.is_finite() { json!(minus) } else { Value::Null },
             "delta_plus": if dp.is_finite() { json!(dp) } else { Value::Null }, "delta_minus": if dm.is_finite() { json!(dm) } else { Value::Null },
             "worst": if worst.is_finite() { json!(worst) } else { Value::Null },
-            "metrics_plus": metrics_json(&mp), "metrics_minus": metrics_json(&mm)})));
+            "metrics_plus": metrics_json(&mp, ci), "metrics_minus": metrics_json(&mm, ci)});
+        if !q.rows.is_empty() {
+            line["rows"] = json!(q.rows);
+        }
+        table.push((worst, line));
     }
     // descending by the worse sign, compared at 1e-9 µm so twins (x/y) keep the list order in both engines
     let key = |a: f64| if a.is_finite() { (a * 1e9).round() } else { f64::INFINITY };
@@ -433,12 +636,8 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
     let table: Vec<(f64, Value)> = idx.into_iter().map(|i| table[i].clone()).collect();
     let rss = rss.sqrt();
     // Monte Carlo
-    let mc = req.get("monte_carlo").cloned().unwrap_or(json!({}));
-    let trials = (mc.get("trials").and_then(|v| v.as_u64()).unwrap_or(50) as usize).min(2000);
-    let normal = mc.get("distribution").and_then(|v| v.as_str()) == Some("normal");
-    let seed = mc.get("seed").and_then(|v| v.as_u64()).unwrap_or(1) as u32;
     let mut vals = vec![];
-    let mut all: Vec<[f64; 5]> = vec![];
+    let mut all: Vec<Figures> = vec![];
     let mut lost = 0usize;
     let mut moves: Vec<Vec<f64>> = vec![vec![]; comps.len()];
     // each trial draws from its own stream (0.28), so the trials are independent and run in parallel
@@ -481,7 +680,7 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
     let nz = |x: f64| if x.is_finite() { json!(x) } else { Value::Null };
     // statistics of every figure over the trials that were not lost
     let mut mstats = serde_json::Map::new();
-    for (k, name) in METRICS.iter().enumerate() {
+    for (k, name) in METRICS.iter().enumerate().filter(|(k, _)| *k < 6 || *k == ci) {
         let mut xs: Vec<f64> = all.iter().map(|m| m[k]).filter(|x| x.is_finite()).collect();
         xs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
         let n = xs.len();
@@ -498,13 +697,62 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
         let mx = xs.iter().fold(0.0f64, |a, x| a.max(x.abs()));
         json!({"row": v.row, "param": v.param, "nominal": cnom[j], "mean_move": mu, "std_move": sdv, "max_move": mx})
     }).collect();
-    Ok(json!({
+    let mut out = json!({
         "compensators": comp_json,
-        "criterion": cname, "compensator": if focus { "focus" } else { "none" }, "nominal": nominal, "nominal_metrics": metrics_json(&nom),
-        "tolerances": {"radius_frac": tr, "thickness_mm": tt, "decenter_mm": td, "tilt_deg": ta, "index": tn, "coating_frac": tc, "stress_nm_per_cm": ts},
+        "criterion": cname, "compensator": if focus { "focus" } else { "none" }, "nominal": nominal, "nominal_metrics": metrics_json(&nom, ci),
+        "tolerances": {"radius_frac": tr, "thickness_mm": tt, "decenter_mm": td, "tilt_deg": ta, "index": tn, "coating_frac": tc, "stress_nm_per_cm": ts, "element_decenter_mm": ed, "element_tilt_deg": et},
         "perturbations": table.into_iter().map(|x| x.1).collect::<Vec<_>>(), "rss": rss, "estimated": nominal + sg * rss,
         "monte_carlo": {"trials": trials, "distribution": if normal { "normal" } else { "uniform" }, "values": vals, "lost": lost,
             "mean": nz(mean), "std": nz(sd), "min": nz(pct(0.0)), "p50": nz(pct(0.5)), "p90": nz(pct(0.9)), "p98": nz(pct(0.98)), "max": nz(pct(1.0)), "metrics": Value::Object(mstats)},
         "rays_per_field": rays.iter().map(|r| r.len()).collect::<Vec<_>>(),
-    }))
+    });
+    if let (7, Some(nu)) = (ci, nu) {
+        out["mtf_nu"] = json!(nu);
+    }
+    if !warnings.is_empty() {
+        out["warnings"] = json!(warnings);
+    }
+    Ok(out)
+}
+
+/// Validation cases for whole elements and the image-quality criteria.
+pub(crate) fn validation(rep: &mut pt_core::validation::Report) {
+    let g = "Tolerancing of whole elements";
+    let cst = |n: &str| json!({"Catalog": {"name": n}});
+    let row = |r: Option<f64>, t: f64, m: &str, sd: f64, dc: Value, tl: Value| json!({"name": "", "radius": r, "thickness": t, "material": cst(m), "semi_diameter": sd, "decenter": dc, "tilt": tl});
+    // a cemented doublet with a decentered, tilted middle surface behind a window: elements on rows 1–2 and 3–5
+    let design = json!({"name": "doublet", "ambient": cst("AIR"), "rows": [row(None, 3.0, "N-BK7", 14.0, json!([0, 0]), json!([0, 0, 0])), row(None, 8.0, "AIR", 14.0, json!([0, 0]), json!([0, 0, 0])),
+        row(Some(61.47), 6.0, "N-BK7", 12.7, json!([0.3, -0.2]), json!([0, 0, 0])), row(Some(-44.64), 2.5, "N-SF11", 12.7, json!([0.1, 0.4]), json!([0.5, -0.3, 2.0])), row(Some(-129.94), 95.0, "AIR", 12.7, json!([0, 0]), json!([0, 0, 0])), row(None, 0.0, "AIR", 8.0, json!([0, 0]), json!([0, 0, 0]))]});
+    let p: Prescription = serde_json::from_value(design.clone()).unwrap();
+    let els = elements(&p, 0.5876);
+    let before = p.build();
+    let mut dev = if els.len() == 2 && els.iter().all(|e| e.1) && els[0].0 == [0, 1] && els[1].0 == [2, 3, 4] { 0.0f64 } else { f64::NAN };
+    for (kind, x) in [("element_tilt_x", 1.7), ("element_tilt_y", -2.3), ("element_decenter_x", 0.4), ("element_decenter_y", -0.7)] {
+        let mut q = p.clone();
+        apply(&mut q, &Pert { row: 2, kind, tol: 0.0, rows: vec![2, 3, 4] }, x, 0.0);
+        let after = q.build();
+        let (rm, sh) = match kind {
+            "element_tilt_x" => (pt_core::math::rot_x(f64::to_radians(x)), V3::zeros()),
+            "element_tilt_y" => (pt_core::math::rot_y(f64::to_radians(x)), V3::zeros()),
+            "element_decenter_x" => (M3::identity(), V3::new(x, 0.0, 0.0)),
+            _ => (M3::identity(), V3::new(0.0, x, 0.0)),
+        };
+        let pivot = before.surfaces[2].origin;
+        for (i, (a, b)) in before.surfaces.iter().zip(&after.surfaces).enumerate() {
+            let (o, r) = if (2..5).contains(&i) { (pivot + sh + rm * (a.origin - pivot), rm * a.rotation) } else { (a.origin, a.rotation) };
+            dev = dev.max((b.origin - o).norm()).max((b.rotation - r).norm());
+        }
+    }
+    rep.add("TOL-3", g, "A cemented doublet (its cemented surface decentered and tilted) behind a window, tilted by 1.7° and −2.3° and decentered by 0.4 and −0.7 mm as a whole", "Rigid motion x′ = v + R(x − v) about its front vertex v: every surface's position and orientation; the window and the image stay where they were; the elements are found as rows 1–2 and 3–5", "max |Δ| (mm, rad)", 0.0, dev, 1e-12, "");
+    // the criteria of the undisturbed design are the metrics command's
+    let base = json!({"prescription": design, "wl": 0.5876, "wavelengths": [0.5876, 0.4861, 0.6563], "source": {"kind": "collimated", "fields": [[0, 0], [0, 1.5]], "radius": 9.0}, "compensator": "none", "monte_carlo": {"trials": 0}, "tolerances": {"radius_frac": 0, "thickness_mm": 0, "decenter_mm": 0, "tilt_deg": 0, "index": 0}, "pupil_n": 21, "mtf_nu": 5, "n": 21, "m": 64});
+    let nominal = |c: &str| { let mut r = base.clone(); r["criterion"] = json!(c); run(&r).ok().and_then(|o| o["nominal"].as_f64()).unwrap_or(f64::NAN) };
+    let m = crate::metrics::run(&base).unwrap_or(json!({}));
+    let rel = |a: f64, b: &Value| ((a - b.as_f64().unwrap_or(f64::NAN)) / a).abs();
+    let d = rel(nominal("wavefront_rms_worst_waves"), &m["metrics"]["wavefront_rms_worst_waves"]).max(rel(nominal("mtf"), &m["metrics"]["mtf"]));
+    // focusing by the image row's own thickness gives the figures at the reported focus
+    let q = refocused(&p, 0.37).build();
+    let (a, b) = (before.image().unwrap(), q.image().unwrap());
+    let moved = (b.origin - a.origin - a.rotation * V3::z() * 0.37).norm();
+    rep.add("TOL-4", g, "Worst-field wavefront and MTF as tolerance criteria: the undisturbed design's values, and the image moved 0.37 mm along its normal", "The `metrics` command's wavefront_rms_worst_waves and mtf on the same pupil samples; image position + 0.37 mm × normal", "max relative Δ", 0.0, d.max(moved), 1e-12, "");
 }

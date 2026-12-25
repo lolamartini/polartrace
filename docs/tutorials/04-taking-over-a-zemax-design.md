@@ -68,7 +68,7 @@ Each candidate's air spaces were re-optimized with the EFL held. So a stock achr
 
 ## Step 5: keep a history
 
-File → Version history keeps named snapshots, plus automatic ones before large operations; **Restore** returns to a version. Specs → *Compare designs* sets any version (or another design file) against the current design, metric by metric, and lists every prescription value that differs. Undo and redo cover the session in between. File → Export for Python/CLI writes the design as the JSON request the Python package and `pt api` read. Put that file under version control alongside the .zmx.
+File → Version history keeps named snapshots, plus automatic ones before large operations; **Restore** returns to a version. Specs → *Compare designs* sets any version (or another design file) against the current design, metric by metric, and lists everything that differs, from radii to coatings, gratings, freeform terms and the light. Undo and redo cover the session in between. File → Export for Python/CLI writes the design as the JSON request the Python package and `pt api` read. Put that file under version control alongside the .zmx.
 
 ## Going further
 

@@ -75,9 +75,9 @@ view and jumps to any other; scrolling snaps gently to section starts.
 ## The version badge and preview mode
 
 The badge beside the name in the workbench shows the release version and links to the commit the copy was built
-from. `web/build.py` reads the version from `Cargo.toml` (and stops if `web/engine.js` reports a different one) and
-the commit from git, so nothing is typed by hand: change the version in `Cargo.toml`, `python/pyproject.toml` and
-`web/engine.js` together and the badge follows.
+from. The version is written in one place, `version` in the workspace's `Cargo.toml`: change it there and the badge,
+the engines, saved files, reports and the Python package all follow (`web/build.py` puts it into the built page and
+takes the commit from git).
 
 Add `?preview` to the address and the badge reads "Preview" instead, with no link:
 `app.html?preview`, or `https://polartrace.studio/?preview` for the playground on the landing page. Use it for any

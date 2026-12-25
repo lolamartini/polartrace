@@ -204,6 +204,8 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
     let mut pwav = 1usize;
     let (mut ftyp, mut nfld) = (0i64, 0usize);
     let (mut xfln, mut yfln): (Vec<f64>, Vec<f64>) = (vec![], vec![]);
+    let (mut fwgn, mut nwav): (Vec<f64>, usize) = (vec![], 0);
+    let mut vig: Vec<&str> = vec![];
     let mut surfs: Vec<Surf> = vec![];
     let mut mnum = 1usize;
     let new_surf = || Surf { kind: "STANDARD".into(), curv: 0.0, disz: 0.0, coni: 0.0, parm: [0.0; 9], diam: None, stop: false, comm: String::new(), glas: None, xdat: vec![], coat: None, ap: None };
@@ -237,9 +239,19 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
                 if rest.len() >= 3 {
                     nfld = arg(2).max(0.0) as usize;
                 }
+                if rest.len() >= 4 {
+                    nwav = arg(3).max(0.0) as usize;
+                }
             }
             "XFLN" => xfln = rest.iter().map(|s| num(s)).collect(),
             "YFLN" => yfln = rest.iter().map(|s| num(s)).collect(),
+            "FWGN" | "FWGT" => fwgn = rest.iter().map(|s| num(s)).collect(),
+            "VDXN" | "VDYN" | "VCXN" | "VCYN" | "VANN" => {
+                let n = if nfld > 0 { nfld } else { rest.len() };
+                if rest.iter().take(n).any(|s| num(s).abs() > 0.0) {
+                    vig.push(key);
+                }
+            }
             "SURF" => surfs.push(new_surf()),
             "MNUM" => mnum = arg(0).max(1.0) as usize,
             _ if in_surf => {
@@ -436,14 +448,19 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
         warn.push(format!("the file has {mnum} configurations; the base configuration was imported (multi-configuration data is not read)"));
     }
     // wavelengths (µm)
-    let mut wls: Vec<f64> = wavm.iter().filter(|w| w.1 > 0.0 && w.2 != 0.0).map(|w| w.1).collect();
+    // (Zemax writes 24 WAVM lines whatever the count: FTYP's fourth number is how many are in use)
+    let used: Vec<&(usize, f64, f64)> = wavm.iter().filter(|w| w.1 > 0.0 && w.2 != 0.0 && (nwav == 0 || w.0 <= nwav)).collect();
+    let mut wls: Vec<f64> = used.iter().map(|w| w.1).collect();
+    let mut wwts: Vec<f64> = used.iter().map(|w| if w.2 > 0.0 { w.2 } else { 1.0 }).collect();
     let mut primary = wavm.iter().find(|w| w.0 == pwav).map(|w| w.1);
     if wls.is_empty() {
         wls = wavl.clone();
+        wwts = vec![1.0; wls.len()];
         primary = wavl.get(pwav - 1).cloned();
     }
     if wls.is_empty() {
         wls = vec![0.5876];
+        wwts = vec![1.0];
         warn.push("no wavelengths found; using 587.6 nm".into());
     }
     let wl = primary.filter(|w| *w > 0.0).unwrap_or(wls[0]);
@@ -465,6 +482,16 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
     let nf = nf.max(1);
     let f = |v: &Vec<f64>, i: usize| v.get(i).cloned().filter(|x| x.is_finite()).unwrap_or(0.0);
     let fields: Vec<[f64; 2]> = (0..nf).map(|i| [f(&xfln, i), f(&yfln, i)]).collect();
+    let fwts: Vec<f64> = (0..nf).map(|i| fwgn.get(i).cloned().filter(|x| x.is_finite() && *x >= 0.0).unwrap_or(1.0)).collect();
+    if wwts.iter().any(|w| *w != wwts[0]) || fwts.iter().any(|w| *w != fwts[0]) {
+        warn.push("field and wavelength weights are returned as field_weights and wavelength_weights: the optimizer uses both, mtf and metrics take the wavelengths' as weights; the design itself weighs everything equally".into());
+    }
+    if !vig.is_empty() {
+        warn.push(format!("vignetting factors ({}) are not read: rays are clipped by the surfaces' semi-diameters instead, so check those apertures", vig.join(", ")));
+    }
+    if enpd.is_none() {
+        warn.push("no entrance pupil diameter (ENPD): the beam radius was taken from surface 1's semi-diameter; check it".into());
+    }
     let radius = enpd.map(|d| d * unit / 2.0).or_else(|| surfs.first().and_then(|s| s.diam).map(|d| d * unit)).unwrap_or(5.0);
     let mut source = json!({"kind": "collimated", "radius": radius, "pattern": "fan_y", "n": 7});
     if obj.disz.is_finite() {
@@ -494,7 +521,7 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
     // check that it builds and traces
     let pres: Prescription = serde_json::from_value(p.clone()).map_err(|e| format!("imported prescription is invalid: {e}"))?;
     let _ = pres.build();
-    Ok(json!({"prescription": p, "glass_names": gnames, "source": source, "wl": wl, "wavelengths": wls, "warnings": warn, "units_mm_per": unit}))
+    Ok(json!({"prescription": p, "glass_names": gnames, "source": source, "wl": wl, "wavelengths": wls, "wavelength_weights": wwts, "field_weights": fwts, "warnings": warn, "units_mm_per": unit}))
 }
 
 /// Least squares: x minimizing |A x − b|, by Householder QR (`a`: rows of
@@ -709,7 +736,7 @@ fn glas_line(m: &Material, given: Option<&str>, nd: f64, nf: f64, nc: f64) -> St
 
 /// Angles (degrees) of R = Rx(a)·Ry(b)·Rz(c), the order of a row's tilt and of
 /// a Zemax coordinate break with order flag 0.
-fn tilt_angles(r: &M3) -> [f64; 3] {
+pub(crate) fn tilt_angles(r: &M3) -> [f64; 3] {
     let b = r[(0, 2)].clamp(-1.0, 1.0).asin();
     let a = (-r[(1, 2)]).atan2(r[(2, 2)]);
     let c = (-r[(0, 1)]).atan2(r[(0, 0)]);
@@ -755,7 +782,9 @@ fn zn(x: f64) -> String {
 /// surfaces follow it (`Tilt`), around it when they do not (`None`), and on both
 /// sides of a fold mirror (`Fold`). What cannot be written (crystals, gratings,
 /// non-sequential rows, global placement, other surface kinds, rectangular
-/// apertures, a non-air ambient) is listed in `warnings`.
+/// apertures, deformations, stress, scatter, depolarizers, coating tapers,
+/// temperature) is listed in `warnings`. `wavelength_weights` and
+/// `field_weights` go into the `WAVM` lines and `FWGN`.
 pub(crate) fn run_export(req: &Value) -> Result<Value, String> {
     if !req["prescription"].is_object() {
         return Err("bad request: missing prescription".into());
@@ -796,6 +825,19 @@ pub(crate) fn run_export(req: &Value) -> Result<Value, String> {
         warn.push(format!("{} fields: Zemax files hold 12; the first 12 were written", fx.len()));
     }
     let nf = fx.len().min(12);
+    if wls.len() > 24 {
+        warn.push(format!("{} wavelengths: Zemax files hold 24; the first 24 were written", wls.len()));
+    }
+    let weights = |key: &str, n: usize, what: &str| -> Result<Vec<f64>, String> {
+        let Some(a) = req[key].as_array() else { return Ok(vec![]) };
+        let v: Vec<f64> = a.iter().filter_map(|x| x.as_f64()).filter(|x| *x >= 0.0).collect();
+        if v.len() != n || a.len() != n { Err(format!("{key}: give one weight ≥ 0 for each of the {n} {what}s")) } else { Ok(v) }
+    };
+    let wwts = weights("wavelength_weights", wls.len(), "wavelength")?;
+    let fwts = weights("field_weights", fx.len(), "field")?;
+    if p.thermal.is_some() {
+        warn.push("the design's temperature is not written: radii, thicknesses and indices are those at the reference temperature".into());
+    }
     let flist = |v: &[f64]| (0..12).map(|i| zn(if i < nf { v[i] } else { 0.0 })).collect::<Vec<_>>().join(" ");
     let mut t = String::new();
     let name = if p.name.trim().is_empty() { "Polartrace design".to_string() } else { p.name.trim().to_string() };
@@ -806,8 +848,11 @@ pub(crate) fn run_export(req: &Value) -> Result<Value, String> {
     t += &format!("ENPD {}\n", zn(2.0 * radius));
     t += &format!("FTYP {ftyp} 0 {nf} {} 0 0 0\n", wls.len().min(24));
     t += &format!("XFLN {}\nYFLN {}\n", flist(&fx), flist(&fy));
+    if !fwts.is_empty() {
+        t += &format!("FWGN {}\n", (0..12).map(|i| if i < nf { zn(fwts[i]) } else { "1".into() }).collect::<Vec<_>>().join(" "));
+    }
     for (k, w) in wls.iter().take(24).enumerate() {
-        t += &format!("WAVM {} {} 1\n", k + 1, zn(*w));
+        t += &format!("WAVM {} {} {}\n", k + 1, zn(*w), wwts.get(k).map(|x| zn(*x)).unwrap_or("1".into()));
     }
     t += &format!("PWAV {}\n", pwav + 1);
     t += "SURF 0\n  TYPE STANDARD\n  CURV 0\n";
@@ -890,6 +935,15 @@ pub(crate) fn run_export(req: &Value) -> Result<Value, String> {
         }
         if r.grin.is_some() {
             warn.push(format!("row {} ({}): gradient-index media are not written; the medium is written as its base index", i + 1, r.name));
+        }
+        for (has, what) in [(r.deformation.is_some(), "the surface deformation"), (r.stress.is_some(), "stress birefringence"), (r.thermal_gradient.is_some(), "the thermal gradient"),
+            (r.scatter.is_some(), "surface scatter"), (r.depolarizer.is_some(), "the depolarizer"), (r.coating_taper.is_some(), "the coating's thickness taper")] {
+            if has {
+                warn.push(format!("row {} ({}): {what} is not written", i + 1, r.name));
+            }
+        }
+        if let Some(Aperture::Annular { .. }) = r.aperture {
+            warn.push(format!("row {} ({}): the annular aperture is written as its outer edge; the central obscuration is not", i + 1, r.name));
         }
         let tilted = tl.iter().any(|x| *x != 0.0) || dec.iter().any(|x| *x != 0.0);
         let thick = if last { 0.0 } else { r.thickness };

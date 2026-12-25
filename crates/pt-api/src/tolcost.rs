@@ -7,7 +7,7 @@
 //!    cost law; t₀ is the kind's commercial tolerance, costing c₀ = 1 unit per
 //!    perturbation by default), within manufacturable limits [t_min, t_max]
 //!    (`cost`: {kind: {c0, t0, min, max}} overrides the defaults; kinds radius,
-//!    thickness, decenter, tilt, index, coating, stress).
+//!    thickness, decenter, tilt, index, coating, stress, element_decenter, element_tilt).
 //! 3. **Allocation.** Minimize Σ c₀t₀/tᵢ subject to the RSS budget
 //!    √Σ(sᵢtᵢ)² = B (`budget`, the allowed rise of the criterion). Lagrange:
 //!    tᵢ = κ (bᵢ/sᵢ²)^{1/3}, bᵢ = c₀t₀, κ set by the budget; tolerances that
@@ -39,6 +39,8 @@ pub fn defaults(kind: &str) -> (f64, f64, f64) {
         "index" => (0.001, 0.0001, 0.003),
         "coating" => (0.02, 0.005, 0.05),
         "stress" => (10.0, 2.0, 20.0),
+        "element_decenter_x" | "element_decenter_y" => (0.05, 0.005, 0.2),
+        "element_tilt_x" | "element_tilt_y" => (0.05, 0.005, 0.3),
         _ => (1.0, 1e-6, 1e6),
     }
 }
@@ -46,6 +48,8 @@ fn family(kind: &str) -> &str {
     match kind {
         "decenter_x" | "decenter_y" => "decenter",
         "tilt_x" | "tilt_y" => "tilt",
+        "element_decenter_x" | "element_decenter_y" => "element_decenter",
+        "element_tilt_x" | "element_tilt_y" => "element_tilt",
         k => k,
     }
 }
@@ -144,7 +148,11 @@ pub fn run(req: &Value) -> Result<Value, String> {
     let rss = rss.sqrt();
     let mut ver = req.clone();
     ver["cmd"] = json!("tolerance");
-    ver["per_row"] = json!(rows.iter().enumerate().map(|(i, r)| json!({"row": r.0, "kind": r.1, "tol": t[i]})).collect::<Vec<_>>());
+    ver["_mc_only"] = json!(true); // the sensitivities are known
+    // the allocated tolerances, and the perturbations the request itself drops (tol 0)
+    let mut per: Vec<Value> = rows.iter().enumerate().map(|(i, r)| json!({"row": r.0, "kind": r.1, "tol": t[i]})).collect();
+    per.extend(req["per_row"].as_array().into_iter().flatten().filter(|o| o["tol"].as_f64() == Some(0.0)).cloned());
+    ver["per_row"] = json!(per);
     if ver["monte_carlo"].is_null() {
         ver["monte_carlo"] = json!({"trials": 100});
     }
@@ -152,12 +160,14 @@ pub fn run(req: &Value) -> Result<Value, String> {
     let vals: Vec<f64> = v["monte_carlo"]["values"].as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).collect()).unwrap_or_default();
     let lost = v["monte_carlo"]["lost"].as_u64().unwrap_or(0) as usize;
     let trials = vals.len() + lost;
-    let good = vals.iter().filter(|&&x| x <= nominal + budget).count();
+    // a criterion whose fall is the degradation
+    let falls = matches!(s0["criterion"].as_str(), Some("transmission_mean") | Some("mtf"));
+    let good = vals.iter().filter(|&&x| if falls { x >= nominal - budget } else { x <= nominal + budget }).count();
     Ok(json!({"criterion": s0["criterion"], "nominal": nominal, "budget": budget, "allocation": table,
         "cost_nominal": cost_nom, "cost": cost_new, "rss_nominal": s0["rss"], "rss": rss,
         "monte_carlo": v["monte_carlo"], "yield": if trials > 0 { good as f64 / trials as f64 } else { f64::NAN },
         "yield_builds": [good, trials],
-        "yield_note": format!("{good} of {trials} Monte Carlo builds keep the criterion at or below nominal + budget; builds that lose rays count as failures"),
+        "yield_note": format!("{good} of {trials} Monte Carlo builds keep the criterion at or {}; builds that lose rays count as failures", if falls { "above nominal − budget" } else { "below nominal + budget" }),
         "compensators": v["compensators"]}))
 }
 

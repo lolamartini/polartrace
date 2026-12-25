@@ -18,7 +18,25 @@ from .build import (AIR, NO_COATING, catalog, cauchy, circular, coating, collima
                     load_design, load_request, point_source, prescription, repeat, row, sellmeier)
 from .report import report, write_file
 
-__version__ = "0.37.0"
+
+def _version() -> str:
+    """The engine's version. Its one home is the workspace's Cargo.toml: read there in a checkout, and from the
+    installed package's metadata (which maturin fills from it) otherwise."""
+    import pathlib
+    import re
+    root = pathlib.Path(__file__).resolve().parents[2]
+    if (root / "crates" / "pt-py").is_dir():
+        m = re.search(r'^version = "([^"]+)"', (root / "Cargo.toml").read_text(encoding="utf-8"), re.M)
+        if m:
+            return m.group(1)
+    try:
+        from importlib.metadata import version
+        return version("polartrace-studio")
+    except Exception:  # not installed as a package (a copied folder)
+        return "unknown"
+
+
+__version__ = _version()
 
 __all__ = ["Engine", "PolartraceError", "find_binary", "native_module", "AIR", "NO_COATING", "catalog", "cauchy", "circular", "coating",
            "collimated", "constant", "layer", "linear", "load_design", "load_request", "point_source", "prescription", "repeat", "row",

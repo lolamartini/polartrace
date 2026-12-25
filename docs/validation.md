@@ -17,7 +17,7 @@ tolerance and result, and the figures. `cargo test --release` runs the same
 suite (`crates/pt-api/tests/validation.rs`). CI runs it on every push and keeps
 the HTML report as a downloadable artifact of the run.
 
-Today the suite has **477 cases in 68 groups, all passing**. A case passes when
+Today the suite has **484 cases in 68 groups, all passing**. A case passes when
 `|computed − expected| ≤ tolerance` and the computed value is finite. Every case
 states its tolerance, and the note explains what sets it (the method, the
 sampling, or the digits of the published value).
