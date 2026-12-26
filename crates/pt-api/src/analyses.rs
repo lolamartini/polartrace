@@ -405,85 +405,103 @@ pub(crate) fn run_seidel(req: &Value) -> Result<Value, String> {
 // PSF over discs about the reference point (pixel centers), weighted the same;
 // the geometric curve counts ray landing points (weighted by power).
 
+/// The Jones elements of a pupil: one set (four elements, real and imaginary, n × n) per depolarizer component.
 struct Mono {
-    psf: Vec<f64>,
+    n: usize,
+    m: usize,
+    valid: f64,
+    sets: Vec<(Vec<Vec<f64>>, Vec<Vec<f64>>)>,
     dx: f64,
     dy: f64,
     t: f64,
 }
 
-/// Unpolarized PSF (FFT order, m × m) of a Jones pupil; `flat` drops the wavefront.
-fn mono_psf(jp: &psf::JonesPupil, m: usize, flat: bool) -> Mono {
+/// The pupil as the MTF needs it, for an m × m transform; `flat` drops the wavefront.
+fn mono_pupil(jp: &psf::JonesPupil, m: usize, flat: bool) -> Mono {
     let n = jp.n;
-    let half = (n - 1) / 2;
-    let mm = m * m;
     let valid = jp.points.iter().filter(|p| p.jones.is_some()).count().max(1) as f64;
-    let mut out = vec![0.0; mm];
-    let mut tsum = 0.0;
-    let mut add = |js: &dyn Fn(&psf::PupilPoint) -> Vec<CM2>| {
-        let mut sets: Vec<(Vec<Vec<f64>>, Vec<Vec<f64>>)> = vec![];
-        for p in &jp.points {
-            if p.jones.is_none() {
-                continue;
-            }
-            let list = js(p);
-            while sets.len() < list.len() {
-                sets.push((vec![vec![0.0; mm]; 4], vec![vec![0.0; mm]; 4]));
-            }
-            let iu = (p.i as isize - half as isize).rem_euclid(m as isize) as usize;
-            let iv = (p.j as isize - half as isize).rem_euclid(m as isize) as usize;
-            for (k, j) in list.iter().enumerate() {
-                let j = if flat {
-                    let ph = C::from_polar(1.0, -2.0 * std::f64::consts::PI * p.opd_waves);
-                    j * ph
-                } else {
-                    *j
-                };
-                for (e, z) in [j[(0, 0)], j[(0, 1)], j[(1, 0)], j[(1, 1)]].iter().enumerate() {
-                    sets[k].0[e][iv * m + iu] = z.re;
-                    sets[k].1[e][iv * m + iu] = z.im;
-                }
-            }
-        }
-        for (re, im) in sets.iter_mut() {
-            for e in 0..4 {
-                psf::fft2(&mut re[e], &mut im[e], m, 1.0);
-                for k in 0..mm {
-                    let (a, b) = (re[e][k] / valid, im[e][k] / valid);
-                    out[k] += 0.5 * (a * a + b * b);
-                }
-            }
-        }
-    };
     let has_comps = jp.points.iter().any(|p| p.comps.is_some());
-    if has_comps {
-        add(&|p: &psf::PupilPoint| p.comps.as_ref().map(|c| c.iter().map(|(_, j)| *j).collect()).unwrap_or_else(|| vec![p.jones.unwrap()]));
-    } else {
-        add(&|p: &psf::PupilPoint| vec![p.jones.unwrap()]);
-    }
+    let mut sets: Vec<(Vec<Vec<f64>>, Vec<Vec<f64>>)> = vec![];
+    let mut tsum = 0.0;
     for p in &jp.points {
         if let Some(j) = &p.comps {
             tsum += j.iter().map(|(_, x)| pt_core::polarization::mean_intensity(x)).sum::<f64>();
         } else if let Some(j) = p.jones {
             tsum += pt_core::polarization::mean_intensity(&j);
         }
+        let Some(j0) = p.jones else { continue };
+        let list: Vec<CM2> = match &p.comps {
+            Some(c) if has_comps => c.iter().map(|(_, j)| *j).collect(),
+            _ => vec![j0],
+        };
+        while sets.len() < list.len() {
+            sets.push((vec![vec![0.0; n * n]; 4], vec![vec![0.0; n * n]; 4]));
+        }
+        for (set, j) in sets.iter_mut().zip(&list) {
+            let j = if flat { j * C::from_polar(1.0, -2.0 * std::f64::consts::PI * p.opd_waves) } else { *j };
+            for (e, z) in [j[(0, 0)], j[(0, 1)], j[(1, 0)], j[(1, 1)]].iter().enumerate() {
+                set.0[e][p.j * n + p.i] = z.re;
+                set.1[e][p.j * n + p.i] = z.im;
+            }
+        }
     }
     let dp = 2.0 / (n - 1) as f64;
     let lam = jp.wl / 1000.0;
     let dx = lam / (jp.n_img * m as f64 * jp.s_alpha.abs() * dp);
     let dy = lam / (jp.n_img * m as f64 * jp.s_beta.abs() * dp);
-    Mono { psf: out, dx, dy, t: tsum / valid }
+    Mono { n, m, valid, sets, dx, dy, t: tsum / valid }
 }
 
-/// OTM along ν_x (row 0) and ν_y (column 0), normalized to 1 at zero frequency.
-fn otm_axes(psf: &[f64], m: usize) -> (Vec<C>, Vec<C>) {
-    let mut re = psf.to_vec();
-    let mut im = vec![0.0; m * m];
-    psf::fft2(&mut re, &mut im, m, -1.0);
-    let d = re[0];
-    let x = (0..m / 2).map(|k| c(re[k], im[k]) / d).collect();
-    let y = (0..m / 2).map(|k| c(re[k * m], im[k * m]) / d).collect();
-    (x, y)
+/// Unpolarized PSF (FFT order, m × m).
+fn mono_psf(mo: &Mono) -> Vec<f64> {
+    let (n, m, half) = (mo.n, mo.m, (mo.n - 1) / 2);
+    let mut out = vec![0.0; m * m];
+    for (pr, pi) in &mo.sets {
+        for e in 0..4 {
+            let (mut re, mut im) = (vec![0.0; m * m], vec![0.0; m * m]);
+            for j in 0..n {
+                for i in 0..n {
+                    let q = ((j + m - half) % m) * m + (i + m - half) % m;
+                    re[q] = pr[e][j * n + i];
+                    im[q] = pi[e][j * n + i];
+                }
+            }
+            psf::fft2(&mut re, &mut im, m, 1.0);
+            for k in 0..m * m {
+                let (a, b) = (re[k] / mo.valid, im[k] / mo.valid);
+                out[k] += 0.5 * (a * a + b * b);
+            }
+        }
+    }
+    out
+}
+
+/// OTM along ν_x and ν_y at the bins up to frequency `nu`, normalized to 1 at zero: the
+/// overlap of the pupil with itself shifted by k samples, which is the PSF's transform
+/// (Wiener–Khinchin; m ≥ 2n, so nothing wraps).
+fn otm_axes(mo: &Mono, nu: f64) -> (Vec<C>, Vec<C>) {
+    let (n, m) = (mo.n, mo.m);
+    let d: f64 = mo.sets.iter().flat_map(|(re, im)| re.iter().chain(im)).flatten().map(|x| x * x).sum();
+    let axis = |step: f64, along_x: bool| -> Vec<C> {
+        let len = (m / 2).min(((nu / step).floor() as usize).saturating_add(3));
+        (0..len).map(|k| {
+            let (mut a, mut b) = (0.0, 0.0);
+            for (re, im) in mo.sets.iter().filter(|_| k < n) {
+                for (r, i) in re.iter().zip(im) {
+                    let (rows, cols, shift) = if along_x { (n, n - k, k) } else { (n - k, n, k * n) };
+                    for j in 0..rows {
+                        for q in j * n..j * n + cols {
+                            let w = q + shift;
+                            a += r[w] * r[q] + i[w] * i[q];
+                            b += i[w] * r[q] - r[w] * i[q];
+                        }
+                    }
+                }
+            }
+            c(a, b) / d
+        }).collect()
+    };
+    (axis(1.0 / (m as f64 * mo.dx), true), axis(1.0 / (m as f64 * mo.dy), false))
 }
 
 fn interp(v: &[C], step: f64, nu: f64) -> C {
@@ -511,9 +529,10 @@ pub(crate) fn run_mtf(req: &Value) -> Result<Value, String> {
     let base = psf::jones_pupil_at(&t, n, fi, t.wl, None)?;
     let refpt = (base.p0, base.s);
     let monos: Vec<(f64, f64, Mono, Mono, psf::JonesPupil)> = wls.iter().zip(weights.iter()).map(|(&wl, &w)| {
-        let jp = psf::jones_pupil_at(&t, n, fi, wl, Some(refpt))?;
-        let a = mono_psf(&jp, m, false);
-        let b = mono_psf(&jp, m, true);
+        // the primary wavelength's pupil is the reference itself
+        let jp = if wl == t.wl { base.clone() } else { psf::jones_pupil_at(&t, n, fi, wl, Some(refpt))? };
+        let a = mono_pupil(&jp, m, false);
+        let b = mono_pupil(&jp, m, true);
         Ok((wl, w, a, b, jp))
     }).collect::<Result<_, String>>()?;
     let na = base.n_img * base.s_alpha.abs().max(base.s_beta.abs());
@@ -529,7 +548,7 @@ pub(crate) fn run_mtf(req: &Value) -> Result<Value, String> {
         for mo in &monos {
             let p = pick(mo);
             let w = mo.1 * p.t;
-            let (ox, oy) = otm_axes(&p.psf, m);
+            let (ox, oy) = otm_axes(p, nu_max);
             let (stx, sty) = (1.0 / (m as f64 * p.dx), 1.0 / (m as f64 * p.dy));
             for (k, nu) in nus.iter().enumerate() {
                 sx[k] += interp(&ox, stx, *nu) * w;
@@ -559,8 +578,8 @@ pub(crate) fn run_mtf(req: &Value) -> Result<Value, String> {
             let (mut sx, mut sy, mut wsum) = (c(0.0, 0.0), c(0.0, 0.0), 0.0);
             for (k, w) in weights.iter().enumerate() {
                 let jp = psf::reref(&monos[k].4, rp.0, rp.1);
-                let mo = mono_psf(&jp, m, false);
-                let (ox, oy) = otm_axes(&mo.psf, m);
+                let mo = mono_pupil(&jp, m, false);
+                let (ox, oy) = otm_axes(&mo, nu0);
                 let ww = w * mo.t;
                 sx += interp(&ox, 1.0 / (m as f64 * mo.dx), nu0) * ww;
                 sy += interp(&oy, 1.0 / (m as f64 * mo.dy), nu0) * ww;
@@ -625,7 +644,7 @@ pub(crate) fn run_mtf(req: &Value) -> Result<Value, String> {
         for mo in &monos {
             let p = pick(mo);
             let w = mo.1 * p.t;
-            let mut re = p.psf.clone();
+            let mut re = mono_psf(p);
             let mut im = vec![0.0; m * m];
             psf::fft2(&mut re, &mut im, m, -1.0);
             let d = re[0];

@@ -125,8 +125,17 @@
       }, 250);
     } else { busy.t0 = 0; document.body.classList.remove('busy'); if (typeof sbStatus === 'function') sbStatus(''); }
   }
+  // a cost allocation is two tolerancing runs, each split over the workers
+  async function toleranceCostAsync(req) {
+    const run = async (r) => { const o = await callAsyncRun(r); if (o.error) throw new Error(o.error); return o; };
+    try {
+      const st = PTEngineJS.toleranceCostStages(req), alloc = st.allocate(await run(st.sensitivities));
+      return alloc.finish(await run(alloc.verify));
+    } catch (e) { return { error: e.message }; }
+  }
   async function callAsync(req) { busyInc(1); try { return await callAsyncRun(req); } finally { busyInc(-1); } }
   async function callAsyncRun(req) {
+    if (req.cmd === 'tolerance_cost' && engine.name !== 'wasm') return toleranceCostAsync(req);
     const info = parPlan(req), t0 = performance.now(), plan = info.split ? PTEngineJS.planParts(req, info.workers) : null;
     if (!plan) {
       const [r, ms] = await dispatch(req);

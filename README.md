@@ -8,6 +8,15 @@ cumulative products.
 It comes with a browser workbench (`web/`, built to one offline HTML file), a command-line tool, a Python
 package (`python/`) and a physics validation suite.
 
+![The workbench: a Cooke triplet traced at three field angles](site/img/layout.webp)
+
+**Over a billion rays a second.** In plaid mode the graphics card makes the rays, traces them and adds them
+up, and only the totals come back: ten billion rays through a Cooke triplet in 9.1 s, start to finish, on a
+laptop's GeForce RTX 5070 (geometry only, single precision). The Fast trace tab runs it in the browser through WebGPU.
+[How it works, how it was measured and its limits](docs/large-traces.md).
+
+**Try it** at [polartrace.studio](https://polartrace.studio): it runs in the browser, with nothing to install.
+
 **AI agents** can drive the engine through an MCP server (`python -m polartrace.mcp`): give an agent a
 lens-design brief and it designs, optimizes, tolerances and reports, with no need to read this
 repository. Set-up and tools: [docs/agents/README.md](docs/agents/README.md). Agents working *on* the
@@ -100,8 +109,8 @@ The UI talks to the engine through one JSON API (`crates/pt-api`, also
 available as `pt api` on the command line). Two interchangeable back ends:
 
 * **JavaScript port** (`web/engine.js`) — what the shipped file uses. It is
-  checked against the Rust engine by `web/conformance.mjs` (805 requests, worst
-  relative deviation ~7e-9; optimizer runs compared at 1e-4), and the app's Verify tab replays 486 of those
+  checked against the Rust engine by `web/conformance.mjs` (806 requests, worst
+  relative deviation ~7e-9; optimizer runs compared at 1e-4), and the app's Verify tab replays 487 of those
   cases on the device.
 * **WebAssembly engine** — the Rust code itself, compiled for the browser. The
   shipped file leaves it out to stay small (14 MB instead of 27 MB); to build it:
@@ -112,7 +121,7 @@ available as `pt api` on the command line). Two interchangeable back ends:
   cp target/wasm32-unknown-unknown/release/pt_api.wasm web/
   python3 web/build.py          # embeds the wasm; the app then reports "Rust (WebAssembly)"
   ```
-  With it, the Verify tab runs the same 402 cases on the Rust engine. Plain WebAssembly
+  With it, the Verify tab runs the same cases on the Rust engine. Plain WebAssembly
   has no threads or clock, so runs are serial and timings read 0 ms. CI builds this
   target and checks that it answers.
 

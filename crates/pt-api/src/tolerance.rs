@@ -709,6 +709,9 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
     if let (7, Some(nu)) = (ci, nu) {
         out["mtf_nu"] = json!(nu);
     }
+    if cname == "mtf" && nominal < 0.1 {
+        warnings.push(format!("the nominal MTF at {} cycles/mm is already {nominal:.3}: a fall from there says little, so choose a lower frequency", nu.unwrap_or(f64::NAN)));
+    }
     if !warnings.is_empty() {
         out["warnings"] = json!(warnings);
     }

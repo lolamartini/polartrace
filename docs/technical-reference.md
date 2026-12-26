@@ -767,7 +767,7 @@ The n × n pupil is zero-padded to m × m (a power of two) and transformed one e
 Here N is the number of transmitted samples, so a perfect, lossless pupil gives ARM = I at the center. Δα is the image-space direction-cosine step per pupil sample, fitted from the rays. ℳ(·) is the Jones-to-Mueller map M = A(J ⊗ J\*)A⁻¹. Depolarizing surfaces add their components incoherently.
 
 - **Unpolarized PSF and Strehl:** the unpolarized PSF is m₀₀ = ½Σ|ARMᵢⱼ|². The Strehl ratio is |Σ aᵢe^{iφᵢ}|²/(Σaᵢ)² over the samples. Pure defocus checks against \[sin(πw)/(πw)\]² (PSF-9).
-- **Polychromatic MTF:** each wavelength is traced against the primary wavelength's reference sphere, so lateral and axial color appear as tilt and defocus. Each wavelength's OTM is resampled to a common frequency axis and combined as Σw\_λT\_λOTM\_λ / Σw\_λT\_λ, with T\_λ the pupil throughput. Tangential means frequencies along y. The reference curve repeats the calculation with zero wavefront. The cutoff is 2NA/λ.
+- **Polychromatic MTF:** each wavelength is traced against the primary wavelength's reference sphere, so lateral and axial color appear as tilt and defocus. Each wavelength's OTM is resampled to a common frequency axis and combined as Σw\_λT\_λOTM\_λ / Σw\_λT\_λ, with T\_λ the pupil throughput. Tangential means frequencies along y. Along the two axes the OTM is computed as the overlap of the pupil with its shifted copy, which equals the PSF's transform (the Wiener–Khinchin theorem) and needs only the frequencies asked for. The reference curve repeats the calculation with zero wavefront. The cutoff is 2NA/λ.
 - **Encircled energy:** each PSF is integrated over discs about the reference point, out to at least 5 Airy radii. The geometric curve counts power-weighted ray landings.
 - **Gil–Bernabeu depolarization index:** √(Σmᵢⱼ² − m₀₀²)/(√3·m₀₀).
 - **Sampling.** The image-plane step is Δx = λ/(n\_img·m·Δα), and the PSF covers m·Δx. An n-sample pupil zero-padded to m ≥ 2n samples the PSF at least at the Nyquist rate of its intensity, whose spectrum, the OTF, reaches twice the pupil's extent. Below that, the PSF aliases.
@@ -1127,7 +1127,7 @@ Checks: REQ-1 a plano-convex singlet's f-number = EFL/(2r) and the signed margin
 
 ### 14.1 Criterion and ray set
 
-The default criterion is the polychromatic RMS spot radius (µm), averaged over fields, each field about its own centroid. It is evaluated at the best common focus (`compensator: "focus"`) or with the image left in place. The pupil rays (an n × n grid over 99 % of the pupil) are launched once from the nominal system and reused. This fixes the entrance pupil in object space, as on a real bench, and keeps rays off the aperture edges. Alternative criteria are the worst field's RMS spot, the worst field's RMS wavefront (primary wavelength), the lowest polychromatic MTF at one frequency over fields and directions, RMS retardance, mean diattenuation, mean cross-polarized leak and mean transmission. For MTF and transmission a fall counts as worse, and the Monte Carlo figure to read is the 10 % value. Wavefront and MTF trace a pupil per field for every build, so they run slower. A system that vignettes more than half of any field's rays is reported as lost.
+The default criterion is the polychromatic RMS spot radius (µm), averaged over fields, each field about its own centroid. It is evaluated at the best common focus (`compensator: "focus"`) or with the image left in place. The pupil rays (an n × n grid over 99 % of the pupil) are launched once from the nominal system and reused. This fixes the entrance pupil in object space, as on a real bench, and keeps rays off the aperture edges. Alternative criteria are the worst field's RMS spot, the worst field's RMS wavefront (primary wavelength), the lowest polychromatic MTF at one frequency over fields and directions, RMS retardance, mean diattenuation, mean cross-polarized leak and mean transmission. For MTF and transmission a fall counts as worse, and the Monte Carlo figure to read is the 10 % value. Wavefront and MTF trace a pupil per field for every build, so they run slower. A nominal MTF below 0.1 gives a warning: it has no room left to fall. A system that vignettes more than half of any field's rays is reported as lost.
 
 ### 14.2 Perturbations, sensitivities and RSS
 
@@ -1477,7 +1477,7 @@ Every case states its tolerance and the reason for it.
 
 ### 16.2 Two-engine conformance
 
-`web/conformance.mjs` sends the same JSON requests to the Rust engine and the JavaScript port and compares every number in the responses. The current run gives 805/805 requests in agreement, with a worst relative deviation of 6.8 × 10⁻⁹. Optimizer outputs are compared at 10⁻⁴ (worst 8.1 × 10⁻⁵), because an iteration-count tie can end one step apart. The app's Verify tab replays 457 of these cases on the user's own device.
+`web/conformance.mjs` sends the same JSON requests to the Rust engine and the JavaScript port and compares every number in the responses. The current run gives 806/806 requests in agreement, with a worst relative deviation of 6.8 × 10⁻⁹. Optimizer outputs are compared at 10⁻⁴ (worst 8.1 × 10⁻⁵), because an iteration-count tie can end one step apart. The app's Verify tab replays 457 of these cases on the user's own device.
 
 ### 16.3 What each check guarantees
 

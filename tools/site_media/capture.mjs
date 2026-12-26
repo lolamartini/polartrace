@@ -204,7 +204,8 @@ async function conoscope() {
 
 // fasttrace.webp: the Fast trace tab after a million rays of the triplet's outermost field (the comet-shaped flare).
 // The picture shows the speed of the machine that takes it: CAPTURE_CHANNEL=chrome CAPTURE_HEADED=1 uses the
-// installed Chrome with its window, and so the real graphics card; headless Chromium falls back to software.
+// installed Chrome with its window, and so the real graphics card; headless Chromium falls back to software,
+// and then only the map and the spots are pictured (set the picture's width and height in site/src/03-sections.html).
 async function fast() {
   const browser = await chromium.launch({ channel: process.env.CAPTURE_CHANNEL || undefined, headless: !process.env.CAPTURE_HEADED, args: process.env.CAPTURE_HEADED ? [] : ['--enable-unsafe-webgpu', '--enable-unsafe-swiftshader', '--enable-features=Vulkan'] });
   const tmp = mkdtempSync(join(tmpdir(), 'pt-shots-'));
@@ -219,7 +220,15 @@ async function fast() {
     await page.evaluate(() => document.querySelector('#toast')?.classList.remove('on'));
     await page.mouse.move(5, 875);
     await sleep(400);
-    await page.screenshot({ path: join(tmp, 'fasttrace.png') });
+    // a software renderer's speed says nothing about a graphics card: picture the map and the spots alone, without the time
+    const soft = await page.evaluate(() => /software fallback/.test(document.querySelector('#tab-fast').textContent));
+    const clip = !soft ? undefined : await page.evaluate(() => {
+      document.querySelector('#ftStatus').textContent = '';
+      const map = document.querySelector('#ftStatus').closest('.panel').getBoundingClientRect(), t = document.querySelector('#tab-fast .rtable').getBoundingClientRect();
+      return { x: map.x - 8, y: map.y - 8, width: map.width + 16, height: t.bottom - map.y + 24 };
+    });
+    if (soft) console.log('software renderer: no speed in the picture (see CAPTURE_CHANNEL above for a real card)');
+    await page.screenshot({ path: join(tmp, 'fasttrace.png'), clip });
     webp(join(tmp, 'fasttrace.png'), join(ROOT, 'site/img/fasttrace.webp'));
     await ctx.close();
   } finally { rmSync(tmp, { recursive: true, force: true }); await browser.close(); }

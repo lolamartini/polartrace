@@ -73,7 +73,13 @@
     return [[div(m[1][1], det), div(neg(m[0][1]), det)], [div(neg(m[1][0]), det), div(m[0][0], det)]];
   };
   const M2I = () => m2(ONE, ZERO, ZERO, ONE);
-  const cm3mul = (a, b) => a.map((r) => [0, 1, 2].map((j) => add(add(mul(r[0], b[0][j]), mul(r[1], b[1][j])), mul(r[2], b[2][j]))));
+  // written out like m3mul, same operation order; rcmul and cmrul take a real matrix on the left or right
+  const cdot3 = (p, q, r, x, y, z) => [(p[0] * x[0] - p[1] * x[1]) + (q[0] * y[0] - q[1] * y[1]) + (r[0] * z[0] - r[1] * z[1]), (p[0] * x[1] + p[1] * x[0]) + (q[0] * y[1] + q[1] * y[0]) + (r[0] * z[1] + r[1] * z[0])];
+  const cm3row = (r, b) => [cdot3(r[0], r[1], r[2], b[0][0], b[1][0], b[2][0]), cdot3(r[0], r[1], r[2], b[0][1], b[1][1], b[2][1]), cdot3(r[0], r[1], r[2], b[0][2], b[1][2], b[2][2])];
+  const cm3mul = (a, b) => [cm3row(a[0], b), cm3row(a[1], b), cm3row(a[2], b)];
+  const rdot3 = (a, b, c, x, y, z) => [a * x[0] + b * y[0] + c * z[0], a * x[1] + b * y[1] + c * z[1]];
+  const rcmul = (a, b) => a.map((r) => [rdot3(r[0], r[1], r[2], b[0][0], b[1][0], b[2][0]), rdot3(r[0], r[1], r[2], b[0][1], b[1][1], b[2][1]), rdot3(r[0], r[1], r[2], b[0][2], b[1][2], b[2][2])]);
+  const cmrul = (a, b) => a.map((r) => [rdot3(b[0][0], b[1][0], b[2][0], r[0], r[1], r[2]), rdot3(b[0][1], b[1][1], b[2][1], r[0], r[1], r[2]), rdot3(b[0][2], b[1][2], b[2][2], r[0], r[1], r[2])]);
   const cm3 = (m) => m.map((r) => r.map((x) => [x, 0]));
   const cm3I = () => cm3([[1, 0, 0], [0, 1, 0], [0, 0, 1]]);
   const cm3v = (m, v) => m.map((r) => add(add(mul(r[0], v[0]), mul(r[1], v[1])), mul(r[2], v[2])));
@@ -1219,10 +1225,10 @@
   const bmat = (b) => [[b.s[0], b.p[0], b.k[0]], [b.s[1], b.p[1], b.k[1]], [b.s[2], b.p[2], b.k[2]]];
   function prtMatrix(bi, bo, j) {
     const j3 = [[j[0][0], j[0][1], ZERO], [j[1][0], j[1][1], ZERO], [ZERO, ZERO, ONE]];
-    return cm3mul(cm3mul(cm3(bmat(bo)), j3), cm3(m3T(bmat(bi))));
+    return cmrul(rcmul(bmat(bo), j3), m3T(bmat(bi)));
   }
   function jonesFromPrt(P, bi, bo) {
-    const m = cm3mul(cm3mul(cm3(m3T(bmat(bo))), P), cm3(bmat(bi)));
+    const m = cmrul(rcmul(m3T(bmat(bo)), P), bmat(bi));
     return m2(m[0][0], m[0][1], m[1][0], m[1][1]);
   }
   // coating frame = tangent frame at the intercept (see system.rs)
@@ -1560,7 +1566,9 @@
   function pathPoints(r0, hits) { const out = [r0]; for (const h of hits) { if (h.via) for (const q of h.via) out.push(q); out.push(h.r); } return out; }
   // internal transmittance of a straight path of t mm in a medium of index n = [n, κ]: exp(−4πκt/λ)
   function bulkTransmittance(n, t, wl) { return n[1] > 0 && t > 0 ? Math.exp(-4 * Math.PI * n[1] * t * 1000 / wl) : 1; }
-  function trace(prep, r0, k0, geo) {
+  // lean: only what the end of the ray needs (positions, directions, optical path, PRT matrix, flux), without each
+  // hit's cumulative Jones matrix and geometric transform (isotropic surfaces)
+  function trace(prep, r0, k0, geo, lean) {
     const kk = unit(k0);
     let r = r0, k = kk, prtCum = cm3I(), qCum = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], oplCum = 0, fluxCum = 1, first = null, nCur = prep.nAmbient;
     let cryCur = null, dir = kk, eCur = null, stressCur = null, grinCur = null;
@@ -1672,11 +1680,11 @@
       const cosO = Math.abs(dot(kOut, eta));
       const flux = (reflecting ? 1 : nIn[0] * cosI > 0 ? (nOut[0] * cosO) / (nIn[0] * cosI) : 0) * bulkTransmittance(nIn, hit.t, prep.wl);
       // the geometric transform Q is only reported with the polarization record; a geometric trace skips it
-      const Q = geo ? null : m3mul(m3mul(bmat(bo), reflecting ? [[1, 0, 0], [0, -1, 0], [0, 0, 1]] : [[1, 0, 0], [0, 1, 0], [0, 0, 1]]), m3T(bmat(bi)));
-      if (!geo) { P = prtMatrix(bi, bo, jones); prtCum = cm3mul(P, prtCum); qCum = m3mul(Q, qCum); }
+      const Q = geo || lean ? null : m3mul(m3mul(bmat(bo), reflecting ? [[1, 0, 0], [0, -1, 0], [0, 0, 1]] : [[1, 0, 0], [0, 1, 0], [0, 0, 1]]), m3T(bmat(bi)));
+      if (!geo) { P = prtMatrix(bi, bo, jones); prtCum = cm3mul(P, prtCum); if (Q) qCum = m3mul(Q, qCum); }
       fluxCum *= flux;
       if (!first) first = bi;
-      if (!geo) jonesCum = jonesFromPrt(prtCum, first, bo);
+      if (!geo && !lean) jonesCum = jonesFromPrt(prtCum, first, bo);
       const opl = segOpl; oplCum += opl;
       hits.push({ surface: i, name: s.name, interaction: inter, r: pos, normal: eta, k_in: k, k_out: kOut, n_in: nIn, n_out: nOut,
         aoi: Math.atan2(Math.hypot(...cross(k, eta)), dot(k, eta)), aoe: Math.acos(Math.min(Math.max(cosO, -1), 1)), bi, bo, jones, prt: P, prt_cum: prtCum, q: Q, q_cum: qCum,
@@ -2190,8 +2198,36 @@
   // ───────── ray aiming (mirrors analysis.rs) ─────────
   const launchRay = (L, x, y) => (L.dir ? { r: vsub([x, y, 0], vsc(L.dir, L.back)), k: L.dir } : { r: L.p.slice(), k: unit(vsub([x, y, 0], L.p)) });
   function aimingSystem(sys, stop) { return { ambient: sys.ambient, surfaces: sys.surfaces.slice(0, stop + 1).map((s) => Object.assign({}, s, { ap: 'None' })) }; }
+  // Every surface sequential, between plain media (no crystal, gradient index or grating): such a ray's path is
+  // intersections and Snell's law alone.
+  const plainPath = (prep) => prep.sys.surfaces.every((s, i) => !s.nonseq && s.mode !== 'pass' && s.mode !== 'absorb' && !s.grin && !(prep.crystals && prep.crystals[i]) && !prep.gratings[i]);
+  // where a ray meets the last surface (global frame), or null: trace(…, geo) without its record, the same arithmetic
+  function plainEnd(prep, r, k0) {
+    const S = prep.sys.surfaces;
+    let k = unit(k0), n = prep.nAmbient[0];
+    for (let i = 0; i < S.length; i++) {
+      const s = S[i], hit = intersect(s, m3v(s.rotT, vsub(r, s.origin)), m3v(s.rotT, k));
+      if (!hit || !apContains(s.ap, hit.p[0], hit.p[1])) return null;
+      r = vadd(s.origin, m3v(s.rot, hit.p));
+      if (i === S.length - 1) return r;
+      let eta = m3v(s.rot, hit.n);
+      if (dot(eta, k) < 0) eta = vsc(eta, -1);
+      const cosI = Math.min(Math.max(dot(k, eta), -1), 1), mu = n / prep.nAfter[i][0], disc = 1 - mu * mu * (1 - cosI * cosI);
+      if (s.mirror || disc < 0) k = unit(vsub(k, vsc(eta, 2 * dot(k, eta))));
+      else { k = unit(vadd(vsc(k, mu), vsc(eta, Math.sqrt(disc) - mu * cosI))); n = prep.nAfter[i][0]; }
+    }
+    return null;
+  }
   function stopHit(prep, L, x, y) {
-    const ry = launchRay(L, x, y), p = trace(prep, ry.r, ry.k, true);
+    const ry = launchRay(L, x, y);
+    if (prep.plain === undefined) prep.plain = plainPath(prep);
+    if (prep.plain) {
+      const e = plainEnd(prep, ry.r, ry.k);
+      if (!e) return null;
+      const s = imageSurf(prep.sys), l = m3v(s.rotT, vsub(e, s.origin));
+      return [l[0], l[1]];
+    }
+    const p = trace(prep, ry.r, ry.k, true);
     if (!pathOk(p) || p.hits.length !== prep.sys.surfaces.length) return null;
     const s = imageSurf(prep.sys), l = m3v(s.rotT, vsub(p.hits[p.hits.length - 1].r, s.origin));
     return [l[0], l[1]];
@@ -3884,13 +3920,14 @@
       pt.opd = opdW; pt.end = [en.r, ki, en.opl[0] + en.opl[1]]; pt.alpha = dot(ki, xi) - dot(kc, xi); pt.beta = dot(ki, yi) - dot(kc, yi);
       return ang;
     };
+    const lean = !sys.surfaces.some((q) => q.depolarizer);
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) points.push({ i, j, px: (i - half) / half, py: (j - half) / half, jones: null, opd: NaN, comps: null, dctx: null, end: null, alpha: 0, beta: 0 });
     if (bat) {
       for (const [k, ray, en] of bat.samples) if (en) setEnd(points[k], ray, en);
     } else {
       for (const pt of points) {
         if (!inPupil(pt.px, pt.py)) continue;
-        const ray = launchAt(L, pt.px, pt.py), path = trace(prep, ray.r, ray.k);
+        const ray = launchAt(L, pt.px, pt.py), path = trace(prep, ray.r, ray.k, false, lean);
         if (pathOk(path) && path.hits.length) {
           const h = path.hits[path.hits.length - 1], ki = path.end.k;
           const ang = setEnd(pt, ray, { r: path.end.r, k: ki, opl: [totalOpl(L, ray.r, path, nAmb), 0], prt: h.prt_cum, flux: h.flux_cum });
@@ -5157,30 +5194,59 @@
   }
 
   // ───────── MTF, through-focus MTF, encircled energy (mirrors analyses.rs) ─────────
-  function monoPsf(jp, m, flatPh) {
-    const n = jp.n, half = (n - 1) / 2, mm = m * m, valid = Math.max(1, jp.points.filter((p) => p.jones).length), out = new Float64Array(mm);
+  // the pupil's Jones elements (one set per depolarizer component), each n × n; the PSF only when asked for
+  function monoPupil(jp, m, flatPh) {
+    const n = jp.n, valid = Math.max(1, jp.points.filter((p) => p.jones).length);
     const hasC = jp.points.some((p) => p.comps), sets = [];
     for (const p of jp.points) {
       if (!p.jones) continue;
       const list = hasC ? (p.comps ? p.comps.map((x) => x[1]) : [p.jones]) : [p.jones];
-      while (sets.length < list.length) sets.push([[0, 1, 2, 3].map(() => new Float64Array(mm)), [0, 1, 2, 3].map(() => new Float64Array(mm))]);
-      const idx = mod(p.j - half, m) * m + mod(p.i - half, m);
+      while (sets.length < list.length) sets.push([[0, 1, 2, 3].map(() => new Float64Array(n * n)), [0, 1, 2, 3].map(() => new Float64Array(n * n))]);
+      const idx = p.j * n + p.i;
       list.forEach((j0, k) => {
         const ph = [Math.cos(-2 * Math.PI * p.opd), Math.sin(-2 * Math.PI * p.opd)], j = flatPh ? j0.map((r) => r.map((z) => mul(z, ph))) : j0;
         flat(j).forEach((z, e) => { sets[k][0][e][idx] = z[0]; sets[k][1][e][idx] = z[1]; });
       });
     }
-    for (const [re, im] of sets) for (let e = 0; e < 4; e++) { fft2(re[e], im[e], m, 1); for (let k = 0; k < mm; k++) { const a = re[e][k] / valid, b = im[e][k] / valid; out[k] += 0.5 * (a * a + b * b); } }
     let ts = 0;
     for (const p of jp.points) { if (p.comps) ts += p.comps.reduce((t, x) => t + meanIntensity(x[1]), 0); else if (p.jones) ts += meanIntensity(p.jones); }
     const dp = 2 / (n - 1), lam = jp.wl / 1000;
-    return { psf: out, dx: lam / (jp.n_img * m * Math.abs(jp.s_alpha) * dp), dy: lam / (jp.n_img * m * Math.abs(jp.s_beta) * dp), t: ts / valid };
+    return { n, m, sets, valid, dx: lam / (jp.n_img * m * Math.abs(jp.s_alpha) * dp), dy: lam / (jp.n_img * m * Math.abs(jp.s_beta) * dp), t: ts / valid };
+  }
+  // unpolarized PSF (FFT order, m × m)
+  function monoPsf(mo) {
+    const { n, m, valid } = mo, half = (n - 1) / 2, mm = m * m, out = new Float64Array(mm);
+    for (const [pr, pi] of mo.sets) for (let e = 0; e < 4; e++) {
+      const re = new Float64Array(mm), im = new Float64Array(mm);
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const q = mod(j - half, m) * m + mod(i - half, m); re[q] = pr[e][j * n + i]; im[q] = pi[e][j * n + i]; }
+      fft2(re, im, m, 1);
+      for (let k = 0; k < mm; k++) { const a = re[k] / valid, b = im[k] / valid; out[k] += 0.5 * (a * a + b * b); }
+    }
+    return out;
   }
   function otmFull(psf, m) { const re = Float64Array.from(psf), im = new Float64Array(m * m); fft2(re, im, m, -1); return [re, im]; }
-  function otmAxes(psf, m) {
-    const [re, im] = otmFull(psf, m), d = re[0], x = [], y = [];
-    for (let k = 0; k < m / 2; k++) { x.push([re[k] / d, im[k] / d]); y.push([re[k * m] / d, im[k * m] / d]); }
-    return [x, y];
+  // OTM along ν_x and ν_y at the bins up to frequency nu, normalized to 1 at zero: the overlap of the pupil with
+  // itself shifted by k samples, which is the PSF's transform (Wiener–Khinchin; m ≥ 2n, so nothing wraps)
+  function otmAxes(mo, nu) {
+    const { n, m, sets } = mo;
+    let d = 0;
+    for (const [re, im] of sets) for (let e = 0; e < 4; e++) for (let q = 0; q < n * n; q++) d += re[e][q] * re[e][q] + im[e][q] * im[e][q];
+    const axis = (step, stride, along) => {
+      const len = Math.min(m / 2, Math.floor(nu / step) + 3), v = [];
+      for (let k = 0; k < len; k++) {
+        let a = 0, b = 0;
+        if (k < n) for (const [re, im] of sets) for (let e = 0; e < 4; e++) {
+          const R = re[e], I = im[e];
+          for (let row = 0; row < n; row++) for (let i = 0; i + k < n; i++) {
+            const q = along ? row * n + i : i * n + row, w = q + k * stride;
+            a += R[w] * R[q] + I[w] * I[q]; b += I[w] * R[q] - R[w] * I[q];
+          }
+        }
+        v.push([a / d, b / d]);
+      }
+      return v;
+    };
+    return [axis(1 / (m * mo.dx), 1, true), axis(1 / (m * mo.dy), n, false)];
   }
   function interpC(v, step, nu) { const f = nu / step, i = Math.floor(f); if (i + 1 >= v.length) return [0, 0]; const t = f - i; return add(sc(v[i], 1 - t), sc(v[i + 1], t)); }
   function besselJ1(x) {
@@ -5204,14 +5270,14 @@
     let m = 1; const mReq = Math.max(typeof req.m === 'number' ? req.m : 128, 2 * n); while (m < mReq) m *= 2;
     const wls = wavelengths(req), weights = Array.isArray(req.weights) && req.weights.length === wls.length ? req.weights.map((x) => Math.max(typeof x === 'number' ? x : 1, 0)) : wls.map(() => 1);
     const base = jonesPupil(req, n, fi, req.wl, null, mode), refpt = [base.p0, base.s];
-    const monos = wls.map((wl, i) => { const jp = jonesPupil(req, n, fi, wl, refpt, mode); return { wl, w: weights[i], a: monoPsf(jp, m, false), b: monoPsf(jp, m, true), jp }; });
+    const monos = wls.map((wl, i) => { const jp = wl === req.wl ? base : jonesPupil(req, n, fi, wl, refpt, mode); return { wl, w: weights[i], a: monoPupil(jp, m, false), b: monoPupil(jp, m, true), jp }; });
     const na = base.n_img * Math.max(Math.abs(base.s_alpha), Math.abs(base.s_beta)), lamMin = Math.min(...wls) / 1000, cutoff = 2 * na / lamMin;
     const nuMax = typeof req.nu_max === 'number' && req.nu_max > 0 ? req.nu_max : cutoff, steps = Math.min(2000, Math.max(2, Math.trunc((typeof req.nu_steps === 'number' ? req.nu_steps : 100))));
     const nus = Array.from({ length: steps + 1 }, (_, k) => nuMax * k / steps);
     const poly = (pick) => {
       const sx = nus.map(() => [0, 0]), sy = nus.map(() => [0, 0]); let wsum = 0;
       for (const mo of monos) {
-        const p = pick(mo), w = mo.w * p.t, [ox, oy] = otmAxes(p.psf, m), stx = 1 / (m * p.dx), sty = 1 / (m * p.dy);
+        const p = pick(mo), w = mo.w * p.t, [ox, oy] = otmAxes(p, nuMax), stx = 1 / (m * p.dx), sty = 1 / (m * p.dy);
         nus.forEach((nu, k) => { sx[k] = add(sx[k], sc(interpC(ox, stx, nu), w)); sy[k] = add(sy[k], sc(interpC(oy, sty, nu), w)); });
         wsum += w;
       }
@@ -5228,7 +5294,7 @@
         const rp = [vadd(base.p0, vsc(base.kc, dz)), base.s - dz];
         let sx = [0, 0], sy = [0, 0], wsum = 0;
         wls.forEach((wl, i) => {
-          const mo = monoPsf(reref(monos[i].jp, rp[0], rp[1]), m, false), [ox, oy] = otmAxes(mo.psf, m), ww = weights[i] * mo.t;
+          const mo = monoPupil(reref(monos[i].jp, rp[0], rp[1]), m, false), [ox, oy] = otmAxes(mo, nu0), ww = weights[i] * mo.t;
           sx = add(sx, sc(interpC(ox, 1 / (m * mo.dx), nu0), ww)); sy = add(sy, sc(interpC(oy, 1 / (m * mo.dy), nu0), ww)); wsum += ww;
         });
         tsg.push(wsum > 0 ? Math.hypot(sx[0], sx[1]) / wsum : 0); tt.push(wsum > 0 ? Math.hypot(sy[0], sy[1]) / wsum : 0);
@@ -5252,7 +5318,7 @@
     const eeOf = (pick) => {
       const acc = rr.map(() => 0); let wsum = 0;
       for (const mo of monos) {
-        const p = pick(mo), w = mo.w * p.t, [re] = otmFull(p.psf, m), d = re[0];
+        const p = pick(mo), w = mo.w * p.t, [re] = otmFull(monoPsf(p), m), d = re[0];
         if (!(d > 0)) continue;
         const dnx = 1 / (m * p.dx), dny = 1 / (m * p.dy), lim = 1.05 * 2 * na / (mo.wl / 1000), terms = [];
         for (let v = 0; v < m; v++) { const fy = (v < m / 2 ? v : v - m) * dny; for (let u = 0; u < m; u++) { const fx = (u < m / 2 ? u : u - m) * dnx, rho = Math.hypot(fx, fy); if (rho <= lim) terms.push([rho, re[v * m + u] / d]); } }
@@ -6055,6 +6121,7 @@
       monte_carlo: { trials, distribution: normal ? 'normal' : 'uniform', values: vals, lost, mean: nn(mean), std: nn(sd), min: nn(pct(0)), p50: nn(pct(0.5)), p90: nn(pct(0.9)), p98: nn(pct(0.98)), max: nn(pct(1)), metrics },
       rays_per_field: rays.map((r) => r.length) };
     if (ci === 7) out.mtf_nu = nu;
+    if (ci === 7 && nominal < 0.1) warnings.push('the nominal MTF at ' + nu + ' cycles/mm is already ' + nominal.toFixed(3) + ': a fall from there says little, so choose a lower frequency');
     if (warnings.length) out.warnings = warnings;
     return out;
   }
@@ -11026,11 +11093,19 @@
     return t;
   }
   function toleranceCostCmd(req) {
+    const st = toleranceCostStages(req), run = (r) => { const o = call(r); if (o.error) throw new Error(o.error); return o; };
+    const s0 = run(st.sensitivities), alloc = st.allocate(s0);
+    return alloc.finish(run(alloc.verify));
+  }
+  // The two tolerancing runs of an allocation as requests of their own, so the app can split each over its workers:
+  // { sensitivities, allocate(result) → { verify, finish(result) → the command's answer } }
+  function toleranceCostStages(req) {
     const budget = req.budget;
     if (typeof budget !== 'number') throw new Error('budget (the allowed rise of the criterion) is required');
     if (!(budget > 0)) throw new Error('budget must be positive');
-    const sens = Object.assign({}, req, { cmd: 'tolerance', monte_carlo: { trials: 0 } }), s0 = call(sens);
-    if (s0.error) throw new Error(s0.error);
+    return { sensitivities: Object.assign({}, req, { cmd: 'tolerance', monte_carlo: { trials: 0 } }), allocate: (s0) => toleranceCostAllocate(req, budget, s0) };
+  }
+  function toleranceCostAllocate(req, budget, s0) {
     const nominal = s0.nominal, perts = s0.perturbations || [], rows = [], sv = [], bv = [], lov = [], hiv = [];
     for (const p of perts) {
       const kind = p.kind || '', t0n = typeof p.tolerance === 'number' ? p.tolerance : 0, worst = typeof p.worst === 'number' ? p.worst : Infinity;
@@ -11050,13 +11125,15 @@
     // the allocated tolerances, and the perturbations the request itself drops (tol 0)
     const ver = Object.assign({}, req, { cmd: 'tolerance', _mc_only: true, per_row: rows.map((r, i) => ({ row: r[0], kind: r[1], tol: t[i] })).concat((Array.isArray(req.per_row) ? req.per_row : []).filter((o) => o.tol === 0)) });
     if (ver.monte_carlo === undefined || ver.monte_carlo === null) ver.monte_carlo = { trials: 100 };
-    const v = call(ver);
-    if (v.error) throw new Error(v.error);
+    return { verify: ver, finish: (v) => toleranceCostFinish(s0, v, { nominal, budget, table, costNom, costNew, rss }) };
+  }
+  function toleranceCostFinish(s0, v, { nominal, budget, table, costNom, costNew, rss }) {
     const vals = (v.monte_carlo.values || []).filter((x) => typeof x === 'number'), lost = v.monte_carlo.lost || 0, trials = vals.length + lost;
     // a criterion whose fall is the degradation
     const falls = s0.criterion === 'transmission_mean' || s0.criterion === 'mtf';
+    const warn = s0.warnings ? { warnings: s0.warnings } : {};
     const good = vals.filter((x) => (falls ? x >= nominal - budget : x <= nominal + budget)).length;
-    return { criterion: s0.criterion, nominal, budget, allocation: table, cost_nominal: costNom, cost: costNew, rss_nominal: s0.rss, rss, monte_carlo: v.monte_carlo, yield: trials > 0 ? good / trials : NaN,
+    return { ...warn, criterion: s0.criterion, nominal, budget, allocation: table, cost_nominal: costNom, cost: costNew, rss_nominal: s0.rss, rss, monte_carlo: v.monte_carlo, yield: trials > 0 ? good / trials : NaN,
       yield_builds: [good, trials], yield_note: good + ' of ' + trials + ' Monte Carlo builds keep the criterion at or ' + (falls ? 'above nominal − budget' : 'below nominal + budget') + '; builds that lose rays count as failures', compensators: v.compensators };
   }
   // ───────── STOP analysis (0.27): see stop.rs ─────────
@@ -13351,8 +13428,8 @@
   function planParts(req, n) {
     const kinds = PART_KINDS[req && req.cmd];
     if (!kinds || !(n >= 2)) return null;
-    const parts = [], map = [];
-    for (const kind of kinds) for (let i = 0; i < n; i++) { parts.push(Object.assign({}, req, { _part: { kind, i, n } })); map.push(kind); }
+    const parts = [], map = [], idle = (kind) => req.cmd === 'tolerance' && (kind === 'sens' ? req._mc_only === true : !!req.monte_carlo && req.monte_carlo.trials === 0);
+    for (const kind of kinds) if (!idle(kind)) for (let i = 0; i < n; i++) { parts.push(Object.assign({}, req, { _part: { kind, i, n } })); map.push(kind); }
     return {
       parts,
       finish(results) {
@@ -13374,7 +13451,7 @@
     switch (req.cmd) {
       case 'tolerance': {
         const nr = Math.pow(typeof req.n === 'number' ? req.n : 7, 2) * 0.8 * nf * nw + (req.criterion === 'mtf' ? Math.pow(req.pupil_n || 21, 2) * nf * nw * 2 : req.criterion === 'wavefront_rms_worst_waves' ? Math.pow(req.pupil_n || 11, 2) * nf * 2 : 0), mc = req.monte_carlo || {}, trials = typeof mc.trials === 'number' ? mc.trials : 50;
-        const perts = ns * 6, per = comp ? (comp + 1) * (typeof req.compensator_iter === 'number' ? req.compensator_iter : 5) * 40 * nf * nw + nr : nr;
+        const perts = req._mc_only === true ? 0 : ns * 6, per = comp ? (comp + 1) * (typeof req.compensator_iter === 'number' ? req.compensator_iter : 5) * 40 * nf * nw + nr : nr;
         return (2 * perts + trials) * per * ns;
       }
       case 'nsc_trace': { let r = 0; for (const s of req.sources || []) r += typeof s.rays === 'number' ? s.rays : 10000; return r * ns * 3; }
@@ -13385,7 +13462,7 @@
     }
   }
   // trace_batch in two halves around the tracing, for the browser's WebGPU driver (web/gpu.js)
-  const api = { call, name: 'js', planParts, costUnits, batch: { plan: (req) => traceBatchPlan(req, true), finish: traceBatchFinish, plaid: traceBatchPlaidPlan,
+  const api = { call, name: 'js', planParts, costUnits, toleranceCostStages, batch: { plan: (req) => traceBatchPlan(req, true), finish: traceBatchFinish, plaid: traceBatchPlaidPlan,
     // one ray's polarization figures (retardance deg, diattenuation, …, transmission) from its end state, as finish computes them
     figure: (pe, k) => rayPol(pe, unit(k), [[1, 0], [0, 0]]), cross } };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.PTEngineJS = api;

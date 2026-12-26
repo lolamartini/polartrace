@@ -163,12 +163,16 @@ pub fn run(req: &Value) -> Result<Value, String> {
     // a criterion whose fall is the degradation
     let falls = matches!(s0["criterion"].as_str(), Some("transmission_mean") | Some("mtf"));
     let good = vals.iter().filter(|&&x| if falls { x >= nominal - budget } else { x <= nominal + budget }).count();
-    Ok(json!({"criterion": s0["criterion"], "nominal": nominal, "budget": budget, "allocation": table,
+    let mut out = json!({"criterion": s0["criterion"], "nominal": nominal, "budget": budget, "allocation": table,
         "cost_nominal": cost_nom, "cost": cost_new, "rss_nominal": s0["rss"], "rss": rss,
         "monte_carlo": v["monte_carlo"], "yield": if trials > 0 { good as f64 / trials as f64 } else { f64::NAN },
         "yield_builds": [good, trials],
         "yield_note": format!("{good} of {trials} Monte Carlo builds keep the criterion at or {}; builds that lose rays count as failures", if falls { "above nominal − budget" } else { "below nominal + budget" }),
-        "compensators": v["compensators"]}))
+        "compensators": v["compensators"]});
+    if !s0["warnings"].is_null() {
+        out["warnings"] = s0["warnings"].clone();
+    }
+    Ok(out)
 }
 
 /// Validation cases (group "Cost-aware tolerancing and assembly").

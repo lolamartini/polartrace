@@ -58,7 +58,7 @@ The screenshots `img/tolerance.webp`, `img/measured.webp`, `img/synth.webp`, `im
 `media/` are made by `tools/site_media/capture.mjs` (Playwright, dark theme); see the
 comment at its top to re-run it after the workbench changes. `fasttrace.webp` shows the speed of the machine
 that takes it: `CAPTURE_CHANNEL=chrome CAPTURE_HEADED=1 node tools/site_media/capture.mjs fast` uses the installed
-Chrome and its graphics card, where headless Chromium falls back to a software one.
+Chrome and its graphics card, where headless Chromium falls back to a software one and the picture leaves the speed out.
 
 The twelve demos in the "Try the physics" carousel at the top of the page are drawn by
 the page's own script from closed forms (Jones calculus, Fresnel, thin-film matrices,
