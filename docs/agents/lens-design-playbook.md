@@ -100,7 +100,7 @@ Variables, in the order to try them:
    `{"row":n-2,"param":"thickness","min":…}`.
 3. Air spaces, then glass thicknesses, with bounds that keep the lens
    buildable (`min` 0.5–1 mm for air, ~1.5 mm or 10 % of the diameter for glass).
-4. Conics or aspheric terms (`conic`, `a4`, `a6`) only if the brief allows
+4. Conics or aspheric terms (`conic`, `a4`, `a6`, … `a20`) only if the brief allows
    aspheres.
 
 Operands: always `spot_weight: 1` (RMS spot in µm over all fields and
@@ -108,6 +108,11 @@ wavelengths) plus whatever must be held. Residuals are summed in their own
 units (µm for spot, mm for lengths), so weight ≈ (spot µm you accept) / (error
 you accept). To hold f within 1 µm against a 5 µm spot: `"efl":{"value":100,"weight":5000}`.
 Limit the length with `"track_max":{"value":120,"weight":10}`.
+Keep the lens buildable whenever thicknesses or strong curvatures are free:
+`"min_center_glass":{"value":1.5,"weight":100}`, `"min_edge_glass":{"value":1,"weight":100}`,
+`"min_center_air"` and `"min_edge_air"` (0.1–0.5 mm). A limit not met is in the
+answer's `warnings`: raise its weight. `"field_weights":[1,1,2]` and
+`"wavelength_weights"` favor some fields or wavelengths.
 
 Anything else becomes a **custom operand**: any metric or command output,
 e.g. distortion within ±0.8 %:
@@ -188,10 +193,12 @@ and `monte_carlo: {"trials":200,"seed":1}`. Focus is the compensator by default.
 
 Read `worst` (the tolerances that matter), `rss_rise` and the Monte Carlo
 `p90`. The default criterion `rms_spot_um` is the RMS spot **averaged over
-the fields**. Against a worst-field requirement, scale it by the nominal
-ratio `max_rms_spot_um / rms_spot_um` and say so. A design whose p90 breaks the spec is not done: tighten only the
+the fields**. Tolerance on what the brief asks for with `options`:
+`{"criterion":"rms_spot_worst_um"}`, `"wavefront_rms_worst_waves"`, or
+`{"criterion":"mtf","mtf_nu":50}` (then read `p10`: 90 % of builds are above it).
+Add `element_decenter_mm` and `element_tilt_deg` for how whole lenses sit in the mount. A design whose p90 breaks the spec is not done: tighten only the
 tolerances at the top of `worst` (`options: {"per_row":[{"row":r,"kind":k,"tol":t}]}`),
-or desensitise the design (lower incidence angles on the sensitive surfaces,
+or desensitize the design (lower incidence angles on the sensitive surfaces,
 or split their power). `run_command` `tolerance_cost` allocates tolerances
 against a budget.
 

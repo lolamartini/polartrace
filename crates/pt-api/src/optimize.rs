@@ -15,6 +15,17 @@
 //!   fails or the path is empty;
 //! * `track_max`: `max(0, track − limit)·weight`, track = sum of thicknesses
 //!   from the first vertex to the image surface;
+//! * `min_center_glass`, `min_edge_glass`, `min_center_air`, `min_edge_air`:
+//!   `max(0, limit − thickness)·weight` (mm) for every space filled with glass
+//!   (index above 1.01 at `wl`) or air, measured along the light (so a space
+//!   after a mirror counts positive); edges between the two surfaces at their
+//!   own semi-diameters (spaces with none, and the one before the image, have no
+//!   edge);
+//! * `field_weights`, `wavelength_weights`: relative weights w ≥ 0 of the
+//!   source's fields and the request's wavelengths, one each: every per-ray
+//!   residual's square is multiplied by the ray's w (field × wavelength) over
+//!   the mean w, the centroids are weighted by it too, and the reported
+//!   `rms_um` is the weighted RMS;
 //! * polarization, one residual per launched ray, each scaled by `weight / √N`
 //!   (so each part is `weight² · mean(…)²` over the rays; a ray that fails adds 0,
 //!   the spot term already penalizes it):
@@ -29,7 +40,8 @@
 //!   its exit direction) and `target` (s₁, s₂, s₃).
 //!
 //! **Variables** per row: `curvature` (1/R; 0 = flat), `thickness`, `conic`,
-//! `a4`, `a6`, `a8`, `tilt` and `decenter` (`term` = axis; tilts in degrees,
+//! `a4`, `a6`, … `a20` (even-asphere terms of a standard surface), `curvature_x`
+//! and `conic_x` (the x section of a biconic one), `tilt` and `decenter` (`term` = axis; tilts in degrees,
 //! so an element can be clocked), `crystal_euler` (`term` 0–2, the crystal's
 //! orientation angles: a waveplate's axis), and `layer_nm` (physical thickness of top-level layer
 //! `layer` of the row's coating, ≥ 0; a quarter-wave layer is converted to nm;
@@ -346,6 +358,20 @@ pub struct Operands {
     /// User-defined operands (the merit function editor).
     #[serde(default)]
     pub custom: Vec<CustomOp>,
+    /// Least center and edge thickness of glass and of air spaces (mm).
+    #[serde(default)]
+    pub min_center_glass: Option<Target>,
+    #[serde(default)]
+    pub min_edge_glass: Option<Target>,
+    #[serde(default)]
+    pub min_center_air: Option<Target>,
+    #[serde(default)]
+    pub min_edge_air: Option<Target>,
+    /// Relative weight of each field of the source, and of each wavelength.
+    #[serde(default)]
+    pub field_weights: Option<Vec<f64>>,
+    #[serde(default)]
+    pub wavelength_weights: Option<Vec<f64>>,
 }
 
 /// `state_error`: target Stokes direction (s₁, s₂, s₃), allowed angle on the sphere (deg) and weight.
@@ -360,35 +386,123 @@ pub struct StateTarget {
 }
 impl Default for Operands {
     fn default() -> Self {
-        Operands { spot_weight: 1.0, efl: None, track_max: None, retardance: None, diattenuation: None, leak: None, transmission_min: None, state_error: None, custom: vec![] }
+        Operands { spot_weight: 1.0, efl: None, track_max: None, retardance: None, diattenuation: None, leak: None, transmission_min: None, state_error: None, custom: vec![],
+            min_center_glass: None, min_edge_glass: None, min_center_air: None, min_edge_air: None, field_weights: None, wavelength_weights: None }
     }
 }
 
+/// Even-asphere variables: a4 … a20 and their scales.
+const ASPHERE: [(&str, f64); 9] = [("a4", 1e-5), ("a6", 1e-8), ("a8", 1e-11), ("a10", 1e-14), ("a12", 1e-17), ("a14", 1e-20), ("a16", 1e-23), ("a18", 1e-26), ("a20", 1e-29)];
+
 pub(crate) fn scale_of(param: &str) -> Result<f64, String> {
     Ok(match param {
-        "curvature" => 0.01,
+        "curvature" | "curvature_x" => 0.01,
         "thickness" => 1.0,
-        "conic" => 1.0,
-        "a4" => 1e-5,
-        "a6" => 1e-8,
-        "a8" => 1e-11,
+        "conic" | "conic_x" => 1.0,
         "layer_nm" => 10.0,
         "zernike" | "qcon" => 1e-3,
         "poly" => 1e-5,
         "tilt" => 0.1,
         "decenter" => 0.01,
         "crystal_euler" => 1.0,
-        other => return Err(format!("unknown variable '{other}'")),
+        other => return ASPHERE.iter().find(|a| a.0 == other).map(|a| a.1).ok_or(format!("unknown variable '{other}'")),
     })
 }
 
 fn asph_index(param: &str) -> Option<usize> {
-    match param {
-        "a4" => Some(0),
-        "a6" => Some(1),
-        "a8" => Some(2),
-        _ => None,
+    ASPHERE.iter().position(|a| a.0 == param)
+}
+
+/// Sag of a row's surface at (x, y) in its own frame, from its prescription (a triangle mesh counts as flat, and a
+/// sphere or conic is held at its edge beyond it, so a merit made of it stays continuous).
+fn row_sag(r: &RowSpec, x: f64, y: f64) -> f64 {
+    let cv = |r: Option<f64>| r.filter(|x| x.is_finite() && *x != 0.0).map(|x| 1.0 / x).unwrap_or(0.0);
+    if r.kind == SurfaceKind::Mesh {
+        return 0.0;
     }
+    let cy = cv(r.radius);
+    let (cx, kx) = if r.kind == SurfaceKind::Biconic { (cv(r.radius_x), r.conic_x) } else { (cy, r.conic) };
+    let (x2, y2) = (x * x, y * y);
+    let rad = 1.0 - (1.0 + kx) * cx * cx * x2 - (1.0 + r.conic) * cy * cy * y2;
+    let mut z = (cx * x2 + cy * y2) / (1.0 + rad.max(0.0).sqrt());
+    let norm = r.norm_radius.filter(|r| *r > 0.0).or(r.semi_diameter).unwrap_or(1.0);
+    match r.kind {
+        SurfaceKind::Standard => {
+            let r2 = x2 + y2;
+            let mut q = r2 * r2;
+            for a in &r.asphere {
+                z += a * q;
+                q *= r2;
+            }
+        }
+        SurfaceKind::Polynomial => {
+            for t in &r.poly {
+                z += t[2] * x.powi(t[0] as i32) * y.powi(t[1] as i32);
+            }
+        }
+        SurfaceKind::Zernike => z += pt_core::freeform::zernike_sag(&r.zernike, norm, r.zernike_set.as_deref() == Some("standard"), x, y).0,
+        SurfaceKind::Qcon => z += pt_core::freeform::qcon_sag(&r.qcon, norm, x, y).0,
+        _ => {}
+    }
+    z
+}
+
+/// The space after a row: glass or air, and its thickness along the light at the center and (least of four points)
+/// at the edge, each surface taken at its own semi-diameter as the design review does.
+pub(crate) struct Gap {
+    pub row: usize,
+    pub glass: bool,
+    pub center: f64,
+    pub edge: Option<f64>,
+}
+
+pub(crate) fn gaps(p: &Prescription, wl: f64) -> Vec<Gap> {
+    let seq: Vec<usize> = (0..p.rows.len()).filter(|i| !p.rows[*i].nonsequential).collect();
+    let sd = |r: &RowSpec| r.clear_aperture().extent().map(|(a, b)| a.max(b)).filter(|h| *h > 0.0 && h.is_finite());
+    let mut dir = 1.0;
+    let mut glass = p.ambient.index(wl).re > 1.01;
+    let mut out = vec![];
+    for (j, w) in seq.windows(2).enumerate() {
+        let (a, b) = (&p.rows[w[0]], &p.rows[w[1]]);
+        if a.mirror || a.follow == Follow::Fold || a.surface_mode == Some(pt_core::surface::Behaviour::Reflect) {
+            dir = -dir; // the medium stays the one before the mirror
+        } else {
+            glass = a.material.index(wl).re > 1.01;
+        }
+        if b.global.is_some() {
+            continue; // placed absolutely: the thickness does not set the space
+        }
+        let edge = match (sd(a), sd(b)) {
+            _ if j + 2 == seq.len() => None,
+            (None, None) => None,
+            (ha, hb) => {
+                let (ha, hb) = (ha.or(hb).unwrap(), hb.or(ha).unwrap());
+                Some([(0.0, 1.0), (1.0, 0.0), (0.0, -1.0), (-1.0, 0.0)].iter().map(|(x, y)| dir * (a.thickness + row_sag(b, x * hb, y * hb) - row_sag(a, x * ha, y * ha))).fold(f64::INFINITY, f64::min))
+            }
+        };
+        out.push(Gap { row: w[0], glass, center: dir * a.thickness, edge });
+    }
+    out
+}
+
+/// What a finished design's spaces need said about them: limits it does not meet, and surfaces that have crossed.
+fn gap_notes(start: &Prescription, p: &Prescription, ops: &Operands, wl: f64) -> Vec<String> {
+    let before = gaps(start, wl);
+    let mut out = vec![];
+    for (g, g0) in gaps(p, wl).iter().zip(&before) {
+        let what = if g.glass { "glass" } else { "air" };
+        let limits = if g.glass { [ops.min_center_glass, ops.min_edge_glass] } else { [ops.min_center_air, ops.min_edge_air] };
+        for (k, (now, was, lim)) in [(Some(g.center), Some(g0.center), limits[0]), (g.edge, g0.edge, limits[1])].into_iter().enumerate() {
+            let Some(now) = now else { continue };
+            let place = if k == 0 { "center" } else { "edge" };
+            if let Some(l) = lim.filter(|l| now < l.value - 0.01) {
+                out.push(format!("the {what} after row {} is {now:.3} mm at the {place}, below the {} mm limit: raise the limit's weight", g.row + 1, l.value));
+            } else if now < -1e-6 && was.is_none_or(|w| (w - now).abs() > 1e-9) {
+                out.push(format!("the {what} after row {} is {now:.3} mm at the {place}: its surfaces cross, so it cannot be built. Set a minimum on the thickness or a min_{place}_{what} limit", g.row + 1));
+            }
+        }
+    }
+    out
 }
 
 pub fn get_var(p: &Prescription, v: &VarSpec) -> Result<f64, String> {
@@ -397,6 +511,9 @@ pub fn get_var(p: &Prescription, v: &VarSpec) -> Result<f64, String> {
         "curvature" => r.radius.filter(|x| x.is_finite() && *x != 0.0).map(|x| 1.0 / x).unwrap_or(0.0),
         "thickness" => r.thickness,
         "conic" => r.conic,
+        "curvature_x" | "conic_x" if r.kind != SurfaceKind::Biconic => return Err(format!("{} varies the x section of a biconic surface; row {} is not one", v.param, v.row + 1)),
+        "curvature_x" => r.radius_x.filter(|x| x.is_finite() && *x != 0.0).map(|x| 1.0 / x).unwrap_or(0.0),
+        "conic_x" => r.conic_x,
         "layer_nm" => match v.layer.and_then(|k| r.coating.items.get(k)) {
             Some(pt_core::thinfilm::coating::StackItem::Layer(l)) => l.thickness_nm(),
             _ => return Err(format!("layer {} of the coating on row {} is not a single layer", v.layer.map_or(0, |k| k + 1), v.row + 1)),
@@ -410,7 +527,13 @@ pub fn get_var(p: &Prescription, v: &VarSpec) -> Result<f64, String> {
             let c = r.crystal.as_ref().ok_or_else(|| format!("row {} has no crystal", v.row + 1))?;
             *c.euler.get(v.term.unwrap_or(0)).ok_or("crystal_euler terms are 0, 1, 2")?
         }
-        p => r.asphere.get(asph_index(p).ok_or(format!("unknown variable '{p}'"))?).copied().unwrap_or(0.0),
+        p => {
+            let i = asph_index(p).ok_or(format!("unknown variable '{p}'"))?;
+            if r.kind != SurfaceKind::Standard {
+                return Err(format!("{p} is a term of a standard (even-asphere) surface; row {} is not one", v.row + 1));
+            }
+            r.asphere.get(i).copied().unwrap_or(0.0)
+        }
     })
 }
 
@@ -420,6 +543,8 @@ pub fn set_var(p: &mut Prescription, v: &VarSpec, value: f64) {
         "curvature" => r.radius = if value.abs() < 1e-15 { None } else { Some(1.0 / value) },
         "thickness" => r.thickness = value,
         "conic" => r.conic = value,
+        "curvature_x" => r.radius_x = if value.abs() < 1e-15 { None } else { Some(1.0 / value) },
+        "conic_x" => r.conic_x = value,
         "layer_nm" => {
             if let Some(pt_core::thinfilm::coating::StackItem::Layer(l)) = v.layer.and_then(|k| r.coating.items.get_mut(k)) {
                 l.thickness = pt_core::thinfilm::coating::Thickness::Nm(value);
@@ -803,38 +928,69 @@ pub(crate) fn residuals_many(t: &TraceReq, items: &[(Prescription, &Operands)], 
     })
 }
 
+/// Each ray's weight (field × wavelength) over the mean weight, or `None` when the operands give no weights.
+fn ray_weights(ops: &Operands, rays: &[SrcRay], nf: usize, wls: &[f64]) -> Result<Option<Vec<f64>>, String> {
+    if ops.field_weights.is_none() && ops.wavelength_weights.is_none() {
+        return Ok(None);
+    }
+    for (name, w, n, what) in [("field_weights", &ops.field_weights, nf, "field"), ("wavelength_weights", &ops.wavelength_weights, wls.len(), "wavelength")] {
+        let Some(w) = w else { continue };
+        if w.len() != n {
+            return Err(format!("{name}: {} weights for {n} {what}s; give one for each", w.len()));
+        }
+        if w.iter().any(|x| !(x.is_finite() && *x >= 0.0)) {
+            return Err(format!("{name}: weights must be numbers ≥ 0"));
+        }
+    }
+    let w: Vec<f64> = rays.iter().map(|r| {
+        let f = ops.field_weights.as_ref().map_or(1.0, |w| w[r.field]);
+        let l = ops.wavelength_weights.as_ref().map_or(1.0, |w| wls.iter().position(|x| *x == r.ray.wavelength_um).map_or(1.0, |i| w[i]));
+        f * l
+    }).collect();
+    let mean = w.iter().sum::<f64>() / w.len().max(1) as f64;
+    if !(mean > 0.0) {
+        return Err("the field and wavelength weights leave no ray with a weight above 0".into());
+    }
+    Ok(Some(w.into_iter().map(|x| x / mean).collect()))
+}
+
 /// The residuals from where the rays landed (and their polarization figures, when traced).
 #[allow(clippy::too_many_arguments)]
 fn finish(t: &TraceReq, p: &Prescription, su: &Setup, ops: &Operands, land: &[Option<(f64, f64)>], pq: &[Option<[f64; 4]>], sq: &[Option<f64>], ctx: &Value) -> Result<(Vec<f64>, Diag), String> {
     let (sys, rays, t2) = (&su.sys, &su.rays, &su.t2);
     let n = rays.len();
     let nf = rays.iter().map(|r| r.field + 1).max().unwrap_or(0);
-    let mut cen = vec![(0.0f64, 0.0f64, 0usize); nf];
-    for (sr, l) in rays.iter().zip(land) {
+    let weights = ray_weights(ops, rays, nf, &t.wavelengths())?;
+    // weight of ray i, and what its residuals are multiplied by
+    let wt = |i: usize| weights.as_ref().map_or(1.0, |w| w[i]);
+    let rt = |i: usize| weights.as_ref().map_or(1.0, |w| w[i].sqrt());
+    let mut cen = vec![(0.0f64, 0.0f64, 0.0f64); nf];
+    for (i, (sr, l)) in rays.iter().zip(land).enumerate() {
         if let Some((x, y)) = l {
-            let c = &mut cen[sr.field];
-            c.0 += x;
-            c.1 += y;
-            c.2 += 1;
+            let (c, w) = (&mut cen[sr.field], wt(i));
+            c.0 += w * x;
+            c.1 += w * y;
+            c.2 += w;
         }
     }
     for c in cen.iter_mut() {
-        if c.2 > 0 {
-            c.0 /= c.2 as f64;
-            c.1 /= c.2 as f64;
+        if c.2 > 0.0 {
+            c.0 /= c.2;
+            c.1 /= c.2;
         }
     }
     let scale = ops.spot_weight * 1000.0 / (n.max(1) as f64).sqrt();
     let mut r = Vec::with_capacity(2 * n + 2);
-    let (mut ss, mut ok, mut failed) = (0.0, 0usize, 0usize);
-    for (sr, l) in rays.iter().zip(land) {
+    let (mut ss, mut ok, mut failed) = (0.0, 0.0f64, 0usize);
+    for (i, (sr, l)) in rays.iter().zip(land).enumerate() {
+        let scale = scale * rt(i);
         match l {
             Some((x, y)) => {
                 let (dx, dy) = (x - cen[sr.field].0, y - cen[sr.field].1);
                 r.push(dx * scale);
                 r.push(dy * scale);
-                ss += dx * dx + dy * dy;
-                ok += 1;
+                ss += wt(i) * (dx * dx + dy * dy);
+                ok += wt(i);
             }
             None => {
                 r.push(scale);
@@ -855,11 +1011,24 @@ fn finish(t: &TraceReq, p: &Prescription, su: &Setup, ops: &Operands, land: &[Op
     if let Some(tg) = ops.track_max {
         r.push((track - tg.value).max(0.0) * tg.weight);
     }
+    if [ops.min_center_glass, ops.min_edge_glass, ops.min_center_air, ops.min_edge_air].iter().any(|o| o.is_some()) {
+        // from `p`: the traced copy has its apertures (so its edges) removed
+        for g in gaps(p, t.wl) {
+            let (c, e) = if g.glass { (ops.min_center_glass, ops.min_edge_glass) } else { (ops.min_center_air, ops.min_edge_air) };
+            if let Some(tg) = c {
+                r.push((tg.value - g.center).max(0.0) * tg.weight);
+            }
+            if let (Some(tg), Some(edge)) = (e, g.edge) {
+                r.push((tg.value - edge).max(0.0) * tg.weight);
+            }
+        }
+    }
     let sn = 1.0 / (n.max(1) as f64).sqrt();
     let pol_ops: [(Option<Target>, usize); 4] = [(ops.retardance, 0), (ops.diattenuation, 1), (ops.leak, 2), (ops.transmission_min, 3)];
     for (tg, k) in pol_ops {
         let Some(tg) = tg else { continue };
-        for q in pq {
+        for (i, q) in pq.iter().enumerate() {
+            let sn = sn * rt(i);
             r.push(match q {
                 Some(q) => {
                     let x = q[k];
@@ -876,7 +1045,8 @@ fn finish(t: &TraceReq, p: &Prescription, su: &Setup, ops: &Operands, land: &[Op
     }
     let (mut s_se, mut n_se) = (0.0, 0usize);
     if let Some(se) = &ops.state_error {
-        for q in sq {
+        for (i, q) in sq.iter().enumerate() {
+            let sn = sn * rt(i);
             r.push(match q {
                 Some(a) if a.is_finite() => {
                     s_se += a;
@@ -906,7 +1076,7 @@ fn finish(t: &TraceReq, p: &Prescription, su: &Setup, ops: &Operands, land: &[Op
         n_ok += 1;
     }
     let mean = |s: f64, k: usize| if k > 0 { s / k as f64 } else { f64::NAN };
-    let rms_um = if ok > 0 { (ss / ok as f64).sqrt() * 1000.0 } else { f64::NAN };
+    let rms_um = if ok > 0.0 { (ss / ok).sqrt() * 1000.0 } else { f64::NAN };
     Ok((r, Diag { rms_um, efl, track, failed, rays: n, ret_rms_deg: mean(s_r, n_r).sqrt(), dia_mean: mean(s_d, n_ok), leak_mean: mean(s_l, n_ok), t_mean: mean(s_t, n_ok), state_err_mean_deg: mean(s_se, n_se), custom, notes }))
 }
 
@@ -1404,6 +1574,11 @@ pub fn run(req: &Value) -> Result<Value, String> {
         let (_, d, ds) = eval(&u)?;
         diag = d;
         diags = ds;
+    }
+    for (k, c) in configs.iter().enumerate() {
+        for n in gap_notes(&c.prescription, &apply(&u, k), c.operands.as_ref().unwrap_or(&ops), t.wl) {
+            warnings.push(if nc > 1 { format!("configuration {}: {n}", k + 1) } else { n });
+        }
     }
     let values: Vec<Value> = vars.iter().zip(&u).zip(&scales).map(|((v, x), s)| {
         let mut o = json!({"row": v.row, "param": v.param, "value": x * s});

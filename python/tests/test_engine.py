@@ -43,6 +43,8 @@ def achromat():
 
 def test_version(eng):
     assert eng.version().count(".") == 2
+    # Cargo.toml is the only place the version is written; the package reads it from there
+    assert pt.__version__ == eng.version()
 
 
 def test_first_order(eng):

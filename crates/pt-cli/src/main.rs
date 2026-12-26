@@ -21,8 +21,35 @@ USAGE:
                                                          printable HTML design report (layout, spots, MTF, …)
   pt api                                                 JSON requests on stdin, responses on stdout (the UI's API)
   pt bench                                               ray-tracing throughput on this machine
-  pt export-examples [dir]                               write example system / coating JSON files
+  pt export-examples [dir]                               write example system / coating / request JSON files
+  pt version | pt help
 ";
+
+/// Stop on anything after the subcommand that it does not know, so a misspelled option is not silently ignored:
+/// `opts` all take a value, `files` is how many plain arguments may precede or follow them.
+fn check_args(args: &[String], files: usize, opts: &[&str]) {
+    let cmd = &args[0];
+    let (mut i, mut plain) = (1, 0);
+    while i < args.len() {
+        let a = &args[i];
+        if a.starts_with("--") {
+            if !opts.contains(&a.as_str()) {
+                let known = if opts.is_empty() { "it takes no options".to_string() } else { format!("it takes {}", opts.join(", ")) };
+                fail(format!("pt {cmd}: unknown option {a} ({known})"));
+            }
+            if args.get(i + 1).is_none_or(|v| v.starts_with("--")) {
+                fail(format!("pt {cmd}: {a} needs a value"));
+            }
+            i += 2;
+        } else {
+            plain += 1;
+            if plain > files {
+                fail(format!("pt {cmd}: unexpected argument '{a}'"));
+            }
+            i += 1;
+        }
+    }
+}
 
 /// Stop with a one-line message (exit status 2) instead of a panic's backtrace.
 fn fail(msg: impl std::fmt::Display) -> ! {
@@ -102,6 +129,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(|s| s.as_str()) {
         Some("validate") => {
+            check_args(&args, 0, &["--out", "--json"]);
             let mut rep = validation::run();
             pt_api::validation::extend(&mut rep);
             for cse in &rep.cases {
@@ -122,6 +150,7 @@ fn main() {
             }
         }
         Some("trace") => {
+            check_args(&args, 1, &["--ray", "--wl"]);
             let path = args.get(1).filter(|a| !a.starts_with("--")).or_fail("system file");
             let mut sys: System = serde_json::from_str(&std::fs::read_to_string(path).or_fail(&format!("read {path}"))).or_fail(&format!("parse {path}"));
             sys.load_meshes().or_fail("load meshes");
@@ -134,6 +163,7 @@ fn main() {
             println!("{}", serde_json::to_string_pretty(&sys.trace(&ray)).unwrap());
         }
         Some("coating") => {
+            check_args(&args, 1, &["--wl", "--aoi", "--n-in", "--n-out"]);
             let path = args.get(1).filter(|a| !a.starts_with("--")).or_fail("coating file");
             let coat: Coating = serde_json::from_str(&std::fs::read_to_string(path).or_fail(&format!("read {path}"))).or_fail(&format!("parse {path}"));
             let f = |k: &str, d: f64| num_arg(&args, k, d);
@@ -147,6 +177,7 @@ fn main() {
             println!("Rs = {:.6}  Rp = {:.6}  Ts = {:.6}  Tp = {:.6}", res.rs(), res.rp(), res.ts(), res.tp());
         }
         Some("export-examples") => {
+            check_args(&args, 1, &[]);
             let dir = args.get(1).map(|s| s.as_str()).unwrap_or("examples");
             std::fs::create_dir_all(dir).or_fail(&format!("create {dir}"));
             let ar = Coating::new("V-coat style 2-layer AR")
@@ -161,9 +192,21 @@ fn main() {
             w("singlet.json", serde_json::to_string_pretty(&sys).unwrap());
             w("ar_coating.json", serde_json::to_string_pretty(&ar).unwrap());
             w("reflective_polarizer.json", serde_json::to_string_pretty(&validation::reflective_polarizer()).unwrap());
+            let glass = |n: &str| serde_json::to_value(Material::named(n)).unwrap();
+            let row = |name: &str, radius: Option<f64>, thickness: f64, material: &str, sd: Option<f64>| serde_json::json!({"name": name, "radius": radius, "thickness": thickness, "material": glass(material), "semi_diameter": sd});
+            let request = serde_json::json!({
+                "format": "polartrace-request", "design": "Cemented achromat",
+                "prescription": {"name": "Cemented achromat", "ambient": glass("AIR"), "stop": 0, "rows": [
+                    row("front", Some(61.47), 6.0, "N-BK7", Some(12.7)), row("cement", Some(-44.64), 2.5, "N-SF11", Some(12.7)),
+                    row("back", Some(-129.94), 114.0, "AIR", Some(12.7)), row("image", None, 0.0, "AIR", None)]},
+                "wl": 0.5876, "wavelengths": [0.5876, 0.4861, 0.6563],
+                "source": {"kind": "collimated", "radius": 11.0, "pattern": "grid", "n": 15, "fields": [[0.0, 0.0], [0.0, 1.0]]},
+            });
+            w("achromat.request.json", serde_json::to_string_pretty(&request).unwrap() + "\n");
             println!("wrote example files to {dir}/");
         }
         Some("report") => {
+            check_args(&args, 1, &["--out", "--title"]);
             // pt report request.json [--out report.html] [--title T]: a request exported from the workbench or Python
             let path = args.get(1).filter(|a| !a.starts_with("--")).or_fail("request file (JSON with prescription, wl, source…)");
             let mut req: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).or_fail(&format!("read {path}"))).or_fail(&format!("parse {path}"));
@@ -180,6 +223,15 @@ fn main() {
                 if req.get("design").is_none() {
                     req["design"] = name;
                 }
+            }
+            if req.get("prescription").is_none() {
+                if req["surfaces"].is_array() {
+                    fail(format!("{path} is a traced system (for `pt trace`), not a request. A report needs a request: JSON with \"prescription\", \"wl\" and \"source\", as in examples/achromat.request.json or File → Export in the workbench"));
+                }
+                if req["rows"].is_array() {
+                    fail(format!("{path} is a bare prescription. Put it in a request: {{\"prescription\": …, \"wl\": 0.5876, \"source\": {{\"kind\": \"collimated\", \"radius\": 10}}}}"));
+                }
+                fail(format!("{path}: a report needs a request with a \"prescription\" (see examples/achromat.request.json)"));
             }
             req["cmd"] = serde_json::json!("report");
             if let Some(t) = arg(&args, "--title").or_else(|| req["design"].as_str().filter(|s| !s.is_empty()).map(|s| s.to_string())) {
@@ -200,6 +252,7 @@ fn main() {
             println!("report written to {dest}");
         }
         Some("api") => {
+            check_args(&args, 0, &[]);
             // One JSON request per line on stdin → one JSON response per line.
             use std::io::BufRead;
             for line in std::io::stdin().lock().lines() {
@@ -210,10 +263,13 @@ fn main() {
             }
         }
         Some("bench") => {
+            check_args(&args, 0, &[]);
             for b in bench() {
                 println!("{}: {} ({})", b.label, b.value, b.detail);
             }
         }
-        _ => print!("{USAGE}"),
+        Some("version" | "--version" | "-V") => println!("pt {}", env!("CARGO_PKG_VERSION")),
+        None | Some("help" | "--help" | "-h") => print!("{USAGE}"),
+        Some(other) => fail(format!("unknown command '{other}'\n\n{USAGE}")),
     }
 }

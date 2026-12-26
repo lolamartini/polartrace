@@ -148,6 +148,26 @@ def test_tolerance_summary(ws):
     assert t["monte_carlo"]["trials"] == 20 and t["monte_carlo"]["p90"] >= t["nominal"] * 0.5
 
 
+def test_thickness_limits_and_higher_aspheres(ws):
+    ws.new("thin", kind="achromat", efl=100, fno=5, field_deg=1)
+    V = [{"row": 0, "param": "a10"}, {"row": 0, "param": "thickness"}]
+    out = ws.optimize("thin", V, {"spot_weight": 0, "min_center_glass": {"value": 12, "weight": 100}}, max_iter=10)
+    rows = ws.get("thin")["prescription"]["rows"]
+    assert rows[0]["thickness"] == pytest.approx(12, abs=0.05) and len(rows[0]["asphere"]) == 4
+    assert {(v["row"], v["param"]) for v in out["variables"]} == {(0, "a10"), (0, "thickness")}
+
+
+def test_tolerance_of_elements_and_mtf(ws):
+    ws.new("te", kind="achromat", efl=100, fno=5, field_deg=1)
+    only = {"radius_frac": 0, "thickness_mm": 0, "decenter_mm": 0, "tilt_deg": 0, "index": 0, "coating_frac": 0, "element_tilt_deg": 0.2}
+    t = ws.tolerance("te", only, {"trials": 10, "seed": 3}, criterion="mtf", mtf_nu=30)
+    assert {w["kind"] for w in t["worst"]} == {"element_tilt_x", "element_tilt_y"}
+    assert t["worst"][0]["rows"] == [0, 1, 2]  # the cemented doublet moves as one
+    assert 0 < t["monte_carlo"]["p10"] <= t["monte_carlo"]["p50"]
+    with pytest.raises(Exception, match="radius_fraction"):
+        ws.tolerance("te", {"radius_fraction": 0.1})
+
+
 def test_run_compacts_and_saves(ws):
     ws.new("r", kind="achromat", efl=100, fno=5, field_deg=1)
     brief = ws.run("trace", "r")

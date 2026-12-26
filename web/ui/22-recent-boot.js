@@ -249,6 +249,9 @@
       const order = TAB_GROUPS.flatMap((x) => x[1]), i = order.indexOf(active), j = (i + (e.key === 'ArrowRight' ? 1 : -1) + order.length) % order.length;
       e.preventDefault(); showTab(order[j]); $('#tabbtn-' + order[j]).focus();
     });
+    const tb = $('#tabs'), tabsMore = () => tb.classList.toggle('more', tb.scrollLeft + tb.clientWidth < tb.scrollWidth - 2);
+    tb.addEventListener('scroll', tabsMore, { passive: true }); window.addEventListener('resize', tabsMore); requestAnimationFrame(tabsMore);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(tabsMore);
     initSplits();
     $('#fileBtn').addEventListener('click', openFileMenu);
     $('#exBtn').addEventListener('click', openGallery);

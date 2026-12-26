@@ -10,6 +10,8 @@
  */
 (function (root) {
   'use strict';
+  // The release version has one home, Cargo.toml: web/build.py writes it over the placeholder, and Node reads it from there.
+  const VERSION = ((v) => (v[0] !== '@' ? v : typeof require === 'function' ? /^version = "([^"]+)"/m.exec(require('fs').readFileSync(__dirname + '/../Cargo.toml', 'utf8'))[1] : 'dev'))('@VERSION@');
   // ───────── complex scalars ─────────
   const c = (re, im = 0) => [re, im];
   const ZERO = [0, 0], ONE = [1, 0], I = [0, 1];
@@ -71,7 +73,13 @@
     return [[div(m[1][1], det), div(neg(m[0][1]), det)], [div(neg(m[1][0]), det), div(m[0][0], det)]];
   };
   const M2I = () => m2(ONE, ZERO, ZERO, ONE);
-  const cm3mul = (a, b) => a.map((r) => [0, 1, 2].map((j) => add(add(mul(r[0], b[0][j]), mul(r[1], b[1][j])), mul(r[2], b[2][j]))));
+  // written out like m3mul, same operation order; rcmul and cmrul take a real matrix on the left or right
+  const cdot3 = (p, q, r, x, y, z) => [(p[0] * x[0] - p[1] * x[1]) + (q[0] * y[0] - q[1] * y[1]) + (r[0] * z[0] - r[1] * z[1]), (p[0] * x[1] + p[1] * x[0]) + (q[0] * y[1] + q[1] * y[0]) + (r[0] * z[1] + r[1] * z[0])];
+  const cm3row = (r, b) => [cdot3(r[0], r[1], r[2], b[0][0], b[1][0], b[2][0]), cdot3(r[0], r[1], r[2], b[0][1], b[1][1], b[2][1]), cdot3(r[0], r[1], r[2], b[0][2], b[1][2], b[2][2])];
+  const cm3mul = (a, b) => [cm3row(a[0], b), cm3row(a[1], b), cm3row(a[2], b)];
+  const rdot3 = (a, b, c, x, y, z) => [a * x[0] + b * y[0] + c * z[0], a * x[1] + b * y[1] + c * z[1]];
+  const rcmul = (a, b) => a.map((r) => [rdot3(r[0], r[1], r[2], b[0][0], b[1][0], b[2][0]), rdot3(r[0], r[1], r[2], b[0][1], b[1][1], b[2][1]), rdot3(r[0], r[1], r[2], b[0][2], b[1][2], b[2][2])]);
+  const cmrul = (a, b) => a.map((r) => [rdot3(b[0][0], b[1][0], b[2][0], r[0], r[1], r[2]), rdot3(b[0][1], b[1][1], b[2][1], r[0], r[1], r[2]), rdot3(b[0][2], b[1][2], b[2][2], r[0], r[1], r[2])]);
   const cm3 = (m) => m.map((r) => r.map((x) => [x, 0]));
   const cm3I = () => cm3([[1, 0, 0], [0, 1, 0], [0, 0, 1]]);
   const cm3v = (m, v) => m.map((r) => add(add(mul(r[0], v[0]), mul(r[1], v[1])), mul(r[2], v[2])));
@@ -1217,10 +1225,10 @@
   const bmat = (b) => [[b.s[0], b.p[0], b.k[0]], [b.s[1], b.p[1], b.k[1]], [b.s[2], b.p[2], b.k[2]]];
   function prtMatrix(bi, bo, j) {
     const j3 = [[j[0][0], j[0][1], ZERO], [j[1][0], j[1][1], ZERO], [ZERO, ZERO, ONE]];
-    return cm3mul(cm3mul(cm3(bmat(bo)), j3), cm3(m3T(bmat(bi))));
+    return cmrul(rcmul(bmat(bo), j3), m3T(bmat(bi)));
   }
   function jonesFromPrt(P, bi, bo) {
-    const m = cm3mul(cm3mul(cm3(m3T(bmat(bo))), P), cm3(bmat(bi)));
+    const m = cmrul(rcmul(m3T(bmat(bo)), P), bmat(bi));
     return m2(m[0][0], m[0][1], m[1][0], m[1][1]);
   }
   // coating frame = tangent frame at the intercept (see system.rs)
@@ -1558,7 +1566,9 @@
   function pathPoints(r0, hits) { const out = [r0]; for (const h of hits) { if (h.via) for (const q of h.via) out.push(q); out.push(h.r); } return out; }
   // internal transmittance of a straight path of t mm in a medium of index n = [n, κ]: exp(−4πκt/λ)
   function bulkTransmittance(n, t, wl) { return n[1] > 0 && t > 0 ? Math.exp(-4 * Math.PI * n[1] * t * 1000 / wl) : 1; }
-  function trace(prep, r0, k0, geo) {
+  // lean: only what the end of the ray needs (positions, directions, optical path, PRT matrix, flux), without each
+  // hit's cumulative Jones matrix and geometric transform (isotropic surfaces)
+  function trace(prep, r0, k0, geo, lean) {
     const kk = unit(k0);
     let r = r0, k = kk, prtCum = cm3I(), qCum = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], oplCum = 0, fluxCum = 1, first = null, nCur = prep.nAmbient;
     let cryCur = null, dir = kk, eCur = null, stressCur = null, grinCur = null;
@@ -1670,11 +1680,11 @@
       const cosO = Math.abs(dot(kOut, eta));
       const flux = (reflecting ? 1 : nIn[0] * cosI > 0 ? (nOut[0] * cosO) / (nIn[0] * cosI) : 0) * bulkTransmittance(nIn, hit.t, prep.wl);
       // the geometric transform Q is only reported with the polarization record; a geometric trace skips it
-      const Q = geo ? null : m3mul(m3mul(bmat(bo), reflecting ? [[1, 0, 0], [0, -1, 0], [0, 0, 1]] : [[1, 0, 0], [0, 1, 0], [0, 0, 1]]), m3T(bmat(bi)));
-      if (!geo) { P = prtMatrix(bi, bo, jones); prtCum = cm3mul(P, prtCum); qCum = m3mul(Q, qCum); }
+      const Q = geo || lean ? null : m3mul(m3mul(bmat(bo), reflecting ? [[1, 0, 0], [0, -1, 0], [0, 0, 1]] : [[1, 0, 0], [0, 1, 0], [0, 0, 1]]), m3T(bmat(bi)));
+      if (!geo) { P = prtMatrix(bi, bo, jones); prtCum = cm3mul(P, prtCum); if (Q) qCum = m3mul(Q, qCum); }
       fluxCum *= flux;
       if (!first) first = bi;
-      if (!geo) jonesCum = jonesFromPrt(prtCum, first, bo);
+      if (!geo && !lean) jonesCum = jonesFromPrt(prtCum, first, bo);
       const opl = segOpl; oplCum += opl;
       hits.push({ surface: i, name: s.name, interaction: inter, r: pos, normal: eta, k_in: k, k_out: kOut, n_in: nIn, n_out: nOut,
         aoi: Math.atan2(Math.hypot(...cross(k, eta)), dot(k, eta)), aoe: Math.acos(Math.min(Math.max(cosO, -1), 1)), bi, bo, jones, prt: P, prt_cum: prtCum, q: Q, q_cum: qCum,
@@ -2188,8 +2198,36 @@
   // ───────── ray aiming (mirrors analysis.rs) ─────────
   const launchRay = (L, x, y) => (L.dir ? { r: vsub([x, y, 0], vsc(L.dir, L.back)), k: L.dir } : { r: L.p.slice(), k: unit(vsub([x, y, 0], L.p)) });
   function aimingSystem(sys, stop) { return { ambient: sys.ambient, surfaces: sys.surfaces.slice(0, stop + 1).map((s) => Object.assign({}, s, { ap: 'None' })) }; }
+  // Every surface sequential, between plain media (no crystal, gradient index or grating): such a ray's path is
+  // intersections and Snell's law alone.
+  const plainPath = (prep) => prep.sys.surfaces.every((s, i) => !s.nonseq && s.mode !== 'pass' && s.mode !== 'absorb' && !s.grin && !(prep.crystals && prep.crystals[i]) && !prep.gratings[i]);
+  // where a ray meets the last surface (global frame), or null: trace(…, geo) without its record, the same arithmetic
+  function plainEnd(prep, r, k0) {
+    const S = prep.sys.surfaces;
+    let k = unit(k0), n = prep.nAmbient[0];
+    for (let i = 0; i < S.length; i++) {
+      const s = S[i], hit = intersect(s, m3v(s.rotT, vsub(r, s.origin)), m3v(s.rotT, k));
+      if (!hit || !apContains(s.ap, hit.p[0], hit.p[1])) return null;
+      r = vadd(s.origin, m3v(s.rot, hit.p));
+      if (i === S.length - 1) return r;
+      let eta = m3v(s.rot, hit.n);
+      if (dot(eta, k) < 0) eta = vsc(eta, -1);
+      const cosI = Math.min(Math.max(dot(k, eta), -1), 1), mu = n / prep.nAfter[i][0], disc = 1 - mu * mu * (1 - cosI * cosI);
+      if (s.mirror || disc < 0) k = unit(vsub(k, vsc(eta, 2 * dot(k, eta))));
+      else { k = unit(vadd(vsc(k, mu), vsc(eta, Math.sqrt(disc) - mu * cosI))); n = prep.nAfter[i][0]; }
+    }
+    return null;
+  }
   function stopHit(prep, L, x, y) {
-    const ry = launchRay(L, x, y), p = trace(prep, ry.r, ry.k, true);
+    const ry = launchRay(L, x, y);
+    if (prep.plain === undefined) prep.plain = plainPath(prep);
+    if (prep.plain) {
+      const e = plainEnd(prep, ry.r, ry.k);
+      if (!e) return null;
+      const s = imageSurf(prep.sys), l = m3v(s.rotT, vsub(e, s.origin));
+      return [l[0], l[1]];
+    }
+    const p = trace(prep, ry.r, ry.k, true);
     if (!pathOk(p) || p.hits.length !== prep.sys.surfaces.length) return null;
     const s = imageSurf(prep.sys), l = m3v(s.rotT, vsub(p.hits[p.hits.length - 1].r, s.origin));
     return [l[0], l[1]];
@@ -3100,14 +3138,18 @@
     return -dot(w0, ye) / slope;
   }
   // ───────── damped least-squares optimizer (mirrors optimize.rs) ─────────
-  const OPT_SCALE = { curvature: 0.01, thickness: 1, conic: 1, a4: 1e-5, a6: 1e-8, a8: 1e-11, layer_nm: 10, zernike: 1e-3, qcon: 1e-3, poly: 1e-5, tilt: 0.1, decenter: 0.01, crystal_euler: 1 };
-  const ASPH_INDEX = { a4: 0, a6: 1, a8: 2 };
+  const OPT_SCALE = { curvature: 0.01, curvature_x: 0.01, thickness: 1, conic: 1, conic_x: 1, a4: 1e-5, a6: 1e-8, a8: 1e-11, a10: 1e-14, a12: 1e-17, a14: 1e-20, a16: 1e-23, a18: 1e-26, a20: 1e-29, layer_nm: 10, zernike: 1e-3, qcon: 1e-3, poly: 1e-5, tilt: 0.1, decenter: 0.01, crystal_euler: 1 };
+  const ASPH_INDEX = { a4: 0, a6: 1, a8: 2, a10: 3, a12: 4, a14: 5, a16: 6, a18: 7, a20: 8 };
   function getVar(p, v) {
     const r = p.rows[v.row];
     if (!r) throw new Error('variable refers to row ' + (v.row + 1) + ' which does not exist');
     if (v.param === 'curvature') return r.radius && Number.isFinite(r.radius) && r.radius !== 0 ? 1 / r.radius : 0;
     if (v.param === 'thickness') return r.thickness;
     if (v.param === 'conic') return r.conic || 0;
+    if (v.param === 'curvature_x' || v.param === 'conic_x') {
+      if (r.kind !== 'biconic') throw new Error(v.param + ' varies the x section of a biconic surface; row ' + (v.row + 1) + ' is not one');
+      return v.param === 'conic_x' ? r.conic_x || 0 : r.radius_x && Number.isFinite(r.radius_x) ? 1 / r.radius_x : 0;
+    }
     if (v.param === 'layer_nm') {
       const it = r.coating && r.coating.items && typeof v.layer === 'number' ? r.coating.items[v.layer] : null;
       if (!it || !it.Layer) throw new Error('layer ' + ((typeof v.layer === 'number' ? v.layer : 0) + 1) + ' of the coating on row ' + (v.row + 1) + ' is not a single layer');
@@ -3120,6 +3162,7 @@
     if (v.param === 'decenter') { if (ti > 1 || ti < 0) throw new Error('decenter terms are 0 (x), 1 (y)'); return (r.decenter || [0, 0])[ti]; }
     if (v.param === 'crystal_euler') { if (!r.crystal) throw new Error('row ' + (v.row + 1) + ' has no crystal'); if (ti > 2 || ti < 0) throw new Error('crystal_euler terms are 0, 1, 2'); return (r.crystal.euler || [0, 0, 0])[ti]; }
     if (!(v.param in ASPH_INDEX)) throw new Error("unknown variable '" + v.param + "'");
+    if ((r.kind || 'standard') !== 'standard') throw new Error(v.param + ' is a term of a standard (even-asphere) surface; row ' + (v.row + 1) + ' is not one');
     const a = (r.asphere || [])[ASPH_INDEX[v.param]];
     return a === undefined ? 0 : a;
   }
@@ -3128,6 +3171,8 @@
     if (v.param === 'curvature') r.radius = Math.abs(value) < 1e-15 ? null : 1 / value;
     else if (v.param === 'thickness') r.thickness = value;
     else if (v.param === 'conic') r.conic = value;
+    else if (v.param === 'curvature_x') r.radius_x = Math.abs(value) < 1e-15 ? null : 1 / value;
+    else if (v.param === 'conic_x') r.conic_x = value;
     else if (v.param === 'layer_nm') {
       const it = r.coating && r.coating.items && typeof v.layer === 'number' ? r.coating.items[v.layer] : null;
       const put = (row, k) => { const rr = p.rows[row], q = rr && rr.coating && rr.coating.items ? rr.coating.items[k] : null; if (q && q.Layer) { const items = rr.coating.items.slice(); items[k] = { Layer: Object.assign({}, q.Layer, { thickness: { Nm: value } }) }; rr.coating = Object.assign({}, rr.coating, { items }); } };
@@ -3270,6 +3315,68 @@
     if (req.precision !== undefined && req.precision !== null && typeof req.precision !== 'string') throw new Error('precision must be a string');
     return batchPrecision(typeof req.precision === 'string' ? req.precision : 'f64');
   }
+  // sag of a row's surface at (x, y) from its prescription (mirrors optimize::row_sag)
+  function rowSag(r, x, y) {
+    const cv = (q) => (typeof q === 'number' && Number.isFinite(q) && q !== 0 ? 1 / q : 0), kind = r.kind || 'standard', k = r.conic || 0;
+    if (kind === 'mesh') return 0;
+    const cy = cv(r.radius), cx = kind === 'biconic' ? cv(r.radius_x) : cy, kx = kind === 'biconic' ? r.conic_x || 0 : k, x2 = x * x, y2 = y * y;
+    let z = (cx * x2 + cy * y2) / (1 + Math.sqrt(Math.max(1 - (1 + kx) * cx * cx * x2 - (1 + k) * cy * cy * y2, 0)));
+    const norm = r.norm_radius > 0 ? r.norm_radius : typeof r.semi_diameter === 'number' ? r.semi_diameter : 1;
+    if (kind === 'standard') { const r2 = x2 + y2; let q = r2 * r2; for (const a of r.asphere || []) { z += a * q; q *= r2; } }
+    else if (kind === 'polynomial') { for (const t of r.poly || []) z += t[2] * Math.pow(x, t[0]) * Math.pow(y, t[1]); }
+    else if (kind === 'zernike') z += zernikeSag(r.zernike || [], norm, r.zernike_set === 'standard', x, y)[0];
+    else if (kind === 'qcon') z += qconSag(r.qcon || [], norm, x, y)[0];
+    return z;
+  }
+  // the spaces between surfaces, along the light (mirrors optimize::gaps)
+  function optGaps(p, wl) {
+    const seq = p.rows.map((_, i) => i).filter((i) => !p.rows[i].nonsequential), out = [];
+    const sd = (r) => { const e = apExtent(rowAperture(r)), h = e ? Math.max(e[0], e[1]) : 0; return h > 0 && Number.isFinite(h) ? h : null; };
+    let dir = 1, glass = p.ambient ? index(p.ambient, wl)[0] > 1.01 : false;
+    for (let j = 0; j + 1 < seq.length; j++) {
+      const a = p.rows[seq[j]], b = p.rows[seq[j + 1]];
+      if (a.mirror || a.follow === 'Fold' || a.surface_mode === 'reflect') dir = -dir; else glass = index(a.material, wl)[0] > 1.01;
+      if (b.global) continue;
+      let edge = null;
+      const sa = sd(a), sb = sd(b);
+      if (j + 2 !== seq.length && (sa !== null || sb !== null)) {
+        const ha = sa !== null ? sa : sb, hb = sb !== null ? sb : sa;
+        edge = Infinity;
+        for (const [x, y] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) edge = Math.min(edge, dir * (a.thickness + rowSag(b, x * hb, y * hb) - rowSag(a, x * ha, y * ha)));
+      }
+      out.push({ row: seq[j], glass, center: dir * a.thickness, edge });
+    }
+    return out;
+  }
+  function optGapNotes(start, p, ops, wl) {
+    const before = optGaps(start, wl), out = [];
+    optGaps(p, wl).forEach((g, i) => {
+      const g0 = before[i]; if (!g0) return;
+      const what = g.glass ? 'glass' : 'air', lims = g.glass ? [ops.min_center_glass, ops.min_edge_glass] : [ops.min_center_air, ops.min_edge_air];
+      [[g.center, g0.center, lims[0]], [g.edge, g0.edge, lims[1]]].forEach(([now, was, lim], k) => {
+        if (now === null) return;
+        const place = k === 0 ? 'center' : 'edge';
+        if (lim && now < lim.value - 0.01) out.push('the ' + what + ' after row ' + (g.row + 1) + ' is ' + now.toFixed(3) + ' mm at the ' + place + ', below the ' + String(lim.value) + " mm limit: raise the limit's weight");
+        else if (now < -1e-6 && (was === null || Math.abs(was - now) > 1e-9)) out.push('the ' + what + ' after row ' + (g.row + 1) + ' is ' + now.toFixed(3) + ' mm at the ' + place + ': its surfaces cross, so it cannot be built. Set a minimum on the thickness or a min_' + place + '_' + what + ' limit');
+      });
+    });
+    return out;
+  }
+  // each ray's weight over the mean weight, or null (mirrors optimize::ray_weights)
+  function optRayWeights(ops, rays, nf, wls) {
+    const fw = ops.field_weights, lw = ops.wavelength_weights;
+    if (!fw && !lw) return null;
+    for (const [name, w, n, what] of [['field_weights', fw, nf, 'field'], ['wavelength_weights', lw, wls.length, 'wavelength']]) {
+      if (!w) continue;
+      if (w.length !== n) throw new Error(name + ': ' + w.length + ' weights for ' + n + ' ' + what + 's; give one for each');
+      if (w.some((x) => !(Number.isFinite(x) && x >= 0))) throw new Error(name + ': weights must be numbers ≥ 0');
+    }
+    const w = rays.map((b) => { const i = wls.indexOf(b.wl); return (fw ? fw[b.field] : 1) * (lw && i >= 0 ? lw[i] : 1); });
+    let sum = 0; for (const x of w) sum += x;
+    const mean = sum / Math.max(w.length, 1);
+    if (!(mean > 0)) throw new Error('the field and wavelength weights leave no ray with a weight above 0');
+    return w.map((x) => x / mean);
+  }
   const optNeedsPol = (ops) => !!(ops && (ops.retardance || ops.diattenuation || ops.leak || ops.transmission_min || ops.state_error));
   function optResiduals(req, p, ops, ignore, geo, ctx, mode) {
     const need = optNeedsPol(ops), geoArg = !!geo;
@@ -3318,13 +3425,15 @@
     let nf = 0;
     for (const b of rays) nf = Math.max(nf, b.field + 1);
     const cen = []; for (let i = 0; i < nf; i++) cen.push([0, 0, 0]);
-    rays.forEach((b, i) => { const l = land[i]; if (l) { const c = cen[b.field]; c[0] += l[0]; c[1] += l[1]; c[2] += 1; } });
+    const wl0 = (Array.isArray(req.wavelengths) ? req.wavelengths : []).filter((w) => Number.isFinite(w) && w > 0);
+    const wts = optRayWeights(ops, rays, nf, wl0.length ? wl0 : [req.wl]), wt = (i) => (wts ? wts[i] : 1), rt = (i) => (wts ? Math.sqrt(wts[i]) : 1);
+    rays.forEach((b, i) => { const l = land[i]; if (l) { const c = cen[b.field], w = wt(i); c[0] += w * l[0]; c[1] += w * l[1]; c[2] += w; } });
     for (const c of cen) if (c[2] > 0) { c[0] /= c[2]; c[1] /= c[2]; }
-    const scale = ops.spot_weight * 1000 / Math.sqrt(Math.max(n, 1)), r = [];
+    const scale0 = ops.spot_weight * 1000 / Math.sqrt(Math.max(n, 1)), r = [];
     let ss = 0, ok = 0, failed = 0;
     rays.forEach((b, i) => {
-      const l = land[i];
-      if (l) { const dx = l[0] - cen[b.field][0], dy = l[1] - cen[b.field][1]; r.push(dx * scale, dy * scale); ss += dx * dx + dy * dy; ok++; }
+      const l = land[i], scale = scale0 * rt(i);
+      if (l) { const dx = l[0] - cen[b.field][0], dy = l[1] - cen[b.field][1]; r.push(dx * scale, dy * scale); ss += wt(i) * (dx * dx + dy * dy); ok += wt(i); }
       else { r.push(scale, scale); failed++; }
     });
     const fo = handlers.first_order_inf({ prescription: q, wl: req.wl });
@@ -3333,17 +3442,26 @@
     let track = 0;
     for (let i = 0; i < q.rows.length - 1; i++) track += q.rows[i].thickness;
     if (ops.track_max) r.push(Math.max(track - ops.track_max.value, 0) * ops.track_max.weight);
+    if (OPT_GAPS.some((k) => ops[k])) {
+      // from p: the traced copy has its apertures (so its edges) removed
+      for (const g of optGaps(p, req.wl)) {
+        const cT = g.glass ? ops.min_center_glass : ops.min_center_air, eT = g.glass ? ops.min_edge_glass : ops.min_edge_air;
+        if (cT) r.push(Math.max(cT.value - g.center, 0) * cT.weight);
+        if (eT && g.edge !== null) r.push(Math.max(eT.value - g.edge, 0) * eT.weight);
+      }
+    }
     const sn = 1 / Math.sqrt(Math.max(n, 1));
     [[ops.retardance, 0], [ops.diattenuation, 1], [ops.leak, 2], [ops.transmission_min, 3]].forEach(([tg, k]) => {
       if (!tg) return;
-      for (const q of pq) {
+      for (let i = 0; i < pq.length; i++) {
+        const q = pq[i];
         if (!q) { r.push(0); continue; }
         const x = q[k], v = k === 2 ? Math.sqrt(Math.max(x - tg.value, 0)) : k === 3 ? Math.max(tg.value - x, 0) : Number.isFinite(x) ? x - tg.value : 0;
-        r.push(v * tg.weight * sn);
+        r.push(v * tg.weight * (sn * rt(i)));
       }
     });
     let sSe = 0, nSe = 0;
-    if (ops.state_error) { const se = ops.state_error, w = typeof se.weight === 'number' ? se.weight : 1, v0 = typeof se.value === 'number' ? se.value : 0; for (const a of sq) { if (a !== null && Number.isFinite(a)) { sSe += a; nSe++; r.push(Math.max(a - v0, 0) * w * sn); } else r.push(0); } }
+    if (ops.state_error) { const se = ops.state_error, w = typeof se.weight === 'number' ? se.weight : 1, v0 = typeof se.value === 'number' ? se.value : 0; sq.forEach((a, i) => { if (a !== null && Number.isFinite(a)) { sSe += a; nSe++; r.push(Math.max(a - v0, 0) * w * (sn * rt(i))); } else r.push(0); }); }
     let custom = [], notes = [];
     if (ops.custom && ops.custom.length) { const [vals, res, nt] = optCustom(ops.custom, p, req.wl, ctx); for (const x of res) r.push(x); custom = vals; notes = nt; }
     let sR = 0, nR = 0, sD = 0, sL = 0, sT = 0, nOk = 0;
@@ -3371,8 +3489,9 @@
   }
   const dotv = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; };
   // unknown fields are errors, as serde's deny_unknown_fields makes them in optimize.rs
+  const OPT_GAPS = ['min_center_glass', 'min_edge_glass', 'min_center_air', 'min_edge_air'];
   const OPT_FIELDS = {
-    operands: ['spot_weight', 'efl', 'track_max', 'retardance', 'diattenuation', 'leak', 'transmission_min', 'state_error', 'custom'],
+    operands: ['spot_weight', 'efl', 'track_max', 'retardance', 'diattenuation', 'leak', 'transmission_min', 'state_error', 'custom', ...OPT_GAPS, 'field_weights', 'wavelength_weights'],
     target: ['value', 'weight'], state: ['target', 'value', 'weight'],
     custom: ['cmd', 'path', 'agg', 'op', 'value', 'weight'],
     variable: ['row', 'param', 'min', 'max', 'layer', 'term', 'tied', 'config', 'step'],
@@ -3385,7 +3504,7 @@
   }
   function optCheckOps(o) {
     optStrict(o, 'operands');
-    for (const k of ['efl', 'track_max', 'retardance', 'diattenuation', 'leak', 'transmission_min']) if (o[k]) optStrict(o[k], 'target');
+    for (const k of ['efl', 'track_max', 'retardance', 'diattenuation', 'leak', 'transmission_min', ...OPT_GAPS]) if (o[k]) optStrict(o[k], 'target');
     if (o.state_error) optStrict(o.state_error, 'state');
     if (Array.isArray(o.custom)) o.custom.forEach((c) => optStrict(c, 'custom'));
   }
@@ -3394,7 +3513,8 @@
     vars.forEach((v) => optStrict(v, 'variable'));
     const parseOps = (o) => { optCheckOps(o); const ops = { spot_weight: typeof o.spot_weight === 'number' ? o.spot_weight : 1, efl: o.efl ? { value: o.efl.value, weight: typeof o.efl.weight === 'number' ? o.efl.weight : 1 } : null,
       track_max: o.track_max ? { value: o.track_max.value, weight: typeof o.track_max.weight === 'number' ? o.track_max.weight : 1 } : null };
-    for (const k of ['retardance', 'diattenuation', 'leak', 'transmission_min']) ops[k] = o[k] ? { value: o[k].value, weight: typeof o[k].weight === 'number' ? o[k].weight : 1 } : null;
+    for (const k of ['field_weights', 'wavelength_weights']) ops[k] = Array.isArray(o[k]) ? o[k].slice() : null;
+    for (const k of ['retardance', 'diattenuation', 'leak', 'transmission_min', ...OPT_GAPS]) ops[k] = o[k] ? { value: o[k].value, weight: typeof o[k].weight === 'number' ? o[k].weight : 1 } : null;
     ops.state_error = o.state_error && Array.isArray(o.state_error.target) && o.state_error.target.length === 3 ? { target: o.state_error.target.slice(), value: typeof o.state_error.value === 'number' ? o.state_error.value : 0, weight: typeof o.state_error.weight === 'number' ? o.state_error.weight : 1 } : null;
     ops.custom = Array.isArray(o.custom) ? o.custom : [];
       return ops; };
@@ -3564,6 +3684,7 @@
     }
     // steps were traced geometrically when no operand needs polarization: diagnostics from one full trace at the end
     if (moved) cur = evalAt(u, false);
+    configs.forEach((c, k) => { for (const n of optGapNotes(c.prescription, apply(u, k), c.ops, req.wl)) warnings.push(nc > 1 ? 'configuration ' + (k + 1) + ': ' + n : n); });
     const out = { variables: vars.map((v, j) => Object.assign({ row: v.row, param: v.param, value: u[j] * scales[j] }, typeof v.layer === 'number' ? { layer: v.layer } : {}, typeof v.term === 'number' ? { term: v.term } : {}, Number.isInteger(v.config) ? { config: v.config } : {})), merit_start: mStart, merit: m, history, iterations, converged, start: dStart, now: stripNotes(cur.diag), algorithm, evaluations: evals };
     if (mode) { out.backend = 'cpu'; out.precision = mode.name; }
     if (algorithm === 'dls') out.lambda = lambda; else if (algorithm === 'trust_region') out.radius = radius;
@@ -3799,13 +3920,14 @@
       pt.opd = opdW; pt.end = [en.r, ki, en.opl[0] + en.opl[1]]; pt.alpha = dot(ki, xi) - dot(kc, xi); pt.beta = dot(ki, yi) - dot(kc, yi);
       return ang;
     };
+    const lean = !sys.surfaces.some((q) => q.depolarizer);
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) points.push({ i, j, px: (i - half) / half, py: (j - half) / half, jones: null, opd: NaN, comps: null, dctx: null, end: null, alpha: 0, beta: 0 });
     if (bat) {
       for (const [k, ray, en] of bat.samples) if (en) setEnd(points[k], ray, en);
     } else {
       for (const pt of points) {
         if (!inPupil(pt.px, pt.py)) continue;
-        const ray = launchAt(L, pt.px, pt.py), path = trace(prep, ray.r, ray.k);
+        const ray = launchAt(L, pt.px, pt.py), path = trace(prep, ray.r, ray.k, false, lean);
         if (pathOk(path) && path.hits.length) {
           const h = path.hits[path.hits.length - 1], ki = path.end.k;
           const ang = setEnd(pt, ray, { r: path.end.r, k: ki, opl: [totalOpl(L, ray.r, path, nAmb), 0], prt: h.prt_cum, flux: h.flux_cum });
@@ -5072,30 +5194,59 @@
   }
 
   // ───────── MTF, through-focus MTF, encircled energy (mirrors analyses.rs) ─────────
-  function monoPsf(jp, m, flatPh) {
-    const n = jp.n, half = (n - 1) / 2, mm = m * m, valid = Math.max(1, jp.points.filter((p) => p.jones).length), out = new Float64Array(mm);
+  // the pupil's Jones elements (one set per depolarizer component), each n × n; the PSF only when asked for
+  function monoPupil(jp, m, flatPh) {
+    const n = jp.n, valid = Math.max(1, jp.points.filter((p) => p.jones).length);
     const hasC = jp.points.some((p) => p.comps), sets = [];
     for (const p of jp.points) {
       if (!p.jones) continue;
       const list = hasC ? (p.comps ? p.comps.map((x) => x[1]) : [p.jones]) : [p.jones];
-      while (sets.length < list.length) sets.push([[0, 1, 2, 3].map(() => new Float64Array(mm)), [0, 1, 2, 3].map(() => new Float64Array(mm))]);
-      const idx = mod(p.j - half, m) * m + mod(p.i - half, m);
+      while (sets.length < list.length) sets.push([[0, 1, 2, 3].map(() => new Float64Array(n * n)), [0, 1, 2, 3].map(() => new Float64Array(n * n))]);
+      const idx = p.j * n + p.i;
       list.forEach((j0, k) => {
         const ph = [Math.cos(-2 * Math.PI * p.opd), Math.sin(-2 * Math.PI * p.opd)], j = flatPh ? j0.map((r) => r.map((z) => mul(z, ph))) : j0;
         flat(j).forEach((z, e) => { sets[k][0][e][idx] = z[0]; sets[k][1][e][idx] = z[1]; });
       });
     }
-    for (const [re, im] of sets) for (let e = 0; e < 4; e++) { fft2(re[e], im[e], m, 1); for (let k = 0; k < mm; k++) { const a = re[e][k] / valid, b = im[e][k] / valid; out[k] += 0.5 * (a * a + b * b); } }
     let ts = 0;
     for (const p of jp.points) { if (p.comps) ts += p.comps.reduce((t, x) => t + meanIntensity(x[1]), 0); else if (p.jones) ts += meanIntensity(p.jones); }
     const dp = 2 / (n - 1), lam = jp.wl / 1000;
-    return { psf: out, dx: lam / (jp.n_img * m * Math.abs(jp.s_alpha) * dp), dy: lam / (jp.n_img * m * Math.abs(jp.s_beta) * dp), t: ts / valid };
+    return { n, m, sets, valid, dx: lam / (jp.n_img * m * Math.abs(jp.s_alpha) * dp), dy: lam / (jp.n_img * m * Math.abs(jp.s_beta) * dp), t: ts / valid };
+  }
+  // unpolarized PSF (FFT order, m × m)
+  function monoPsf(mo) {
+    const { n, m, valid } = mo, half = (n - 1) / 2, mm = m * m, out = new Float64Array(mm);
+    for (const [pr, pi] of mo.sets) for (let e = 0; e < 4; e++) {
+      const re = new Float64Array(mm), im = new Float64Array(mm);
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const q = mod(j - half, m) * m + mod(i - half, m); re[q] = pr[e][j * n + i]; im[q] = pi[e][j * n + i]; }
+      fft2(re, im, m, 1);
+      for (let k = 0; k < mm; k++) { const a = re[k] / valid, b = im[k] / valid; out[k] += 0.5 * (a * a + b * b); }
+    }
+    return out;
   }
   function otmFull(psf, m) { const re = Float64Array.from(psf), im = new Float64Array(m * m); fft2(re, im, m, -1); return [re, im]; }
-  function otmAxes(psf, m) {
-    const [re, im] = otmFull(psf, m), d = re[0], x = [], y = [];
-    for (let k = 0; k < m / 2; k++) { x.push([re[k] / d, im[k] / d]); y.push([re[k * m] / d, im[k * m] / d]); }
-    return [x, y];
+  // OTM along ν_x and ν_y at the bins up to frequency nu, normalized to 1 at zero: the overlap of the pupil with
+  // itself shifted by k samples, which is the PSF's transform (Wiener–Khinchin; m ≥ 2n, so nothing wraps)
+  function otmAxes(mo, nu) {
+    const { n, m, sets } = mo;
+    let d = 0;
+    for (const [re, im] of sets) for (let e = 0; e < 4; e++) for (let q = 0; q < n * n; q++) d += re[e][q] * re[e][q] + im[e][q] * im[e][q];
+    const axis = (step, stride, along) => {
+      const len = Math.min(m / 2, Math.floor(nu / step) + 3), v = [];
+      for (let k = 0; k < len; k++) {
+        let a = 0, b = 0;
+        if (k < n) for (const [re, im] of sets) for (let e = 0; e < 4; e++) {
+          const R = re[e], I = im[e];
+          for (let row = 0; row < n; row++) for (let i = 0; i + k < n; i++) {
+            const q = along ? row * n + i : i * n + row, w = q + k * stride;
+            a += R[w] * R[q] + I[w] * I[q]; b += I[w] * R[q] - R[w] * I[q];
+          }
+        }
+        v.push([a / d, b / d]);
+      }
+      return v;
+    };
+    return [axis(1 / (m * mo.dx), 1, true), axis(1 / (m * mo.dy), n, false)];
   }
   function interpC(v, step, nu) { const f = nu / step, i = Math.floor(f); if (i + 1 >= v.length) return [0, 0]; const t = f - i; return add(sc(v[i], 1 - t), sc(v[i + 1], t)); }
   function besselJ1(x) {
@@ -5119,14 +5270,14 @@
     let m = 1; const mReq = Math.max(typeof req.m === 'number' ? req.m : 128, 2 * n); while (m < mReq) m *= 2;
     const wls = wavelengths(req), weights = Array.isArray(req.weights) && req.weights.length === wls.length ? req.weights.map((x) => Math.max(typeof x === 'number' ? x : 1, 0)) : wls.map(() => 1);
     const base = jonesPupil(req, n, fi, req.wl, null, mode), refpt = [base.p0, base.s];
-    const monos = wls.map((wl, i) => { const jp = jonesPupil(req, n, fi, wl, refpt, mode); return { wl, w: weights[i], a: monoPsf(jp, m, false), b: monoPsf(jp, m, true), jp }; });
+    const monos = wls.map((wl, i) => { const jp = wl === req.wl ? base : jonesPupil(req, n, fi, wl, refpt, mode); return { wl, w: weights[i], a: monoPupil(jp, m, false), b: monoPupil(jp, m, true), jp }; });
     const na = base.n_img * Math.max(Math.abs(base.s_alpha), Math.abs(base.s_beta)), lamMin = Math.min(...wls) / 1000, cutoff = 2 * na / lamMin;
     const nuMax = typeof req.nu_max === 'number' && req.nu_max > 0 ? req.nu_max : cutoff, steps = Math.min(2000, Math.max(2, Math.trunc((typeof req.nu_steps === 'number' ? req.nu_steps : 100))));
     const nus = Array.from({ length: steps + 1 }, (_, k) => nuMax * k / steps);
     const poly = (pick) => {
       const sx = nus.map(() => [0, 0]), sy = nus.map(() => [0, 0]); let wsum = 0;
       for (const mo of monos) {
-        const p = pick(mo), w = mo.w * p.t, [ox, oy] = otmAxes(p.psf, m), stx = 1 / (m * p.dx), sty = 1 / (m * p.dy);
+        const p = pick(mo), w = mo.w * p.t, [ox, oy] = otmAxes(p, nuMax), stx = 1 / (m * p.dx), sty = 1 / (m * p.dy);
         nus.forEach((nu, k) => { sx[k] = add(sx[k], sc(interpC(ox, stx, nu), w)); sy[k] = add(sy[k], sc(interpC(oy, sty, nu), w)); });
         wsum += w;
       }
@@ -5143,13 +5294,14 @@
         const rp = [vadd(base.p0, vsc(base.kc, dz)), base.s - dz];
         let sx = [0, 0], sy = [0, 0], wsum = 0;
         wls.forEach((wl, i) => {
-          const mo = monoPsf(reref(monos[i].jp, rp[0], rp[1]), m, false), [ox, oy] = otmAxes(mo.psf, m), ww = weights[i] * mo.t;
+          const mo = monoPupil(reref(monos[i].jp, rp[0], rp[1]), m, false), [ox, oy] = otmAxes(mo, nu0), ww = weights[i] * mo.t;
           sx = add(sx, sc(interpC(ox, 1 / (m * mo.dx), nu0), ww)); sy = add(sy, sc(interpC(oy, 1 / (m * mo.dy), nu0), ww)); wsum += ww;
         });
         tsg.push(wsum > 0 ? Math.hypot(sx[0], sx[1]) / wsum : 0); tt.push(wsum > 0 ? Math.hypot(sy[0], sy[1]) / wsum : 0);
       }
       out.through_focus = { dz: dzs, nu: nu0, tangential: tt, sagittal: tsg };
     }
+    if (req.encircled === false) return out; // the MTF alone: the encircled energy traces 41 × 41 more rays per wavelength
     const sys = buildSystem(req.prescription), la = launcher(req, sys, fi), ls = imageSurf(sys), c0 = m3v(ls.rotT, vsub(base.p0, ls.origin)), pts = [], ng = 41;
     wls.forEach((wl, i) => {
       const prep = prepare(sys, wl);
@@ -5166,7 +5318,7 @@
     const eeOf = (pick) => {
       const acc = rr.map(() => 0); let wsum = 0;
       for (const mo of monos) {
-        const p = pick(mo), w = mo.w * p.t, [re] = otmFull(p.psf, m), d = re[0];
+        const p = pick(mo), w = mo.w * p.t, [re] = otmFull(monoPsf(p), m), d = re[0];
         if (!(d > 0)) continue;
         const dnx = 1 / (m * p.dx), dny = 1 / (m * p.dy), lim = 1.05 * 2 * na / (mo.wl / 1000), terms = [];
         for (let v = 0; v < m; v++) { const fy = (v < m / 2 ? v : v - m) * dny; for (let u = 0; u < m; u++) { const fx = (u < m / 2 ? u : u - m) * dnx, rho = Math.hypot(fx, fy); if (rho <= lim) terms.push([rho, re[v * m + u] / d]); } }
@@ -5239,7 +5391,8 @@
   function importZmx(req) {
     if (typeof req.text !== 'string') throw new Error("import_zmx needs the file contents in 'text'");
     const warn = [], surfs = [], num = (s) => { const v = Number(String(s).trim()); return s === undefined || String(s).trim() === '' || !Number.isFinite(v) ? NaN : v; };
-    let name = '', unit = 1, enpd = null, wavm = [], wavl = [], pwav = 1, ftyp = 0, nfld = 0, xfln = [], yfln = [], mnum = 1;
+    let name = '', unit = 1, enpd = null, wavm = [], wavl = [], pwav = 1, ftyp = 0, nfld = 0, nwav = 0, xfln = [], yfln = [], fwgn = [], mnum = 1;
+    const vig = [];
     for (const raw of req.text.split(/\r?\n/)) {
       const parts = raw.trim().split(/\s+/).filter((x) => x !== '');
       if (!parts.length) continue;
@@ -5250,9 +5403,11 @@
       else if (key === 'WAVM') { if (rest.length >= 2) wavm.push([Math.trunc(arg(0)), arg(1), arg(2)]); }
       else if (key === 'WAVL') wavl = rest.map(num).filter((x) => x > 0);
       else if (key === 'PWAV') pwav = Math.trunc(Math.max(arg(0), 1));
-      else if (key === 'FTYP') { ftyp = Math.trunc(arg(0)); if (rest.length >= 3) nfld = Math.trunc(Math.max(arg(2), 0)); }
+      else if (key === 'FTYP') { ftyp = Math.trunc(arg(0)); if (rest.length >= 3) nfld = Math.trunc(Math.max(arg(2), 0)) || 0; if (rest.length >= 4) nwav = Math.trunc(Math.max(arg(3), 0)) || 0; }
       else if (key === 'XFLN') xfln = rest.map(num);
       else if (key === 'YFLN') yfln = rest.map(num);
+      else if (key === 'FWGN' || key === 'FWGT') fwgn = rest.map(num);
+      else if (['VDXN', 'VDYN', 'VCXN', 'VCYN', 'VANN'].includes(key)) { if (rest.slice(0, nfld > 0 ? nfld : rest.length).some((s) => Math.abs(num(s)) > 0)) vig.push(key); }
       else if (key === 'SURF') surfs.push({ kind: 'STANDARD', curv: 0, disz: 0, coni: 0, parm: [0, 0, 0, 0, 0, 0, 0, 0, 0], diam: null, stop: false, comm: '', glas: null, xdat: [], coat: null, ap: null });
       else if (key === 'MNUM') { const v = Math.max(arg(0), 1); mnum = Number.isFinite(v) ? Math.trunc(v) : 1; }
       else if (surfs.length) {
@@ -5338,9 +5493,11 @@
       rows.push(row);
     });
     if (mnum > 1) warn.push('the file has ' + mnum + ' configurations; the base configuration was imported (multi-configuration data is not read)');
-    let wls = wavm.filter((w) => w[1] > 0 && w[2] !== 0).map((w) => w[1]), primaryW = wavm.find((w) => w[0] === pwav), primary = primaryW ? primaryW[1] : undefined;
-    if (!wls.length) { wls = wavl.slice(); primary = wavl[pwav - 1]; }
-    if (!wls.length) { wls = [0.5876]; warn.push('no wavelengths found; using 587.6 nm'); }
+    // (Zemax writes 24 WAVM lines whatever the count: FTYP's fourth number is how many are in use)
+    const used = wavm.filter((w) => w[1] > 0 && w[2] !== 0 && (nwav === 0 || w[0] <= nwav));
+    let wls = used.map((w) => w[1]), wwts = used.map((w) => (w[2] > 0 ? w[2] : 1)), primary = (wavm.find((w) => w[0] === pwav) || [])[1];
+    if (!wls.length) { wls = wavl.slice(); wwts = wls.map(() => 1); primary = wavl[pwav - 1]; }
+    if (!wls.length) { wls = [0.5876]; wwts = [1]; warn.push('no wavelengths found; using 587.6 nm'); }
     const wl = primary > 0 ? primary : wls[0];
     const fromFile = typeof req.coating_file === 'string' ? zParseCoatingFile(req.coating_file, wl, warn) : [];
     for (const [ri, i, c] of coatAt) {
@@ -5353,6 +5510,10 @@
     }
     const nf = Math.max(1, nfld > 0 ? nfld : Math.min(1, Math.max(xfln.length, yfln.length)));
     const fv = (v, i) => (Number.isFinite(v[i]) ? v[i] : 0), fields = Array.from({ length: nf }, (_, i) => [fv(xfln, i), fv(yfln, i)]);
+    const fwts = Array.from({ length: nf }, (_, i) => (Number.isFinite(fwgn[i]) && fwgn[i] >= 0 ? fwgn[i] : 1));
+    if (wwts.some((w) => w !== wwts[0]) || fwts.some((w) => w !== fwts[0])) warn.push("field and wavelength weights are returned as field_weights and wavelength_weights: the optimizer uses both, mtf and metrics take the wavelengths' as weights; the design itself weighs everything equally");
+    if (vig.length) warn.push("vignetting factors (" + vig.join(", ") + ") are not read: rays are clipped by the surfaces' semi-diameters instead, so check those apertures");
+    if (enpd === null) warn.push("no entrance pupil diameter (ENPD): the beam radius was taken from surface 1's semi-diameter; check it");
     const radius = enpd !== null ? enpd * unit / 2 : (surfs[0] && surfs[0].diam ? surfs[0].diam * unit : 5);
     const source = { kind: 'collimated', radius, pattern: 'fan_y', n: 7 };
     if (Number.isFinite(obj.disz)) {
@@ -5366,7 +5527,7 @@
     const p = { name: name || 'Imported', ambient: ambient || { Constant: { n: 1, k: 0 } }, rows };
     if (stop !== null) p.stop = stop;
     buildSystem(p);
-    return { prescription: p, glass_names: gnames, source, wl, wavelengths: wls, warnings: warn, units_mm_per: unit };
+    return { prescription: p, glass_names: gnames, source, wl, wavelengths: wls, wavelength_weights: wwts, field_weights: fwts, warnings: warn, units_mm_per: unit };
   }
   // ───────── Zemax .zmx export (mirrors zmx.rs run_export) ─────────
   const zn = (x) => (x === 0 || !Number.isFinite(x) ? '0' : x.toExponential(11).replace('e+', 'e'));
@@ -5462,10 +5623,19 @@
       ftyp = 0; fx = f.map((q) => q[0]); fy = f.map((q) => q[1]);
     }
     if (fx.length > 12) warn.push(fx.length + ' fields: Zemax files hold 12; the first 12 were written');
+    if (wls.length > 24) warn.push(wls.length + ' wavelengths: Zemax files hold 24; the first 24 were written');
+    const zWeights = (key, n, what) => {
+      if (!Array.isArray(req[key])) return [];
+      if (req[key].length !== n || req[key].some((x) => !(typeof x === 'number' && x >= 0))) throw new Error(key + ': give one weight ≥ 0 for each of the ' + n + ' ' + what + 's');
+      return req[key];
+    };
+    const wwts = zWeights('wavelength_weights', wls.length, 'wavelength'), fwts = zWeights('field_weights', fx.length, 'field');
+    if (p.thermal) warn.push("the design's temperature is not written: radii, thicknesses and indices are those at the reference temperature");
     const nf = Math.min(fx.length, 12), flist = (v) => Array.from({ length: 12 }, (_, i) => zn(i < nf ? v[i] : 0)).join(' ');
     const name = String(p.name || '').trim() || 'Polartrace design', t = [];
     t.push('VERS 190000 0 0\nMODE SEQ\n', 'NAME ' + name + '\n', 'UNIT MM X W X CM MR CPMM\n', '\u0001HEAD\u0001', 'ENPD ' + zn(2 * radius) + '\n', 'FTYP ' + ftyp + ' 0 ' + nf + ' ' + Math.min(wls.length, 24) + ' 0 0 0\n', 'XFLN ' + flist(fx) + '\nYFLN ' + flist(fy) + '\n');
-    wls.slice(0, 24).forEach((w, k) => t.push('WAVM ' + (k + 1) + ' ' + zn(w) + ' 1\n'));
+    if (fwts.length) t.push('FWGN ' + Array.from({ length: 12 }, (_, i) => (i < nf ? zn(fwts[i]) : '1')).join(' ') + '\n');
+    wls.slice(0, 24).forEach((w, k) => t.push('WAVM ' + (k + 1) + ' ' + zn(w) + ' ' + (wwts.length ? zn(wwts[k]) : '1') + '\n'));
     t.push('PWAV ' + (pwav + 1) + '\n', 'SURF 0\n  TYPE STANDARD\n  CURV 0\n', objd !== null ? '  DISZ ' + zn(objd) + '\n' : '  DISZ INFINITY\n');
     if (!ambAir) t.push(zGlasLine(p.ambient, null, amb[0], index(p.ambient, lf)[0], index(p.ambient, lc)[0]));
     let k = 0;
@@ -5492,6 +5662,10 @@
       if (g) warn.push('row ' + (i + 1) + ' (' + rname + '): its global placement is written as coordinate breaks from the running axis');
       if (r.crystal) warn.push('row ' + (i + 1) + ' (' + rname + '): crystals are not written; the medium is written as its ordinary index');
       if (r.grin) warn.push('row ' + (i + 1) + ' (' + rname + '): gradient-index media are not written; the medium is written as its base index');
+      for (const [key, what] of [['deformation', 'the surface deformation'], ['stress', 'stress birefringence'], ['thermal_gradient', 'the thermal gradient'], ['scatter', 'surface scatter'], ['depolarizer', 'the depolarizer'], ['coating_taper', "the coating's thickness taper"]]) {
+        if (r[key]) warn.push('row ' + (i + 1) + ' (' + rname + '): ' + what + ' is not written');
+      }
+      if (r.aperture && r.aperture.Annular) warn.push('row ' + (i + 1) + ' (' + rname + '): the annular aperture is written as its outer edge; the central obscuration is not');
       const tilted = tl.some((x) => x !== 0) || de.some((x) => x !== 0), thick = last ? 0 : r.thickness;
       if (gdz !== 0) surf('  TYPE STANDARD\n  COMM placement of ' + rname.trim() + '\n  CURV 0\n  DISZ ' + zn(gdz) + '\n');
       if (tilted) {
@@ -5673,9 +5847,58 @@
     return (z ^ (z >>> 16)) >>> 0;
   }
   function mulberry(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
-  const TOL_METRICS = ['rms_spot_um', 'retardance_rms_deg', 'diattenuation_mean', 'leak_mean', 'transmission_mean'];
+  const TOL_METRICS = ['rms_spot_um', 'retardance_rms_deg', 'diattenuation_mean', 'leak_mean', 'transmission_mean', 'rms_spot_worst_um', 'wavefront_rms_worst_waves', 'mtf'];
+  const TOL_KINDS = ['radius', 'thickness', 'decenter_x', 'decenter_y', 'tilt_x', 'tilt_y', 'index', 'coating', 'stress', 'element_decenter_x', 'element_decenter_y', 'element_tilt_x', 'element_tilt_y'];
+  const TOL_TOLS = [['radius_frac', 0.002], ['thickness_mm', 0.05], ['decenter_mm', 0.02], ['tilt_deg', 0.02], ['index', 0.0005], ['coating_frac', 0.01], ['stress_nm_per_cm', 0], ['element_decenter_mm', 0], ['element_tilt_deg', 0]];
+  const whole = (v) => Number.isInteger(v) && v >= 0;
+  // the object req[key] with only the keys ok, or null (tolerance::strict)
+  function tolStrict(req, key, ok) {
+    const v = req[key];
+    if (v === undefined || v === null) return null;
+    if (!isObj(v)) throw new Error(key + ' must be an object');
+    const bad = Object.keys(v).sort().find((k) => !ok.includes(k));
+    if (bad !== undefined) throw new Error(key + ': unknown field `' + bad + '`, expected one of ' + ok.join(', '));
+    return v;
+  }
+  // glass elements, each with whether it can be moved as a unit (tolerance::elements)
+  function tolElements(p, wl) {
+    const out = []; let cur = [], glass = p.ambient ? index(p.ambient, wl)[0] > 1.01 : false;
+    p.rows.forEach((r, i) => {
+      if (r.nonsequential) return;
+      const after = r.mirror || r.follow === 'Fold' || r.surface_mode === 'reflect' ? glass : index(r.material, wl)[0] > 1.01;
+      if (after && !glass) cur = [i];
+      else if (cur.length) { cur.push(i); if (!after) { out.push([cur, cur.every((j) => (p.rows[j].follow || 'None') === 'None' && !p.rows[j].global)]); cur = []; } }
+      glass = after;
+    });
+    return out;
+  }
+  const rotXYZ = (t) => m3mul(m3mul(rotX(t[0] / deg), rotY(t[1] / deg)), rotZ(t[2] / deg));
+  function tiltAngles(r) { return [Math.atan2(-r[1][2], r[2][2]) * deg, Math.asin(Math.min(Math.max(r[0][2], -1), 1)) * deg, Math.atan2(-r[0][1], r[0][0]) * deg]; }
+  function tolTiltElement(p, rows, axis, a) {
+    const rm = rotXYZ(axis === 0 ? [a, 0, 0] : [0, a, 0]), front = (p.rows[rows[0]].decenter || [0, 0]).slice(); let z = 0, shift = 0;
+    rows.forEach((i, j) => {
+      const r = p.rows[i], d = r.decenter || [0, 0], v = m3v(rm, [d[0] - front[0], d[1] - front[1], z]), dz = v[2] - z;
+      z += r.thickness || 0;
+      r.decenter = [front[0] + v[0], front[1] + v[1]]; r.tilt = tiltAngles(m3mul(rm, rotXYZ(r.tilt || [0, 0, 0])));
+      if (j > 0) p.rows[rows[j - 1]].thickness = (p.rows[rows[j - 1]].thickness || 0) + dz - shift;
+      shift = dz;
+    });
+    const l = p.rows[rows[rows.length - 1]]; l.thickness = (l.thickness || 0) - shift;
+  }
+  // the image surface moved by dz along its own normal (tolerance::refocused)
+  function tolRefocused(p, dz) {
+    const q = JSON.parse(JSON.stringify(p)), seq = q.rows.map((_, i) => i).filter((i) => !q.rows[i].nonsequential);
+    if (dz === 0 || seq.length < 2) return q;
+    const a = q.rows[seq[seq.length - 2]], b = q.rows[seq[seq.length - 1]], normal = (t) => m3v(rotXYZ(t || [0, 0, 0]), [0, 0, 1]);
+    if (b.global) { const n = normal(b.global.tilt); b.global.origin = b.global.origin.map((o, k) => o + dz * n[k]); return q; }
+    const n = normal(b.tilt), d = b.decenter || [0, 0];
+    a.thickness = (a.thickness || 0) + dz * n[2]; b.decenter = [d[0] + dz * n[0], d[1] + dz * n[1]];
+    return q;
+  }
   function tolScaleItems(items, f) { for (const it of items || []) { if (it.Layer) it.Layer.thickness = { Nm: thicknessNm(it.Layer) * f }; else if (it.Repeat) tolScaleItems(it.Repeat.items, f); } }
   function tolApply(p, q, x, ang) {
+    if (q.kind === 'element_decenter_x' || q.kind === 'element_decenter_y') { for (const i of q.rows) { const d = (p.rows[i].decenter || [0, 0]).slice(); d[q.kind === 'element_decenter_y' ? 1 : 0] += x; p.rows[i].decenter = d; } return; }
+    if (q.kind === 'element_tilt_x' || q.kind === 'element_tilt_y') { tolTiltElement(p, q.rows, q.kind === 'element_tilt_y' ? 1 : 0, x); return; }
     const r = p.rows[q.row];
     if (q.kind === 'coating') { if (r.coating) tolScaleItems(r.coating.items, 1 + x); }
     else if (q.kind === 'stress') r.stress = { kind: 'uniform', nm_per_cm: x, angle_deg: ang || 0 };
@@ -5687,7 +5910,7 @@
   }
   const fsRms = (f, dz) => { if (!f.n) return NaN; let s = 0; for (const [ax, ay, bx, by] of f.terms) { const x = ax + bx * dz, y = ay + by * dz; s += x * x + y * y; } return Math.sqrt(s / f.n); };
   function tolCriterion(p, rays, focus, st, mode, needPol) {
-    const lost = [NaN, NaN, NaN, NaN, NaN], sys = buildSystem(p), ls = imageSurf(sys);
+    const lost = [new Array(8).fill(NaN), 0], sys = buildSystem(p), ls = imageSurf(sys);
     if (!ls) return lost;
     const cache = new Map(), sums = [];
     let sR = 0, nR = 0, sD = 0, sL = 0, sT = 0, nOk = 0;
@@ -5731,15 +5954,29 @@
     let dz = 0;
     if (focus) { let b = 0, c = 0; for (const s of sums) { b += s.b; c += s.c; } dz = c > 0 ? -b / c : 0; }
     const mean = (s, k) => (k > 0 ? s / k : NaN);
-    return [1000 * sums.reduce((t, s) => t + fsRms(s, dz), 0) / sums.length, Math.sqrt(mean(sR, nR)), mean(sD, nOk), mean(sL, nOk), mean(sT, nOk)];
+    return [[1000 * sums.reduce((t, s) => t + fsRms(s, dz), 0) / sums.length, Math.sqrt(mean(sR, nR)), mean(sD, nOk), mean(sL, nOk), mean(sT, nOk), 1000 * Math.max(0, ...sums.map((s) => fsRms(s, dz))), NaN, NaN], dz];
   }
-  const tolMetricsJson = (m) => Object.fromEntries(TOL_METRICS.map((k, i) => [k, nn(m[i])]));
+  const tolMetricsJson = (m, ci) => Object.fromEntries(TOL_METRICS.map((k, i) => [k, nn(m[i])]).filter((_, i) => i < 6 || i === ci));
   function toleranceCmd(req) {
-    const sys = buildSystem(req.prescription), n = Math.min(31, Math.max(3, Math.trunc((typeof req.n === 'number' ? req.n : 7)))), focus = (req.compensator || 'focus') !== 'none', tl = req.tolerances || {};
-    const g = (k, d) => (typeof tl[k] === 'number' ? tl[k] : d), tr = g('radius_frac', 0.002), tt = g('thickness_mm', 0.05), td = g('decenter_mm', 0.02), ta = g('tilt_deg', 0.02), tn = g('index', 0.0005);
-    const tc = g('coating_frac', 0.01), ts = g('stress_nm_per_cm', 0), cname = typeof req.criterion === 'string' ? req.criterion : 'rms_spot_um', ci = TOL_METRICS.indexOf(cname);
-    if (ci < 0) throw new Error("unknown tolerance criterion '" + cname + "'");
-    const sg = ci === 4 ? -1 : 1, st = inputState(req) || [[1, 0], [0, 0]];
+    const sys = buildSystem(req.prescription), n = Math.min(31, Math.max(3, Math.trunc((typeof req.n === 'number' ? req.n : 7))));
+    if (req.compensator !== undefined && req.compensator !== null && req.compensator !== 'focus' && req.compensator !== 'none') throw new Error('unknown compensator ' + JSON.stringify(req.compensator) + ': "focus" or "none" (other compensators go in `compensators`)');
+    const focus = req.compensator !== 'none', tl = tolStrict(req, 'tolerances', TOL_TOLS.map((t) => t[0])) || {};
+    const [tr, tt, td, ta, tn, tc, ts, ed, et] = TOL_TOLS.map(([k, d]) => {
+      const v = tl[k]; if (v === undefined || v === null) return d;
+      if (typeof v !== 'number' || !(v >= 0)) throw new Error('tolerances: ' + k + ' must be a number ≥ 0');
+      return v;
+    });
+    const cname = typeof req.criterion === 'string' ? req.criterion : 'rms_spot_um', ci = TOL_METRICS.indexOf(cname);
+    if (ci < 0) throw new Error("unknown tolerance criterion '" + cname + "': one of " + TOL_METRICS.join(', '));
+    const nu = typeof req.mtf_nu === 'number' && req.mtf_nu > 0 ? req.mtf_nu : null;
+    if (ci === 7 && nu === null) throw new Error('the mtf criterion needs mtf_nu, the spatial frequency (cycles/mm)');
+    const pn = whole(req.pupil_n) ? Math.max(3, req.pupil_n) | 1 : null;
+    const mcIn = tolStrict(req, 'monte_carlo', ['trials', 'distribution', 'seed']) || {};
+    const count = (k, d) => { const v = mcIn[k]; if (v === undefined || v === null) return d; if (!whole(v)) throw new Error('monte_carlo: ' + k + ' must be a whole number ≥ 0'); return v; };
+    const trials = Math.min(2000, count('trials', 50)), seed = count('seed', 1);
+    if (mcIn.distribution !== undefined && mcIn.distribution !== null && mcIn.distribution !== 'uniform' && mcIn.distribution !== 'normal') throw new Error('monte_carlo: unknown distribution ' + JSON.stringify(mcIn.distribution) + ': "uniform" or "normal"');
+    const normal = mcIn.distribution === 'normal';
+    const sg = ci === 4 || ci === 7 ? -1 : 1, st = inputState(req) || [[1, 0], [0, 0]];
     if (srcKind(req) === 'list') throw new Error('tolerancing needs a collimated beam or a point source, not a ray list');
     const nf = launches(req).length;
     if (!nf) throw new Error('no rays to trace');
@@ -5751,6 +5988,7 @@
         if (px * px + py * py <= 1 + 1e-12) { const r = la.ray(0.99 * px, 0.99 * py, wl); rays[fi].push({ r: r.r, k: r.k, wl }); }
       }
     }
+    if (req.compensators !== undefined && req.compensators !== null && !Array.isArray(req.compensators)) throw new Error('bad compensators: expected a list');
     const comps = Array.isArray(req.compensators) ? req.compensators : [], citer = typeof req.compensator_iter === 'number' ? Math.floor(req.compensator_iter) : 5;
     // assembly shims (0.27): see tolerance.rs
     const steps = comps.map((v) => (typeof v.step === 'number' && v.step > 0 ? v.step : 0)), baseVals = comps.map((v) => getVar(req.prescription, v));
@@ -5767,7 +6005,19 @@
       catch (e) { if (strict) throw new Error('compensator: ' + e.message); return [q, comps.map((v) => getVar(p, v))]; }
     };
     // backend/precision: every build's figures through the batch tracer (tolerance.rs criteria_batch)
-    const mode = batchModeOf(req), crit = (p) => tolCriterion(p, rays, focus, st, mode, ci > 0);
+    const mode = batchModeOf(req), crit = (p) => {
+      const [m, dz] = tolCriterion(p, rays, focus, st, mode, ci > 0 && ci < 5);
+      if (ci < 6 || !Number.isFinite(m[0])) return m;
+      // the wavefront or MTF of a build that is not lost, at its focus
+      const q = tolRefocused(p, dz);
+      if (ci === 7) { m[7] = MET.worstMtf({ wavelengths: req.wavelengths, weights: req.weights, n: pn || 21, m: 64 }, q, req.source, req.wl, nu); return m; }
+      m[6] = 0;
+      for (let fi = 0; fi < nf; fi++) {
+        try { m[6] = Math.max(m[6], jonesPupil(Object.assign({}, req, { prescription: q }), pn || 11, fi, req.wl, null, null).rms_waves); } catch (e) { m[6] = NaN; }
+        if (!Number.isFinite(m[6])) break;
+      }
+      return m;
+    };
     const [pnom, cnom] = compensate(req.prescription, batch);
     const clone = () => JSON.parse(JSON.stringify(pnom));
     const nom = crit(pnom);
@@ -5777,20 +6027,34 @@
     const rows = req.prescription.rows, last = rows.length - 1, perts = [];
     rows.forEach((r, i) => {
       if (i === last || r.nonsequential) return;
-      if (r.radius && tr > 0) perts.push({ row: i, kind: 'radius', tol: tr });
-      if (tt > 0 && !(focus && i + 1 === last)) perts.push({ row: i, kind: 'thickness', tol: tt });
-      if (td > 0) { perts.push({ row: i, kind: 'decenter_x', tol: td }); perts.push({ row: i, kind: 'decenter_y', tol: td }); }
-      if (ta > 0) { perts.push({ row: i, kind: 'tilt_x', tol: ta }); perts.push({ row: i, kind: 'tilt_y', tol: ta }); }
+      const add = (kind, tol) => perts.push({ row: i, kind, tol, rows: [] });
+      if (typeof r.radius === 'number' && Number.isFinite(r.radius)) add('radius', tr);
+      if (!(focus && i + 1 === last)) add('thickness', tt);
+      add('decenter_x', td); add('decenter_y', td); add('tilt_x', ta); add('tilt_y', ta);
       const glassy = !r.mirror && index(r.material, req.wl)[0] > 1.01;
-      if (tn > 0 && glassy) perts.push({ row: i, kind: 'index', tol: tn });
-      if (tc > 0 && r.coating && flatten(r.coating.items).length > 0) perts.push({ row: i, kind: 'coating', tol: tc });
-      if (ts > 0 && glassy && !r.stress && !r.crystal) perts.push({ row: i, kind: 'stress', tol: ts });
+      if (glassy) add('index', tn);
+      if (r.coating && flatten(r.coating.items).length > 0) add('coating', tc);
+      if (glassy && !r.stress && !r.crystal) add('stress', ts);
     });
-    // per-row overrides (0.27): see tolerance.rs
-    if (Array.isArray(req.per_row)) {
-      for (const o of req.per_row) if (o && Number.isInteger(o.row) && typeof o.kind === 'string' && typeof o.tol === 'number') for (const q of perts) if (q.row === o.row && q.kind === o.kind) q.tol = o.tol;
-      for (let k = perts.length - 1; k >= 0; k--) if (!(perts[k].tol > 0)) perts.splice(k, 1);
+    // whole elements after the surfaces, so a Monte Carlo without them draws the same numbers
+    const warnings = [];
+    for (const [el, ok] of tolElements(req.prescription, req.wl)) {
+      if (!ok) { if (ed > 0 || et > 0) warnings.push('the element on rows ' + (el[0] + 1) + ' to ' + (el[el.length - 1] + 1) + ' is not moved as a whole: a coordinate break or an absolute position is part of it'); continue; }
+      for (const [kind, tol] of [['element_decenter_x', ed], ['element_decenter_y', ed], ['element_tilt_x', et], ['element_tilt_y', et]]) perts.push({ row: el[0], kind, tol, rows: el });
     }
+    // per-row overrides (0.27): see tolerance.rs
+    if (req.per_row !== undefined && req.per_row !== null) {
+      if (!Array.isArray(req.per_row)) throw new Error('per_row must be a list of {row, kind, tol}');
+      req.per_row.forEach((o, k) => {
+        if (!isObj(o) || !whole(o.row) || typeof o.kind !== 'string' || !(typeof o.tol === 'number' && o.tol >= 0)) throw new Error('per_row ' + k + ': give row (from 0), kind and tol (≥ 0)');
+        if (!TOL_KINDS.includes(o.kind)) throw new Error('per_row ' + k + ": unknown kind '" + o.kind + "': one of " + TOL_KINDS.join(', '));
+        const q = perts.find((x) => x.row === o.row && x.kind === o.kind);
+        if (q) q.tol = o.tol;
+        else if (o.row >= last) throw new Error('per_row ' + k + ': row ' + (o.row + 1) + ' has no tolerances (the image, or past the end)');
+        else throw new Error('per_row ' + k + ': row ' + (o.row + 1) + ' has no ' + o.kind + ' tolerance; it has ' + perts.filter((x) => x.row === o.row).map((x) => x.kind).join(', '));
+      });
+    }
+    for (let k = perts.length - 1; k >= 0; k--) if (!(perts[k].tol > 0)) perts.splice(k, 1);
     // parallel parts (0.28, see planParts): `_part` computes one chunk of the sensitivity runs or of the
     // Monte Carlo trials and returns them raw; `_parts_in` supplies all of them back to finish as usual
     const part = req._part || null, pin = req._parts_in || null;
@@ -5799,10 +6063,9 @@
       const pm = clone(); tolApply(pm, q, -q.tol, q.kind === 'stress' ? 45 : 0); const mm = crit(compensate(pm)[0]);
       return [mp, mm];
     };
-    const mc0 = req.monte_carlo || {}, trials0 = Math.min(2000, Math.trunc(mc0.trials === undefined ? 50 : mc0.trials));
     const trialOne = (k) => {
       // each trial draws from its own stream (0.28): the same numbers in any order, in both engines
-      const normal = mc0.distribution === 'normal', rng = mulberry(itemSeed(mc0.seed === undefined ? 1 : mc0.seed, k)), pp = clone();
+      const rng = mulberry(itemSeed(seed, k)), pp = clone();
       for (const q of perts) {
         let x;
         if (normal) { const u1 = Math.max(rng(), 1e-300), u2 = rng(); x = 0.5 * q.tol * Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2); } else x = q.tol * (2 * rng() - 1);
@@ -5813,26 +6076,27 @@
       return [crit(pc), cv];
     };
     if (part && (part.kind === 'sens' || part.kind === 'mc')) {
-      const [a, b] = chunkRange(part.kind === 'sens' ? perts.length : trials0, part.i, part.n), out = [];
+      const [a, b] = chunkRange(part.kind === 'sens' ? perts.length : trials, part.i, part.n), out = [];
       for (let k = a; k < b; k++) out.push(part.kind === 'sens' ? sensOne(perts[k]) : trialOne(k));
       return { _part_out: out };
     }
-    const sens = pin && pin.sens ? pin.sens : perts.map(sensOne);
+    // (`_mc_only`, set by tolerance_cost's verification: the trials alone, no table)
+    const listed = req._mc_only === true ? [] : perts, sens = pin && pin.sens ? pin.sens : listed.map(sensOne);
     const table = []; let rss = 0;
-    for (let qi = 0; qi < perts.length; qi++) {
+    for (let qi = 0; qi < listed.length; qi++) {
       const q = perts[qi], [mp, mm] = sens[qi];
       const plus = mp[ci], minus = mm[ci];
       const dp = plus - nominal, dm = minus - nominal, worst = Number.isFinite(dp) && Number.isFinite(dm) ? Math.max(sg * dp, sg * dm) : Infinity;
       if (Number.isFinite(worst)) rss += Math.max(worst, 0) ** 2;
-      table.push([worst, { row: q.row, name: rows[q.row].name || '', kind: q.kind, tolerance: q.tol, plus: nn(plus), minus: nn(minus), delta_plus: nn(dp), delta_minus: nn(dm), worst: nn(worst), metrics_plus: tolMetricsJson(mp), metrics_minus: tolMetricsJson(mm) }]);
+      const line = { row: q.row, name: rows[q.row].name || '', kind: q.kind, tolerance: q.tol, plus: nn(plus), minus: nn(minus), delta_plus: nn(dp), delta_minus: nn(dm), worst: nn(worst), metrics_plus: tolMetricsJson(mp, ci), metrics_minus: tolMetricsJson(mm, ci) };
+      if (q.rows.length) line.rows = q.rows;
+      table.push([worst, line]);
     }
     const tkey = (a) => (Number.isFinite(a) ? Math.round(a * 1e9) : Infinity);
     table.forEach((x, i) => { x.push(i); });
     table.sort((a, b) => { const ka = tkey(a[0]), kb = tkey(b[0]); return ka !== kb ? (kb > ka ? 1 : -1) : a[2] - b[2]; });
     rss = Math.sqrt(rss);
-    const mc = req.monte_carlo || {}, trials = Math.min(2000, Math.trunc(mc.trials === undefined ? 50 : mc.trials)), normal = mc.distribution === 'normal', seed = mc.seed === undefined ? 1 : mc.seed;
     const vals = [], all = [], moves = comps.map(() => []); let lost = 0;
-    void seed;
     const mcRes = pin && pin.mc ? pin.mc : null;
     for (let k = 0; k < trials; k++) {
       const [m, cv] = mcRes ? mcRes[k] : trialOne(k), v = m[ci];
@@ -5842,6 +6106,7 @@
     const mean = nv ? sorted.reduce((a, b) => a + b, 0) / nv : NaN, sd = nv > 1 ? Math.sqrt(sorted.reduce((t, x) => t + (x - mean) ** 2, 0) / (nv - 1)) : 0;
     const metrics = {};
     TOL_METRICS.forEach((name, k) => {
+      if (k >= 6 && k !== ci) return;
       const xs = all.map((m) => m[k]).filter(Number.isFinite).sort((a, b) => a - b), n2 = xs.length, mu = n2 ? xs.reduce((a, b) => a + b, 0) / n2 : NaN;
       const sdv = n2 > 1 ? Math.sqrt(xs.reduce((t, x) => t + (x - mu) ** 2, 0) / (n2 - 1)) : 0, q = (p) => (n2 ? xs[Math.min(n2 - 1, Math.round(p * (n2 - 1)))] : NaN);
       metrics[name] = { mean: nn(mu), std: nn(sdv), min: nn(q(0)), p10: nn(q(0.1)), p50: nn(q(0.5)), p90: nn(q(0.9)), max: nn(q(1)) };
@@ -5851,10 +6116,14 @@
       const sdv = xs.length > 1 ? Math.sqrt(xs.reduce((t, x) => t + (x - mu) * (x - mu), 0) / (xs.length - 1)) : 0, mx = xs.reduce((a, x) => Math.max(a, Math.abs(x)), 0);
       return { row: v.row, param: v.param, nominal: cnom[j], mean_move: mu, std_move: sdv, max_move: mx };
     });
-    return { compensators: compJson, criterion: cname, compensator: focus ? 'focus' : 'none', nominal, nominal_metrics: tolMetricsJson(nom), tolerances: { radius_frac: tr, thickness_mm: tt, decenter_mm: td, tilt_deg: ta, index: tn, coating_frac: tc, stress_nm_per_cm: ts },
+    const out = { compensators: compJson, criterion: cname, compensator: focus ? 'focus' : 'none', nominal, nominal_metrics: tolMetricsJson(nom, ci), tolerances: { radius_frac: tr, thickness_mm: tt, decenter_mm: td, tilt_deg: ta, index: tn, coating_frac: tc, stress_nm_per_cm: ts, element_decenter_mm: ed, element_tilt_deg: et },
       perturbations: table.map((x) => x[1]), rss, estimated: nominal + sg * rss,
       monte_carlo: { trials, distribution: normal ? 'normal' : 'uniform', values: vals, lost, mean: nn(mean), std: nn(sd), min: nn(pct(0)), p50: nn(pct(0.5)), p90: nn(pct(0.9)), p98: nn(pct(0.98)), max: nn(pct(1)), metrics },
       rays_per_field: rays.map((r) => r.length) };
+    if (ci === 7) out.mtf_nu = nu;
+    if (ci === 7 && nominal < 0.1) warnings.push('the nominal MTF at ' + nu + ' cycles/mm is already ' + nominal.toFixed(3) + ': a fall from there says little, so choose a lower frequency');
+    if (warnings.length) out.warnings = warnings;
+    return out;
   }
 
   // ───────── polarization synthesis on the Poincaré sphere (mirrors polsynth.rs) ─────────
@@ -7801,7 +8070,8 @@
       ['rms_spot_um', 'RMS spot (mean over fields)', 'µm'], ['max_rms_spot_um', 'RMS spot (worst field)', 'µm'], ['rms_spot_refocused_um', 'RMS spot at best focus', 'µm'],
       ['best_focus_shift_mm', 'Best-focus shift', 'mm'], ['airy_radius_um', 'Airy radius', 'µm'], ['spot_to_airy', 'Worst RMS spot / Airy radius', ''],
       ['transmission', 'Rays through / launched', ''], ['distortion_pct', 'Distortion (worst field)', '%'], ['wavefront_rms_waves', 'RMS wavefront (first field)', 'waves'],
-      ['strehl', 'Strehl (first field)', ''], ['retardance_max_deg', 'Peak retardance (all fields)', '°'], ['diattenuation_max', 'Peak diattenuation (all fields)', ''],
+      ['strehl', 'Strehl (first field)', ''], ['wavefront_rms_worst_waves', 'RMS wavefront (worst field)', 'waves'], ['strehl_worst', 'Strehl (worst field)', ''], ['mtf', 'MTF (worst field and direction)', ''],
+      ['retardance_max_deg', 'Peak retardance (all fields)', '°'], ['diattenuation_max', 'Peak diattenuation (all fields)', ''],
     ];
     const fin = (x) => (typeof x === 'number' && Number.isFinite(x) ? x : null);
     const nmax = (a, x) => (Number.isNaN(a) ? x : Number.isNaN(x) ? a : Math.max(a, x));
@@ -7822,7 +8092,9 @@
       const collimated = (typeof src.kind === 'string' ? src.kind : 'collimated') === 'collimated', r = nf(src.radius);
       m.f_number = collimated && r > 0 ? fin(Math.abs(eflAir / (2 * r))) : null;
       m.total_track_mm = (Array.isArray(p.rows) ? p.rows : []).reduce((s, row) => s + Math.abs(typeof row.thickness === 'number' ? row.thickness : 0), 0);
-      const sp = sub({ cmd: 'spots', prescription: p, wl, source: src, track: { polarization: false } });
+      const sreq = { cmd: 'spots', prescription: p, wl, source: src, track: { polarization: false } };
+      if (req.monochromatic !== true && Array.isArray(req.wavelengths) && req.wavelengths.length) sreq.wavelengths = req.wavelengths;
+      const sp = sub(sreq);
       const fields = Array.isArray(sp.fields) ? sp.fields : [];
       const rms = fields.map((f) => f.rms).filter((x) => typeof x === 'number');
       const mean = rms.length ? rms.reduce((a, b) => a + b, 0) / rms.length : NaN, worst = rms.reduce(nmax, NaN);
@@ -7847,27 +8119,61 @@
       const pol = req.polarization !== undefined && req.polarization !== null && req.polarization !== false;
       const n = Number.isInteger(req.pupil_n) && req.pupil_n >= 0 ? (Math.max(3, req.pupil_n) | 1) : 11;
       if (req.wavefront !== false || pol) {
-        const flds = Array.isArray(src.fields) && src.fields.length ? src.fields : [[0, 0]];
-        let ret = NaN, dia = NaN;
+        const [fkey, flds] = sourceFields(src);
+        let ret = NaN, dia = NaN, wmax = NaN, smin = NaN, failed = false;
         for (let k = 0; k < flds.length; k++) {
-          if (k > 0 && !pol) break;
-          const s1 = JSON.parse(JSON.stringify(src)); s1.fields = [flds[k]];
+          const s1 = Object.assign({}, src); if (flds[k] !== null) s1[fkey] = [flds[k]];
           let jp = null;
           try { jp = sub({ cmd: 'jones_pupil', prescription: p, wl, wavelengths: [wl], source: s1, n }); } catch (e) { jp = null; }
           if (jp) {
-            if (k === 0) { m.wavefront_rms_waves = fin(nf(jp.rms_waves)); m.strehl = fin(nf(jp.strehl)); }
+            const w = nf(jp.rms_waves), st = nf(jp.strehl);
+            if (k === 0) { m.wavefront_rms_waves = fin(w); m.strehl = fin(st); }
+            wmax = nmax(wmax, w); smin = -nmax(-smin, -st);
             if (pol) {
               const pts = Array.isArray(jp.points) ? jp.points : [];
               const mx = (key, a0) => pts.map((q) => q[key]).filter((x) => typeof x === 'number').reduce(nmax, a0);
               ret = mx('retardance_deg', ret); dia = mx('diattenuation', dia);
             }
-          } else if (k === 0) { m.wavefront_rms_waves = null; m.strehl = null; }
+          } else { if (k === 0) { m.wavefront_rms_waves = null; m.strehl = null; } failed = true; }
         }
+        // a field without a pupil (every ray lost) has no wavefront: the worst field is then unknown, not the worst of the rest
+        m.wavefront_rms_worst_waves = failed ? null : fin(wmax); m.strehl_worst = failed ? null : fin(smin);
         if (pol) { m.retardance_max_deg = fin(ret); m.diattenuation_max = fin(dia); }
       }
+      if (typeof req.mtf_nu === 'number') m.mtf = fin(worstMtf(req, p, src, wl, req.mtf_nu));
       return m;
     }
-    function check(reqs, m) {
+    function sourceFields(src) {
+      const key = src.kind === 'point' ? 'points' : 'fields';
+      return [key, Array.isArray(src[key]) && src[key].length ? src[key] : [null]];
+    }
+    // the lowest MTF at nu over the fields and both directions, over the request's wavelengths and weights
+    function worstMtf(req, p, src, wl, nu) {
+      if (!(nu > 0)) throw new Error('mtf: nu must be a positive spatial frequency (cycles/mm)');
+      const [key, flds] = sourceFields(src);
+      let worst = Infinity;
+      for (const f0 of flds) {
+        const s1 = Object.assign({}, src); if (f0 !== null) s1[key] = [f0];
+        const r = { cmd: 'mtf', prescription: p, wl, source: s1, nu_max: nu, nu_steps: 2, encircled: false };
+        if (req.monochromatic !== true) for (const k of ['wavelengths', 'weights']) if (Array.isArray(req[k]) && req[k].length) r[k] = req[k];
+        for (const k of ['n', 'm']) if (whole(req[k])) r[k] = req[k];
+        let o; try { o = sub(r); } catch (e) { return NaN; }
+        for (const d of ['tangential', 'sagittal']) { const v = Array.isArray(o[d]) ? o[d][o[d].length - 1] : null; if (typeof v !== 'number') return NaN; worst = Math.min(worst, v); }
+      }
+      return worst;
+    }
+    // the value of every mtf requirement that names its own nu
+    function mtfValues(req, p) {
+      const src = req.source && typeof req.source === 'object' ? req.source : { kind: 'collimated', fields: [[0, 0]], radius: 1, n: 7 };
+      const wl = typeof req.wl === 'number' ? req.wl : 0.55, done = new Map();
+      return (Array.isArray(req.requirements) ? req.requirements : []).map((r, i) => {
+        if (!r || r.metric !== 'mtf') return undefined;
+        if (typeof r.nu !== 'number') { if (typeof req.mtf_nu !== 'number') throw new Error(`requirement ${i}: mtf needs nu, the spatial frequency (cycles/mm)`); return undefined; }
+        if (!done.has(r.nu)) { try { done.set(r.nu, worstMtf(req, p, src, wl, r.nu)); } catch (e) { throw new Error(`requirement ${i}: ` + e.message); } }
+        return done.get(r.nu);
+      });
+    }
+    function check(reqs, m, mtf) {
       const out = [];
       if (!Array.isArray(reqs)) return out;
       reqs.forEach((r, i) => {
@@ -7876,12 +8182,14 @@
         if (typeof key !== 'string') throw new Error(`requirement ${i}: metric is required`);
         const u = UNITS.find((x) => x[0] === key);
         if (!u) throw new Error(`requirement ${i}: unknown metric ${key}`);
-        const v = typeof m[key] === 'number' ? m[key] : null;
+        const v = mtf[i] !== undefined ? fin(mtf[i]) : typeof m[key] === 'number' ? m[key] : null;
+        const hasLo = typeof r.min === 'number', hasHi = typeof r.max === 'number';
         let target, margin;
-        if (typeof r.min === 'number' && typeof r.max === 'number') { target = `${fmtNum(r.min)} … ${fmtNum(r.max)}`; margin = v === null ? null : Math.min(v - r.min, r.max - v); }
+        if (hasLo !== hasHi) { target = hasLo ? `>= ${fmtNum(r.min)}` : `<= ${fmtNum(r.max)}`; margin = v === null ? null : hasLo ? v - r.min : r.max - v; }
+        else if (hasLo) { target = `${fmtNum(r.min)} … ${fmtNum(r.max)}`; margin = v === null ? null : Math.min(v - r.min, r.max - v); }
         else {
           const op = typeof r.op === 'string' ? r.op : '<=';
-          if (typeof r.value !== 'number') throw new Error(`requirement ${i}: value (or min and max) is required`);
+          if (typeof r.value !== 'number') throw new Error(`requirement ${i}: value (or min and/or max) is required`);
           const t = r.value, tol = typeof r.tol === 'number' ? r.tol : 0;
           if (op === '<' || op === '<=') margin = v === null ? null : t - v;
           else if (op === '>' || op === '>=') margin = v === null ? null : v - t;
@@ -7889,9 +8197,12 @@
           else throw new Error(`requirement ${i}: op must be <, <=, >, >= or =`);
           target = op === '=' || op === '==' ? `= ${fmtNum(t)} ± ${fmtNum(tol)}` : `${op} ${fmtNum(t)}`;
         }
-        const strict = r.op === '<' || r.op === '>';
+        const strict = !hasLo && !hasHi && (r.op === '<' || r.op === '>');
         const pass = margin === null ? null : strict ? margin > 0 : margin >= 0;
-        out.push({ label: typeof r.label === 'string' ? r.label : u[1], metric: key, unit: u[2], value: v, target, margin: margin === null ? null : fin(margin), pass });
+        const nu = key === 'mtf' && typeof r.nu === 'number' ? r.nu : null;
+        const q = { label: typeof r.label === 'string' ? r.label : nu !== null ? `MTF at ${fmtNum(nu)} cycles/mm (worst field and direction)` : u[1], metric: key, unit: u[2], value: v, target, margin: margin === null ? null : fin(margin), pass };
+        if (nu !== null) q.nu = nu;
+        out.push(q);
       });
       return out;
     }
@@ -7901,13 +8212,14 @@
     function run(req) {
       const p = req.prescription;
       if (!p || typeof p !== 'object' || Array.isArray(p)) throw new Error('prescription is required');
-      const m = compute(req, p), checks = check(req.requirements, m), failed = checks.filter((c) => c.pass !== true).length;
+      const m = compute(req, p), checks = check(req.requirements, m, mtfValues(req, p)), failed = checks.filter((c) => c.pass !== true).length;
       return { metrics: m, catalog: catalog(), requirements: checks, passed: checks.length - failed, failed };
     }
+    const differs = (u, v) => !(typeof u === 'number' && typeof v === 'number' ? Math.abs(u - v) <= 1e-12 * Math.max(Math.abs(u), Math.abs(v), 1) : JSON.stringify(canon(u)) === JSON.stringify(canon(v)));
     function runCompare(req) {
       const a = req.a, b = req.b, isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
       if (!isObj(a) || !isObj(b)) throw new Error('compare needs prescriptions a and b');
-      const ma = compute(req, a), mb = compute(req, b), ca = check(req.requirements, ma), cb = check(req.requirements, mb);
+      const ma = compute(req, a), mb = compute(req, b), ca = check(req.requirements, ma, mtfValues(req, a)), cb = check(req.requirements, mb, mtfValues(req, b));
       const rows = UNITS.filter((u) => u[0] in ma || u[0] in mb).map((u) => {
         const x = typeof ma[u[0]] === 'number' ? ma[u[0]] : null, y = typeof mb[u[0]] === 'number' ? mb[u[0]] : null;
         return { metric: u[0], label: u[1], unit: u[2], a: u[0] in ma ? ma[u[0]] : null, b: u[0] in mb ? mb[u[0]] : null, delta: x !== null && y !== null ? fin(y - x) : null, delta_pct: x !== null && y !== null && x !== 0 ? fin((y - x) / Math.abs(x) * 100) : null };
@@ -7920,12 +8232,13 @@
           keys.sort();
           for (const k of keys) {
             const u = x[k] === undefined ? null : x[k], v = y[k] === undefined ? null : y[k];
-            const same = typeof u === 'number' && typeof v === 'number' ? Math.abs(u - v) <= 1e-12 * Math.max(Math.abs(u), Math.abs(v), 1) : JSON.stringify(canon(u)) === JSON.stringify(canon(v));
-            if (!same) changes.push({ row: i, field: k, a: u, b: v });
+            if (differs(u, v)) changes.push({ row: i, field: k, a: u, b: v });
           }
         } else if (x !== undefined) changes.push({ row: i, field: 'row', a: 'present', b: 'removed' });
         else if (y !== undefined) changes.push({ row: i, field: 'row', a: 'absent', b: 'added' });
       }
+      // what belongs to the whole system (row null)
+      for (const k of ['ambient', 'stop', 'thermal']) { const u = a[k] === undefined ? null : a[k], v = b[k] === undefined ? null : b[k]; if (differs(u, v)) changes.push({ row: null, field: k, a: u, b: v }); }
       return { a: { name: a.name === undefined ? null : a.name, metrics: ma, requirements: ca }, b: { name: b.name === undefined ? null : b.name, metrics: mb, requirements: cb }, rows, changes };
     }
     // order-independent canonical form (serde_json::Value equality ignores key order)
@@ -7934,7 +8247,7 @@
       if (v && typeof v === 'object') { const o = {}; for (const k of Object.keys(v).sort()) o[k] = canon(v[k]); return o; }
       return v;
     }
-    return { run, runCompare, compute, check, catalog, UNITS };
+    return { run, runCompare, compute, check, catalog, UNITS, worstMtf };
   })();
   // ───────── Poincaré sphere: one ray, surface by surface (mirrors poincare.rs) ─────────
   const pm2 = (a, b) => [[add(mul(a[0][0], b[0][0]), mul(a[0][1], b[1][0])), add(mul(a[0][0], b[0][1]), mul(a[0][1], b[1][1]))], [add(mul(a[1][0], b[0][0]), mul(a[1][1], b[1][0])), add(mul(a[1][0], b[0][1]), mul(a[1][1], b[1][1]))]];
@@ -10205,7 +10518,7 @@
   const repTable = (head, rows) => '<table><thead><tr>' + head.map((x) => '<th>' + repEsc(x) + '</th>').join('') + '</tr></thead><tbody>' + rows.map((r) => '<tr>' + r.map((c) => '<td>' + c + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
   const REP_CSS = "body{font:13px/1.45 Helvetica,Arial,sans-serif;color:#111827;max-width:900px;margin:24px auto;padding:0 24px}h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:26px 0 8px;padding-bottom:4px;border-bottom:1px solid #d1d5db;break-after:avoid}.meta{color:#6b7280;margin-bottom:10px}table{border-collapse:collapse;width:100%;font-size:12px;margin:6px 0}th,td{border-bottom:1px solid #e5e7eb;padding:3px 6px;text-align:right}th:first-child,td:first-child{text-align:left}th{color:#374151;font-weight:600;background:#f9fafb}svg.layout{width:100%;height:auto;border:1px solid #e5e7eb}svg.chart{width:100%;max-width:620px;height:auto}.legend{font-size:11px;color:#374151;display:flex;gap:14px;flex-wrap:wrap}.legend i{display:inline-block;width:18px;border-top:2px solid;margin-right:5px;vertical-align:middle}.spots{display:flex;flex-wrap:wrap;gap:10px}.spots figure{margin:0;width:150px;font-size:11px;text-align:center}.note{color:#6b7280;font-size:11.5px}.err{color:#b91c1c}.ok{color:#047857}.bad{color:#b91c1c}.tiles{display:flex;flex-wrap:wrap;gap:8px}.tile{border:1px solid #e5e7eb;border-radius:6px;padding:6px 10px;min-width:120px}.tile b{display:block;font-size:16px}.tile span{color:#6b7280;font-size:11px}section{break-inside:auto}.drawing svg{width:100%;height:auto;border:1px solid #e5e7eb}.pb{break-before:page}button.print{float:right;font:12px Helvetica,Arial,sans-serif;padding:5px 10px}@media print{button.print{display:none}body{margin:0;max-width:none}}";
   const REP_HEAD = { summary: 'Summary', layout: 'Layout', prescription: 'Prescription', spots: 'Spot diagrams', mtf: 'Modulation transfer function', aberrations: 'Third-order aberrations', field: 'Field curvature and distortion', polarization: 'Polarization across the pupil', tolerance: 'Tolerancing', drawing: 'Element drawings', requirements: 'Requirements', comments: 'Comments' };
-  const REP_CRIT = { rms_spot_um: 'RMS spot, µm', retardance_rms_deg: 'RMS retardance, °', diattenuation_mean: 'mean diattenuation', leak_mean: 'mean cross-polarized leak', transmission_mean: 'mean transmission' };
+  const REP_CRIT = { rms_spot_um: 'RMS spot, µm', rms_spot_worst_um: 'RMS spot, worst field, µm', wavefront_rms_worst_waves: 'RMS wavefront, worst field, waves', mtf: 'MTF, worst field', retardance_rms_deg: 'RMS retardance, °', diattenuation_mean: 'mean diattenuation', leak_mean: 'mean cross-polarized leak', transmission_mean: 'mean transmission' };
   function reportCmd(req) {
     const p = req.prescription;
     if (!p || typeof p !== 'object') throw new Error('bad report request: missing prescription');
@@ -10306,8 +10619,8 @@
           const o = run(r), ps = (o.perturbations || []).slice();
           ps.sort((a, b) => Math.abs(typeof b.worst === 'number' ? b.worst : 0) - Math.abs(typeof a.worst === 'number' ? a.worst : 0));
           const rr = ps.slice(0, 12).map((q) => [repEsc(q.kind || '') + ' on surface ' + (typeof q.row === 'number' ? q.row + 1 : 0), repFx(repNum(q.tolerance), 4), repFx(repNum(q.delta_minus), 3), repFx(repNum(q.delta_plus), 3)]);
-          const mc = o.monte_carlo || {}, cn = typeof o.criterion === 'string' ? o.criterion : 'rms_spot_um', crit = REP_CRIT[cn] || cn;
-          html = '<div class="tiles"><div class="tile"><span>Nominal</span><b>' + repFx(repNum(o.nominal), 3) + '</b><span>' + repEsc(crit) + '</span></div><div class="tile"><span>RSS estimate</span><b>' + repFx(repNum(o.estimated), 3) + '</b><span>' + repEsc(crit) + '</span></div><div class="tile"><span>Monte Carlo 90 %</span><b>' + repFx(repNum(mc.p90), 3) + '</b><span>' + (Number.isInteger(mc.trials) ? mc.trials : 0) + ' trials, compensator ' + repEsc(typeof o.compensator === 'string' ? o.compensator : 'none') + '</span></div></div>' +
+          const mc = o.monte_carlo || {}, cn = typeof o.criterion === 'string' ? o.criterion : 'rms_spot_um', crit = REP_CRIT[cn] || cn, falls = cn === 'transmission_mean' || cn === 'mtf', tail = falls ? ((mc.metrics || {})[cn] || {}).p10 : mc.p90;
+          html = '<div class="tiles"><div class="tile"><span>Nominal</span><b>' + repFx(repNum(o.nominal), 3) + '</b><span>' + repEsc(crit) + '</span></div><div class="tile"><span>RSS estimate</span><b>' + repFx(repNum(o.estimated), 3) + '</b><span>' + repEsc(crit) + '</span></div><div class="tile"><span>Monte Carlo ' + (falls ? 10 : 90) + ' %</span><b>' + repFx(repNum(tail), 3) + '</b><span>' + (Number.isInteger(mc.trials) ? mc.trials : 0) + ' trials, compensator ' + repEsc(typeof o.compensator === 'string' ? o.compensator : 'none') + '</span></div></div>' +
             repTable(['Perturbation', 'Tolerance', 'Δ for −', 'Δ for +'], rr) + '<p class="note">Largest sensitivities: change in the criterion for − and + tolerance.</p>';
         } else if (sec === 'requirements') {
           const r = base('metrics'); r.requirements = req.requirements;
@@ -10760,8 +11073,9 @@
     return { element_f: fEl, element_diameter: ap, system_efl: eflSys, design_merit: m0, design_rms_spot_um: spot(o0), candidates_considered: pool.length, results };
   }
   // ───────── cost-aware tolerancing (0.27): see tolcost.rs ─────────
-  const tolCostDefaults = (kind) => ({ radius: [0.005, 0.0005, 0.02], thickness: [0.1, 0.01, 0.5], decenter_x: [0.05, 0.005, 0.2], decenter_y: [0.05, 0.005, 0.2], tilt_x: [0.05, 0.005, 0.3], tilt_y: [0.05, 0.005, 0.3], index: [0.001, 0.0001, 0.003], coating: [0.02, 0.005, 0.05], stress: [10, 2, 20] }[kind] || [1, 1e-6, 1e6]);
-  const tolFamily = (kind) => (kind === 'decenter_x' || kind === 'decenter_y' ? 'decenter' : kind === 'tilt_x' || kind === 'tilt_y' ? 'tilt' : kind);
+  const tolCostDefaults = (kind) => ({ radius: [0.005, 0.0005, 0.02], thickness: [0.1, 0.01, 0.5], decenter_x: [0.05, 0.005, 0.2], decenter_y: [0.05, 0.005, 0.2], tilt_x: [0.05, 0.005, 0.3], tilt_y: [0.05, 0.005, 0.3], index: [0.001, 0.0001, 0.003], coating: [0.02, 0.005, 0.05], stress: [10, 2, 20],
+    element_decenter_x: [0.05, 0.005, 0.2], element_decenter_y: [0.05, 0.005, 0.2], element_tilt_x: [0.05, 0.005, 0.3], element_tilt_y: [0.05, 0.005, 0.3] }[kind] || [1, 1e-6, 1e6]);
+  const tolFamily = (kind) => (kind === 'decenter_x' || kind === 'decenter_y' ? 'decenter' : kind === 'tilt_x' || kind === 'tilt_y' ? 'tilt' : kind.startsWith('element_') ? kind.slice(0, -2) : kind);
   function tolAllocate(s, b, lo, hi, budget) {
     const n = s.length, t = new Array(n).fill(0), fixed = new Array(n).fill(false);
     for (let i = 0; i < n; i++) if (!(s[i] > 0)) { t[i] = hi[i]; fixed[i] = true; }
@@ -10779,11 +11093,19 @@
     return t;
   }
   function toleranceCostCmd(req) {
+    const st = toleranceCostStages(req), run = (r) => { const o = call(r); if (o.error) throw new Error(o.error); return o; };
+    const s0 = run(st.sensitivities), alloc = st.allocate(s0);
+    return alloc.finish(run(alloc.verify));
+  }
+  // The two tolerancing runs of an allocation as requests of their own, so the app can split each over its workers:
+  // { sensitivities, allocate(result) → { verify, finish(result) → the command's answer } }
+  function toleranceCostStages(req) {
     const budget = req.budget;
     if (typeof budget !== 'number') throw new Error('budget (the allowed rise of the criterion) is required');
     if (!(budget > 0)) throw new Error('budget must be positive');
-    const sens = Object.assign({}, req, { cmd: 'tolerance', monte_carlo: { trials: 0 } }), s0 = call(sens);
-    if (s0.error) throw new Error(s0.error);
+    return { sensitivities: Object.assign({}, req, { cmd: 'tolerance', monte_carlo: { trials: 0 } }), allocate: (s0) => toleranceCostAllocate(req, budget, s0) };
+  }
+  function toleranceCostAllocate(req, budget, s0) {
     const nominal = s0.nominal, perts = s0.perturbations || [], rows = [], sv = [], bv = [], lov = [], hiv = [];
     for (const p of perts) {
       const kind = p.kind || '', t0n = typeof p.tolerance === 'number' ? p.tolerance : 0, worst = typeof p.worst === 'number' ? p.worst : Infinity;
@@ -10800,14 +11122,19 @@
       return { row, name, kind, sensitivity: Number.isFinite(s) ? s : null, tolerance_nominal: t0n, tolerance: t[i], cost_nominal: cn, cost: cnew, at_limit: Math.abs(t[i] - lov[i]) < 1e-15 ? 'min' : Math.abs(t[i] - hiv[i]) < 1e-15 ? 'max' : '' };
     });
     rss = Math.sqrt(rss);
-    const ver = Object.assign({}, req, { cmd: 'tolerance', per_row: rows.map((r, i) => ({ row: r[0], kind: r[1], tol: t[i] })) });
+    // the allocated tolerances, and the perturbations the request itself drops (tol 0)
+    const ver = Object.assign({}, req, { cmd: 'tolerance', _mc_only: true, per_row: rows.map((r, i) => ({ row: r[0], kind: r[1], tol: t[i] })).concat((Array.isArray(req.per_row) ? req.per_row : []).filter((o) => o.tol === 0)) });
     if (ver.monte_carlo === undefined || ver.monte_carlo === null) ver.monte_carlo = { trials: 100 };
-    const v = call(ver);
-    if (v.error) throw new Error(v.error);
+    return { verify: ver, finish: (v) => toleranceCostFinish(s0, v, { nominal, budget, table, costNom, costNew, rss }) };
+  }
+  function toleranceCostFinish(s0, v, { nominal, budget, table, costNom, costNew, rss }) {
     const vals = (v.monte_carlo.values || []).filter((x) => typeof x === 'number'), lost = v.monte_carlo.lost || 0, trials = vals.length + lost;
-    const good = vals.filter((x) => x <= nominal + budget).length;
-    return { criterion: s0.criterion, nominal, budget, allocation: table, cost_nominal: costNom, cost: costNew, rss_nominal: s0.rss, rss, monte_carlo: v.monte_carlo, yield: trials > 0 ? good / trials : NaN,
-      yield_builds: [good, trials], yield_note: good + ' of ' + trials + ' Monte Carlo builds keep the criterion at or below nominal + budget; builds that lose rays count as failures', compensators: v.compensators };
+    // a criterion whose fall is the degradation
+    const falls = s0.criterion === 'transmission_mean' || s0.criterion === 'mtf';
+    const warn = s0.warnings ? { warnings: s0.warnings } : {};
+    const good = vals.filter((x) => (falls ? x >= nominal - budget : x <= nominal + budget)).length;
+    return { ...warn, criterion: s0.criterion, nominal, budget, allocation: table, cost_nominal: costNom, cost: costNew, rss_nominal: s0.rss, rss, monte_carlo: v.monte_carlo, yield: trials > 0 ? good / trials : NaN,
+      yield_builds: [good, trials], yield_note: good + ' of ' + trials + ' Monte Carlo builds keep the criterion at or ' + (falls ? 'above nominal − budget' : 'below nominal + budget') + '; builds that lose rays count as failures', compensators: v.compensators };
   }
   // ───────── STOP analysis (0.27): see stop.rs ─────────
   function fitDeformationCmd(req) {
@@ -11290,7 +11617,7 @@
         total_power: total, nominal_power: nominalPower, ghost_power: total - nominalPower, truncated,
       };
     },
-    version: () => ({ engine: 'js', version: '0.37.0' }),
+    version: () => ({ engine: 'js', version: VERSION }),
     catalog: () => ['AIR', 'N-BK7', 'N-SF11', 'N-SK16', 'N-F2', 'SIO2', 'MGF2', 'AL2O3', 'CALCITE-O', 'CALCITE-E', 'QUARTZ-O', 'QUARTZ-E'],
     layout(req) {
       const sys = buildSystem(req.prescription), wl = (typeof req.wl === 'number' ? req.wl : 0.55);
@@ -11725,7 +12052,85 @@
     }
     return req;
   }
+  // Names a request may use (mirrors fields.rs): a field no command knows is reported, not silently ignored.
+  const FIELD_NAMES = {
+    REQUEST: ('a abs_p abs_s absorbed_by accommodation_d active adjust after aim_gpu algorithm allocation ambient_nm analyzer'
+      + ' analyzer_deg angles_deg aoi_deg aoi_step_deg array asphere author axes_deg axial_color axis_deg axis_tol_deg'
+      + ' azimuth_deg azimuth_step_deg b backend band band_points basis batch beam beam_radius bodies branches budget'
+      + ' cases catalog cell center cgh cgh_position chamfers check chord_tolerance chunk_rays circular_sign cmd coating'
+      + ' coating_file coatings coherent color colour columns comments compensator compensator_iter compensator_rays'
+      + ' compensators configs conic contrast contrast_um cost criterion crop crossover crown crystal cte cutoff_x'
+      + ' d_orient_deg data date decenter decompose defocus_scan delta delta_minus delta_plus departure'
+      + ' depolarization_index depolarization_power depth_um design_rms_spot_um detected detector detector_thickness'
+      + ' detectors diattenuation distribution dn dndt dnu_x drawing dropped edge edge_margin encircled ee_radius_mm efl efl_ok'
+      + ' efl_tolerance efl_weight electrons_expected element elements ellipticity_deg environment error escape escaped'
+      + ' extent extent_um eye fallback_radius far_field fast_orient_deg fiber field field_deg field_grid field_index field_weights'
+      + ' fill findings first flint fno focus focus_change focus_z format frame frame_rotation_deg free from from_c'
+      + ' gdd_fs2 generate generations generic glass glasses global gpu_aim gradient grating grid groove half hits'
+      + ' housing id ignore_apertures illuminant illumination image incident include_points inner_radius_mm input'
+      + ' intensities intensity invert jacobian jones kind label lambda laser last lateral_color layer layers lidt limit'
+      + ' linear_axis_deg linear_retardance_deg m m00 m00_total m_d m_delta m_r mapping margin material material_names'
+      + ' max max_angle_deg max_aoi_deg max_candidates max_deg max_diameter_ratio max_error_nm max_field max_hits'
+      + ' max_iter max_nodes max_rows max_scatter max_solutions memory_limit_mb merit metric min min_angle_deg min_deg'
+      + ' mirror mirror_material mirror_thickness mode model monochromatic monte_carlo mount_cte mount_stress mpsf mtf'
+      + ' mtf_nu mueller mutation n n_in n_out name near nodes noise nominal nominal_metrics nonsequential norm_radius'
+      + ' note notes now nu nu_max nu_steps nx ny object object_z objective offset op operands optimize order orders otm'
+      + ' otm_size out_n out_span output packing page parallel param parameter parameters parts pass path paths pattern'
+      + ' per_row period_um perturbations pfd_fs phase_rp phase_rs phi_deg photopic physical_tol pixels plane_deg planes'
+      + ' plate plates points pol polarizance polarization polarizer_deg population precision prescription preserve'
+      + ' preset probe psf_size pulse pulse_front_delay_fs pupil pupil_b pupil_mm pupil_n pv_waves px py quality query r'
+      + ' radius ratio ray ray_b ray_diameter rays reference_c reflectance remove remove_below_nm remove_wavefront'
+      + ' requirements residual results retardance1_deg retardance2_deg retardance_deg retardance_max_deg retardance_pct'
+      + ' retardance_tol_pct retardances_deg retarder ridge rings rms_spot_um rotation_deg row rows rp rs rss'
+      + ' rss_nominal samples scan scene sections seed segments semi_diameter sensor sequence set shelf simplex'
+      + ' skip_rows solutions source source_intensity sources spec_deg spectrum spread start starts states status'
+      + ' step_fragment steps stokes stop stop_outer stop_plate strategy strehl substrate substrate_nm sum surface'
+      + ' surface_mode surfaces sweep system target targets te_total temperatures templates term terms text theta_deg'
+      + ' thickness threads threshold through_focus tied tilt time_limit_s title tm_total to to_c tod_fs3 tol tolerance'
+      + ' tolerances totals track transmission transpose trials type undo_flip unit units value variables verify'
+      + ' verify_rays vertex_mm view voltages warnings wavefront wavelength_nm wavelength_weights wavelengths weights width wl wl_weights'
+      + ' wls x y yaml').split(' '),
+    SOURCE: ('aim field fields intensity kind luminaire n na name pattern points position radius rays wavelengths').split(' '),
+    PRESCRIPTION: ('ambient name rows stop thermal').split(' '),
+    ROW: ('aperture array asphere back_medium_of coating coating_taper conic conic_x crystal decenter deformation'
+      + ' depolarizer follow front_material front_medium_of global grating grin kind material mesh mirror name'
+      + ' nonsequential norm_radius poly qcon radius radius_x reflect_mode scatter semi_diameter stress surface_mode'
+      + ' thermal_gradient thickness tilt zernike zernike_set').split(' '),
+  };
+  const FIELD_SETS = Object.fromEntries(Object.entries(FIELD_NAMES).map(([k, v]) => [k, new Set(v)]));
+  function editDistance(s, t) {
+    const a = [...s], b = [...t], d = [];
+    for (let i = 0; i <= a.length; i++) { d.push([]); for (let j = 0; j <= b.length; j++) {
+      if (!i || !j) { d[i].push(i + j); continue; }
+      let m = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] !== b[j - 1] ? 1 : 0));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) m = Math.min(m, d[i - 2][j - 2] + 1);
+      d[i].push(m);
+    } }
+    return d[a.length][b.length];
+  }
+  function fieldWarnings(req) {
+    const out = [], obj = (o) => o && typeof o === 'object' && !Array.isArray(o);
+    const unknown = (o, set, place) => {
+      if (!obj(o)) return;
+      for (const k of Object.keys(o).sort()) {
+        if (k[0] === '_' || FIELD_SETS[set].has(k) || o[k] === undefined) continue;
+        let best = Infinity, name = '';
+        for (const n of FIELD_NAMES[set]) { const e = editDistance(k, n); if (e < best) { best = e; name = n; } }
+        out.push(place + 'unknown field `' + k + '` ignored' + (best <= 2 && best < [...k].length ? ' (did you mean `' + name + '`?)' : ''));
+      }
+    };
+    unknown(req, 'REQUEST', ''); unknown(req.source, 'SOURCE', 'source: ');
+    for (const key of ['prescription', 'a', 'b']) {
+      const p = req[key];
+      if (!p || !Array.isArray(p.rows)) continue;
+      unknown(p, 'PRESCRIPTION', key + ': '); p.rows.forEach((r, i) => unknown(r, 'ROW', key + ', row ' + (i + 1) + ': '));
+    }
+    return out;
+  }
+  let callDepth = 0;
   function call(req) {
+    const asked = callDepth === 0 ? req : null;
+    callDepth++;
     try {
       if (req && req.prescription && typeof req.prescription === 'object' && !Array.isArray(req.prescription)) {
         const ex = expandArrays(req.prescription);
@@ -11745,6 +12150,7 @@
       checkIndices(req);
       req = selectField(req);
       const out = h.call(handlers, req), w = rangeWarnings(req);
+      if (asked) w.push(...fieldWarnings(asked));
       if (w.length && out && typeof out === 'object' && !Array.isArray(out)) {
         const all = Array.isArray(out.warnings) ? out.warnings.slice() : typeof out.warnings === 'string' ? [out.warnings] : [];
         for (const x of w) if (!all.includes(x)) all.push(x);
@@ -11757,7 +12163,7 @@
       const msg = String(e && e.message ? e.message : e);
       if (e instanceof TypeError || e instanceof SyntaxError || e instanceof RangeError) return { error: 'bad ' + (req && req.cmd) + ' request: a field is missing or has the wrong type (' + msg + ')' };
       return { error: msg };
-    }
+    } finally { callDepth--; }
   }
   // ───────── batch tracer at a chosen precision (mirrors hprec.rs, batch.rs) ─────────
   // Each arithmetic is { name, EPS, from, add, sub, mul, div, neg, sqrt, ap (≈ value as a number), dd ([hi, lo]) }.
@@ -13022,8 +13428,8 @@
   function planParts(req, n) {
     const kinds = PART_KINDS[req && req.cmd];
     if (!kinds || !(n >= 2)) return null;
-    const parts = [], map = [];
-    for (const kind of kinds) for (let i = 0; i < n; i++) { parts.push(Object.assign({}, req, { _part: { kind, i, n } })); map.push(kind); }
+    const parts = [], map = [], idle = (kind) => req.cmd === 'tolerance' && (kind === 'sens' ? req._mc_only === true : !!req.monte_carlo && req.monte_carlo.trials === 0);
+    for (const kind of kinds) if (!idle(kind)) for (let i = 0; i < n; i++) { parts.push(Object.assign({}, req, { _part: { kind, i, n } })); map.push(kind); }
     return {
       parts,
       finish(results) {
@@ -13044,8 +13450,8 @@
     const comp = Array.isArray(req.compensators) ? req.compensators.length : 0;
     switch (req.cmd) {
       case 'tolerance': {
-        const nr = Math.pow(typeof req.n === 'number' ? req.n : 7, 2) * 0.8 * nf * nw, mc = req.monte_carlo || {}, trials = typeof mc.trials === 'number' ? mc.trials : 50;
-        const perts = ns * 6, per = comp ? (comp + 1) * (typeof req.compensator_iter === 'number' ? req.compensator_iter : 5) * 40 * nf * nw + nr : nr;
+        const nr = Math.pow(typeof req.n === 'number' ? req.n : 7, 2) * 0.8 * nf * nw + (req.criterion === 'mtf' ? Math.pow(req.pupil_n || 21, 2) * nf * nw * 2 : req.criterion === 'wavefront_rms_worst_waves' ? Math.pow(req.pupil_n || 11, 2) * nf * 2 : 0), mc = req.monte_carlo || {}, trials = typeof mc.trials === 'number' ? mc.trials : 50;
+        const perts = req._mc_only === true ? 0 : ns * 6, per = comp ? (comp + 1) * (typeof req.compensator_iter === 'number' ? req.compensator_iter : 5) * 40 * nf * nw + nr : nr;
         return (2 * perts + trials) * per * ns;
       }
       case 'nsc_trace': { let r = 0; for (const s of req.sources || []) r += typeof s.rays === 'number' ? s.rays : 10000; return r * ns * 3; }
@@ -13056,7 +13462,7 @@
     }
   }
   // trace_batch in two halves around the tracing, for the browser's WebGPU driver (web/gpu.js)
-  const api = { call, name: 'js', planParts, costUnits, batch: { plan: (req) => traceBatchPlan(req, true), finish: traceBatchFinish, plaid: traceBatchPlaidPlan,
+  const api = { call, name: 'js', planParts, costUnits, toleranceCostStages, batch: { plan: (req) => traceBatchPlan(req, true), finish: traceBatchFinish, plaid: traceBatchPlaidPlan,
     // one ray's polarization figures (retardance deg, diattenuation, …, transmission) from its end state, as finish computes them
     figure: (pe, k) => rayPol(pe, unit(k), [[1, 0], [0, 0]]), cross } };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.PTEngineJS = api;

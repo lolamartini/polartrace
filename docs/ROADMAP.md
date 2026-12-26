@@ -8,9 +8,9 @@ this page lists only what does not yet.
   intersection. Today an STL mesh can be read as a lens surface.
 * **Housing features in stray light.** The barrel, spacers and retainers are
   traced as black walls; threads, knife-edge baffles and measured paint BRDFs
-  are not modelled yet.
+  are not modeled yet.
 * **Chamfers on curved and tilted parts.** Edge chamfers are cut on round
-  coaxial lenses (in the app) and on flat-faced prisms; tilted, decentred and
+  coaxial lenses (in the app) and on flat-faced prisms; tilted, decentered and
   freeform parts are written without them, with a warning.
 
 ## Zemax interchange
@@ -28,6 +28,7 @@ this page lists only what does not yet.
 ## Performance
 * Extend the GPU batch tracer (`trace_batch`) to the polarization through RCWA
   gratings, to anisotropic coatings, and to crystals.
-* GPU tracing in the browser workbench (WebGPU). The Monte Carlo tracer
-  already samples one scatter direction per hit; a run is limited to 2 million
-  rays.
+* The workbench's own analyses on the browser GPU. Today WebGPU
+  drives the Fast trace tab and scripts (`pt.gpu`), in single precision.
+* Larger non-sequential Monte Carlo runs in the browser; today one run is
+  limited to 2 million rays.

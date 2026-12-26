@@ -58,7 +58,8 @@ pub mod polarimeter;
 pub mod formbire;
 pub mod thermal;
 pub mod ghostfocus;
-pub mod metrics;
+pub mod fields;
+mod metrics;
 pub mod physics;
 pub mod opcheck;
 pub mod validation;
@@ -980,7 +981,10 @@ fn handle(request: &str) -> Result<Value, String> {
             }));
         }
     }
-    let w = range_warnings(&req);
+    let mut w = range_warnings(&req);
+    if top {
+        w.extend(fields::warnings(&req));
+    }
     if !w.is_empty() {
         if let Some(o) = out.as_object_mut() {
             let mut all: Vec<Value> = match o.get("warnings") {

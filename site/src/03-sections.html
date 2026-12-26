@@ -31,8 +31,8 @@
       </div>
     </div>
     <dl class="facts">
-      <div><dt>477</dt><dd>validation cases against textbooks and published results, all passing on every build</dd></div>
-      <div><dt>7 × 10⁻⁹</dt><dd>worst disagreement between the Rust engine and its JavaScript port, over 765 requests</dd></div>
+      <div><dt>484</dt><dd>validation cases against textbooks and published results, all passing on every build</dd></div>
+      <div><dt>7 × 10⁻⁹</dt><dd>worst disagreement between the Rust engine and its JavaScript port, over 806 requests</dd></div>
       <div><dt>1,660</dt><dd>optical glasses from seven makers, beside 3,576 pages of the refractiveindex.info database</dd></div>
       <div><dt>Free</dt><dd>and open source under MIT or Apache-2.0, for commercial and research use</dd></div>
     </dl>
@@ -53,8 +53,8 @@
       <h2 id="ah">Checked against the books, every build.</h2>
       <p class="intro" style="margin-bottom:0">Each case compares the engine with a closed form, a published value or an independent algorithm, and states its tolerance. The app can re-run the comparison on your own machine from its Verify tab.</p>
       <div class="engines">
-        <div><b>477 / 477</b><span>physics validation cases pass, in 68 groups</span></div>
-        <div><b>765 / 765</b><span>requests give the same numbers in the Rust engine and the in-browser JavaScript engine, worst deviation 7 × 10⁻⁹</span></div>
+        <div><b>484 / 484</b><span>physics validation cases pass, in 68 groups</span></div>
+        <div><b>806 / 806</b><span>requests give the same numbers in the Rust engine and the in-browser JavaScript engine, worst deviation 7 × 10⁻⁹</span></div>
       </div>
       <div class="ask">
         <b>Help check the exports</b>
@@ -446,7 +446,7 @@
           </ul>
           <div class="acts"><button class="live" type="button" data-open="Cooke triplet, three fields" data-tab="fast"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open Fast trace</button><button class="phys" type="button" data-phys="plaid" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
         </div>
-        <div class="shot" data-zoom><img src="img/fasttrace.webp" width="2160" height="1320" alt="The Fast trace tab: a map of where a million rays of an off-axis field land on the image surface, a comet-shaped flare, with each wavelength’s spot center and RMS radius listed below" loading="lazy"></div>
+        <div class="shot" data-zoom><img src="img/fasttrace.webp" width="1281" height="857" alt="From the Fast trace tab: a map of where a million rays of an off-axis field land on the image surface, a comet-shaped flare, with each wavelength’s spot center and RMS radius listed below" loading="lazy"></div>
       </article>
     </div>
     <div class="also">
@@ -497,7 +497,7 @@ pip install ./python   <span class="c"># builds the Rust engine</span></code></p
           <h3>Three ways in</h3>
           <ul>
             <li><b>Python.</b> Every engine command is a method of <code>Engine</code>. In the app, File → Export for Python/CLI writes the open design as a script. <a href="docs/tutorials/06-automation/">Tutorial 6: automation</a></li>
-            <li><b>Command line.</b> <code>pt validate</code> runs the 477 checks on your machine; <code>pt api</code> answers one JSON request per line.</li>
+            <li><b>Command line.</b> <code>pt validate</code> runs the 484 checks on your machine; <code>pt api</code> answers one JSON request per line.</li>
             <li><b>AI agents.</b> An MCP server lets an agent design, optimize, tolerance and report from a brief. <a href="https://github.com/lolamartini/polartrace/blob/main/docs/agents/README.md" target="_blank" rel="noopener">Set-up for agents ↗</a></li>
           </ul>
         </div>
@@ -551,7 +551,7 @@ pip install ./python   <span class="c"># builds the Rust engine</span></code></p
     <div class="docs">
       <a class="doc" href="docs/"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 5h14l6 6v16H6z" stroke-linejoin="round"/><path d="M11 14h10M11 19h10M11 24h6"/></svg><div><b>Workflow tutorials</b><span>Ten step-by-step jobs, from a specification to a released design, plus the release checklist.</span><em>Open the tutorials</em></div></a>
       <a class="doc" href="docs/technical-reference/"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 5h18v22H7z" stroke-linejoin="round"/><path d="M12 11c2-2 6-2 8 0M12 17h8M12 22l3-3 2 2 3-3"/></svg><div><b>Technical reference</b><span>Every algorithm and assumption, with the formulas, the validation cases and the references.</span><em>Open the reference</em></div></a>
-      <a class="doc" style="grid-column: 1 / -1" href="docs/validation/"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 5h18v22H7z" stroke-linejoin="round"/><path d="M12 11c2-2 6-2 8 0M12 17h8M12 22l3-3 2 2 3-3"/></svg><div><b>How the physics is checked</b><span>477 validation cases: what each compares against, the continuity sweeps, the random checks, and the known gaps.</span><em>Read the validation page</em></div></a>
+      <a class="doc" style="grid-column: 1 / -1" href="docs/validation/"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 5h18v22H7z" stroke-linejoin="round"/><path d="M12 11c2-2 6-2 8 0M12 17h8M12 22l3-3 2 2 3-3"/></svg><div><b>How the physics is checked</b><span>484 validation cases: what each compares against, the continuity sweeps, the random checks, and the known gaps.</span><em>Read the validation page</em></div></a>
     </div>
     <ol class="tut">
       <li><a href="docs/tutorials/01-achromatic-doublet/"><b>An achromatic doublet</b><span>From a specification to a toleranced, documented design: glass substitution, coatings, Monte Carlo and cost-aware tolerances.</span><span class="go">Read tutorial 1</span></a></li>

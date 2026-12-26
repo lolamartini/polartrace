@@ -137,7 +137,7 @@
       if (r.reflMode) o.reflect_mode = r.reflMode;
       if (r.smode) o.surface_mode = r.smode;
       if (r.sc) o.scatter = { model: r.sc, tis: +r.scTis || 0, side: r.scSide || null, sigma_deg: +r.scSigma || 2, slope: Number.isFinite(+r.scSlope) ? +r.scSlope : -2, rolloff: +r.scRoll || 0.01, depolarization: +r.scDepol || 0, rings: r.scRings || 4, azimuths: r.scAz || 12 };
-      if (r.st === 'thermal' && !r.mirror) o.thermal_gradient = { delta_k: +r.stDT || 0, radius: +r.stR || 10, youngs_gpa: +r.stE || 82, stress_optic: +r.stK || 2.77 };
+      if (r.st === 'thermal' && !r.mirror) o.thermal_gradient = { delta_k: +r.stDT || 0, radius: +r.stR || 10, youngs_gpa: +r.stE || 82, stress_optic: +r.stK || 2.77, cte: Number.isFinite(r.stCte) ? r.stCte : undefined };
       else if (r.st && !r.mirror) o.stress = r.st === 'radial' ? { kind: 'radial', nm_per_cm: +r.stB || 0, radius: +r.stR || 10, power: Number.isFinite(+r.stP) ? +r.stP : 2 } : { kind: 'uniform', nm_per_cm: +r.stB || 0, angle_deg: +r.stAng || 0 };
       if (r.grin && !r.mirror) o.grin = r.grin;
       if (r.coating && (r.taper || r.taperA2)) o.coating_taper = { power: +r.taper || 0, a2: +r.taperA2 || 0 };
@@ -168,6 +168,23 @@
   }
   // ───────── user-defined rays ─────────
   const R2 = Math.SQRT1_2;
+  /** Jones vector of an ellipse: orientation ψ and ellipticity χ in degrees, χ = +45 right circular. */
+  function ellJones(psi, chi) {
+    const p = psi * Math.PI / 180, x = chi * Math.PI / 180;
+    return [[Math.cos(p) * Math.cos(x), Math.sin(p) * Math.sin(x)], [Math.sin(p) * Math.cos(x), -Math.cos(p) * Math.sin(x)]];
+  }
+  /** What an app polarization is for a Jones vector (overall phase and size dropped): unpol, lin, rcp, lcp or ell. */
+  function polFromJones(j) {
+    const [[a, b], [c, d]] = j, s0 = a * a + b * b + c * c + d * d;
+    if (!(s0 > 0)) return { kind: 'unpol', angle: 0 };
+    return polFromStokes(a * a + b * b - c * c - d * d, 2 * (a * c + b * d), 2 * (b * c - a * d));
+  }
+  function polFromStokes(s1, s2, s3) {
+    const r9 = (x) => +x.toFixed(9), chi = 0.5 * Math.atan2(s3, Math.hypot(s1, s2)) * 180 / Math.PI, psi = 0.5 * Math.atan2(s2, s1) * 180 / Math.PI;
+    if (Math.abs(chi) < 1e-7) return { kind: 'lin', angle: r9(psi) };
+    if (Math.abs(chi) > 45 - 1e-6) return { kind: chi > 0 ? 'rcp' : 'lcp', angle: 0 };
+    return { kind: 'ell', angle: r9(psi), chi: r9(chi) };
+  }
   function polToken(tok) {
     const t = tok.trim().toLowerCase();
     if (t === '' || t === 'default' || t === '-') return undefined;
@@ -176,6 +193,9 @@
     if (t === 'y' || t === 'v') return [[0, 0], [1, 0]];
     if (t === 'rcp' || t === 'r') return [[R2, 0], [0, -R2]];
     if (t === 'lcp' || t === 'l') return [[R2, 0], [0, R2]];
+    // elliptical: ell:<orientation °>:<ellipticity °> (+45 = right circular)
+    const el = /^ell:([^:]+):([^:]+)$/.exec(t);
+    if (el) { const psi = Number(el[1]), chi = Number(el[2]); return Number.isFinite(psi) && Number.isFinite(chi) ? ellJones(psi, chi) : null; }
     const a = Number(t.replace(/^lin:?/, ''));
     if (Number.isFinite(a)) { const r = a * Math.PI / 180; return [[Math.cos(r), 0], [Math.sin(r), 0]]; }
     return null;
@@ -238,12 +258,13 @@
   }
   const WL_TOKENS = ['--accent', '--pick', '--third', '--w4', '--w5'];
   function wlToken(wl) { const i = allWavelengths().indexOf(wl); return i < 0 ? '--mute' : WL_TOKENS[i % WL_TOKENS.length]; }
-  const POL_NAMES = { unpol: 'unpolarized', lin: 'linear', rcp: 'right circular', lcp: 'left circular' };
+  const POL_NAMES = { unpol: 'unpolarized', lin: 'linear', rcp: 'right circular', lcp: 'left circular', ell: 'elliptical' };
   function polWire() {
     const p = state.pol || { kind: 'unpol' }, a = (p.angle || 0) * Math.PI / 180, r = Math.SQRT1_2;
     if (p.kind === 'lin') return { jones: [[Math.cos(a), 0], [Math.sin(a), 0]] };
     if (p.kind === 'rcp') return { jones: [[r, 0], [0, -r]] };
     if (p.kind === 'lcp') return { jones: [[r, 0], [0, r]] };
+    if (p.kind === 'ell') return { jones: ellJones(p.angle || 0, p.chi || 0) };
     return null;
   }
   const traceReq = (cmd, extra) => { const x = Object.assign({}, extra || {}), n = x.n, fi = x.field; delete x.n; delete x.field; return Object.assign({ cmd, prescription: prescription(), wl: state.wl / 1000, wavelengths: state.wls.map((w) => w / 1000), source: sourceWire(n, fi), polarization: polWire() }, x); };

@@ -472,13 +472,14 @@
   // ── requirements and metrics ──
   const MET_CAT = [['efl_mm', 'Effective focal length', 'mm'], ['bfl_mm', 'Back focal length', 'mm'], ['f_number', 'Working f-number', ''], ['total_track_mm', 'Total track', 'mm'], ['rms_spot_um', 'RMS spot (mean over fields)', 'µm'], ['max_rms_spot_um', 'RMS spot (worst field)', 'µm'],
     ['rms_spot_refocused_um', 'RMS spot at best focus', 'µm'], ['best_focus_shift_mm', 'Best-focus shift', 'mm'], ['airy_radius_um', 'Airy radius', 'µm'], ['spot_to_airy', 'Worst RMS spot / Airy radius', ''], ['transmission', 'Rays through / launched', ''],
-    ['distortion_pct', 'Distortion (worst field)', '%'], ['wavefront_rms_waves', 'RMS wavefront (first field)', 'waves'], ['strehl', 'Strehl (first field)', ''], ['retardance_max_deg', 'Peak retardance (first field)', '°'], ['diattenuation_max', 'Peak diattenuation (first field)', '']];
+    ['distortion_pct', 'Distortion (worst field)', '%'], ['wavefront_rms_waves', 'RMS wavefront (first field)', 'waves'], ['strehl', 'Strehl (first field)', ''], ['wavefront_rms_worst_waves', 'RMS wavefront (worst field)', 'waves'], ['strehl_worst', 'Strehl (worst field)', ''], ['mtf', 'MTF at a frequency (worst field)', ''],
+    ['retardance_max_deg', 'Peak retardance (all fields)', '°'], ['diattenuation_max', 'Peak diattenuation (all fields)', '']];
   const reqList = () => (Array.isArray(state.requirements) ? state.requirements : (state.requirements = []));
   const reqNeedsPol = () => reqList().some((r) => r.metric === 'retardance_max_deg' || r.metric === 'diattenuation_max');
-  const reqNeedsWave = () => reqList().some((r) => r.metric === 'wavefront_rms_waves' || r.metric === 'strehl');
+  const reqNeedsWave = () => reqList().some((r) => /^(wavefront_rms|strehl)/.test(r.metric));
   function metricsReq(extra) {
-    const r = traceReq('metrics', { n: 7 }); delete r.wavelengths; r.polarization = reqNeedsPol(); r.wavefront = reqNeedsWave() || !!(extra && extra.wavefront);
-    r.requirements = reqList().map((q) => { const o = { metric: q.metric, label: q.label || undefined }; if (q.op === 'range') { o.min = q.min; o.max = q.max; } else { o.op = q.op; o.value = q.value; if (q.op === '=') o.tol = q.tol || 0; } return o; });
+    const r = traceReq('metrics', { n: 7 }); r.polarization = reqNeedsPol(); r.wavefront = reqNeedsWave() || !!(extra && extra.wavefront);
+    r.requirements = reqList().map((q) => { const o = { metric: q.metric, label: q.label || undefined }; if (q.op === 'range') { o.min = q.min; o.max = q.max; } else { o.op = q.op; o.value = q.value; if (q.op === '=') o.tol = q.tol || 0; } if (q.metric === 'mtf') o.nu = q.nu || 50; return o; });
     return Object.assign(r, extra || {});
   }
   function reqEditor(re) {
@@ -487,10 +488,10 @@
       const opSel = h('select', { id: 'rq-op-' + i, 'aria-label': 'Comparison' }, [['<=', '≤'], ['>=', '≥'], ['=', '= ±'], ['range', 'between']].map(([v, t]) => { const o = h('option', { value: v }, t); if (q.op === v) o.selected = true; return o; }));
       opSel.addEventListener('change', () => { q.op = opSel.value; if (q.op === 'range' && typeof q.min !== 'number') { q.min = q.value; q.max = q.value; } upd(); });
       const mSel = h('select', { id: 'rq-m-' + i, 'aria-label': 'Metric' }, MET_CAT.map(([v, t]) => { const o = h('option', { value: v }, t); if (q.metric === v) o.selected = true; return o; }));
-      mSel.addEventListener('change', () => { q.metric = mSel.value; upd(); });
+      mSel.addEventListener('change', () => { q.metric = mSel.value; if (q.metric === 'mtf') { q.nu = q.nu || 50; if (q.op === '<=') Object.assign(q, { op: '>=', value: 0.3 }); } upd(); });
       const nIn = (k, ph) => { const inp = h('input', { type: 'text', inputmode: 'decimal', class: 'in', style: 'width:72px;min-height:30px;padding:3px 6px', value: typeof q[k] === 'number' ? String(q[k]) : '', placeholder: ph, 'aria-label': ph });
-        inp.addEventListener('change', () => { const v = Number(inp.value); if (!Number.isFinite(v)) { toast('Enter a number'); return; } q[k] = v; upd(); }); return inp; };
-      return h('tr', null, h('td', { style: 'text-align:left' }, mSel), h('td', null, opSel), h('td', null, q.op === 'range' ? [nIn('min', 'min'), ' … ', nIn('max', 'max')] : [nIn('value', 'value'), q.op === '=' ? [' ± ', nIn('tol', 'tol')] : null]),
+        inp.addEventListener('change', () => { const v = Number(inp.value); if (!Number.isFinite(v) || (k === 'nu' && !(v > 0))) { toast(k === 'nu' ? 'Enter a spatial frequency above 0' : 'Enter a number'); return; } q[k] = v; upd(); }); return inp; };
+      return h('tr', null, h('td', { style: 'text-align:left' }, mSel, q.metric === 'mtf' ? h('div', { style: 'margin-top:4px' }, 'at ', nIn('nu', 'cycles/mm'), ' cycles/mm') : null), h('td', null, opSel), h('td', null, q.op === 'range' ? [nIn('min', 'min'), ' … ', nIn('max', 'max')] : [nIn('value', 'value'), q.op === '=' ? [' ± ', nIn('tol', 'tol')] : null]),
         h('td', null, h('button', { class: 'btn sm danger', type: 'button', 'aria-label': 'Remove requirement', onclick: () => { L.splice(i, 1); upd(); } }, '×')));
     });
     return h('div', { style: 'grid-column:1/-1' }, rows.length ? h('div', { class: 'rtable' }, h('table', { style: 'width:100%' }, h('thead', null, h('tr', null, ['Metric', '', 'Target', ''].map((c) => h('th', null, c)))), h('tbody', null, rows))) : h('p', { class: 'hint' }, 'No requirements yet. Add one, or start from the current values.'),
@@ -533,7 +534,7 @@
       });
       g.fillStyle = css('--mute'); g.textAlign = 'center'; g.fillText('Margin: failing ←  0  → passing (scaled to the target)', (ml + w - mr) / 2, hh - 8);
     },
-    tiles: (s) => [tile('Met', s.res.passed + ' / ' + s.res.requirements.length, s.res.failed ? s.res.failed + ' failing' : 'all requirements met'), tile('EFL', fmtv(s.res.metrics.efl_mm, 3), 'mm'), tile('Worst RMS spot', fmtv(s.res.metrics.max_rms_spot_um, 2), 'µm'), tile('Strehl', fmtv(s.res.metrics.strehl, 3), 'first field')],
+    tiles: (s) => [s.res.requirements.length ? tile('Met', s.res.passed + ' / ' + s.res.requirements.length, s.res.failed ? s.res.failed + ' failing' : 'all requirements met') : tile('Met', '—', 'no requirements set'), tile('EFL', fmtv(s.res.metrics.efl_mm, 3), 'mm'), tile('Worst RMS spot', fmtv(s.res.metrics.max_rms_spot_um, 2), 'µm'), tile('Strehl', fmtv(s.res.metrics.strehl_worst, 3), 'worst field, at ' + num(state.wl, 1) + ' nm')],
     subT: () => 'All metrics of the current design',
     table: (s) => stTable(['Metric', 'Value'], MET_CAT.filter(([k]) => k in s.res.metrics).map(([k, lab, u]) => [lab, fmtv(s.res.metrics[k], 5) + (u && typeof s.res.metrics[k] === 'number' ? ' ' + u : '')])),
   };
@@ -591,7 +592,7 @@
       const f = (v) => (typeof v === 'number' ? num(v, 5) : v === null || v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v).slice(0, 60) : String(v));
       return h('div', null, stTable(['Metric', 'A', 'Current', 'Δ', 'Δ %'], s.res.rows.map((r) => [r.label + (r.unit ? ' (' + r.unit + ')' : ''), fmtv(r.a, 5), fmtv(r.b, 5), fmtv(r.delta, 5), fmtv(r.delta_pct, 2)])),
         h('div', { class: 'subh', style: 'margin-top:10px' }, 'Prescription differences'),
-        s.res.changes.length ? stTable(['Row', 'Field', 'A', 'Current'], s.res.changes.slice(0, 200).map((c) => ['S' + (c.row + 1), c.field, f(c.a), f(c.b)])) : h('p', { class: 'hint' }, 'The prescriptions are identical.'));
+        s.res.changes.length ? stTable(['Row', 'Field', 'A', 'Current'], s.res.changes.slice(0, 200).map((c) => [c.row === null ? 'System' : 'S' + (c.row + 1), c.field, f(c.a), f(c.b)])) : h('p', { class: 'hint' }, 'The prescriptions are identical.'));
     },
   };
 

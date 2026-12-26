@@ -95,7 +95,7 @@ try {
     await p.waitForTimeout(300);
     const first = await p.evaluate(() => {
       const s = document.querySelector('.slide').getBoundingClientRect(), dots = [...document.querySelectorAll('.dots button')];
-      // lines of the bar: buttons of different heights share a line when their centres are within a few pixels
+      // lines of the bar: buttons of different heights share a line when their centers are within a few pixels
       const cs = dots.map((d) => { const r = d.getBoundingClientRect(); return r.top + r.height / 2; }).sort((a, b) => a - b);
       const rows = 1 + cs.slice(1).filter((c, k) => c - cs[k] > 8).length;
       return { bottom: s.bottom, rows, n: dots.length, slides: document.querySelectorAll('.slide').length };
@@ -162,7 +162,7 @@ try {
   check(!/error/.test(tr) && tr.length > 0, 'the engine answers (' + tr + ')');
   const mat = await a.evaluate(() => { try { const r = PTEngineJS.call({ cmd: 'rii_catalog', query: 'bk7', limit: 2 }); return r.error || r.pages.length; } catch (e) { return e.message; } });
   check(mat === 2, 'the material database loads on demand (' + mat + ')');
-  // every palette, light and dark, sets its colours and the layout still draws
+  // every palette, light and dark, sets its colors and the layout still draws
   for (const pal of ['studio', 'kawaii', 'paper', 'ocean']) for (const mode of ['light', 'dark']) {
     const got = await a.evaluate(async ([pal, mode]) => {
       localStorage.setItem('polartrace.palette', pal); localStorage.setItem('polartrace.theme', mode);

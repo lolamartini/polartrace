@@ -81,8 +81,9 @@
       Number.isFinite(state.tempC) ? h('p', { class: 'hint' }, thermalNote()) : null,
       h('div', { class: 'subh' }, 'Polarization and medium'),
       h('div', { class: 'form' },
-        select('Input polarization', state.pol.kind, [['unpol', 'Unpolarized'], ['lin', 'Linear at angle'], ['rcp', 'Right circular'], ['lcp', 'Left circular']], (v) => { state.pol.kind = v; changed(true); }, 'src-pol'),
-        state.pol.kind === 'lin' ? field('Angle from x (deg)', state.pol.angle, (v) => { state.pol.angle = v || 0; changed(); }, { id: 'src-pola' }) : null,
+        select('Input polarization', state.pol.kind, [['unpol', 'Unpolarized'], ['lin', 'Linear at angle'], ['rcp', 'Right circular'], ['lcp', 'Left circular'], ['ell', 'Elliptical']], (v) => { state.pol.kind = v; if (v === 'ell' && !Number.isFinite(state.pol.chi)) state.pol.chi = 20; changed(true); }, 'src-pol'),
+        state.pol.kind === 'lin' || state.pol.kind === 'ell' ? field(state.pol.kind === 'ell' ? 'Major axis from x (deg)' : 'Angle from x (deg)', state.pol.angle, (v) => { state.pol.angle = v || 0; changed(); }, { id: 'src-pola' }) : null,
+        state.pol.kind === 'ell' ? field('Ellipticity (deg, −45 left … +45 right circular)', state.pol.chi || 0, (v) => { state.pol.chi = Math.max(-45, Math.min(45, v || 0)); changed(true); }, { id: 'src-polc' }) : null,
         select('Ambient medium', state.ambient, Object.keys(state.materials), (v) => { state.ambient = v; changed(); }, 'src-amb'),
         h('label', { class: 'f' }, 'Image plane', h('button', { class: 'btn', type: 'button', onclick: () => { focusImage(); changed(true); } }, 'Paraxial focus')),
         h('label', { class: 'f' }, '\u00a0', h('button', { class: 'btn', type: 'button', onclick: bestFocus }, 'Best focus (min RMS)')))];

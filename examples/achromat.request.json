@@ -1,0 +1,81 @@
+{
+  "design": "Cemented achromat",
+  "format": "polartrace-request",
+  "prescription": {
+    "ambient": {
+      "Catalog": {
+        "name": "AIR"
+      }
+    },
+    "name": "Cemented achromat",
+    "rows": [
+      {
+        "material": {
+          "Catalog": {
+            "name": "N-BK7"
+          }
+        },
+        "name": "front",
+        "radius": 61.47,
+        "semi_diameter": 12.7,
+        "thickness": 6.0
+      },
+      {
+        "material": {
+          "Catalog": {
+            "name": "N-SF11"
+          }
+        },
+        "name": "cement",
+        "radius": -44.64,
+        "semi_diameter": 12.7,
+        "thickness": 2.5
+      },
+      {
+        "material": {
+          "Catalog": {
+            "name": "AIR"
+          }
+        },
+        "name": "back",
+        "radius": -129.94,
+        "semi_diameter": 12.7,
+        "thickness": 114.0
+      },
+      {
+        "material": {
+          "Catalog": {
+            "name": "AIR"
+          }
+        },
+        "name": "image",
+        "radius": null,
+        "semi_diameter": null,
+        "thickness": 0.0
+      }
+    ],
+    "stop": 0
+  },
+  "source": {
+    "fields": [
+      [
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        1.0
+      ]
+    ],
+    "kind": "collimated",
+    "n": 15,
+    "pattern": "grid",
+    "radius": 11.0
+  },
+  "wavelengths": [
+    0.5876,
+    0.4861,
+    0.6563
+  ],
+  "wl": 0.5876
+}

@@ -28,6 +28,7 @@ pub fn extend(rep: &mut Report) {
     crate::pcoh::validation(rep);
     crate::sensor::validation(rep);
     crate::stop::validation(rep);
+    crate::tolerance::validation(rep);
     crate::tolcost::validation(rep);
     crate::stock::validation(rep); crate::riival::validation(rep); crate::parval::validation(rep); crate::assist::validation(rep); crate::polsynth::validation(rep); crate::measured::validation(rep); crate::lc::validation(rep); crate::polarimeter::validation(rep); crate::formbire::validation(rep);
     crate::thermal::validation(rep);
