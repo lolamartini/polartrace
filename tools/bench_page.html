@@ -99,19 +99,21 @@ self.onmessage = async (e) => {
       // what this browser's card does in the cap, from the same trace above
       const a = out.rows.find((r) => r.key === 'aimed'), one = out.rows.find((r) => r.key === 'gpu_1000000');
       for (const n of [1e6, 1e9]) {
-        const row = { key: 'tab_' + n, label: 'Fast trace tab, ' + word(n) + ' rays, press to answer', samples: [] };
+        const row = { key: 'tab_' + n, label: 'Fast trace tab, ' + word(n) + ' rays, press to answer once warm', samples: [] };
         out.rows.push(row);
         if (n > 1e6 && !(a && a.s)) { row.skipped = 'too slow here'; continue; }
         if (!one || !one.s) { row.skipped = 'no trace to compare with'; continue; }
-        const sel = $('#ft-rays');
+        const sel = $('#ft-rays'), first = n === 1e6;
         sel.value = String(n); sel.dispatchEvent(new Event('change', { bubbles: true }));
-        for (let i = 0; i < Math.min(3, S.rounds); i++) {
+        for (let i = 0; i < Math.min(3, S.rounds) + (first ? 1 : 0); i++) {
           await new Promise((r) => setTimeout(r, 300));
           const t0 = performance.now();
           $('#ft-run').click();
           const done = await until(() => !$('#ft-stop') && $('#ftStatus').textContent, 120000), s = (performance.now() - t0) / 1e3;
           if (!done || !/ rays in /.test(done)) { row.skipped = done || 'no answer'; break; }
-          row.samples.push(s);
+          // the first press also starts the worker, opens the card and compiles; the tab keeps them for the next
+          if (first && i === 0) out.rows.splice(-1, 0, { key: 'tab_first', label: 'Fast trace tab, ' + word(n) + ' rays, the first press', samples: [s], s, rays: n });
+          else row.samples.push(s);
         }
         if (row.skipped) { row.samples = []; out.problems.push(row.label + ': ' + row.skipped); continue; }
         const tile = $('#ftDetails');

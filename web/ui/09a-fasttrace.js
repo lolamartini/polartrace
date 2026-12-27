@@ -40,8 +40,9 @@
     return req;
   }
   const ftOn = () => (ft.on === null ? (ftHasGpu() ? 'gpu' : 'cpu') : ft.on);
-  function ftStop(msg) {
-    if (ft.worker) { ft.worker.terminate(); ft.worker = null; }
+  /** The run is over. The worker stays for the next one, its card open and its kernels compiled, unless `drop`. */
+  function ftStop(msg, drop) {
+    if (drop && ft.worker) { ft.worker.terminate(); ft.worker = null; }
     ft.running = false;
     if (msg) { ft.err = msg; }
     renderFast();
@@ -54,7 +55,7 @@
     const gpu = req.backend === 'gpu';
     ft.running = true; ft.done = 0; ft.total = 0; ft.t0 = performance.now(); ft.stale = false;
     ft.used = { on: gpu ? 'gpu' : 'cpu', field: ft.field };
-    const src = workerSource() + (gpu ? gpuWorkerSource() : '') + `
+    const src = () => workerSource() + (gpu ? gpuWorkerSource() : '') + `
 self.onmessage = async (e) => {
   const { req, gpu } = e.data;
   try {
@@ -64,9 +65,13 @@ self.onmessage = async (e) => {
     self.postMessage(res.error ? { error: res.error } : { done: res });
   } catch (x) { self.postMessage({ error: x.message }); }
 };`;
-    let w;
-    try { w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))); } catch (e) { ftStop('This browser cannot start a background worker here: ' + e.message); return; }
-    ft.worker = w;
+    if (ft.worker && ft.workerGpu !== gpu) { ft.worker.terminate(); ft.worker = null; }
+    if (!ft.worker) {
+      const url = URL.createObjectURL(new Blob([src()], { type: 'text/javascript' }));
+      try { ft.worker = new Worker(url); } catch (e) { ftStop('This browser cannot start a background worker here: ' + e.message, true); return; }
+      ft.workerGpu = gpu;
+    }
+    const w = ft.worker;
     w.onmessage = (e) => {
       const m = e.data;
       if (m.progress) { ft.done = m.progress[0]; ft.total = m.progress[1]; ftProgress(); return; }
@@ -74,13 +79,16 @@ self.onmessage = async (e) => {
         // the browser has WebGPU but hands this page no graphics card: the processor takes the trace
         ft.noGpu = m.error; ft.on = null;
         if (ft.target > FT_CPU_MOST) ft.target = 1e6;
-        ftStop(null); runFast(); return;
+        ftStop(null, true); runFast(); return;
       }
-      if (m.error) { ft.res = null; ftStop(m.error); return; }
+      if (m.error) { ft.res = null; ftStop(m.error, true); return; }
       ft.res = m.done; ft.res.wall_ms = performance.now() - ft.t0;
+      // the trace alone (rays made and aimed, traced, added up): without the worker's start, the card's opening and the compiling
+      const T = ft.res.gpu_timing || {}, all = ft.res.phases.total.ms - (T.open || 0) - (T.compile || 0);
+      ft.res.trace_ms = all > 0 ? Math.min(all, ft.res.wall_ms) : ft.res.wall_ms;
       ftStop(null);
     };
-    w.onerror = (e) => ftStop('The trace stopped: ' + (e.message || 'worker error'));
+    w.onerror = (e) => ftStop('The trace stopped: ' + (e.message || 'worker error'), true);
     w.postMessage({ req, gpu });
     renderFast();
   }
@@ -103,7 +111,7 @@ self.onmessage = async (e) => {
       select('Map of the image', String(ft.map), [['0', 'None (fastest)'], ['128', '128 × 128 cells'], ['256', '256 × 256 cells'], ['512', '512 × 512 cells'], ['1024', '1024 × 1024 cells']], change((v) => { ft.map = +v; }), 'ft-map'),
       on === 'gpu' ? select('Rays made by', ft.make, [['auto', 'The graphics card (fastest)'], ['host', 'This browser, then sent to the card']], change((v) => { ft.make = v; }), 'ft-make') : null,
       ft.map ? select('Map brightness', ft.scale, [['log', 'Logarithmic (shows faint light)'], ['lin', 'Linear']], (v) => { ft.scale = v; drawFast(); }, 'ft-scale') : null,
-      h('label', { class: 'f' }, ft.running ? 'Running' : 'Run', ft.running ? h('button', { class: 'btn', type: 'button', id: 'ft-stop', onclick: () => { ft.res = null; ftStop('Stopped.'); } }, 'Stop')
+      h('label', { class: 'f' }, ft.running ? 'Running' : 'Run', ft.running ? h('button', { class: 'btn', type: 'button', id: 'ft-stop', onclick: () => { ft.res = null; ftStop('Stopped.', true); } }, 'Stop')
         : h('button', { class: 'btn primary', type: 'button', id: 'ft-run', onclick: runFast }, 'Trace'))].filter(Boolean));
     $('#ftBar').style.visibility = ft.running ? 'visible' : 'hidden';
     if (ft.running) ftProgress();
@@ -118,8 +126,8 @@ self.onmessage = async (e) => {
     }
     const s = r.wall_ms / 1e3, through = r.n ? r.counts.ok / r.n : 0;
     if (!ft.running) $('#ftStatus').textContent = ft.err || (ft.stale ? 'settings changed: press Trace to update' : ftCount(r.n) + ' rays in ' + num(s, s < 10 ? 2 : 1) + ' s');
-    const pn = ftParts(r.n), pr = ftParts(r.n / Math.max(s, 1e-9));
-    tiles.replaceChildren(tile('Rays traced', pn[0], (pn[1] + ' rays').trim()), tile('Time', num(s, s < 10 ? 2 : 1), 's, start to finish'), tile('Speed', pr[0], (pr[1] + ' rays a second').trim()),
+    const pn = ftParts(r.n), pr = ftParts(r.n / Math.max(r.trace_ms / 1e3, 1e-9)), setup = r.wall_ms - r.trace_ms;
+    tiles.replaceChildren(tile('Rays traced', pn[0], (pn[1] + ' rays').trim()), tile('Time', num(s, s < 10 ? 2 : 1), 's, start to finish'), tile('Speed', pr[0], (pr[1] + ' rays a second, tracing').trim()),
       tile('Reached the image', num(100 * through, through > 0.9995 && through < 1 ? 3 : 1) + ' %', ftCount(r.counts.ok) + ' rays'));
     const mm5 = (v) => num(Math.abs(v) < 5e-6 ? 0 : v, 5);
     const wlNm = (w) => num(w * 1000, 1), usedAll = ft.used && ft.used.field === 'all';
@@ -136,6 +144,7 @@ self.onmessage = async (e) => {
           + (r.generated === 'device' ? 'The rays were made on the card' + (r.aim ? ' and aimed at the stop there (' + r.aim.steps + ' steps each)' : '') + ': none was listed in memory.' : 'The rays were made in the browser and sent to the card.')
         : 'Traced on this browser’s processor in double precision.' + (ft.noGpu ? ' The graphics card was not used: ' + ft.noGpu : '')),
       parts.length ? h('p', { class: 'hint' }, 'Where the time went: ' + parts.join(', ') + '.') : null,
+      setup >= 20 && setup > 0.02 * r.wall_ms ? h('p', { class: 'hint' }, 'Getting ready took another ' + num(setup, 0) + ' ms' + (r.backend === 'gpu' ? ' (starting up, opening the card, compiling for it)' : ' (starting up)') + ': in the time above, not in the speed. The next trace skips most of it.') : null,
       r.image ? h('p', { class: 'hint' }, 'Map: ' + r.image.nx + ' × ' + r.image.ny + ' cells of ' + num(r.image.cell_mm[0] * 1000, 3) + ' µm; the fullest cell holds ' + ftCount(r.image.max) + ' rays' + (r.image.outside ? ', ' + ftCount(r.image.outside) + ' rays landed outside the map' : '') + '.') : null,
       r.complete === false ? h('p', { class: 'hint' }, 'Stopped early: ' + ftCount(r.n) + ' of ' + ftCount(r.n_requested) + ' rays.') : null].filter(Boolean));
     drawFast();
