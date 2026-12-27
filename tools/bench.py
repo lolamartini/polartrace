@@ -260,6 +260,28 @@ class Row:
         self.info = info
 
 
+def how(req):
+    """What a request asks of each ray, in words: mode, polarization, backend, precision, aim."""
+    gpu = req.get("backend") == "gpu"
+    if req["cmd"] != "trace_batch":
+        return "batch tracer, %s, %s" % ("GPU" if gpu else "CPU", req.get("precision", "f64")) if req.get("backend") else "full tracer, CPU, f64"
+    return ", ".join(["plaid" if req.get("mode") == "plaid" else "record per ray", "polarization" if req.get("polarization") else "no polarization", "GPU" if gpu else "CPU", req["precision"],
+                      "aimed at the stop" if req["source"].get("aim") == "stop" else "not aimed"] + ["image map"] * ("image" in req) + ["rays from the host"] * (req.get("generate") == "host"))
+
+
+METHODS = [
+    ("plaid", "A ray carries position, direction and optical path; only sums over blocks of rays are kept. The fastest mode, and the one the headline is."),
+    ("record per ray", "The same tracing, and a record of every ray read back and summed on the host."),
+    ("polarization", "Also a 3 × 3 complex polarization matrix a ray, through every coating (characteristic matrices)."),
+    ("full tracer", "The engine's reference tracer: each ray's whole path with polarization, any surface or medium it knows, CPU, f64."),
+    ("f32, df64, qf128", "One, two and four 32-bit floats: about 7, 14 and 29 digits. All three run on the GPU natively, f32 alone in a browser."),
+    ("f64, dd", "One and two 64-bit floats: about 16 and 32 digits. CPU only; dd is the reference for accuracy."),
+    ("surfaces", "Planes and conics in closed form, aspheres by Newton iteration."),
+    ("aimed at the stop", "On the GPU: a fitted map gives each ray's start, then traces to the stop correct it."),
+    ("rays a second", "Rays started, those an aperture stops included, over the caller's whole wait."),
+]
+
+
 def sized(req, rays):
     """The request with a pupil grid of about `rays` rays: a circle keeps π/4 of an n × n grid, in every group (field × wavelength)."""
     s = req["source"]
@@ -319,7 +341,7 @@ class Bench:
         self.say(title)
         done, live = [], []
         for row in rows:
-            o = {"key": row.key, "label": row.label, "surfaces": row.surfaces, "samples": [], **row.info}
+            o = {"key": row.key, "label": row.label, "surfaces": row.surfaces, "how": how(row.req), "samples": [], **row.info}
             done.append(o)
             req, why = row.req, None
             if row.target:
@@ -584,7 +606,7 @@ class Bench:
         r, s = self.ask(sized(row.req, n))
         stop.set()
         w.join()
-        o = {"key": row.key, "label": "GPU f32, %s rays in one request" % words(n), "surfaces": 6, "wanted": row.target, "samples": []}
+        o = {"key": row.key, "label": "GPU f32, %s rays in one request" % words(n), "surfaces": 6, "how": how(row.req), "wanted": row.target, "samples": []}
         if "error" in r:
             o["skipped"] = r["error"]
             self.problem("sustained: " + r["error"])
@@ -707,7 +729,7 @@ def site_figures(res):
     def add(key, what, value, text, basis):
         if value:
             out.append({"key": key, "what": what, "value": value, "text": text, "basis": basis})
-    lens = "Cooke triplet, 3 fields × 3 wavelengths, geometry only, f32"
+    lens = "Cooke triplet, 3 fields × 3 wavelengths, plaid mode, no polarization, f32, not aimed at the stop"
     big = next((rows[k] for k in ("gpu_1e+10", "gpu_1e+09", "gpu_1e+08", "gpu_1e+07", "gpu_1e+06") if k in rows), None)
     if big:
         add("rays_per_s", "Rays a second, start to finish", big["rays_per_s"], rate(big["rays_per_s"]), "%s rays, %s; beam filling the first surface, %.0f %% of the rays reach the image" % (words(big["rays"]), lens, 100 * big["through"]))
@@ -778,6 +800,7 @@ def report(res):
     L += ["* " + p for p in res["problems"]] or ["Nothing: every answer was checked, the samples agree, and the machine was quiet (processor %s %% busy before the start)." % q.get("cpu_percent")]
     L += ["", "## Figures for the website", "", "Whole requests, medians. Quote a figure with its conditions.", ""]
     L += table(["", "", "Conditions"], [(f["what"], "**%s**" % f["text"], f["basis"]) for f in site_figures(res)])
+    L += ["## What was traced, and how", ""] + table(["Term", "Meaning"], METHODS)
     names = [k for k in GROUPS if k in res["groups"]]
     for name in names:
         L += ["## " + name.capitalize() + ": " + GROUPS[name], ""]
@@ -793,11 +816,11 @@ def report(res):
             else:
                 def line(o):
                     if not o.get("s"):
-                        return (o["label"], "left out: " + o.get("skipped", ""), "", "", "", "", "")
+                        return (o["label"], o.get("how", ""), "left out: " + o.get("skipped", ""), "", "", "", "", "")
                     ph = o["samples"][0].get("phases_ms") or {}
                     top = ", ".join("%s %.0f %%" % (k, 100 * v / ph["total"]) for k, v in sorted(ph.items(), key=lambda x: -x[1]) if k != "total" and v > 0.05 * ph["total"]) if ph else ""
-                    return (o["label"] + (" **" + o["wrong"] + "**" if o.get("wrong") else ""), words(o["rays"]), secs(o["s"]), "%.0f %%" % (100 * o["spread"]), rate(o["rays_per_s"]), rate(o.get(OPS + "_per_s")), top)
-                L += table(["", "Rays", "Seconds", "Spread", "Rays/s", "Refractions/s, at least", "Where the host's time went"], map(line, rows))
+                    return (o["label"] + (" **" + o["wrong"] + "**" if o.get("wrong") else ""), o.get("how", ""), words(o["rays"]), secs(o["s"]), "%.0f %%" % (100 * o["spread"]), rate(o["rays_per_s"]), rate(o.get(OPS + "_per_s")), top)
+                L += table(["", "Mode", "Rays", "Seconds", "Spread", "Rays/s", "Refractions/s, at least", "Where the host's time went"], map(line, rows))
                 for o in rows:
                     if o.get("power_w"):
                         L += ["%.0f W, %.0f MHz on average, %.0f °C at most." % (o["power_w"], o["clock_mhz"] or 0, o["temp_max_c"] or 0), ""]

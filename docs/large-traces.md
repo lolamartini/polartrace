@@ -44,6 +44,33 @@ with pt.Engine() as eng:
 The same request as one line of JSON goes to `pt api`, and to the browser engine (see
 [In the browser](#in-the-browser)).
 
+### What each mode computes
+
+The surfaces are intersected and the rays bent by the same code in every mode of `trace_batch`; the modes differ in what a ray carries and what is kept of it.
+
+| Mode | A ray carries | What is kept | Runs on |
+|---|---|---|---|
+| Plaid | position, direction, optical path | sums over blocks of rays, made where the rays are traced | CPU, GPU, browser GPU (f32) |
+| Standard | the same | a record of every ray, read back and then summed | CPU, GPU, browser GPU (f32) |
+| Standard with `polarization` | also a 3 × 3 complex polarization matrix, through every coating | a record of every ray | CPU, GPU, browser GPU (f32) |
+| Full tracer (every other command, unless `backend` or `precision` is given) | everything: also crystals, anisotropic coatings, stress, coupled-wave gratings | each ray's whole path | CPU, f64 |
+
+* **Surfaces.** Planes and conics are solved in closed form. Aspheres and freeforms are solved by Newton iteration, to 256 roundoffs of the precision; meshes by Möller–Trumbore over a bounding-volume hierarchy.
+* **Coatings** (with `polarization`): the characteristic-matrix method, in the working precision.
+* **Sums** (plaid): on the GPU, 48-bit sums over blocks of 256 rays about a point inside the spot, added up on the host in double-double.
+
+| Precision | Made of | Digits | Worst landing error, Cooke triplet | Runs on |
+|---|---|---|---|---|
+| `f32` | one 32-bit float | 7 | 2·10⁻⁵ mm | CPU, GPU, browser GPU |
+| `df64` | two 32-bit floats | 14 | 9·10⁻¹³ mm | CPU, GPU |
+| `f64` | one 64-bit float | 16 | 3·10⁻¹⁴ mm | CPU |
+| `qf128` | four 32-bit floats | 29 | 2·10⁻²⁷ mm | CPU, GPU |
+| `dd` | two 64-bit floats | 32 | the reference | CPU |
+
+`df64` and `qf128` are not the IEEE 64-bit and 128-bit formats: they keep the exponent range of f32. They need
+every operation rounded as written. Vulkan can promise that; in a browser WebGPU cannot, so the browser's GPU path is f32 only.
+The speeds quoted on this page for a graphics card are plaid mode in f32, without polarization, unless a row says otherwise.
+
 ### What a plaid answer holds
 
 * `n`, `counts`: rays traced, and how many ended `ok`, `missed`, `vignetted`, `absorbed`, `evanescent`.

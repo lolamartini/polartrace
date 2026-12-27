@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <title>Polartrace speed test</title>
 <style>
-  body { font: 15px/1.5 system-ui, sans-serif; margin: 24px; max-width: 900px; color-scheme: light dark; }
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 24px; max-width: 900px; color-scheme: dark; background: #0b0f16; color: #e6eaf2; }
   pre { white-space: pre-wrap; } iframe { width: 1200px; height: 760px; border: 1px solid #888; }
 </style>
 <h1>Polartrace speed test</h1>
@@ -88,6 +88,7 @@ self.onmessage = async (e) => {
 
   // the Fast trace tab as a visitor finds it: the website's example, the button pressed, until the figures are on the screen
   if (!ms.error) {
+    try { if (!localStorage.getItem('polartrace.theme')) localStorage.setItem('polartrace.theme', 'dark'); } catch (e) { /* storage unavailable */ }
     const frame = document.createElement('iframe');
     frame.src = '/app.html#example=' + encodeURIComponent('Cooke triplet, three fields') + '&tab=fast';
     document.getElementById('app').append(frame);

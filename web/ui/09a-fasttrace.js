@@ -10,6 +10,15 @@
   const ftParts = (x) => (x >= 1e9 ? [num(x / 1e9, 2), 'billion'] : x >= 1e6 ? [num(x / 1e6, x >= 1e8 ? 0 : 2), 'million'] : x >= 1e3 ? [num(x / 1e3, x >= 1e5 ? 0 : 1), 'thousand'] : [String(Math.round(x)), '']);
   const ftExact = (x) => String(Math.round(x)).replace(/\B(?=(\d{3})+(?!\d))/g, '\u202f');
   const ftHasGpu = () => !ft.noGpu && typeof navigator !== 'undefined' && !!navigator.gpu && !!document.getElementById('pt-gpu');
+  const FT_HOW = [
+    ['Mode: plaid.', 'Every ray carries its position, direction and optical path, and only sums are kept. No polarization, no coatings, no record of a ray: Spots and Polarization use the full tracer, which does more for each ray and is far slower.'],
+    ['Precision:', 'f32 (about 7 digits) on the graphics card, f64 (about 16) on the processor. The native engine also runs df64 (14 digits) and qf128 (29) on the card. They need every operation rounded as written, which a browser’s WebGPU cannot promise.'],
+    ['Surfaces:', 'planes and conics in closed form; aspheres and freeforms by Newton iteration; meshes by Möller–Trumbore over a bounding-volume hierarchy.'],
+    ['Aiming at the stop:', 'on the card, a polynomial map fitted to a few hundred aimed rays, then corrected for each ray by tracing it to the stop and back-solving the miss.'],
+    ['Sums:', 'on the card, blocks of 256 rays about a point inside the spot, in two-float (48-bit) arithmetic.'],
+    ['Speed:', 'rays started per second, the ones an aperture stops included. The speed test leaves out aiming and the map; a Trace does what the settings above say.']];
+  /** What a run did, in one line: mode, precision, polarization, beam. */
+  const ftMode = (gpu, aimed) => 'Plaid mode, ' + (gpu ? 'f32 on the graphics card' : 'f64 on the processor') + ', no polarization, rays ' + (aimed ? 'aimed at the stop' : 'not aimed at the stop') + '.';
   function buildFast() {
     const cv = h('canvas', { id: 'ftMap', 'aria-label': 'Map of where the rays land on the image surface' });
     ft.cv = cv;
@@ -21,7 +30,9 @@
         h('div', { class: 'tiles', id: 'ftTiles' }),
         h('div', { class: 'panel' }, h('h2', null, 'Trace'), h('div', { class: 'body' }, h('div', { class: 'form', id: 'ftForm' }),
           h('div', { id: 'ftBar', style: 'height:6px;border-radius:3px;background:var(--sunk);margin-top:10px;overflow:hidden' }, h('div', { id: 'ftBarFill', style: 'height:100%;width:0;background:var(--accent);transition:width .15s' })),
-          h('p', { class: 'hint', style: 'margin-top:8px' }, 'Traces the design’s rays by the million or the billion and keeps only totals: how many rays reach the image, where each field’s spot sits and how wide it is, and a map of where the rays land. Geometry only (no polarization, no list of rays): for those, use the Spots and Polarization tabs. On a graphics card the rays are made, aimed at the stop, traced and counted on the card itself, in single precision (positions good to about a hundredth of a micrometer on a typical lens).'))),
+          h('p', { class: 'hint', style: 'margin-top:8px' }, 'Traces the design’s rays by the million or the billion and keeps only totals: how many rays reach the image, where each field’s spot sits and how wide it is, and a map of where the rays land. Geometry only (no polarization, no list of rays): for those, use the Spots and Polarization tabs. On a graphics card the rays are made, aimed at the stop, traced and counted on the card itself, in single precision (positions good to about a hundredth of a micrometer on a typical lens).'),
+          h('details', { style: 'margin-top:8px' }, h('summary', { class: 'hint', style: 'cursor:pointer' }, 'How it traces, exactly'),
+            h('ul', { class: 'hint', style: 'margin:6px 0 0;padding-left:18px' }, FT_HOW.map(([b, t]) => h('li', { style: 'margin-top:4px' }, h('b', null, b + ' '), t)))))),
         h('div', { class: 'panel', style: 'flex:1' }, h('h2', null, 'Details'), h('div', { class: 'body', id: 'ftDetails' }))));
   }
   /** The request: the design's source as a pupil grid dense enough for about `target` rays. */
@@ -53,7 +64,7 @@
     ft.err = null; ft.test = null;
     try { req = ftRequest(); } catch (e) { ft.err = e.message; ft.res = null; renderFast(); return; }
     ft.stale = false;
-    ft.used = { on: req.backend, field: ft.field };
+    ft.used = { on: req.backend, field: ft.field, aimed: req.source.aim === 'stop' };
     ftSend(req, runFast, (res) => { ft.res = res; ftStop(null); });
     renderFast();
   }
@@ -193,6 +204,7 @@ self.onmessage = async (e) => {
     const dv = r.device, card = dv ? [dv.vendor, dv.architecture, dv.description].filter(Boolean).join(' ') || 'WebGPU adapter' : null;
     det.replaceChildren(...[
       h('div', { class: 'rtable' }, h('table', null, h('tbody', null, FT_FATES.filter(([k]) => r.counts[k] || k === 'ok').map(([k, label]) => h('tr', null, h('td', null, label), h('td', null, ftExact(r.counts[k])), h('td', null, num(100 * r.counts[k] / Math.max(r.n, 1), 3) + ' %')))))),
+      h('p', { style: 'margin:8px 0 0;font-size:13px' }, h('b', null, ftMode(r.backend === 'gpu', ft.used.aimed))),
       h('p', { class: 'hint', style: 'margin-top:8px' }, r.backend === 'gpu'
         ? 'Traced on the graphics card' + (card ? ' (' + card + (dv.fallback ? ', a software fallback: slow' : '') + ')' : '') + ' in single precision, ' + r.stream.chunks + (r.stream.chunks === 1 ? ' launch' : ' launches') + '. '
           + (r.generated === 'device' ? 'The rays were made on the card' + (r.aim ? ' and aimed at the stop there (' + r.aim.steps + ' steps each)' : '') + ': none was listed in memory.' : 'The rays were made in the browser and sent to the card.')
@@ -214,6 +226,7 @@ self.onmessage = async (e) => {
     det.replaceChildren(...[
       k ? h('div', { class: 'rtable' }, h('table', null, h('thead', null, h('tr', null, ['Rays', 'Seconds', 'Rays a second'].map((c) => h('th', null, c)))),
         h('tbody', null, t.steps.map((x) => h('tr', null, [ftCount(x.n), num(x.s, 3), ftCount(x.n / x.s)].map((v) => h('td', null, v))))))) : null,
+      h('p', { style: 'margin:8px 0 0;font-size:13px' }, h('b', null, ftMode(t.gpu, false))),
       h('p', { class: 'hint', style: 'margin-top:8px' }, (t.gpu ? 'On the graphics card' + (t.device ? ' (' + ftCard(t.device) + (t.device.fallback ? ', a software fallback: slow' : '') + ')' : '') + ', in single precision.' : 'On this browser’s processor, in double precision.' + (ft.noGpu ? ' The graphics card was not used: ' + ft.noGpu : ''))
         + ' Each trace is sized from the time the one before took; the speed is the median at the largest size.'),
       k ? h('p', { class: 'hint' }, t.lens + ', the beam filling its first surface, no map; geometry only. ' + num(100 * t.through, 0) + ' % of the rays reach the image. Another lens, or rays aimed at the stop, gives another speed.') : null].filter(Boolean));
@@ -235,6 +248,7 @@ self.onmessage = async (e) => {
       g.font = '600 ' + 0.3 * z + 'px ' + css('--body'); g.fillText((word + ' rays a second').trim(), w / 2, hh / 2 + 0.3 * z);
       g.fillStyle = css('--mute'); g.font = '12.5px ' + css('--body');
       g.fillText(ft.test.done ? 'on this device’s ' + (ft.test.gpu ? 'graphics card' : 'processor') : 'so far…', w / 2, hh / 2 + 0.65 * z);
+      g.fillText('plaid mode, ' + (ft.test.gpu ? 'f32' : 'f64') + ', no polarization', w / 2, hh / 2 + 0.65 * z + 18);
       cv.setAttribute('role', 'img');
       cv.setAttribute('aria-label', 'Speed test: ' + ftCount(ft.test.rate) + ' rays a second');
       return;
