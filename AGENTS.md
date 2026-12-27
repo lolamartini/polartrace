@@ -46,6 +46,7 @@ cp target/release/lib_native.so python/polartrace/_native.abi3.so && (cd python 
 python3 web/build.py                               # workbench → web/dist/index.html
 python3 site/build.py                              # website → site/dist
 node site/check.mjs                                # browser checks of site/dist (needs Playwright)
+python3 tools/bench.py --quick                     # rehearse the speed test (the real one, without --quick, needs a quiet machine and a GPU)
 ```
 
 CI (`.github/workflows/ci.yml`) runs all of these, plus clippy with `-D warnings` and the

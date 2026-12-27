@@ -1,5 +1,7 @@
 """Time the batch tracer on the CPU and the GPU at every precision, and check each run against the CPU dd reference.
 
+One thing at a time, for work on the engine. For figures to quote, run tools/bench.py: everything, repeated, on a quiet machine.
+
     cargo build --release -p pt-cli
     python3 tools/bench_batch.py            # 256 × 256 pupil grid per field (about 150k rays)
     python3 tools/bench_batch.py 1024       # about 2.4M rays
@@ -197,7 +199,7 @@ def plaid(d, sizes, info, precision, only, aimed=False):
     # --aim: the design's own beam instead, every ray aimed at the stop (on the GPU in plaid mode, where it can)
     src = dict(d["source"], pattern="grid") if aimed else dict(d["source"], pattern="grid", aim="first", radius=5.0)
     groups = len(src.get("fields") or [0]) * len(d["wavelengths"])
-    print(f"design: Cooke triplet 50 mm f/4, {groups} groups (fields × wavelengths), precision {precision}{", rays aimed at the stop" if aimed else ""}; a quarter-wave MgF2 coating on every surface for the polarization rows")
+    print(f"design: Cooke triplet 50 mm f/4, {groups} groups (fields × wavelengths), precision {precision}{', rays aimed at the stop' if aimed else ''}; a quarter-wave MgF2 coating on every surface for the polarization rows")
     print("end to end: the whole request (rays generated, traced, summed); trace: the tracing alone; GPU phases in ms")
     print(f'{"rays":>12} {"backend":8}{"mode":18}{"s":>8}{"end to end rays/s":>19}{"trace rays/s":>14}   phases (ms)')
     for size in sizes:

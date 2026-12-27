@@ -40,7 +40,8 @@ structured data (JSON-LD: the software, its author, the source). `img/og.jpg` is
 
 Numbers quoted on the page (477 validation cases, 651 conformance requests, 1,660 glasses, 3,576 database
 pages) are written by hand in `02-nav-hero-demos.html` and `03-sections.html`: search for
-the old number when one changes.
+the old number when one changes. The speeds come from `python3 tools/bench.py`, run on a quiet laptop: its
+report gives the figures with their conditions, and lists every line that quotes one.
 
 ```bash
 pip install markdown       # once

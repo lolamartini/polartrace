@@ -203,8 +203,9 @@ Three ways to read it:
 
 ## How fast
 
-Rays per second depend on the machine. `tools/bench_batch.py --plaid` prints this table for
-yours: a Cooke triplet, three fields and three wavelengths, f32, each row timed after a warm-up.
+Rays per second depend on the machine. `python3 tools/bench.py` measures yours: it waits for a
+quiet machine, times the native engine and your browser, repeats and checks every row, and writes
+a report (`--quick` rehearses it). `tools/bench_batch.py --plaid` prints only this table: a Cooke triplet, three fields and three wavelengths, f32, each row timed after a warm-up.
 On a 4-core cloud machine without a GPU (the "GPU" rows run Mesa's software Vulkan driver on
 the same four cores, so they show that the path works, not what a graphics card does):
 

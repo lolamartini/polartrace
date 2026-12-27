@@ -18,6 +18,7 @@ __pycache__/
 
 # Generated reports and archives
 /report.html
+/bench-results/
 *.tar.gz
 
 # Node
