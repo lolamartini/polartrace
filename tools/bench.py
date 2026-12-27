@@ -293,7 +293,7 @@ def run_checks(out, say, problem):
         log, t0 = out / "checks" / (name.replace(" ", "-") + ".txt"), time.time()
         with log.open("w", encoding="utf-8") as f:
             try:
-                code = subprocess.run(cmd, cwd=str(ROOT), stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, timeout=2400, env=dict(os.environ, PYTHONUTF8="1", NO_COLOR="1")).returncode
+                code = subprocess.run(cmd, cwd=str(ROOT), stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, timeout=2400, env=dict(os.environ, PYTHONUTF8="1", NO_COLOR="1", PYTHONPATH=str(ROOT / "python"))).returncode
             except subprocess.TimeoutExpired:
                 code = "stopped after 40 minutes"
             except OSError as e:
