@@ -2,10 +2,12 @@
 
     python3 tools/bench.py --quick     # a rehearsal of every part in a couple of minutes (its figures are not for quoting)
     python3 tools/bench.py             # the real run: leave the machine alone until it says it is done
+    python3 tools/bench.py --all       # the engine's own tests on this machine and its card first, then the real run
 
 It builds the engine and the workbench, waits until the machine is quiet, times the native engine and then the same
 tracer in your own browser (a page opens by itself), and writes bench-results/<date>-<time>/:
 
+    checks/        with --all: what each test suite printed
     report.md      every table, the figures for the website, and what to distrust
     results.json   every sample, with the machine, its power, temperature and load
 
@@ -55,7 +57,8 @@ GROUPS = {
     "precision": "f32 to qf128 on the GPU, f32 to dd on the CPU",
     "accuracy": "each precision's spots against the CPU's dd",
     "cpu": "plaid mode on the processor, and how it scales with threads",
-    "modes": "with polarization, geometry only, and plaid, on both",
+    "modes": "with polarization, geometry only, and plaid with and without polarization, on both",
+    "polarized": "plaid mode with polarization on the GPU, ten million to a billion rays",
     "tasks": "optimizer, tolerancing, MTF, spots and global search: full tracer, CPU batch, GPU",
     "cold": "from starting the program to a million rays traced",
     "sustained": "a hundred billion rays in one request: heat, clocks, power",
@@ -252,6 +255,62 @@ class Engine:
             self.proc = None
 
 
+def stay_awake():
+    """Keep Windows from sleeping, and its screen on, while this program runs (a hidden browser page is a slow one)."""
+    if os.name == "nt":
+        import ctypes
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x1 | 0x2)
+
+
+def checks():
+    """The test suites of --all: (name, what it checks, command, why it cannot run here or None)."""
+    node = shutil.which("node")
+    has = lambda *c: subprocess.run(c, cwd=str(ROOT / "web"), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0  # noqa: E731
+    js = lambda f: [node, str(ROOT / "web" / f)]  # noqa: E731
+    no_node = None if node else "Node.js is not installed"
+    return [
+        ("engine tests", "every Rust test; those of the GPU backend run on this machine's own card", ["cargo", "test", "--release", "--no-fail-fast", "-p", "pt-core", "-p", "pt-api", "-p", "pt-gpu", "-p", "pt-cli"], None),
+        ("physics validation", "published results and closed forms", [str(PT), "validate"], None),
+        ("two engines", "the JavaScript engine against the native one", js("conformance.mjs"), no_node),
+        ("browser GPU code", "what the browser sends the card against what the native engine does", js("gpu_check.mjs"), no_node),
+        ("browser GPU", "the browser's GPU tracer in Chromium", js("gpu_browser.mjs"), no_node or (None if has(node, "-e", "require('playwright')") else "Playwright is not installed")),
+        ("Python package", "its own tests", [sys.executable, "-m", "pytest", "-q", str(ROOT / "python")], None if has(sys.executable, "-c", "import pytest, numpy") else "pytest or numpy is not installed"),
+    ]
+
+
+def run_checks(out, say, problem):
+    """Run them all, one after another; a failure is noted and the rest go on."""
+    rows = []
+    (out / "checks").mkdir()
+    for name, what, cmd, why in checks():
+        o = {"name": name, "what": what}
+        rows.append(o)
+        if why:
+            o["result"] = "left out: " + why
+            say("  %-20s %s" % (name, o["result"]))
+            continue
+        say("  %-20s running…" % name)
+        log, t0 = out / "checks" / (name.replace(" ", "-") + ".txt"), time.time()
+        with log.open("w", encoding="utf-8") as f:
+            try:
+                code = subprocess.run(cmd, cwd=str(ROOT), stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, timeout=2400, env=dict(os.environ, PYTHONUTF8="1", NO_COLOR="1")).returncode
+            except subprocess.TimeoutExpired:
+                code = "stopped after 40 minutes"
+            except OSError as e:
+                code = str(e)
+        o["s"] = round(time.time() - t0, 1)
+        text = log.read_text(encoding="utf-8", errors="replace")
+        o["result"] = "passed" if code == 0 else "FAILED"
+        if name == "engine tests":
+            o["passed"] = sum(int(x) for x in re.findall(r"^test result: .*? (\d+) passed", text, re.M))
+            o["failed"] = re.findall(r"^test (\S+) \.\.\. FAILED", text, re.M)
+        if code != 0:
+            o["log"] = log.relative_to(out).as_posix()
+            problem("check failed: %s (%s)%s" % (name, o["log"], ": " + ", ".join(o["failed"][:8]) if o.get("failed") else "" if isinstance(code, int) else ": " + code))
+        say("  %-20s %s in %s" % ("", o["result"], secs(o["s"])))
+    return rows
+
+
 class Row:
     """One line of a table: a request to time. `target`: rays wanted (None: a task of its own size)."""
 
@@ -272,7 +331,7 @@ def how(req):
 METHODS = [
     ("plaid", "A ray carries position, direction and optical path; only sums over blocks of rays are kept. The fastest mode, and the one the headline is."),
     ("record per ray", "The same tracing, and a record of every ray read back and summed on the host."),
-    ("polarization", "Also a 3 × 3 complex polarization matrix a ray, through every coating (characteristic matrices)."),
+    ("polarization", "Also a 3 × 3 complex polarization matrix a ray, through every coating (characteristic matrices). In plaid mode the ray's transmission, diattenuation and retardance are computed where it was traced, and summed."),
     ("full tracer", "The engine's reference tracer: each ray's whole path with polarization, any surface or medium it knows, CPU, f64."),
     ("f32, df64, qf128", "One, two and four 32-bit floats: about 7, 14 and 29 digits. All three run on the GPU natively, f32 alone in a browser."),
     ("f64, dd", "One and two 64-bit floats: about 16 and 32 digits. CPU only; dd is the reference for accuracy."),
@@ -530,7 +589,19 @@ class Bench:
             self.group("modes", "What is asked of each ray (%s)" % on, [
                 Row(on + " pol", "polarization through a coating on every surface", std(gpu, True), 1e7, 6, backend=on),
                 Row(on + " geo", "geometry, a record of every ray", std(gpu, False), 1e7, 6, backend=on),
+                Row(on + " plaid pol", "plaid with that polarization: totals only", self.plaid(self.narrow, gpu, prescription=coat(self.d["prescription"]), polarization=True), 1e7, 6, backend=on),
                 Row(on + " plaid", "plaid: totals only", self.plaid(self.narrow, gpu), 1e7, 6, backend=on)])
+
+    def g_polarized(self):
+        """Plaid mode with the polarization of every ray: how it grows, what precision and the image map cost."""
+        if self.gpu:
+            p = coat(self.d["prescription"])
+            pol = lambda **k: self.plaid(self.narrow, prescription=p, polarization=True, **k)  # noqa: E731
+            self.group("polarized", "Plaid mode with polarization on the GPU: triplet, a coating on every surface, every ray through", [
+                Row("pol_1e+07", "GPU f32, 10 million rays", pol(), 1e7, 6), Row("pol_1e+08", "GPU f32, 100 million rays", pol(), 1e8, 6, shrink=False),
+                Row("pol_1e+09", "GPU f32, 1 billion rays", pol(), 1e9, 6, shrink=False),
+                Row("pol_map", "with a 256 × 256 map of the light", pol(image={"nx": 256}), 1e8, 6),
+                Row("pol_df64", "GPU df64", pol(precision="df64"), 1e8, 6), Row("pol_qf128", "GPU qf128", pol(precision="qf128"), 1e7, 6)])
 
     def g_tasks(self):
         d = self.d
@@ -652,7 +723,7 @@ class Bench:
                     state["seen"] = time.time()
                     self.send(f.read_bytes())
                 elif self.path == "/settings":
-                    self.send(json.dumps({"quick": bench.a.quick, "rounds": bench.rounds, "cap": bench.cap, "source": bench.open, "design": bench.d}).encode(), "application/json")
+                    self.send(json.dumps({"quick": bench.a.quick, "rounds": bench.rounds, "cap": bench.cap, "source": bench.open, "design": bench.d, "coated": coat(bench.d["prescription"])}).encode(), "application/json")
                 else:
                     self.send(b"not found", code=404)
 
@@ -744,9 +815,12 @@ def site_figures(res):
     a = rows.get("aimed")
     if a:
         add("aimed_rays_per_s", "With every ray aimed at the stop", a["rays_per_s"], rate(a["rays_per_s"]), "what the Fast trace tab does by default for this lens")
+    p = next((rows[k] for k in ("pol_1e+09", "pol_1e+08", "pol_1e+07") if k in rows), None)
+    if p:
+        add("plaid_pol_rays_per_s", "With polarization, in plaid mode", p["rays_per_s"], rate(p["rays_per_s"]), "%s rays, each with its 3 × 3 complex matrix through a coating on every surface; f32; mean transmission, diattenuation, retardance" % words(p["rays"]))
     p = rows.get("GPU f32 pol")
     if p:
-        add("pol_rays_per_s", "With full polarization, coated", p["rays_per_s"], rate(p["rays_per_s"]), "a 3 × 3 complex matrix a ray through a coating on every surface")
+        add("pol_rays_per_s", "With polarization, a record of every ray", p["rays_per_s"], rate(p["rays_per_s"]), "a 3 × 3 complex matrix a ray through a coating on every surface")
     s = rows.get("sustained")
     if s:
         add("sustained", "Held for %s" % secs(s["s"]), s["rays_per_s"], rate(s["rays_per_s"]) + " rays/s", s["label"])
@@ -767,6 +841,8 @@ def site_figures(res):
         if g:
             add("browser_rays_per_s", "In the browser, rays a second", g["rays"] / g["s"], rate(g["rays"] / g["s"]), "%s rays on WebGPU in %s, same lens and beam" % (words(g["rays"]), secs(g["s"])))
         for r in ok:
+            if r["key"] == "polarized":
+                add("browser_pol_rays_per_s", "In the browser, with polarization", r["rays"] / r["s"], rate(r["rays"] / r["s"]), "%s rays on WebGPU, plaid mode, a coating on every surface" % words(r["rays"]))
             if r["key"].startswith("tab_"):
                 add("browser_" + r["key"], r["label"], r["s"], secs(r["s"]), "as a visitor gets it: aimed at the stop, 256 × 256 map")
     return out
@@ -798,7 +874,11 @@ def report(res):
     q = res.get("quiet") or {}
     L += ["## What to distrust", ""]
     L += ["* " + p for p in res["problems"]] or ["Nothing: every answer was checked, the samples agree, and the machine was quiet (processor %s %% busy before the start)." % q.get("cpu_percent")]
-    L += ["", "## Figures for the website", "", "Whole requests, medians. Quote a figure with its conditions.", ""]
+    L += [""]
+    if res.get("checks"):
+        L += ["## Checks", ""] + table(["", "What", "Result", "Took"], [
+            (c["name"], c["what"], c["result"] + (", %d tests" % c["passed"] if c.get("passed") else "") + (": " + c["log"] if c.get("log") else ""), secs(c["s"]) if c.get("s") else "") for c in res["checks"]])
+    L += ["## Figures for the website", "", "Whole requests, medians. Quote a figure with its conditions.", ""]
     L += table(["", "", "Conditions"], [(f["what"], "**%s**" % f["text"], f["basis"]) for f in site_figures(res)])
     L += ["## What was traced, and how", ""] + table(["Term", "Meaning"], METHODS)
     names = [k for k in GROUPS if k in res["groups"]]
@@ -837,6 +917,7 @@ def report(res):
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__.split("\n", 2)[2])
     p.add_argument("--quick", action="store_true")
+    p.add_argument("--all", action="store_true", help="run the test suites first")
     p.add_argument("--only", default="")
     p.add_argument("--skip", default="")
     p.add_argument("--rounds", type=int, default=0)
@@ -882,6 +963,13 @@ def main():
         out.rmdir()
         sys.exit("No graphics card to time (above)%s. --force runs it all the same." % (": under WSL the engine may see only a software one, so run this from Windows itself" if WSL else ""))
     b.say("%s; %s" % (b.res["machine"]["cpu"], b.gpu_name or "no GPU"))
+    stay_awake()
+    if a.all:
+        b.engine.stop()  # (a running program cannot be built anew on Windows)
+        b.say("Ready: the engine is built and its card found. You can leave now; keep the machine plugged in and unlocked.")
+        b.say("Checks first, then the timing")
+        b.res["checks"] = run_checks(out, b.say, b.problem)
+        b.save()
     b.res["quiet"] = wait_quiet((0 if a.quick else 10) if a.wait is None else a.wait, b.say)
     if not b.res["quiet"]["quiet"] and not a.quick:
         b.problem("the machine never got quiet: processor %s %%, graphics card %s %% busy at the start" % (b.res["quiet"]["cpu_percent"], b.res["quiet"]["gpu_percent"]))

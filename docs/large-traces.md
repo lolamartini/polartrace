@@ -18,12 +18,13 @@ on a GPU. What differs between its modes is what comes back, and that decides th
 | Every ray: where it ended, its direction, optical path, fate | `output: "rays"` (the default up to 100 000 rays) | a list in the response |
 | Every ray of a trace too large to list | `output: "file"` | a binary file on disk, and the summary |
 | Polarization figures (transmission, diattenuation, retardance) or a check against the reference precision | `polarization: true`, `check: true`, `output: "summary"` | the summary, the polarization means, the check's worst deviations |
-| Only the statistics: how many rays got through, each field's centroid and RMS spot, an image of where they landed | **`mode: "plaid"`** | the summary, an optional image grid, the speed of each phase |
+| Only the statistics: how many rays got through, each field's centroid and RMS spot, an image of where they landed; with `polarization: true`, how much light got through and what the coatings did to it | **`mode: "plaid"`** | the summary, an optional image grid, the speed of each phase |
 
-Plaid mode traces the geometry only (position, direction, optical path, fate) and sums the
+Plaid mode traces each ray (position, direction, optical path, fate, and with `polarization`
+its polarization matrix) and sums the
 rays as they are traced. Nothing is stored per ray, so it is the fastest path and the only one
 whose memory use does not grow with the number of rays. Use it when the answer is a number or
-an image. Use the standard mode when you need the rays themselves or the polarization.
+an image. Use the standard mode when you need the rays themselves.
 
 ```python
 import polartrace as pt
@@ -52,6 +53,7 @@ The surfaces are intersected and the rays bent by the same code in every mode of
 |---|---|---|---|
 | Plaid | position, direction, optical path | sums over blocks of rays, made where the rays are traced | CPU, GPU, browser GPU (f32) |
 | Standard | the same | a record of every ray, read back and then summed | CPU, GPU, browser GPU (f32) |
+| Plaid with `polarization` | also a 3 × 3 complex polarization matrix, through every coating | totals: also mean transmission and diattenuation, RMS retardance, a map of the transmitted light | CPU, GPU, browser GPU (f32) |
 | Standard with `polarization` | also a 3 × 3 complex polarization matrix, through every coating | a record of every ray | CPU, GPU, browser GPU (f32) |
 | Full tracer (every other command, unless `backend` or `precision` is given) | everything: also crystals, anisotropic coatings, stress, coupled-wave gratings | each ray's whole path | CPU, f64 |
 
@@ -150,7 +152,7 @@ summary on the same rays in every precision.
 | | |
 |---|---|
 | Rays per request | 10¹¹. The bound is not memory; it stops a mistyped count from starting a trace of days. `time_limit_s` ends a run early with what it has (`complete: false`). |
-| What plaid mode traces | geometry only. `polarization`, `check` and per-ray output are refused with a message that says which mode has them. |
+| What plaid mode keeps | totals. `check` and per-ray output are refused with a message that says which mode has them. |
 | Surfaces | those of the batch tracer (the agent spec lists them); anything else is refused before tracing. |
 | Precision | CPU: f32, df64, f64, qf128, dd. GPU: f32, df64, qf128. |
 | Image grid | 2048 × 2048 cells; a cell counts rays (no weighting by transmission). On the GPU the cell of a ray is found in f32, so a ray within rounding of a cell edge may be counted next door. |
@@ -233,7 +235,7 @@ Three ways to read it:
 
 Rays per second depend on the machine. `python3 tools/bench.py` measures yours: it waits for a
 quiet machine, times the native engine and your browser, repeats and checks every row, and writes
-a report (`--quick` rehearses it). `tools/bench_batch.py --plaid` prints only this table: a Cooke triplet, three fields and three wavelengths, f32, each row timed after a warm-up.
+a report (`--quick` rehearses it, `--all` runs the test suites first). `tools/bench_batch.py --plaid` prints only this table: a Cooke triplet, three fields and three wavelengths, f32, each row timed after a warm-up.
 On a 4-core cloud machine without a GPU (the "GPU" rows run Mesa's software Vulkan driver on
 the same four cores, so they show that the path works, not what a graphics card does):
 

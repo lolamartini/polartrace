@@ -1223,7 +1223,8 @@ fn trace_one<R: Real>(sys: &BatchSystem, conv: &[SurfR<R>], ray: &Ray, pol: bool
         if pol {
             // bases (prt::Basis::incident / exiting)
             let sx = k.cross(eta);
-            let s_v = if sx.dot(sx).sqrt().approx() < 1e-12 {
+            // (the square, not the length: near 1e-20 its square is below what an f32-based root can take)
+            let s_v = if sx.dot(sx).approx() < 1e-24 {
                 let a = if k.x.approx().abs() < 0.9 { V::new(one, zero, zero) } else { V::new(zero, one, zero) };
                 k.cross(a).normalize()
             } else {
@@ -1242,7 +1243,7 @@ fn trace_one<R: Real>(sys: &BatchSystem, conv: &[SurfR<R>], ray: &Ray, pol: bool
                 let (pgi, pgo) = (k.cross(wi), k_out.cross(wo));
                 // the exit basis: ŝ′ = k̂′×η̂ (or ŝ made perpendicular to k̂′)
                 let sx = k_out.cross(eta);
-                let so_v = if sx.dot(sx).sqrt().approx() < 1e-12 { s_v.sub(k_out.scale(s_v.dot(k_out))).normalize() } else { sx.normalize() };
+                let so_v = if sx.dot(sx).approx() < 1e-24 { s_v.sub(k_out.scale(s_v.dot(k_out))).normalize() } else { sx.normalize() };
                 let po_v = k_out.cross(so_v);
                 ps.flux = ps.flux * fl;
                 let (a1, b1, a2, b2, ko, ki) = (pgo.arr(), pgi.arr(), wo.arr(), wi.arr(), k_out.arr(), k.arr());
@@ -1433,30 +1434,31 @@ pub fn trace_cpu_many_map<T: Send>(jobs: &[(&BatchSystem, &[Ray])], precision: P
     })
 }
 
-/// Trace `rays` on the CPU at `precision` (geometry only) and fold them, `block` rays at a time
+/// Trace `rays` on the CPU at `precision` (with each ray's polarization if `pol`) and fold them, `block` rays at a time
 /// across the threads: each block starts from `new()` and takes its rays in order through
-/// `f(acc, ray index, ray)`. The blocks' results in order, so the outcome does not depend on the
+/// `f(acc, ray index, ray, polarization)`. The blocks' results in order, so the outcome does not depend on the
 /// number of threads. No record outlives its call to `f`.
-pub fn trace_cpu_fold<A: Send>(sys: &BatchSystem, rays: &[Ray], precision: Precision, block: usize, new: impl Fn() -> A + Sync, f: impl Fn(&mut A, usize, &BatchRay) + Sync) -> Vec<A> {
-    type Fold<'f, A> = dyn Fn(&mut A, usize, &BatchRay) + Sync + 'f;
-    fn go<R: Real, A: Send>(sys: &BatchSystem, rays: &[Ray], block: usize, new: &(dyn Fn() -> A + Sync), f: &Fold<A>) -> Vec<A> {
+pub fn trace_cpu_fold<A: Send>(sys: &BatchSystem, rays: &[Ray], precision: Precision, pol: bool, block: usize, new: impl Fn() -> A + Sync, f: impl Fn(&mut A, usize, &BatchRay, Option<&BatchPol>) + Sync) -> Vec<A> {
+    type Fold<'f, A> = dyn Fn(&mut A, usize, &BatchRay, Option<&BatchPol>) + Sync + 'f;
+    fn go<R: Real, A: Send>(sys: &BatchSystem, rays: &[Ray], pol: bool, block: usize, new: &(dyn Fn() -> A + Sync), f: &Fold<A>) -> Vec<A> {
         let conv: Vec<SurfR<R>> = sys.surfaces.iter().map(SurfR::new).collect();
         let block = block.max(1);
         crate::par::map_range(rays.len().div_ceil(block), |b| {
             let mut acc = new();
             let lo = b * block;
             for (i, ray) in rays[lo..(lo + block).min(rays.len())].iter().enumerate() {
-                f(&mut acc, lo + i, &trace_one(sys, &conv, ray, false).0);
+                let (r, p) = trace_one(sys, &conv, ray, pol);
+                f(&mut acc, lo + i, &r, p.as_ref());
             }
             acc
         })
     }
     match precision {
-        Precision::F32 => go::<f32, A>(sys, rays, block, &new, &f),
-        Precision::Df64 => go::<Df, A>(sys, rays, block, &new, &f),
-        Precision::F64 => go::<f64, A>(sys, rays, block, &new, &f),
-        Precision::Qf128 => go::<Qf, A>(sys, rays, block, &new, &f),
-        Precision::Dd => go::<Dd, A>(sys, rays, block, &new, &f),
+        Precision::F32 => go::<f32, A>(sys, rays, pol, block, &new, &f),
+        Precision::Df64 => go::<Df, A>(sys, rays, pol, block, &new, &f),
+        Precision::F64 => go::<f64, A>(sys, rays, pol, block, &new, &f),
+        Precision::Qf128 => go::<Qf, A>(sys, rays, pol, block, &new, &f),
+        Precision::Dd => go::<Dd, A>(sys, rays, pol, block, &new, &f),
     }
 }
 

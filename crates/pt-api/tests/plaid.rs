@@ -264,7 +264,6 @@ fn plaid_requests_are_checked() {
     let base = triplet(5, true);
     for (extra, needle) in [
         (json!({"mode": "ludicrous"}), "unknown mode"),
-        (json!({"mode": "plaid", "polarization": true}), "geometry only"),
         (json!({"mode": "plaid", "check": true}), "keeps no ray"),
         (json!({"mode": "plaid", "output": "rays"}), "no per-ray output"),
         (json!({"mode": "plaid", "output": "file"}), "no per-ray output"),
@@ -322,6 +321,106 @@ fn a_ray_list_is_reduced_by_wavelength() {
     let listed = ok(with(&base, json!({"output": "rays"})));
     let many = ok(with(&base, json!({"output": "rays", "chunk_rays": 77})));
     assert_eq!(many["rays"], listed["rays"]);
+}
+
+/// A lens with something for the polarization to do: an antireflection film, a film stack that
+/// makes the off-axis rays diattenuate, and an absorbing glass.
+fn coated(n: u64, aim: bool) -> Value {
+    let mut b = triplet(n, aim);
+    let film = |n: f64, nm: f64| json!({"Layer": {"medium": {"Iso": {"Constant": {"n": n, "k": 0.0}}}, "thickness": {"Nm": nm}}});
+    b["prescription"]["rows"][0]["coating"] = json!({"name": "ar", "items": [film(1.38, 100.0)]});
+    b["prescription"]["rows"][1]["coating"] = json!({"name": "stack", "items": [film(2.3, 60.0), film(1.46, 94.0), film(2.3, 60.0), film(1.46, 94.0)]});
+    b["prescription"]["rows"][2]["material"] = json!({"Constant": {"n": 1.62, "k": 2e-6}});
+    b
+}
+
+/// The polarization figures agree: the ray counts exactly, the rest to `tol` (transmission and
+/// diattenuation absolute, retardance in degrees), over all rays and for each spot.
+fn same_figures(a: &Value, b: &Value, tol: f64, what: &str) {
+    assert!(b["polarization"]["rays"].as_u64().unwrap() > 0 && a["polarization"]["rays"] == b["polarization"]["rays"], "{what}: {} vs {}", a["polarization"], b["polarization"]);
+    for k in ["transmission_mean", "diattenuation_mean", "retardance_rms_deg"] {
+        let (x, y) = (a["polarization"][k].as_f64().unwrap(), b["polarization"][k].as_f64().unwrap());
+        assert!((x - y).abs() <= tol * if k == "retardance_rms_deg" { 57.3 } else { 1.0 }, "{what} {k}: {x} vs {y}");
+    }
+}
+
+/// With polarization, a plaid trace gives the figures of the per-ray path (which keeps every ray's
+/// matrix), at every precision and however it is cut into chunks; the image's transmissions add up
+/// to them, and each spot's figures to the whole.
+#[test]
+fn polarized_plaid_equals_the_per_ray_figures() {
+    for (aim, name) in [(false, "first surface"), (true, "stop")] {
+        let base = with(&coated(41, aim), json!({"polarization": true}));
+        for p in ["f32", "df64", "f64", "qf128", "dd"] {
+            let rays = ok(with(&base, json!({"precision": p, "output": "summary"})));
+            let r = ok(with(&base, json!({"precision": p, "mode": "plaid", "image": {"nx": 16}})));
+            same_summary(&r, &rays, 1e-11, &format!("{name} {p}"));
+            same_figures(&r, &rays, 1e-12, &format!("{name} {p}"));
+            let (t, d) = (r["polarization"]["transmission_mean"].as_f64().unwrap(), r["polarization"]["diattenuation_mean"].as_f64().unwrap());
+            assert!(t > 0.3 && t < 0.99 && d > 1e-4 && r["polarization"]["retardance_rms_deg"].as_f64().unwrap() > 1e-3, "nothing to see: {}", r["polarization"]);
+            // the map: Σ over its cells is Σ over the rays (all land inside; a cell counts in units of 2^-24)
+            let n = r["polarization"]["rays"].as_f64().unwrap();
+            assert_eq!(r["image"]["outside"], 0);
+            let lit: f64 = r["image"]["transmitted"].as_array().unwrap().iter().flat_map(|v| v.as_array().unwrap()).map(|v| v.as_f64().unwrap()).sum();
+            assert!((lit - t * n).abs() <= n * 3.1e-8, "{lit} vs {}", t * n);
+            // the spots' means, weighted by their rays
+            let spots = r["spots"].as_array().unwrap();
+            let mean: f64 = spots.iter().map(|s| s["transmission_mean"].as_f64().unwrap() * s["rays"].as_f64().unwrap()).sum::<f64>() / n;
+            assert!((mean - t).abs() < 1e-12, "{mean} vs {t}");
+        }
+        let whole = ok(with(&base, json!({"mode": "plaid"})));
+        let cut = ok(with(&base, json!({"mode": "plaid", "chunk_rays": 700})));
+        same_figures(&cut, &whole, 1e-9, name);
+        // the geometry is the unpolarized trace's
+        same_summary(&whole, &ok(with(&coated(41, aim), json!({"mode": "plaid"}))), 1e-13, name);
+        assert!(ok(with(&coated(41, aim), json!({"mode": "plaid"}))).get("polarization").is_none());
+    }
+    // what the batch tracer cannot polarize is refused, as in the standard mode
+    let mut b = coated(11, false);
+    b["prescription"]["rows"][0]["stress"] = json!({"kind": "uniform", "nm_per_cm": 10.0, "angle_deg": 20.0});
+    let e = call(with(&b, json!({"mode": "plaid", "polarization": true})));
+    assert!(e["error"].as_str().unwrap_or_default().contains("full tracer"), "{e}");
+}
+
+/// On the GPU each ray's figures are computed in the kernel, in its own precision, and summed there.
+#[test]
+fn gpu_polarized_plaid_equals_cpu() {
+    if !gpu() {
+        return;
+    }
+    for (aim, what) in [(false, "first surface"), (true, "stop")] {
+        let base = with(&coated(61, aim), json!({"polarization": true, "mode": "plaid", "image": {"nx": 16, "half_width": 30.0, "center": [0, 9]}}));
+        for (p, tol) in [("f32", 3e-6_f64), ("df64", 1e-11), ("qf128", 1e-11)] {
+            let cpu = ok(with(&base, json!({"precision": p, "generate": "host"})));
+            for chunk in [json!(null), json!(3000)] {
+                let g = ok(with(&base, json!({"precision": p, "backend": "gpu", "generate": "host", "chunk_rays": chunk})));
+                let tol = if aim && !chunk.is_null() { tol.max(1e-9) } else { tol };
+                eprintln!("{what} {p}: gpu {} cpu {}", g["polarization"], cpu["polarization"]);
+                same_figures(&g, &cpu, tol, &format!("gpu {what} {p}"));
+                let sum = |v: &Value| v["image"]["transmitted"].as_array().unwrap().iter().flat_map(|r| r.as_array().unwrap()).map(|x| x.as_f64().unwrap()).sum::<f64>();
+                assert!((sum(&g) - sum(&cpu)).abs() <= 1e-6 * sum(&cpu), "gpu {what} {p}: {} vs {}", sum(&g), sum(&cpu));
+            }
+            let d = ok(with(&base, json!({"precision": p, "backend": "gpu"})));
+            assert_eq!(d["generated"], "device");
+            let (x, y) = (d["polarization"]["transmission_mean"].as_f64().unwrap(), cpu["polarization"]["transmission_mean"].as_f64().unwrap());
+            assert!((x - y).abs() < 1e-5, "device rays {what} {p}: {x} vs {y}");
+        }
+    }
+}
+
+/// A cell's transmission is a 64-bit sum in two 32-bit words on the device: more than 256 rays of
+/// full transmission in one cell carry into the high word.
+#[test]
+fn gpu_transmission_carries() {
+    if !gpu() {
+        return;
+    }
+    let base = with(&coated(101, false), json!({"polarization": true, "mode": "plaid", "backend": "gpu", "precision": "f32", "image": {"nx": 1, "half_width": 1000.0, "center": [0, 0]}}));
+    let r = ok(base);
+    let n = r["counts"]["ok"].as_f64().unwrap();
+    assert!(n > 10_000.0);
+    let (lit, t) = (r["image"]["transmitted"][0][0].as_f64().unwrap(), r["polarization"]["transmission_mean"].as_f64().unwrap());
+    assert!((lit / n - t).abs() < 1e-6, "{} vs {t}", lit / n);
 }
 
 #[test]

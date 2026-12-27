@@ -4,16 +4,17 @@
 // Usage: node web/gpu_check.mjs   (needs target/release/pt)
 import { createRequire } from 'module';
 import { execFileSync } from 'child_process';
+import { fileURLToPath } from 'url';
 import { readFileSync, mkdtempSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 const require = createRequire(import.meta.url);
 const engine = require('./engine.js');
 const gpu = require('./gpu.js');
-const PT = new URL('../target/release/pt', import.meta.url).pathname;
+const PT = fileURLToPath(new URL('../target/release/pt' + (process.platform === 'win32' ? '.exe' : ''), import.meta.url));
 
 const dump = join(mkdtempSync(join(tmpdir(), 'pt-gpu-')), 'reqs.json');
-execFileSync('node', [new URL('./conformance.mjs', import.meta.url).pathname], { env: Object.assign({}, process.env, { DUMP_REQS: dump }) });
+execFileSync(process.execPath, [fileURLToPath(new URL('./conformance.mjs', import.meta.url))], { env: Object.assign({}, process.env, { DUMP_REQS: dump }) });
 const reqs = JSON.parse(readFileSync(dump, 'utf8')).filter((r) => r.cmd === 'trace_batch').map((r) => {
   const q = Object.assign({}, r, { cmd: 'gpu_pack', precision: 'f32' });
   delete q.polarization; delete q.check; delete q.output; delete q.backend; delete q.gpu_aim;

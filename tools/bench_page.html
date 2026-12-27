@@ -82,6 +82,7 @@ self.onmessage = async (e) => {
     if (ms.device.fallback) out.problems.push('the browser traced on a software fallback, not on a graphics card');
     for (const n of [1e6, 1e7, 1e8, 1e9, 1e10]) if (!out.rows.some((r) => r.skipped)) await time('gpu_' + n, 'WebGPU f32, ' + word(n) + ' rays', n, true, {}, n > 5e9 ? Math.min(3, S.rounds) : S.rounds);
     await time('aimed', 'WebGPU f32, aimed at the stop, 256 × 256 map', 1e9, true, { source: { aim: 'stop', radius: d.source.radius }, image: { nx: 256 } }, S.rounds);
+    await time('polarized', 'WebGPU f32, with polarization, a coating on every surface, 100 million rays', 1e8, true, { polarization: true, prescription: S.coated }, S.rounds);
   }
   await time('js', 'JavaScript engine on the processor, f64', 1e6, false, {}, S.rounds);
   w.stop();

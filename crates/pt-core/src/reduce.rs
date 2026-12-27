@@ -111,6 +111,56 @@ impl Grid {
     }
 }
 
+/// Units of transmission an image cell counts in: a cell's sum is a whole number of 2⁻²⁴, so
+/// that threads and shader invocations may add to it in any order.
+pub const WEIGHT_UNIT: f64 = 1.0 / 16777216.0;
+
+/// Sums of the rays' polarization figures.
+#[derive(Clone, Copy, Debug)]
+pub struct PolSums {
+    /// Rays with figures (they got through and met a surface).
+    pub n: u64,
+    /// Σ transmission of unpolarized light, Σ diattenuation.
+    pub t: Dd,
+    pub d: Dd,
+    /// Rays with a retardance, and Σ of its square (degrees²).
+    pub nr: u64,
+    pub r2: Dd,
+}
+
+impl Default for PolSums {
+    fn default() -> Self {
+        let z = Dd::new(0.0, 0.0);
+        PolSums { n: 0, t: z, d: z, nr: 0, r2: z }
+    }
+}
+
+impl PolSums {
+    /// Add one ray's transmission, diattenuation and retardance (degrees; not finite: none).
+    #[inline]
+    pub fn add(&mut self, t: f64, d: f64, ret: f64) {
+        self.n += 1;
+        self.t = self.t + Dd::new(t, 0.0);
+        self.d = self.d + Dd::new(d, 0.0);
+        if ret.is_finite() {
+            self.nr += 1;
+            self.r2 = self.r2 + Dd::new(ret, 0.0).sqr();
+        }
+    }
+    pub fn merge(&mut self, o: &PolSums) {
+        self.n += o.n;
+        self.t = self.t + o.t;
+        self.d = self.d + o.d;
+        self.nr += o.nr;
+        self.r2 = self.r2 + o.r2;
+    }
+    /// Mean transmission, mean diattenuation, RMS retardance (degrees); zeros without rays.
+    pub fn means(&self) -> [f64; 3] {
+        let n = Dd::new(self.n.max(1) as f64, 0.0);
+        [(self.t / n).hi, (self.d / n).hi, (self.r2 / Dd::new(self.nr.max(1) as f64, 0.0)).hi.max(0.0).sqrt()]
+    }
+}
+
 /// What a set of traced rays reduces to (the image grid's counts are kept beside it, shared).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Reduced {
@@ -120,20 +170,29 @@ pub struct Reduced {
     pub moments: Moments,
     /// Rays that got through and landed outside the grid.
     pub outside: u64,
+    /// Polarization figures, when they are traced.
+    pub pol: PolSums,
 }
 
 impl Reduced {
     /// Add one traced ray; with a grid, count it into its cell of `image` (counts commute, so
-    /// threads may share the cells).
+    /// threads may share the cells). With the ray's polarization figures (transmission, diattenuation, retardance
+    /// in degrees), `image` holds a second count per cell after the first ones: the transmission, in [`WEIGHT_UNIT`]s.
     #[inline]
-    pub fn add(&mut self, r: &BatchRay, grid: Option<(&Grid, &[AtomicU64])>) {
+    pub fn add(&mut self, r: &BatchRay, fig: Option<[f64; 3]>, grid: Option<(&Grid, &[AtomicU64])>) {
         self.counts[r.stop as usize] += 1;
         if r.stop == Stop::Ok {
             self.moments.add(r.r[0], r.r[1]);
+            if let Some([t, d, ret]) = fig {
+                self.pol.add(t, d, ret);
+            }
             if let Some((g, image)) = grid {
                 match g.cell(r.r[0].0 + r.r[0].1, r.r[1].0 + r.r[1].1) {
                     Some(c) => {
                         image[c].fetch_add(1, Ordering::Relaxed);
+                        if let Some([t, ..]) = fig {
+                            image[g.cells() + c].fetch_add((t.clamp(0.0, 64.0) / WEIGHT_UNIT).round() as u64, Ordering::Relaxed);
+                        }
                     }
                     None => self.outside += 1,
                 }
@@ -146,6 +205,7 @@ impl Reduced {
         }
         self.moments.merge(&o.moments);
         self.outside += o.outside;
+        self.pol.merge(&o.pol);
     }
 }
 

@@ -21,7 +21,7 @@ const MAX_IMAGE_CELLS: u64 = 1 << 22;
 /// The GPU backend, when this build has it.
 #[cfg(feature = "gpu")]
 mod dev {
-    pub use pt_gpu::{info, packed, prepare, prepare_pol, reduce_chunk_rays, reset_timing, timing, trace_many_map, DeviceAim, DeviceRays, Reducer, PRECISIONS};
+    pub use pt_gpu::{info, packed, prepare, prepare_figures, prepare_pol, reduce_chunk_rays, reset_timing, timing, trace_many_map, DeviceAim, DeviceRays, Reducer, PRECISIONS};
     #[allow(unused_imports)]
     pub use pt_gpu::Visited;
 }
@@ -49,6 +49,9 @@ mod dev {
     pub fn prepare_pol(_: Precision) -> Result<(), String> {
         Err(NONE.into())
     }
+    pub fn prepare_figures(_: Precision) -> Result<(), String> {
+        Err(NONE.into())
+    }
     pub fn trace_many_map<T>(_: &[(&BatchSystem, &[Ray])], _: Precision, _: bool, _: impl Fn(usize, usize, &BatchRay, Option<&BatchPol>) -> T + Sync) -> Result<Vec<Vec<T>>, String> {
         Err(NONE.into())
     }
@@ -72,7 +75,7 @@ mod dev {
     }
     pub struct Reducer;
     impl Reducer {
-        pub fn new(_: Precision, _: Option<pt_core::reduce::Grid>) -> Result<Reducer, String> {
+        pub fn new(_: Precision, _: bool, _: Option<pt_core::reduce::Grid>) -> Result<Reducer, String> {
             Err(NONE.into())
         }
         pub fn trace(&mut self, _: usize, _: usize, _: &BatchSystem, _: &[Ray], _: &mut Visited) -> Result<(), String> {
@@ -333,7 +336,7 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
     let check = req.get("check").and_then(|v| v.as_bool()).unwrap_or(false);
     // `polarization`: true or an input polarization (the figures are the system's, not the input's)
     let polar = !matches!(req["polarization"], Value::Null | Value::Bool(false));
-    // `mode` "plaid": geometry only, summed as it is traced, no per-ray output
+    // `mode` "plaid": summed as it is traced, no per-ray output
     let plaid = match req.get("mode").filter(|v| !v.is_null()) {
         None => false,
         Some(v) => match v.as_str() {
@@ -342,9 +345,6 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
             _ => return Err(format!("unknown mode {v} (\"standard\", \"plaid\")")),
         },
     };
-    if plaid && polar {
-        return Err("mode \"plaid\" traces the geometry only (positions, directions, optical path, fates): leave out polarization, or use the standard mode".into());
-    }
     // `generate`: who makes a plaid trace's rays, the host or the GPU itself (when it can: `auto`)
     let generate = match req.get("generate").filter(|v| !v.is_null()) {
         None => None,
@@ -401,10 +401,10 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
     }
     if gpu {
         // open the device and compile the kernel outside the timing
-        if polar {
-            dev::prepare_pol(precision)?;
-        } else {
-            dev::prepare(precision)?;
+        match (polar, plaid) {
+            (false, _) => dev::prepare(precision)?,
+            (true, false) => dev::prepare_pol(precision)?,
+            (true, true) => dev::prepare_figures(precision)?,
         }
     }
     // one batch system per wavelength
@@ -426,18 +426,20 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
         Precision::Qf128 => 4,
         _ => 1,
     };
-    let host_plaid: u64 = 72 + if stream.aimed() { 200 } else { 0 } + if gpu { 130 * w } else { 0 };
+    // (with polarization, four figures a ray on the device)
+    let figs = if polar { 16 * w } else { 0 };
+    let host_plaid: u64 = 72 + if stream.aimed() { 200 } else { 0 } + if gpu { 130 * w + figs } else { 0 };
     let per_ray: u64 = if plaid {
         // the ray and its pupil point; aiming's working arrays; the packed rays and the driver's copies of
         // them on their way to the device (measured: about 200 bytes a ray in f32)
         // (rays made on the device: only the driver's share, which a software device takes from the same memory)
-        if on_device { 8 + 56 * w + if stream.aimed() { 32 + 8 * w } else { 0 } } else { host_plaid }
+        if on_device { 8 + 56 * w + figs + if stream.aimed() { 32 + 8 * w } else { 0 } } else { host_plaid }
     } else {
         // the source ray and what is kept of the traced one (measured: about 850 bytes a ray with the
         // allocator's overhead), the GPU's packed rays and read-back, the check's reference
         850 + if gpu { 16 + 76 * w + 8 + if polar { 164 * w } else { 0 } } else { 0 } + if check { 136 + if polar { 730 } else { 0 } } else { 0 } + if stream.aimed() { 200 } else { 0 }
     };
-    let work = if output == "rays" { budget.bytes - n * listed_bytes } else { budget.bytes }.saturating_sub(grid.map_or(0, |g| g.cells() as u64 * 24));
+    let work = if output == "rays" { budget.bytes - n * listed_bytes } else { budget.bytes }.saturating_sub(grid.map_or(0, |g| g.cells() as u64 * if polar { 64 } else { 24 }));
     let fit = work / per_ray;
     if fit < n.min(256) {
         return Err(format!("not enough memory to trace {} rays at a time (about {per_ray} bytes a ray): {}. Free some memory, or raise memory_limit_mb", n.min(256), budget.describe()));
@@ -479,9 +481,9 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
     let groups = stream.n_fields * nw;
     // plaid: each group's sums, the image's cells (CPU), the device's reducer (GPU)
     let mut reduced: Vec<Reduced> = vec![Reduced::default(); groups];
-    let cells: Vec<AtomicU64> = if plaid && !gpu { (0..grid.map_or(0, |g| g.cells())).map(|_| AtomicU64::new(0)).collect() } else { vec![] };
+    let cells: Vec<AtomicU64> = if plaid && !gpu { (0..grid.map_or(0, |g| g.cells() * if polar { 2 } else { 1 })).map(|_| AtomicU64::new(0)).collect() } else { vec![] };
     let (mut on_device_rays, mut aim_steps) = (0u64, 0u32);
-    let mut reducer = if plaid && gpu { Some(dev::Reducer::new(precision, grid)?) } else { None };
+    let mut reducer = if plaid && gpu { Some(dev::Reducer::new(precision, polar, grid)?) } else { None };
     // standard: fates, landing points per group (all of them in one chunk, their sums when streamed)
     let mut counts = [0u64; 5];
     let mut points: Vec<Vec<(f64, f64)>> = vec![vec![]; groups];
@@ -573,7 +575,13 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
                     None => {
                         let acc = &mut reduced[f * nw + wi];
                         let g = grid.as_ref().map(|g| (g, cells.as_slice()));
-                        for b in pt_core::batch::trace_cpu_fold(&bsys[wi], &rays, precision, FOLD_BLOCK, Reduced::default, |a, _, r| a.add(r, g)) {
+                        for b in pt_core::batch::trace_cpu_fold(&bsys[wi], &rays, precision, polar, FOLD_BLOCK, Reduced::default, |a, i, r, p| {
+                            let fig = p.filter(|p| p.hit && r.stop == Stop::Ok).map(|p| {
+                                let f = crate::optimize::ray_pol(&crate::optimize::PolEnd::from_batch(r, p), &rays[i].k, (c(1.0, 0.0), c(0.0, 0.0)));
+                                [f[3], f[1], f[0]]
+                            });
+                            a.add(r, fig, g)
+                        }) {
                             acc.merge(&b);
                         }
                     }
@@ -728,7 +736,14 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
                 let (cx, cy) = pts.iter().fold((0.0, 0.0), |a, p| (a.0 + p.0 / n, a.1 + p.1 / n));
                 (pts.len() as u64, (cx, cy), (pts.iter().map(|p| (p.0 - cx).powi(2) + (p.1 - cy).powi(2)).sum::<f64>() / n).sqrt())
             };
-            spots.push(json!({"field_index": f, "wl": wl, "wl_index": wi, "rays": rays, "centroid": [centroid.0, centroid.1], "rms": rms}));
+            let mut spot = json!({"field_index": f, "wl": wl, "wl_index": wi, "rays": rays, "centroid": [centroid.0, centroid.1], "rms": rms});
+            if plaid && polar {
+                let [t, d, ret] = reduced[g].pol.means();
+                spot["transmission_mean"] = json!(t);
+                spot["diattenuation_mean"] = json!(d);
+                spot["retardance_rms_deg"] = json!(ret);
+            }
+            spots.push(spot);
         }
     }
     let per_s = |rays: u64, ms: f64| if ms > 0.0 { rays as f64 / (ms / 1e3) } else { 0.0 };
@@ -782,6 +797,8 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
                 Some(rd) => (rd.image()?.to_vec(), reduced.iter().map(|r| r.outside).sum()),
                 None => (cells.iter().map(|c| c.load(std::sync::atomic::Ordering::Relaxed)).collect(), reduced.iter().map(|r| r.outside).sum()),
             };
+            // with polarization: the counts, then each cell's transmission
+            let (image, light) = image.split_at(g.cells());
             let (dx, dy) = (1.0 / g.inv_dx, 1.0 / g.inv_dy);
             res["image"] = json!({
                 "nx": g.nx, "ny": g.ny,
@@ -789,6 +806,10 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
                 "inside": image.iter().sum::<u64>(), "outside": outside, "max": image.iter().max().copied().unwrap_or(0),
                 "counts": image.chunks(g.nx as usize).collect::<Vec<_>>(),
             });
+            if polar {
+                let light: Vec<f64> = light.iter().map(|v| *v as f64 * pt_core::reduce::WEIGHT_UNIT).collect();
+                res["image"]["transmitted"] = json!(light.chunks(g.nx as usize).collect::<Vec<_>>());
+            }
         }
     }
     if gpu {
@@ -798,7 +819,12 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
     }
     // per ray: transmission (unpolarized), diattenuation, retardance (deg), Jones matrix (first hit's s,p → last hit's)
     // (the Jones matrices only when the rays are listed)
-    if polar {
+    if polar && plaid {
+        let mut all = pt_core::reduce::PolSums::default();
+        reduced.iter().for_each(|r| all.merge(&r.pol));
+        let [t, d, ret] = all.means();
+        res["polarization"] = json!({"rays": all.n, "transmission_mean": t, "diattenuation_mean": d, "retardance_rms_deg": ret});
+    } else if polar {
         let n = pol_sum.0.max(1) as f64;
         res["polarization"] = json!({
             "rays": pol_sum.0,

@@ -425,23 +425,27 @@
   }
   // ───────── plaid mode: traced and summed on the device ─────────
   // words per block of the reduce pass, rays per block (pt-gpu's RW and REDUCE_BLOCK), words of aiming state per ray
-  const RW = 24, RBLOCK = 256, AIM_SW = 10;
+  // (RW without and with polarization), polarization figures per ray (FW)
+  const RW = 24, RW_POL = 32, FW = 4, RBLOCK = 256, AIM_SW = 10;
   const REDUCE_BINDS = ['uniform', 'read-only-storage', 'read-only-storage', 'storage', 'storage'];
+  const REDUCE_POL_BINDS = [...REDUCE_BINDS, 'read-only-storage'];
   const GEN_BINDS = ['uniform', 'read-only-storage', 'read-only-storage', 'storage'];
   const AIM_BINDS = ['uniform', 'read-only-storage', 'read-only-storage', 'storage', 'read-only-storage', 'storage', 'read-only-storage', 'read-only-storage'];
 
   /** The reduce pass's blocks of one launch (RW words each: fate counts, rays outside the grid, the block's
    * reference point, Σ(x − x0), Σ(y − y0) and their squares as two-word sums) as one set of sums about the
    * launch's first reference point, in f64: every term is spot-sized, so f64 keeps them. */
-  function sumBlocks(buf, blocks) {
-    const u = new Uint32Array(buf, 0, RW * blocks), f = new Float32Array(buf, 0, RW * blocks);
+  function sumBlocks(buf, blocks, polar) {
+    const W = polar ? RW_POL : RW, u = new Uint32Array(buf, 0, W * blocks), f = new Float32Array(buf, 0, W * blocks);
+    const pol = { n: 0, t: 0, d: 0, nr: 0, r2: 0 };
     const counts = [0, 0, 0, 0, 0];
     let outside = 0, n = 0, X = 0, Y = 0, sx = 0, sy = 0, sxx = 0, syy = 0, have = false;
     for (let b = 0; b < blocks; b++) {
-      const o = RW * b, m = u[o];
+      const o = W * b, m = u[o];
       for (let j = 0; j < 5; j++) counts[j] += u[o + j];
       outside += u[o + 5];
       if (!m) continue;
+      if (polar) { pol.n += u[o + 22]; pol.nr += u[o + 23]; pol.t += f[o + 24] + f[o + 25]; pol.d += f[o + 26] + f[o + 27]; pol.r2 += f[o + 28] + f[o + 29]; }
       const x0 = f[o + 6], y0 = f[o + 10];
       if (!have) { have = true; X = x0; Y = y0; }
       const ax = x0 - X, ay = y0 - Y, dx = f[o + 14] + f[o + 15], dy = f[o + 16] + f[o + 17];
@@ -450,12 +454,13 @@
       sxx += f[o + 18] + f[o + 19] + 2 * ax * dx + m * ax * ax;
       syy += f[o + 20] + f[o + 21] + 2 * ay * dy + m * ay * ay;
     }
-    return { counts, outside, n, X, Y, s: [[sx, 0], [sy, 0], [sxx, 0], [syy, 0]] };
+    // (the retardances are in radians on the device)
+    return { counts, outside, n, X, Y, s: [[sx, 0], [sy, 0], [sxx, 0], [syy, 0]], pol: { n: pol.n, t: [pol.t, 0], d: [pol.d, 0], nr: pol.nr, r2: [pol.r2 * (180 / Math.PI) ** 2, 0] } };
   }
 
   /**
-   * trace_batch with mode "plaid" on the GPU, in f32: the geometry only, traced and summed on the device (fate
-   * counts, spot moments, an optional grid of ray counts); only block sums come back, never a ray. The rays of
+   * trace_batch with mode "plaid" on the GPU, in f32: traced and summed on the device (fate counts, spot
+   * moments, with `polarization` its figures, an optional grid of ray counts and transmissions); only block sums come back, never a ray. The rays of
    * a pupil grid are made on the device too, and aimed at the stop there (`generated: "device"`), so the ray
    * count is not held by memory: each launch takes `chunk_rays` rays (what the largest buffer holds, 4M at
    * most). The same request and response as the engine's plaid trace_batch, with `device` and `gpu_timing`.
@@ -476,7 +481,11 @@
     const T = { open: D.ms_open, compile: 0, pack: 0, upload: 0, kernel: 0, download: 0, reduce: 0, launches: 0 };
     D.ms_open = 0;
     const kernel = async (key, code, binds) => { const [p, ms] = await compile(D, key, code, binds); T.compile += ms; return p; };
-    const dev = P.device, PT = await kernel('f32', K.geo, TRACE_BINDS), PR = await kernel('f32 reduce', K.reduce, REDUCE_BINDS);
+    const dev = P.device, polar = P.polar, words = polar ? RW_POL : RW;
+    const PT = polar ? await kernel('f32 figures', K.figures, TRACE_BINDS) : await kernel('f32', K.geo, TRACE_BINDS);
+    const PR = polar ? await kernel('f32 polarized reduce', K.reduce_pol, REDUCE_POL_BINDS) : await kernel('f32 reduce', K.reduce, REDUCE_BINDS);
+    // (rays are traced to the stop by the geometric kernel)
+    const PS = dev && dev.aimed ? await kernel('f32', K.geo, TRACE_BINDS) : null;
     const PG = dev && !dev.aimed ? await kernel('f32 generate', K.gen, GEN_BINDS) : null, PA = dev && dev.aimed ? await kernel('f32 aim', K.aim, AIM_BINDS) : null;
     let t = performance.now();
     const storage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC, uniform = GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST;
@@ -490,11 +499,13 @@
     const total = P.total, chunk = Math.max(1, Math.min(cap, chunkRays(D, false), total || 1));
     const blocksMax = Math.ceil(chunk / RBLOCK), grid = P.grid, cells = grid ? grid.nx * grid.ny : 1;
     const max = Math.min(D.info.limits.maxStorageBufferBindingSize, D.info.limits.maxBufferSize);
-    if (cells * 4 > max) throw new Error('an image grid of ' + cells + ' cells does not fit the GPU\'s largest buffer (' + Math.floor(max / 1048576) + ' MB)');
+    // a count a cell; with polarization then the low and the high words of its transmission
+    const gridWords = cells * (polar ? 3 : 1);
+    if (gridWords * 4 > max) throw new Error('an image grid of ' + cells + ' cells does not fit the GPU\'s largest buffer (' + Math.floor(max / 1048576) + ' MB)');
     device.pushErrorScope('out-of-memory');
-    const params = buf(16, uniform), rparams = buf(64, uniform), rin = buf(24 * chunk, storage), rout = buf(28 * chunk, storage), sout = buf(8 * chunk, storage), pout = buf(16, storage);
-    const red = buf(4 * RW * blocksMax, storage), gridBuf = buf(4 * cells, storage);
-    const stages = [0, 1].map(() => buf(4 * RW * blocksMax, GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST));
+    const params = buf(16, uniform), rparams = buf(64, uniform), rin = buf(24 * chunk, storage), rout = buf(28 * chunk, storage), sout = buf(8 * chunk, storage), pout = buf(polar ? 4 * FW * chunk : 16, storage);
+    const red = buf(4 * words * blocksMax, storage), gridBuf = buf(4 * gridWords, storage);
+    const stages = [0, 1].map(() => buf(4 * words * blocksMax, GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST));
     const nCols = dev ? dev.tables(dev.groups[0], 0, 0).cols.length : 0;
     const gparams = dev ? [buf(32, uniform), buf(32, uniform)] : null, tab = dev ? buf(4 * (16 + 2 * nCols), storage) : null, rowsBuf = dev ? buf(8 * Math.max(nCols, 1), storage) : null;
     const fit = PA ? buf(4 * 246, storage) : null, state = PA ? buf(4 * AIM_SW * chunk, storage) : null;
@@ -502,14 +513,14 @@
     if (oom) { for (const b of made) b.destroy(); throw new Error('the GPU has no memory for ' + chunk + ' rays in one launch: ' + oom.message + ' (try a smaller chunk_rays)'); }
     const bind = (Pl, bufs) => device.createBindGroup({ layout: Pl.bgl, entries: bufs.map((buffer, binding) => ({ binding, resource: { buffer } })) });
     const traceBg = sysBufs.map(([sc, meta]) => bind(PT, [params, sc, meta, rin, rout, sout, pout]));
-    const aimTraceBg = aimBufs ? aimBufs.map(([sc, meta]) => bind(PT, [params, sc, meta, rin, rout, sout, pout])) : null;
-    const reduceBg = bind(PR, [rparams, rout, sout, red, gridBuf]);
+    const aimTraceBg = aimBufs ? aimBufs.map(([sc, meta]) => bind(PS, [params, sc, meta, rin, rout, sout, pout])) : null;
+    const reduceBg = bind(PR, [rparams, rout, sout, red, gridBuf, ...(polar ? [pout] : [])]);
     const genBg = PG ? bind(PG, [gparams[0], tab, rowsBuf, rin]) : null;
     const aimBg = PA ? gparams.map((gp) => bind(PA, [gp, tab, rowsBuf, rin, fit, state, rout, sout])) : null;
     T.upload += performance.now() - t;
 
-    const nw = P.wls.length, mom = [], counts = [0, 0, 0, 0, 0], image = grid ? new Float64Array(cells) : null;
-    for (let g = 0; g < P.nFields * nw; g++) mom.push(P.moments());
+    const nw = P.wls.length, mom = [], counts = [0, 0, 0, 0, 0], image = grid ? new Float64Array(cells) : null, light = grid && polar ? new Float64Array(cells) : null, pols = polar ? [] : null;
+    for (let g = 0; g < P.nFields * nw; g++) { mom.push(P.moments()); if (polar) pols.push(P.polSums()); }
     let outside = 0, traced = 0, chunks = 0, gridPending = 0, pending = null, aimSteps = 0, complete = true, deviceRays = 0;
     const maxWg = Math.max(1, D.info.limits.maxComputeWorkgroupsPerDimension), one = bits(1);
     // the sums of a launch, once the device is done with it (meanwhile it traces the next one)
@@ -518,14 +529,15 @@
       await p.mapped;
       T.kernel += performance.now() - t1;
       t1 = performance.now();
-      const stage = stages[p.stage], bytes = stage.getMappedRange(0, 4 * RW * p.blocks).slice(0);
+      const stage = stages[p.stage], bytes = stage.getMappedRange(0, 4 * words * p.blocks).slice(0);
       stage.unmap();
       T.download += performance.now() - t1;
       t1 = performance.now();
-      const r = sumBlocks(bytes, p.blocks);
+      const r = sumBlocks(bytes, p.blocks, polar);
       for (let j = 0; j < 5; j++) counts[j] += r.counts[j];
       outside += r.outside;
       mom[p.group].addAbout(r.n, [r.X, 0], [r.Y, 0], r.s);
+      if (polar) pols[p.group].merge(r.pol);
       T.reduce += performance.now() - t1;
       T.launches++;
       if (opts.progress) opts.progress(p.done, total);
@@ -533,15 +545,15 @@
     // the grid's cells are u32 on the device: added to the host's counts before one could overflow, and at the end
     const readGrid = async () => {
       if (!grid || !gridPending) return;
-      const t1 = performance.now(), st = device.createBuffer({ size: size16(4 * cells), usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+      const t1 = performance.now(), st = device.createBuffer({ size: size16(4 * gridWords), usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
       const enc = device.createCommandEncoder();
-      enc.copyBufferToBuffer(gridBuf, 0, st, 0, size16(4 * cells));
+      enc.copyBufferToBuffer(gridBuf, 0, st, 0, size16(4 * gridWords));
       enc.clearBuffer(gridBuf);
       device.queue.submit([enc.finish()]);
       await st.mapAsync(GPUMapMode.READ);
-      const c = new Uint32Array(st.getMappedRange(0, size16(4 * cells)).slice(0), 0, cells);
+      const c = new Uint32Array(st.getMappedRange(0, size16(4 * gridWords)).slice(0), 0, gridWords);
       st.unmap(); st.destroy();
-      for (let i = 0; i < cells; i++) image[i] += c[i];
+      for (let i = 0; i < cells; i++) { image[i] += c[i]; if (light) light[i] += c[cells + i] + 4294967296 * c[2 * cells + i]; }
       gridPending = 0;
       T.download += performance.now() - t1;
     };
@@ -569,17 +581,17 @@
         for (let round = 0; round <= pre.aim; round++) {
           run(PA, aimBg[round === 0 ? 0 : 1], gx, gy);
           if (round > 0) enc.clearBuffer(sout, 0, size16(8 * n));
-          if (round < pre.aim) run(PT, aimTraceBg[wi], gx, gy);
+          if (round < pre.aim) run(PS, aimTraceBg[wi], gx, gy);
         }
       } else if (pre) run(PG, genBg, gx, gy);
       run(PT, traceBg[wi], gx, gy);
       run(PR, reduceBg, bx, by);
       const si = pending ? 1 - pending.stage : 0;
-      enc.copyBufferToBuffer(red, 0, stages[si], 0, 4 * RW * blocks);
+      enc.copyBufferToBuffer(red, 0, stages[si], 0, 4 * words * blocks);
       device.queue.submit([enc.finish()]);
       const before = pending;
       traced += n; chunks++; gridPending += n;
-      pending = { stage: si, blocks, group, done: traced, mapped: stages[si].mapAsync(GPUMapMode.READ, 0, 4 * RW * blocks) };
+      pending = { stage: si, blocks, group, done: traced, mapped: stages[si].mapAsync(GPUMapMode.READ, 0, 4 * words * blocks) };
       T.kernel += performance.now() - t1;
       if (before) await collect(before);
     };
@@ -639,7 +651,7 @@
     for (const b of made) b.destroy();
     const cnt = {};
     STOPS.forEach((k, j) => { cnt[k] = counts[j]; });
-    const res = P.finish({ n: traced, counts: cnt, mom, image, outside, ms: msWall, msRays, msTotal: performance.now() - tAll,
+    const res = P.finish({ n: traced, counts: cnt, mom, pols, image, light, outside, ms: msWall, msRays, msTotal: performance.now() - tAll,
       stream: { chunks, chunk_rays: chunk, memory_budget_mb: null, memory_available_mb: null, aimed_by_chunk: false }, generated: dev ? 'device' : 'host' });
     const phase = (ms) => ({ ms, rays_per_s: ms > 0 ? traced / (ms / 1e3) : 0 });
     delete res.phases.trace;

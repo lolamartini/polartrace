@@ -5,6 +5,7 @@
 // Without a WebGPU adapter (on Linux Chromium brings up SwiftShader with the flags below) it says so and exits 0.
 import { createRequire } from 'module';
 import { execFileSync } from 'child_process';
+import { fileURLToPath } from 'url';
 import { readFileSync, mkdtempSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -12,9 +13,9 @@ const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 
 const dump = join(mkdtempSync(join(tmpdir(), 'pt-gpu-')), 'reqs.json');
-execFileSync('node', [new URL('./conformance.mjs', import.meta.url).pathname], { env: Object.assign({}, process.env, { DUMP_REQS: dump }) });
-// PT_GPU_SCRIPT_ONLY=1: only the Script example
-const reqs = JSON.parse(readFileSync(dump, 'utf8')).filter((r) => r.cmd === 'trace_batch' && !process.env.PT_GPU_SCRIPT_ONLY).map((r) => {
+execFileSync(process.execPath, [fileURLToPath(new URL('./conformance.mjs', import.meta.url))], { env: Object.assign({}, process.env, { DUMP_REQS: dump }) });
+// PT_GPU_SCRIPT_ONLY=1: only the Script example. (Plaid requests keep no ray to check: they are compared below)
+const reqs = JSON.parse(readFileSync(dump, 'utf8')).filter((r) => r.cmd === 'trace_batch' && r.mode !== 'plaid' && !process.env.PT_GPU_SCRIPT_ONLY).map((r) => {
   const q = Object.assign({}, r, { check: true, output: 'summary' });
   delete q.precision; delete q.backend; delete q.gpu_aim;
   return q;
@@ -79,13 +80,24 @@ self.onmessage = async (e) => {
         plaid.push(row);
       } catch (x) { plaid.push({ name, error: x.message }); }
     }
+    // with the polarization, through coatings: the figures against the CPU's, device rays against host rays
+    const film = (n, k, nm) => ({ Layer: { medium: { Iso: { Constant: { n, k } } }, thickness: { Nm: nm } } });
+    const coated = Object.assign({}, d.prescription, { rows: d.prescription.rows.map((r, i) => (i === 0 || i === 3 ? Object.assign({}, r, { coating: { name: 'stack', items: [film(2.3, 0, 60), film(1.46, 0, 94), film(2.3, 0.01, 60)] } }) : r)) });
+    const figs = (a, b) => ({ rays: Math.abs(a.polarization.rays - b.polarization.rays), t: Math.abs(a.polarization.transmission_mean - b.polarization.transmission_mean), d: Math.abs(a.polarization.diattenuation_mean - b.polarization.diattenuation_mean), ret: Math.abs(a.polarization.retardance_rms_deg - b.polarization.retardance_rms_deg) });
+    const lit = (r) => r.image.transmitted.reduce((s, row) => row.reduce((q, v) => q + v, s), 0) / Math.max(r.image.inside, 1);
+    for (const [name, source, slack] of [['first surface', grid({ aim: 'first', radius: 9 }), 0], ['aimed at the stop', grid({}), 3]]) {
+      try {
+        const r = Object.assign({}, base, { prescription: coated, source, polarization: true }), g = await G.traceBatch(r), cpu = E.call(Object.assign({}, r, { precision: 'f64' })), h = await G.traceBatch(Object.assign({}, r, { generate: 'host' }));
+        plaid.push(cpu.error ? { name, error: cpu.error } : { name: 'polarized, ' + name, polarized: g.polarization, slack, cpu: figs(g, cpu), host: figs(g, h), map: Math.abs(lit(g) - lit(cpu)) });
+      } catch (x) { plaid.push({ name: 'polarized, ' + name, error: x.message }); }
+    }
     // many rays, none of them on the host
     try {
       const big = await G.traceBatch(Object.assign({}, base, { image: undefined, source: grid({ aim: 'first', radius: 5, n: e.data.bigN || 700 }) }));
       plaid.push({ name: 'speed', n: big.n, generated: big.generated, phases: big.phases, launches: big.gpu_timing.launches });
     } catch (x) { plaid.push({ name: 'speed', error: x.message }); }
     // refusals, as the engine words them
-    for (const [what, extra] of [['polarization', { polarization: true }], ['per-ray output', { output: 'rays' }], ['df64', { precision: 'df64' }], ['generate device, fan', { generate: 'device', source: Object.assign({}, d.source, { pattern: 'fan_y' }) }]]) {
+    for (const [what, extra] of [['per-ray output', { output: 'rays' }], ['df64', { precision: 'df64' }], ['generate device, fan', { generate: 'device', source: Object.assign({}, d.source, { pattern: 'fan_y' }) }]]) {
       let msg = null;
       try { await G.traceBatch(Object.assign({}, base, { source: grid({}) }, extra)); } catch (x) { msg = x.message; }
       plaid.push({ name: 'refuses ' + what, refused: msg });
@@ -128,6 +140,13 @@ console.log('\nplaid mode'.padEnd(40), 'rays'.padStart(9), 'rays from', ' vs cpu
 for (const o of res.plaid) {
   if (o.error) { fail++; console.log(o.name.padEnd(39), 'ERROR:', o.error.split('\n')[0]); continue; }
   if ('refused' in o) { if (!o.refused) fail++; console.log(o.name.padEnd(39), o.refused ? 'refused: ' + o.refused.slice(0, 90) : 'NOT REFUSED'); continue; }
+  if (o.polarized) {
+    const P = o.polarized, far = (q) => !(q.rays <= o.slack + 2 && q.t < 2e-5 && q.d < 2e-5 && q.ret < 5e-3);
+    const bad = far(o.cpu) || far(o.host) || !(o.map < 2e-5) || !(P.rays > 0 && P.diattenuation_mean > 1e-4 && P.retardance_rms_deg > 1e-3);
+    if (bad) fail++;
+    console.log(o.name.padEnd(39), `T ${P.transmission_mean.toFixed(6)}, D ${P.diattenuation_mean.toExponential(3)}, retardance ${P.retardance_rms_deg.toFixed(4)}°; off the CPU by ${e(o.cpu.t)}, ${e(o.cpu.d)}, ${e(o.cpu.ret)}°; map ${e(o.map)}`, bad ? '  <-- ' + JSON.stringify(o) : '');
+    continue;
+  }
   if (o.name === 'speed') {
     const ph = o.phases, mps = (x) => (x.rays_per_s / 1e6).toFixed(1) + ' M rays/s';
     console.log(`speed: ${o.n} rays (${o.generated}) in ${o.launches} launches, ${(ph.total.ms / 1e3).toFixed(2)} s end to end = ${mps(ph.total)}; phases ms: ` + ['pack', 'upload', 'kernel', 'download', 'reduce'].map((k) => k + ' ' + ph[k].ms.toFixed(0)).join(' '));

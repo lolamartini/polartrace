@@ -28,6 +28,7 @@ pub mod illum;
 pub mod cad;
 pub mod global;
 pub mod psf;
+pub mod huygens;
 pub mod zernike;
 pub mod decompose;
 pub mod nodal;
@@ -1603,6 +1604,7 @@ fn handle_req(req: &Value) -> Result<Value, String> {
         "coating_optimize" => coatdesign::run(&req),
         "jones_pupil" => psf::run_pupil(&req),
         "psf_matrix" => psf::run_psf(&req),
+        "huygens_psf" => huygens::run(&req),
         "image_sim" => imagesim::run(&req),
         "gaussian_beam" => gauss::run_beam(&req),
         "pop" => pop::run(&req),
