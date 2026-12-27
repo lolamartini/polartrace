@@ -25,12 +25,12 @@
         h('div', { class: 'panel', style: 'flex:1' }, h('h2', null, 'Details'), h('div', { class: 'body', id: 'ftDetails' }))));
   }
   /** The request: the design's source as a pupil grid dense enough for about `target` rays. */
-  function ftRequest() {
+  function ftRequest(target = ft.target) {
     const fi = ft.field === 'all' ? null : +ft.field, gpu = ftOn() === 'gpu';
     const fields = fi === null ? fieldList().length : 1, groups = Math.max(1, fields * state.wls.length);
     if (state.src.kind === 'list') throw new Error('The source is a list of rays: a fast trace needs a beam or a point source (Rays tab), so it can fill the pupil with as many rays as asked.');
     // a grid of n × n over the pupil's circle keeps π/4 of its points
-    const n = Math.max(3, Math.ceil(Math.sqrt((ft.target / groups) * 4 / Math.PI)));
+    const n = Math.max(3, Math.ceil(Math.sqrt((target / groups) * 4 / Math.PI)));
     const req = traceReq('trace_batch', { n, field: fi === null ? undefined : fi });
     delete req.polarization;
     req.source.pattern = 'grid';
@@ -50,11 +50,58 @@
   function runFast() {
     if (ft.running) return;
     let req;
-    ft.err = null;
+    ft.err = null; ft.test = null;
     try { req = ftRequest(); } catch (e) { ft.err = e.message; ft.res = null; renderFast(); return; }
+    ft.stale = false;
+    ft.used = { on: req.backend, field: ft.field };
+    ftSend(req, runFast, (res) => { ft.res = res; ftStop(null); });
+    renderFast();
+  }
+  // ── the speed test: small traces first, each one sized from the time the one before took, until one takes about a
+  // second; that size then repeats while time is left. So it lasts as long on a phone as on a workstation.
+  const FT_TEST = { first: 1e4, goal: 1.2, budget: 6, repeats: 3 };
+  /** Rays for the next trace of the test after `steps` ([{want, s}], the last one just done), with `left` seconds to go; 0: it is done. */
+  function ftNext(steps, left, most) {
+    const { want, s } = steps[steps.length - 1];
+    if (want < most && s < 0.6 * FT_TEST.goal) {
+      const to = Math.min(most, want * Math.min(16, FT_TEST.goal / Math.max(s, 1e-4)));
+      if (s * to / want <= left) return to;
+    }
+    return steps.filter((x) => x.want === want).length < FT_TEST.repeats && s <= left ? want : 0;
+  }
+  function runFastTest() {
+    if (ft.running) return;
+    const gpu = ftOn() === 'gpu', most = gpu ? 1e10 : FT_CPU_MOST;
+    const test = { gpu, steps: [], lens: state.name || 'Untitled', rate: 0, done: false };
+    ft.err = null; ft.res = null; ft.stale = false; ft.test = test;
+    let t0 = 0;
+    const step = (want, warm) => {
+      let req;
+      try { req = ftRequest(want); } catch (e) { ft.test = null; ftStop(e.message); return; }
+      // the beam as it fills the first surface, and no map: how the website's figure is measured
+      delete req.image; delete req.generate;
+      req.source.aim = 'first';
+      ftSend(req, () => { ft.test = null; runFastTest(); }, (res) => {
+        // the first trace opens the card and compiles: it is not counted
+        if (warm) { t0 = performance.now(); step(want, false); return; }
+        test.steps.push({ want, n: res.n, s: res.trace_ms / 1e3, ok: res.counts.ok });
+        test.device = res.device;
+        const last = test.steps.filter((x) => x.want === want), v = last.map((x) => x.n / x.s).sort((a, b) => a - b);
+        // (the median, of two the slower)
+        test.rate = v[(v.length - 1) >> 1]; test.n = res.n; test.s = res.n / test.rate; test.through = res.counts.ok / Math.max(res.n, 1);
+        const next = ftNext(test.steps, FT_TEST.budget - (performance.now() - t0) / 1e3, most);
+        if (next) { step(next, false); return; }
+        test.done = true;
+        ftStop(null);
+      });
+      renderFast();
+    };
+    step(FT_TEST.first, true);
+  }
+  /** Have the worker (started if there is none) trace `req`, then hand the answer to `done`; `again` runs it all anew when there turns out to be no card. */
+  function ftSend(req, again, done) {
     const gpu = req.backend === 'gpu';
-    ft.running = true; ft.done = 0; ft.total = 0; ft.t0 = performance.now(); ft.stale = false;
-    ft.used = { on: gpu ? 'gpu' : 'cpu', field: ft.field };
+    ft.running = true; ft.done = 0; ft.total = 0; ft.t0 = performance.now();
     const src = () => workerSource() + (gpu ? gpuWorkerSource() : '') + `
 self.onmessage = async (e) => {
   const { req, gpu } = e.data;
@@ -79,20 +126,25 @@ self.onmessage = async (e) => {
         // the browser has WebGPU but hands this page no graphics card: the processor takes the trace
         ft.noGpu = m.error; ft.on = null;
         if (ft.target > FT_CPU_MOST) ft.target = 1e6;
-        ftStop(null, true); runFast(); return;
+        ftStop(null, true); again(); return;
       }
-      if (m.error) { ft.res = null; ftStop(m.error, true); return; }
-      ft.res = m.done; ft.res.wall_ms = performance.now() - ft.t0;
+      if (m.error) { ft.res = null; ft.test = null; ftStop(m.error, true); return; }
+      const res = m.done; res.wall_ms = performance.now() - ft.t0;
       // the trace alone (rays made and aimed, traced, added up): without the worker's start, the card's opening and the compiling
-      const T = ft.res.gpu_timing || {}, all = ft.res.phases.total.ms - (T.open || 0) - (T.compile || 0);
-      ft.res.trace_ms = all > 0 ? Math.min(all, ft.res.wall_ms) : ft.res.wall_ms;
-      ftStop(null);
+      const T = res.gpu_timing || {}, all = res.phases.total.ms - (T.open || 0) - (T.compile || 0);
+      res.trace_ms = all > 0 ? Math.min(all, res.wall_ms) : res.wall_ms;
+      done(res);
     };
-    w.onerror = (e) => ftStop('The trace stopped: ' + (e.message || 'worker error'), true);
+    w.onerror = (e) => { ft.test = null; ftStop('The trace stopped: ' + (e.message || 'worker error'), true); };
     w.postMessage({ req, gpu });
-    renderFast();
   }
   function ftProgress() {
+    if (ft.test) {
+      const k = ft.test.steps.length;
+      $('#ftBarFill').style.width = Math.min(95, 12 * (k + 1)) + '%';
+      $('#ftStatus').textContent = k ? 'speed test, trace ' + (k + 1) + '…' : 'speed test: getting ready…';
+      return;
+    }
     const f = ft.total ? ft.done / ft.total : 0, s = (performance.now() - ft.t0) / 1e3;
     $('#ftBarFill').style.width = (100 * f).toFixed(1) + '%';
     $('#ftStatus').textContent = ft.total ? ftCount(ft.done) + ' of ' + ftCount(ft.total) + ' rays, ' + num(s, 1) + ' s' : 'starting…';
@@ -111,11 +163,13 @@ self.onmessage = async (e) => {
       select('Map of the image', String(ft.map), [['0', 'None (fastest)'], ['128', '128 × 128 cells'], ['256', '256 × 256 cells'], ['512', '512 × 512 cells'], ['1024', '1024 × 1024 cells']], change((v) => { ft.map = +v; }), 'ft-map'),
       on === 'gpu' ? select('Rays made by', ft.make, [['auto', 'The graphics card (fastest)'], ['host', 'This browser, then sent to the card']], change((v) => { ft.make = v; }), 'ft-make') : null,
       ft.map ? select('Map brightness', ft.scale, [['log', 'Logarithmic (shows faint light)'], ['lin', 'Linear']], (v) => { ft.scale = v; drawFast(); }, 'ft-scale') : null,
-      h('label', { class: 'f' }, ft.running ? 'Running' : 'Run', ft.running ? h('button', { class: 'btn', type: 'button', id: 'ft-stop', onclick: () => { ft.res = null; ftStop('Stopped.', true); } }, 'Stop')
-        : h('button', { class: 'btn primary', type: 'button', id: 'ft-run', onclick: runFast }, 'Trace'))].filter(Boolean));
+      h('label', { class: 'f' }, ft.running ? 'Running' : 'Run', ft.running ? h('button', { class: 'btn', type: 'button', id: 'ft-stop', onclick: () => { ft.res = null; ft.test = null; ftStop('Stopped.', true); } }, 'Stop')
+        : h('button', { class: 'btn primary', type: 'button', id: 'ft-run', onclick: runFast }, 'Trace')),
+      ft.running ? null : h('label', { class: 'f' }, 'How fast is this device?', h('button', { class: 'btn', type: 'button', id: 'ft-test', title: 'Traces more and more rays until one trace takes about a second: a few seconds in all, on any device', onclick: runFastTest }, 'Speed test'))].filter(Boolean));
     $('#ftBar').style.visibility = ft.running ? 'visible' : 'hidden';
     if (ft.running) ftProgress();
     const r = ft.res, tiles = $('#ftTiles'), spots = $('#ftSpots'), det = $('#ftDetails');
+    if (ft.test) { renderFastTest(tiles, spots, det); drawFast(); return; }
     if (!r) {
       tiles.replaceChildren();
       $('#ftStatus').textContent = ft.running ? 'starting…' : '';
@@ -149,6 +203,21 @@ self.onmessage = async (e) => {
       r.complete === false ? h('p', { class: 'hint' }, 'Stopped early: ' + ftCount(r.n) + ' of ' + ftCount(r.n_requested) + ' rays.') : null].filter(Boolean));
     drawFast();
   }
+  const ftCard = (dv) => (dv ? [dv.vendor, dv.architecture, dv.description].filter(Boolean).join(' ') || 'WebGPU adapter' : '');
+  function renderFastTest(tiles, spots, det) {
+    const t = ft.test, k = t.steps.length, rate = ftParts(t.rate), big = 1e9 / t.rate, secs = (s) => num(s, s < 1 ? 3 : s < 10 ? 2 : s < 100 ? 1 : 0);
+    if (t.done) { tiles.dataset.rays = t.n; tiles.dataset.seconds = t.s; } // (for tools/bench_page.html)
+    if (!ft.running) $('#ftStatus').textContent = 'speed test done: ' + ftCount(t.rate) + ' rays a second';
+    tiles.replaceChildren(...(k ? [tile(t.done ? 'Speed' : 'Speed so far', rate[0], (rate[1] + ' rays a second').trim()), tile('Largest trace', ftParts(t.n)[0], (ftParts(t.n)[1] + ' rays').trim()), tile('It took', secs(t.s), 's'),
+      tile('A billion rays', big < 120 ? secs(big) : num(big / 60, 0), big < 120 ? 's at this speed' : 'minutes at this speed')] : []));
+    spots.replaceChildren(h('p', { class: 'hint' }, 'The speed test keeps no spots. Press Trace for them.'));
+    det.replaceChildren(...[
+      k ? h('div', { class: 'rtable' }, h('table', null, h('thead', null, h('tr', null, ['Rays', 'Seconds', 'Rays a second'].map((c) => h('th', null, c)))),
+        h('tbody', null, t.steps.map((x) => h('tr', null, [ftCount(x.n), num(x.s, 3), ftCount(x.n / x.s)].map((v) => h('td', null, v))))))) : null,
+      h('p', { class: 'hint', style: 'margin-top:8px' }, (t.gpu ? 'On the graphics card' + (t.device ? ' (' + ftCard(t.device) + (t.device.fallback ? ', a software fallback: slow' : '') + ')' : '') + ', in single precision.' : 'On this browser’s processor, in double precision.' + (ft.noGpu ? ' The graphics card was not used: ' + ft.noGpu : ''))
+        + ' Each trace is sized from the time the one before took; the speed is the median at the largest size.'),
+      k ? h('p', { class: 'hint' }, t.lens + ', the beam filling its first surface, no map; geometry only. ' + num(100 * t.through, 0) + ' % of the rays reach the image. Another lens, or rays aimed at the stop, gives another speed.') : null].filter(Boolean));
+  }
   // dark to bright through violet and orange (reads on both themes)
   function ftRamp(t) {
     const stops = [[4, 3, 20], [60, 15, 110], [140, 40, 120], [215, 75, 80], [250, 150, 40], [252, 250, 190]], x = clamp(t, 0, 1) * (stops.length - 1), i = Math.min(stops.length - 2, Math.floor(x)), f = x - i;
@@ -159,7 +228,18 @@ self.onmessage = async (e) => {
     if (!cv || !cv.isConnected) return;
     const { g, w, h: hh } = fitCanvas(cv), im = ft.res && ft.res.image;
     g.fillStyle = css('--mute'); g.font = '12.5px ' + css('--body'); g.textAlign = 'center'; g.textBaseline = 'middle';
-    if (!im) { g.fillText(ft.res ? 'No map was asked for (Map of the image: None).' : ft.running ? 'Tracing…' : 'The map of the image appears here.', w / 2, hh / 2); return; }
+    if (ft.test && ft.test.rate) {
+      // the speed in large, growing with every trace of the test
+      const [v, word] = ftParts(ft.test.rate), z = Math.min(120, w / 5, hh / 3);
+      g.fillStyle = css('--ink'); g.font = '600 ' + z + 'px ' + css('--body'); g.fillText(v, w / 2, hh / 2 - 0.45 * z);
+      g.font = '600 ' + 0.3 * z + 'px ' + css('--body'); g.fillText((word + ' rays a second').trim(), w / 2, hh / 2 + 0.3 * z);
+      g.fillStyle = css('--mute'); g.font = '12.5px ' + css('--body');
+      g.fillText(ft.test.done ? 'on this device’s ' + (ft.test.gpu ? 'graphics card' : 'processor') : 'so far…', w / 2, hh / 2 + 0.65 * z);
+      cv.setAttribute('role', 'img');
+      cv.setAttribute('aria-label', 'Speed test: ' + ftCount(ft.test.rate) + ' rays a second');
+      return;
+    }
+    if (!im) { g.fillText(ft.test ? 'Getting ready…' : ft.res ? 'No map was asked for (Map of the image: None).' : ft.running ? 'Tracing…' : 'The map of the image appears here.', w / 2, hh / 2); return; }
     const nx = im.nx, ny = im.ny, off = document.createElement('canvas');
     off.width = nx; off.height = ny;
     const og = off.getContext('2d'), px = og.createImageData(nx, ny), max = Math.max(im.max, 1), lg = Math.log(1 + max);

@@ -102,7 +102,8 @@ the time went. With WebGPU (a recent Chrome, Edge or Safari) the trace runs on t
 card with the same kernels as the native engine: the rays of the design's beam are made,
 aimed, traced and summed there, in f32 only, so ten billion rays need no more memory than a
 thousand. Without WebGPU, or on request, it runs on the browser's processor in f64, up to
-two million rays. From the Script panel the same trace is
+two million rays. **Speed test**, next to Trace, measures the device: it traces more and more
+rays until one trace takes about a second, and gives the rays per second after a few seconds. From the Script panel the same trace is
 `await pt.gpu.traceBatch({mode: "plaid", …})`; `node web/gpu_browser.mjs` runs it in Chromium
 against the processor's answer.
 

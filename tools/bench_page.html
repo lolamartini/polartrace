@@ -121,6 +121,13 @@ self.onmessage = async (e) => {
         row.s = median(row.samples);
         await say(row.label + ': ' + row.s.toFixed(3) + ' s');
       }
+      // the tab's own speed test: its figure should agree with the rows above
+      const row = { key: 'speedtest', label: 'Fast trace tab, its Speed test', samples: [] };
+      out.rows.push(row);
+      $('#ft-test').click();
+      const said = await until(() => !$('#ft-stop') && $('#ftStatus').textContent, 120000), t = $('#ftTiles').dataset;
+      if (!said || !/speed test done/.test(said)) row.skipped = said || 'no answer';
+      else { row.rays = +t.rays; row.s = +t.seconds; row.samples = [row.s]; await say(said); }
     }
   }
   if (hidden) out.problems.push('the window was hidden for a while: browsers slow such pages down');
