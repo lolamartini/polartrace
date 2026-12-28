@@ -23,8 +23,9 @@ Set WGPU_ADAPTER_NAME to part of an adapter's name to pick one GPU among several
 Everything printed is also saved, line by line as it is printed, to bench-results/ (one file per run,
 named by date, time and arguments, never overwritten), so the results survive a closed window or an
 interrupted run; --out FILE saves to FILE instead. Each file starts with the commit, the machine and the GPU.
-Every trace_batch row is also appended to bench-results/history.csv (date, commit, machine, GPU, options,
-backend, precision, rays, ms, rays/s, deviations), so runs can be compared as the code changes.
+Every trace row (the default run and --plaid) is also appended to bench-results/history.csv (date, commit,
+machine, GPU, options, mode, backend, precision, rays, ms, rays/s, deviations or phases), so runs can be
+compared as the code changes.
 """
 import csv
 import json
@@ -231,6 +232,9 @@ def plaid(d, sizes, info, precision, only, aimed=False):
                 else:
                     g = r.get("gpu_timing")
                     phases = f'generate {r["ms_rays"]:.0f}' + ("".join(f' {k} {g[k]:.0f}' for k in ("pack", "upload", "kernel", "download", "unpack", "visit")) if g else f' trace {r["ms"]:.0f}')
+                history({"options": " ".join(sys.argv[1:]), "polarization": key == "pol", "backend": backend, "precision": precision, "rays": r["n"],
+                         "ms": round(r["ms"], 2), "rays_per_s": round(r["rays_per_s"]), "mode": label + (", aimed" if aimed else ""),
+                         "end_to_end_rays_per_s": round(r["n"] / dt), "phases": phases})
                 print(f'{r["n"]:>12} {backend:8}{label:18}{dt:>8.2f}{r["n"] / dt:>19.3e}{r["rays_per_s"]:>14.3e}   {phases}', flush=True)
 
 
@@ -248,6 +252,7 @@ def main():
         d = call([{"cmd": "design_start", "kind": "triplet", "efl": 50, "fno": 4, "field_deg": 20}])[0]
         info = call([{"cmd": "gpu_info"}])[0]
         print("GPU:", f'{info["name"]} ({info["backend"]}, exact float ops: {info["exact"]})' if info.get("available") else info.get("reason"))
+        RUN["gpu"] = info["name"] if info.get("available") else "none"
         plaid(d, [float(a) for a in args] or [1e6, 1e7, 1e8], info, opts.get("--precision", "f32"), set(opts.get("--only", "").split(",")) - {""}, "--aim" in sys.argv)
         return
     pol = "--pol" in sys.argv
@@ -302,7 +307,7 @@ def main():
         phases = "   " + " ".join(f'{g[k]:.1f}' for k in ("pack", "upload", "kernel", "download", "unpack", "visit")) if g else ""
         history({"options": " ".join(sys.argv[1:]), "polarization": pol, "backend": backend, "precision": label, "rays": r["n"], "ms": round(r["ms"], 2),
                  "rays_per_s": round(r["rays_per_s"]), "aim_ms": round(r["ms_rays"]), "max_dr_mm": c["max_dr_mm"], "max_dopl_mm": c["max_dopl_mm"],
-                 "max_dprt": c.get("max_dprt", ""), "fates_differ": c["fates_differ"]})
+                 "max_dprt": c.get("max_dprt", ""), "fates_differ": c["fates_differ"], "mode": "polarization on" if pol else "polarization off"})
         print(f'{backend:8}{label:10}{r["n"]:>10}{r["ms"]:>10.1f}{r["rays_per_s"]:>12.3e}{r["ms_rays"]:>9.0f}{c["max_dr_mm"]:>14.2e}{c["max_dopl_mm"]:>15.2e}{c["fates_differ"]:>8}'
               + (f'{c["max_dprt"]:>12.2e}' if pol else "") + phases)
 
@@ -311,7 +316,8 @@ RESULTS = Path(__file__).resolve().parent.parent / "bench-results"
 # what every saved row carries: when, which code, which machine (set by save_output and main)
 RUN = {}
 HISTORY = ["date", "commit", "branch", "machine", "gpu", "options", "polarization", "backend", "precision", "rays", "ms", "rays_per_s", "aim_ms",
-           "max_dr_mm", "max_dopl_mm", "max_dprt", "fates_differ"]
+           "max_dr_mm", "max_dopl_mm", "max_dprt", "fates_differ", "mode", "end_to_end_rays_per_s", "phases"]
+# ms and rays_per_s are trace_batch's own (the tracing); end_to_end_rays_per_s (--plaid rows) counts the whole request
 
 
 def history(row):
@@ -319,6 +325,16 @@ def history(row):
     path = RESULTS / "history.csv"
     new = not path.exists()
     RESULTS.mkdir(parents=True, exist_ok=True)
+    if not new:
+        # a file from an older version of this script: rewrite it once with today's columns, keeping its rows
+        with open(path, newline="", encoding="utf-8") as f:
+            old = list(csv.DictReader(f))
+            header = list(old[0].keys()) if old else []
+        if header and header != HISTORY:
+            with open(path, "w", newline="", encoding="utf-8") as f:
+                w = csv.DictWriter(f, fieldnames=HISTORY, extrasaction="ignore")
+                w.writeheader()
+                w.writerows(old)
     with open(path, "a", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=HISTORY)
         if new:
