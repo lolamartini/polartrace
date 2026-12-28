@@ -16,10 +16,15 @@
 Set WGPU_ADAPTER_NAME to part of an adapter's name to pick one GPU among several.
 
 Everything printed is also saved, line by line as it is printed, to bench-results/ (one file per run,
-named by date, time and arguments), so the results survive a closed window or an interrupted run.
---out FILE saves to FILE instead.
+named by date, time and arguments, never overwritten), so the results survive a closed window or an
+interrupted run; --out FILE saves to FILE instead. Each file starts with the commit, the machine and the GPU.
+Every trace_batch row is also appended to bench-results/history.csv (date, commit, machine, GPU, options,
+backend, precision, rays, ms, rays/s, deviations), so runs can be compared as the code changes.
 """
+import csv
 import json
+import os
+import platform
 import subprocess
 import sys
 import time
@@ -195,6 +200,7 @@ def main():
             "source": dict(d["source"], n=n, pattern="grid"), "check": True, "output": "summary", "polarization": pol}
     info = call([{"cmd": "gpu_info"}])[0]
     print("GPU:", f'{info["name"]} ({info["backend"]}, exact float ops: {info["exact"]})' if info.get("available") else info.get("reason"))
+    RUN["gpu"] = info["name"] if info.get("available") else "none"
     if "--optimize" in sys.argv:
         optimize(d, n, info, pol)
         return
@@ -237,8 +243,37 @@ def main():
         c = r["check"]
         g = r.get("gpu_timing")
         phases = "   " + " ".join(f'{g[k]:.1f}' for k in ("pack", "upload", "kernel", "download", "unpack", "visit")) if g else ""
+        history({"options": " ".join(sys.argv[1:]), "polarization": pol, "backend": backend, "precision": label, "rays": r["n"], "ms": round(r["ms"], 2),
+                 "rays_per_s": round(r["rays_per_s"]), "aim_ms": round(r["ms_rays"]), "max_dr_mm": c["max_dr_mm"], "max_dopl_mm": c["max_dopl_mm"],
+                 "max_dprt": c.get("max_dprt", ""), "fates_differ": c["fates_differ"]})
         print(f'{backend:8}{label:10}{r["n"]:>10}{r["ms"]:>10.1f}{r["rays_per_s"]:>12.3e}{r["ms_rays"]:>9.0f}{c["max_dr_mm"]:>14.2e}{c["max_dopl_mm"]:>15.2e}{c["fates_differ"]:>8}'
               + (f'{c["max_dprt"]:>12.2e}' if pol else "") + phases)
+
+
+RESULTS = Path(__file__).resolve().parent.parent / "bench-results"
+# what every saved row carries: when, which code, which machine (set by save_output and main)
+RUN = {}
+HISTORY = ["date", "commit", "branch", "machine", "gpu", "options", "polarization", "backend", "precision", "rays", "ms", "rays_per_s", "aim_ms",
+           "max_dr_mm", "max_dopl_mm", "max_dprt", "fates_differ"]
+
+
+def history(row):
+    """Append one result to bench-results/history.csv (header written once)."""
+    path = RESULTS / "history.csv"
+    new = not path.exists()
+    RESULTS.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=HISTORY)
+        if new:
+            w.writeheader()
+        w.writerow({**{k: RUN.get(k, "") for k in ("date", "commit", "branch", "machine", "gpu")}, **row})
+
+
+def git(*args):
+    try:
+        return subprocess.run(["git", *args], cwd=RESULTS.parent, capture_output=True, text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
 
 
 class Tee:
@@ -265,11 +300,15 @@ def save_output():
         del sys.argv[i:i + 2]
     else:
         tag = "-".join(a.lstrip("-") for a in sys.argv[1:]) or "default"
-        path = Path(__file__).resolve().parent.parent / "bench-results" / (time.strftime("%Y-%m-%d_%H-%M-%S") + "_" + tag + ".txt")
+        path = RESULTS / (time.strftime("%Y-%m-%d_%H-%M-%S") + "_" + tag + ".txt")
     path.parent.mkdir(parents=True, exist_ok=True)
     sys.stdout = Tee(path)
-    print("bench_batch.py " + " ".join(sys.argv[1:]) + "   (" + time.strftime("%Y-%m-%d %H:%M:%S") + ")")
-    print("results are saved to", path)
+    commit = git("rev-parse", "--short", "HEAD")
+    RUN.update(date=time.strftime("%Y-%m-%d %H:%M:%S"), commit=commit + ("+changes" if git("status", "--porcelain", "--untracked-files=no") else ""),
+               branch=git("rev-parse", "--abbrev-ref", "HEAD"), machine=f"{platform.system()} {platform.release()}, {platform.machine()}, {os.cpu_count()} threads, {platform.processor()}".rstrip(", "))
+    print("bench_batch.py " + " ".join(sys.argv[1:]) + "   (" + RUN["date"] + ")")
+    print("code:", RUN["commit"] or "?", "on", RUN["branch"] or "?", "  machine:", RUN["machine"])
+    print("results are saved to", path, "(trace rows also to", RESULTS / "history.csv)")
     return path
 
 
