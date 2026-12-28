@@ -530,7 +530,7 @@ pub fn trace(sys: &BatchSystem, rays: &[Ray], precision: Precision) -> Result<Ve
 }
 
 /// Trace several systems, each with its own rays, in as few launches as the
-/// buffers allow (one for an optimiser's Jacobian: every perturbed system at once).
+/// buffers allow (one for an optimizer's Jacobian: every perturbed system at once).
 pub fn trace_many(jobs: &[(&BatchSystem, &[Ray])], precision: Precision) -> Result<Vec<Vec<BatchRay>>, String> {
     trace_many_map(jobs, precision, false, |_, _, r, _| *r)
 }
@@ -836,6 +836,666 @@ fn unpack<const W: usize, T: Send>(src: &Src, f: &Visit<T>, ns: &[std::sync::ato
     v
 }
 
+/// Rays per block of the reduce pass (one invocation sums a block).
+pub const REDUCE_BLOCK: usize = 256;
+/// u32 words per block that the reduce pass writes (`RW` in reduce.wgsl).
+const RW: usize = 24;
+
+/// The reduce kernel's source for `w` words per value.
+pub fn reduce_source(w: usize) -> String {
+    format!("const W: u32 = {w}u;\n{}\n{}", include_str!("wgsl/eft.wgsl"), include_str!("wgsl/reduce.wgsl"))
+}
+
+fn reduce_pipeline(g: &Gpu, w: usize) -> Result<wgpu::ComputePipeline, String> {
+    let key = (match w { 1 => "reduce 1", 2 => "reduce 2", _ => "reduce 4" }, false);
+    if let Some(pl) = g.pipelines.lock().unwrap().get(&key) {
+        return Ok(pl.clone());
+    }
+    use Bind::*;
+    let pl = make_pipeline(g, key.0, &reduce_source(w), &[Uniform, Read, Read, Write, Write])?;
+    g.pipelines.lock().unwrap().insert(key, pl.clone());
+    Ok(pl)
+}
+
+/// The generate kernel's source: the rays of a pupil grid, made on the device.
+pub fn gen_source(p: Precision) -> Result<String, String> {
+    Ok(format!("{}\n{}\n{}", prelude(p)?, include_str!("wgsl/eft.wgsl"), include_str!("wgsl/gen.wgsl")))
+}
+
+fn gen_pipeline(g: &Gpu, p: Precision) -> Result<wgpu::ComputePipeline, String> {
+    let key = (match width(p) { 1 => "generate 1", 2 => "generate 2", _ => "generate 4" }, false);
+    if let Some(pl) = g.pipelines.lock().unwrap().get(&key) {
+        return Ok(pl.clone());
+    }
+    use Bind::*;
+    let pl = make_pipeline(g, key.0, &gen_source(p)?, &[Uniform, Read, Read, Write])?;
+    g.pipelines.lock().unwrap().insert(key, pl.clone());
+    Ok(pl)
+}
+
+/// The aim kernel's source: the rays of a pupil grid, aimed at the stop on the device.
+pub fn aim_source(p: Precision) -> Result<String, String> {
+    Ok(format!("{}\n{}\n{}", prelude(p)?, include_str!("wgsl/eft.wgsl"), include_str!("wgsl/aim.wgsl")))
+}
+
+fn aim_pipeline(g: &Gpu, p: Precision) -> Result<wgpu::ComputePipeline, String> {
+    let key = (match width(p) { 1 => "aim 1", 2 => "aim 2", _ => "aim 4" }, false);
+    if let Some(pl) = g.pipelines.lock().unwrap().get(&key) {
+        return Ok(pl.clone());
+    }
+    use Bind::*;
+    let pl = make_pipeline(g, key.0, &aim_source(p)?, &[Uniform, Read, Read, Write, Read, Write, Read, Read])?;
+    g.pipelines.lock().unwrap().insert(key, pl.clone());
+    Ok(pl)
+}
+
+/// How the device aims the rays of a [`DeviceRays`] at the stop: the columns' and rows' values
+/// are then stop targets (mm, in the stop's frame), and each ray starts at the map's launch
+/// point and takes `steps` steps with the map's derivative, tracing to the stop through `sys`.
+pub struct DeviceAim<'a> {
+    /// The system up to the stop without apertures, and the caller's key for it (as
+    /// [`Reducer::trace`]'s; distinct from the keys of the systems traced in full).
+    pub key: usize,
+    pub sys: &'a BatchSystem,
+    pub map: &'a pt_core::analysis::AimMap,
+    /// Point source: its position, then three unused. Collimated beam: where the ray through
+    /// (0, 0) on z = 0 starts, then the direction.
+    pub launch: [f64; 6],
+    /// Traces to the stop per ray (one correction each).
+    pub steps: u32,
+}
+
+/// Words of aiming state per ray (aim.wgsl's SW).
+fn aim_state_words(w: usize) -> usize {
+    2 * w + 8
+}
+
+/// Consecutive rays of a pupil grid, for the device to generate: each ray is a column and a
+/// row of the grid, and its coordinates are the column's and the row's value.
+/// Collimated beam: `r = (cols[c], row value, fixed[0])`, `k = fixed[1..4]`, exactly the ray the
+/// host would pack. Point source: `r = fixed[0..3]`, `k = (cols[c], row value, fixed[3])`
+/// normalized on the device in the kernel's arithmetic (the host's ray to a unit of it).
+pub struct DeviceRays<'a> {
+    pub point: bool,
+    pub fixed: [f64; 4],
+    /// One value per column of the grid.
+    pub cols: &'a [f64],
+    /// The rows these rays lie in, in order: the row's value, the index one past its last ray,
+    /// and the column its ray would have at index 0 (wrapping: column = that + index).
+    pub rows: &'a [(f64, u32, u32)],
+    /// Aim the rays at the stop (`fixed` is then unused).
+    pub aim: Option<DeviceAim<'a>>,
+}
+
+impl DeviceRays<'_> {
+    /// Number of rays.
+    pub fn len(&self) -> usize {
+        self.rows.last().map_or(0, |r| r.1 as usize)
+    }
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+    /// Ray `i` as the host makes it (for tests, and to see what the device is asked for).
+    pub fn ray(&self, i: usize, wl: f64) -> Ray {
+        let j = self.rows.partition_point(|r| r.1 as usize <= i);
+        let (x, y) = (self.cols[self.rows[j].2.wrapping_add(i as u32) as usize], self.rows[j].0);
+        let f = self.fixed;
+        if self.point {
+            Ray::new(pt_core::V3::new(f[0], f[1], f[2]), pt_core::V3::new(x, y, f[3]), wl)
+        } else {
+            Ray { r: pt_core::V3::new(x, y, f[0]), k: pt_core::V3::new(f[1], f[2], f[3]), wavelength_um: wl }
+        }
+    }
+}
+
+/// What receives a launch's sums: the caller's tag for the launch, and the sums.
+pub type Visited<'a> = dyn FnMut(usize, &pt_core::reduce::Reduced) + 'a;
+
+/// A launch on the device whose block sums are still to be read back.
+struct Pending {
+    tag: usize,
+    /// Which read-back buffer holds them.
+    stage: usize,
+    bytes: u64,
+    /// (`None`: wait for the latest submission instead)
+    index: Option<wgpu::SubmissionIndex>,
+    mapped: std::sync::mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>,
+}
+
+/// The reduce pass's blocks (RW words each) added up in double-double: runs of 1024 blocks
+/// across the threads, the runs then in order, so the result does not depend on the threads.
+fn sum_blocks(bytes: &[u8], w: usize) -> pt_core::reduce::Reduced {
+    let run = |part: &[u8]| {
+        let mut acc = pt_core::reduce::Reduced::default();
+        for b in part.as_chunks::<{ RW * 4 }>().0 {
+            let u = |j: usize| u32::from_le_bytes([b[4 * j], b[4 * j + 1], b[4 * j + 2], b[4 * j + 3]]);
+            let f = |j: usize| f32::from_bits(u(j));
+            let val = |j: usize| match w {
+                1 => (f(j) as f64, 0.0),
+                2 => pt_core::hprec::ef64::two_sum(f(j) as f64, f(j + 1) as f64),
+                _ => Qf([f(j), f(j + 1), f(j + 2), f(j + 3)]).to_dd(),
+            };
+            let pair = |j: usize| pt_core::hprec::ef64::two_sum(f(j) as f64, f(j + 1) as f64);
+            for (j, count) in acc.counts.iter_mut().enumerate() {
+                *count += u(j) as u64;
+            }
+            acc.outside += u(5) as u64;
+            acc.moments.add_about(u(0) as u64, val(6), val(10), std::array::from_fn(|k| pair(14 + 2 * k)));
+        }
+        acc
+    };
+    let runs: Vec<pt_core::reduce::Reduced> = bytes.par_chunks(1024 * RW * 4).map(run).collect();
+    let mut all = pt_core::reduce::Reduced::default();
+    for r in &runs {
+        all.merge(r);
+    }
+    all
+}
+
+/// Where a launch's rays come from.
+enum From<'a> {
+    Host(&'a [Ray]),
+    Device(&'a DeviceRays<'a>),
+}
+
+/// Rays one plaid launch holds: what the device's largest buffer takes of the widest per-ray
+/// buffer (the traced rays), at most 4M.
+pub fn reduce_chunk_rays(precision: Precision) -> Result<usize, String> {
+    let g = gpu()?;
+    Ok(((g.info.max_buffer / (28 * width(precision)) as u64) as usize).clamp(1, 1 << 22))
+}
+
+/// Bytes of device memory a plaid launch of `n` rays takes (rays in, rays out, fates, block sums).
+pub fn reduce_device_bytes(precision: Precision, n: usize) -> u64 {
+    let w = width(precision) as u64;
+    n as u64 * (24 * w + 28 * w + 8) + (n.div_ceil(REDUCE_BLOCK) * RW * 4) as u64
+}
+
+/// Bytes of device memory the aiming state of `n` rays takes, on top of [`reduce_device_bytes`].
+pub fn aim_device_bytes(precision: Precision, n: usize) -> u64 {
+    (n * aim_state_words(width(precision)) * 4) as u64
+}
+
+/// A plaid trace on the GPU: rays are traced (geometry only) and summed on the device, block by
+/// block, and only the block sums are read back, with an optional grid of ray counts kept on
+/// the device until asked for. One per request.
+pub struct Reducer {
+    precision: Precision,
+    trace_pl: wgpu::ComputePipeline,
+    reduce_pl: wgpu::ComputePipeline,
+    grid: Option<pt_core::reduce::Grid>,
+    grid_buf: wgpu::Buffer,
+    /// Rays counted on the device since the grid was last read (a cell is a u32).
+    grid_pending: u64,
+    image: Vec<u64>,
+    params: wgpu::Buffer,
+    red: Option<wgpu::Buffer>,
+    /// Read-back buffers, used in turn: one may still be waiting for its launch.
+    stages: [Option<wgpu::Buffer>; 2],
+    /// The launch whose block sums have not been read back yet.
+    pending: Option<Pending>,
+    /// The generate pass, once rays are made on the device: its kernel, parameters, tables and rows.
+    gen: Option<(wgpu::ComputePipeline, wgpu::Buffer)>,
+    gen_tab: Option<wgpu::Buffer>,
+    gen_rows: Option<wgpu::Buffer>,
+    /// The aim pass, once rays are aimed on the device: its kernel, the parameters of its
+    /// first and of its later passes, the map and the rays' state.
+    aim: Option<(wgpu::ComputePipeline, wgpu::Buffer, wgpu::Buffer, wgpu::Buffer)>,
+    aim_state: Option<wgpu::Buffer>,
+    /// Packed systems by the caller's key.
+    systems: Vec<(usize, wgpu::Buffer, wgpu::Buffer)>,
+}
+
+impl Reducer {
+    pub fn new(precision: Precision, grid: Option<pt_core::reduce::Grid>) -> Result<Reducer, String> {
+        let g = gpu()?;
+        let w = width(precision);
+        let cells = grid.map_or(1, |g| g.cells().max(1)) as u64;
+        if cells * 4 > g.info.max_buffer {
+            return Err(format!("an image grid of {cells} cells does not fit the GPU's largest buffer ({} MB)", g.info.max_buffer >> 20));
+        }
+        let scope = g.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        let grid_buf = g.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("image grid"),
+            size: (cells * 4).next_multiple_of(16),
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let params = g.device.create_buffer(&wgpu::BufferDescriptor { label: Some("reduce params"), size: 64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        if let Some(e) = pollster::block_on(scope.pop()) {
+            return Err(format!("the GPU has no memory for the image grid: {e}"));
+        }
+        Ok(Reducer {
+            precision,
+            trace_pl: pipeline(g, precision, false)?,
+            reduce_pl: reduce_pipeline(g, w)?,
+            image: vec![0; grid.map_or(0, |g| g.cells())],
+            grid,
+            grid_buf,
+            grid_pending: 0,
+            params,
+            red: None,
+            stages: [None, None],
+            pending: None,
+            gen: None,
+            gen_tab: None,
+            gen_rows: None,
+            aim: None,
+            aim_state: None,
+            systems: vec![],
+        })
+    }
+
+    /// Trace `rays` through `sys` and sum them on the device. The sums of a launch reach `visit`
+    /// with the caller's `tag` once they are read back: during a later call (the device traces
+    /// the next launch while the host adds up the last one) or in [`Reducer::finish`], always
+    /// in the order of the launches. `key` names the system: its packed form is kept for the
+    /// next call with the same key.
+    pub fn trace(&mut self, key: usize, tag: usize, sys: &BatchSystem, rays: &[Ray], visit: &mut Visited) -> Result<(), String> {
+        let g = gpu()?;
+        self.system(g, key, sys);
+        let chunk = reduce_chunk_rays(self.precision)?;
+        for part in rays.chunks(chunk) {
+            self.launch(g, key, tag, From::Host(part), visit)?;
+        }
+        Ok(())
+    }
+
+    /// As [`Reducer::trace`], on rays the device generates itself: nothing per ray is made,
+    /// packed or uploaded by the host. At most [`reduce_chunk_rays`] rays a call.
+    pub fn trace_device(&mut self, key: usize, tag: usize, sys: &BatchSystem, rays: &DeviceRays, visit: &mut Visited) -> Result<(), String> {
+        let g = gpu()?;
+        let most = reduce_chunk_rays(self.precision)?;
+        if rays.len() > most {
+            return Err(format!("{} rays in one launch: the GPU takes {most}", rays.len()));
+        }
+        if let Some(a) = &rays.aim {
+            if self.aim.is_none() {
+                let buf = |label, size, usage| g.device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false });
+                let uniform = wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST;
+                self.aim = Some((aim_pipeline(g, self.precision)?, buf("aim first", 32, uniform), buf("aim step", 32, uniform), buf("aim map", 4 * 246, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST)));
+            }
+            self.system(g, a.key, a.sys);
+        } else if self.gen.is_none() {
+            let params = g.device.create_buffer(&wgpu::BufferDescriptor { label: Some("generate params"), size: 32, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+            self.gen = Some((gen_pipeline(g, self.precision)?, params));
+        }
+        self.system(g, key, sys);
+        self.launch(g, key, tag, From::Device(rays), visit)
+    }
+
+    /// Read back the last launch's sums: call once after the last `trace`.
+    pub fn finish(&mut self, visit: &mut Visited) -> Result<(), String> {
+        match self.pending.take() {
+            Some(p) => self.collect(gpu()?, p, visit),
+            None => Ok(()),
+        }
+    }
+
+    /// Wait for a launch, and add up its blocks across the threads.
+    fn collect(&mut self, g: &Gpu, p: Pending, visit: &mut Visited) -> Result<(), String> {
+        let t = std::time::Instant::now();
+        g.device.poll(wgpu::PollType::Wait { submission_index: p.index, timeout: None }).map_err(|e| format!("GPU wait failed: {e}"))?;
+        p.mapped.recv().map_err(|e| e.to_string())?.map_err(|e| format!("GPU read-back failed: {e}"))?;
+        add_time(|m| m.kernel += ms_since(t));
+        let t = std::time::Instant::now();
+        let stage = self.stages[p.stage].as_ref().expect("the launch's read-back buffer");
+        let w = width(self.precision);
+        let sums = {
+            let view = stage.slice(..p.bytes).get_mapped_range().map_err(|e| format!("GPU read-back failed: {e}"))?;
+            add_time(|m| m.download += ms_since(t));
+            let t = std::time::Instant::now();
+            let sums = sum_blocks(&view, w);
+            add_time(|m| {
+                m.unpack += ms_since(t);
+                m.launches += 1;
+            });
+            sums
+        };
+        stage.unmap();
+        visit(p.tag, &sums);
+        Ok(())
+    }
+
+    fn system(&mut self, g: &Gpu, key: usize, sys: &BatchSystem) {
+        if self.systems.iter().any(|s| s.0 == key) {
+            return;
+        }
+        let t = std::time::Instant::now();
+        let (sc, meta) = pack(&[sys], self.precision);
+        add_time(|m| m.pack += ms_since(t));
+        let t = std::time::Instant::now();
+        let sc_buf = g.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("scalars"), contents: &f32s(&sc), usage: wgpu::BufferUsages::STORAGE });
+        let meta_buf = g.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("meta"), contents: &u32s(&meta), usage: wgpu::BufferUsages::STORAGE });
+        add_time(|m| m.upload += ms_since(t));
+        self.systems.push((key, sc_buf, meta_buf));
+    }
+
+    fn launch(&mut self, g: &Gpu, key: usize, tag: usize, src: From, visit: &mut Visited) -> Result<(), String> {
+        let dev = &g.device;
+        let n = match &src {
+            From::Host(rays) => rays.len(),
+            From::Device(d) => d.len(),
+        };
+        if n == 0 {
+            return Ok(());
+        }
+        let p = self.precision;
+        let w = width(p);
+        let t = std::time::Instant::now();
+        // the rays as words, or the tables the device makes them from
+        let (rin, tab, rows) = match &src {
+            From::Host(rays) => (pack_rays(n, |i| &rays[i], p), vec![], vec![]),
+            From::Device(d) => {
+                let mut tab = Vec::with_capacity((16 + d.cols.len() + d.rows.len()) * w * 4);
+                // the shared values: four of the launch, or the aim's sixteen (launch, stop frame)
+                let shared: Vec<f64> = match &d.aim {
+                    None => d.fixed.to_vec(),
+                    Some(a) => a.launch.iter().chain(&a.map.frame).copied().chain([0.0]).collect(),
+                };
+                for x in shared.iter().chain(d.cols).chain(d.rows.iter().map(|r| &r.0)) {
+                    for word in &words(p, *x)[..w] {
+                        tab.extend(word.to_le_bytes());
+                    }
+                }
+                let rows: Vec<u8> = d.rows.iter().flat_map(|r| [r.1, r.2]).flat_map(|x| x.to_le_bytes()).collect();
+                (vec![], tab, rows)
+            }
+        };
+        let rin_bytes = (n * 6 * w * 4) as u64;
+        add_time(|m| m.pack += ms_since(t));
+
+        let t = std::time::Instant::now();
+        // the grid's cells are u32: read it back before a cell could overflow
+        if self.grid.is_some() && self.grid_pending + n as u64 > u32::MAX as u64 {
+            self.read_grid(g)?;
+        }
+        let groups = (n as u32).div_ceil(WORKGROUP);
+        let gx = groups.min(g.max_wg.max(1));
+        let gy = groups.div_ceil(gx);
+        let mut params = vec![];
+        for word in [n as u32, 1, 1.0f32.to_bits(), gx * WORKGROUP] {
+            params.extend(word.to_le_bytes());
+        }
+        let blocks = n.div_ceil(REDUCE_BLOCK);
+        let bgroups = (blocks as u32).div_ceil(WORKGROUP);
+        let bx = bgroups.min(g.max_wg.max(1));
+        let by = bgroups.div_ceil(bx);
+        let gr = self.grid;
+        let split = |x: f64| {
+            let hi = x as f32;
+            (hi, if w > 1 { (x - hi as f64) as f32 } else { 0.0 })
+        };
+        let (gx0, gy0) = (split(gr.map_or(0.0, |g| g.x0)), split(gr.map_or(0.0, |g| g.y0)));
+        let mut rp = vec![];
+        for word in [n as u32, REDUCE_BLOCK as u32, 1.0f32.to_bits(), gr.is_some() as u32, gr.map_or(1, |g| g.nx), gr.map_or(1, |g| g.ny), bx * WORKGROUP, 0] {
+            rp.extend(word.to_le_bytes());
+        }
+        for x in [gx0.0, gy0.0, gr.map_or(0.0, |g| g.inv_dx) as f32, gr.map_or(0.0, |g| g.inv_dy) as f32, gx0.1, gy0.1, 0.0, 0.0] {
+            rp.extend(x.to_le_bytes());
+        }
+        let [ob, sb, _] = out_bytes(w, false).map(|b| (b * n) as u64);
+        let rb = (blocks * RW * 4) as u64;
+        let max = g.info.max_buffer;
+        let storage = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC;
+        let scope = dev.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        let mut cache = bufs().lock().unwrap_or_else(|e| e.into_inner());
+        let old = cache.take();
+        let (o_params, o_rin, o_rout, o_sout, o_pout, o_stage) = match old {
+            Some(b) => (Some(b.params), Some(b.rin), Some(b.rout), Some(b.sout), Some(b.pout), Some(b.stage)),
+            None => (None, None, None, None, None, None),
+        };
+        let bf = Bufs {
+            params: grown(dev, o_params, 16, max, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, "params"),
+            rin: grown(dev, o_rin, rin_bytes, max, storage, "rays"),
+            rout: grown(dev, o_rout, ob, max, storage, "out"),
+            sout: grown(dev, o_sout, sb, max, storage, "stops"),
+            pout: grown(dev, o_pout, 16, max, storage, "polarization"),
+            stage: grown(dev, o_stage, 16, max, wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, "read back"),
+        };
+        let red = grown(dev, self.red.take(), rb, max, storage, "block sums");
+        // the read-back buffer that the launch before this one is not using
+        let si = self.pending.as_ref().map_or(0, |p| 1 - p.stage);
+        let stage = grown(dev, self.stages[si].take(), rb, max, wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, "block sums read back");
+        let read = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
+        let aim = match &src {
+            From::Device(DeviceRays { aim: Some(a), .. }) => Some(a),
+            _ => None,
+        };
+        let state = aim.map(|_| grown(dev, self.aim_state.take(), (n * aim_state_words(w) * 4) as u64, max, storage, "aim state"));
+        let gen_bufs = match &src {
+            From::Host(_) => None,
+            From::Device(_) => Some((grown(dev, self.gen_tab.take(), tab.len() as u64, max, read, "generate tables"), grown(dev, self.gen_rows.take(), rows.len() as u64, max, read, "generate rows"))),
+        };
+        if let Some(e) = pollster::block_on(scope.pop()) {
+            return Err(format!("the GPU ran out of memory for {n} rays in one launch: {e}"));
+        }
+        g.queue.write_buffer(&bf.params, 0, &params);
+        g.queue.write_buffer(&self.params, 0, &rp);
+        let groups_row = gx * WORKGROUP;
+        // the aim pass: its first run, and its later ones
+        let aim_bgs = match (&src, &gen_bufs, &self.aim, &state, aim) {
+            (From::Device(d), Some((tb, rw)), Some((pl, first, step, map)), Some(st), Some(a)) => {
+                let m = a.map;
+                let mut fit: Vec<u8> = vec![];
+                for x in [m.center.0, m.center.1, 1.0 / m.scale.0, 1.0 / m.scale.1].iter().chain(&m.cx).chain(&m.cy) {
+                    fit.extend((*x as f32).to_le_bytes());
+                }
+                g.queue.write_buffer(map, 0, &fit);
+                g.queue.write_buffer(tb, 0, &tab);
+                g.queue.write_buffer(rw, 0, &rows);
+                let group = |params: &wgpu::Buffer, first: bool| {
+                    let mut words = vec![];
+                    for word in [n as u32, d.rows.len() as u32, d.cols.len() as u32, d.point as u32 | if first { 2 } else { 0 }, groups_row, 1.0f32.to_bits(), m.degree as u32, 0] {
+                        words.extend(word.to_le_bytes());
+                    }
+                    g.queue.write_buffer(params, 0, &words);
+                    dev.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: None,
+                        layout: &pl.get_bind_group_layout(0),
+                        entries: &[
+                            wgpu::BindGroupEntry { binding: 0, resource: params.as_entire_binding() },
+                            wgpu::BindGroupEntry { binding: 1, resource: tb.as_entire_binding() },
+                            wgpu::BindGroupEntry { binding: 2, resource: rw.as_entire_binding() },
+                            wgpu::BindGroupEntry { binding: 3, resource: bf.rin.as_entire_binding() },
+                            wgpu::BindGroupEntry { binding: 4, resource: map.as_entire_binding() },
+                            wgpu::BindGroupEntry { binding: 5, resource: st.as_entire_binding() },
+                            wgpu::BindGroupEntry { binding: 6, resource: bf.rout.as_entire_binding() },
+                            wgpu::BindGroupEntry { binding: 7, resource: bf.sout.as_entire_binding() },
+                        ],
+                    })
+                };
+                Some((group(first, true), group(step, false)))
+            }
+            _ => None,
+        };
+        let gen_bg = match (&src, &gen_bufs, &self.gen) {
+            (From::Device(DeviceRays { aim: Some(_), .. }), _, _) => None,
+            (From::Device(d), Some((tb, rw)), Some((pl, gp))) => {
+                let mut words = vec![];
+                for word in [n as u32, d.rows.len() as u32, d.cols.len() as u32, d.point as u32, groups_row, 1.0f32.to_bits(), 0, 0] {
+                    words.extend(word.to_le_bytes());
+                }
+                g.queue.write_buffer(gp, 0, &words);
+                g.queue.write_buffer(tb, 0, &tab);
+                g.queue.write_buffer(rw, 0, &rows);
+                Some(dev.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: None,
+                    layout: &pl.get_bind_group_layout(0),
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: gp.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 1, resource: tb.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 2, resource: rw.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 3, resource: bf.rin.as_entire_binding() },
+                    ],
+                }))
+            }
+            _ => {
+                if matches!(src, From::Host(_)) {
+                    g.queue.write_buffer(&bf.rin, 0, &rin);
+                }
+                None
+            }
+        };
+        let trace_bg = |key: usize| {
+            let (_, sc, meta) = self.systems.iter().find(|s| s.0 == key).expect("packed above");
+            dev.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &self.trace_pl.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: bf.params.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: sc.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 2, resource: meta.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 3, resource: bf.rin.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 4, resource: bf.rout.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 5, resource: bf.sout.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 6, resource: bf.pout.as_entire_binding() },
+                ],
+            })
+        };
+        let bg = trace_bg(key);
+        let aim_trace_bg = aim.map(|a| trace_bg(a.key));
+        let bg2 = dev.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &self.reduce_pl.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: self.params.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: bf.rout.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: bf.sout.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: red.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 4, resource: self.grid_buf.as_entire_binding() },
+            ],
+        });
+        add_time(|m| m.upload += ms_since(t));
+
+        let t = std::time::Instant::now();
+        let mut enc = dev.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+        // every ray in system 0 (the kernel reads its system from `sout`, then writes its fate there)
+        enc.clear_buffer(&bf.sout, 0, Some(sb));
+        if let (Some((first, step)), Some((pl, ..)), Some(to_stop), Some(a)) = (&aim_bgs, &self.aim, &aim_trace_bg, aim) {
+            // start at the map's point, then `steps` times: trace to the stop, correct
+            for round in 0..=a.steps.max(1) {
+                {
+                    let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: None });
+                    pass.set_pipeline(pl);
+                    pass.set_bind_group(0, if round == 0 { first } else { step }, &[]);
+                    pass.dispatch_workgroups(gx, gy, 1);
+                }
+                if round > 0 {
+                    enc.clear_buffer(&bf.sout, 0, Some(sb));
+                }
+                if round < a.steps.max(1) {
+                    let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: None });
+                    pass.set_pipeline(&self.trace_pl);
+                    pass.set_bind_group(0, to_stop, &[]);
+                    pass.dispatch_workgroups(gx, gy, 1);
+                }
+            }
+        }
+        if let (Some(bg), Some((pl, _))) = (&gen_bg, &self.gen) {
+            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: None });
+            pass.set_pipeline(pl);
+            pass.set_bind_group(0, bg, &[]);
+            pass.dispatch_workgroups(gx, gy, 1);
+        }
+        {
+            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: None });
+            pass.set_pipeline(&self.trace_pl);
+            pass.set_bind_group(0, &bg, &[]);
+            pass.dispatch_workgroups(gx, gy, 1);
+        }
+        {
+            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: None });
+            pass.set_pipeline(&self.reduce_pl);
+            pass.set_bind_group(0, &bg2, &[]);
+            pass.dispatch_workgroups(bx, by, 1);
+        }
+        enc.copy_buffer_to_buffer(&red, 0, &stage, 0, rb);
+        let commands = enc.finish();
+        add_time(|m| m.upload += ms_since(t));
+        // (a software device traces inside the submission)
+        let t = std::time::Instant::now();
+        let index = g.queue.submit([commands]);
+        let (tx, mapped) = std::sync::mpsc::channel();
+        stage.slice(..rb).map_async(wgpu::MapMode::Read, move |r| {
+            let _ = tx.send(r);
+        });
+        add_time(|m| m.kernel += ms_since(t));
+        self.grid_pending += n as u64;
+        *cache = Some(bf);
+        drop(cache);
+        self.red = Some(red);
+        self.stages[si] = Some(stage);
+        if let Some((tb, rw)) = gen_bufs {
+            self.gen_tab = Some(tb);
+            self.gen_rows = Some(rw);
+        }
+        self.aim_state = state;
+        // the device is tracing this launch: meanwhile, the sums of the one before
+        let before = self.pending.replace(Pending { tag, stage: si, bytes: rb, index, mapped });
+        match before {
+            Some(p) => self.collect(g, p, visit),
+            None => Ok(()),
+        }
+    }
+
+    /// Add the device's grid to the host's counts and zero it.
+    fn read_grid(&mut self, g: &Gpu) -> Result<(), String> {
+        let Some(gr) = self.grid else { return Ok(()) };
+        if self.grid_pending == 0 {
+            return Ok(());
+        }
+        let t = std::time::Instant::now();
+        let dev = &g.device;
+        let size = (gr.cells() * 4) as u64;
+        let stage = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("grid read back"), size: size.next_multiple_of(16), usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let mut enc = dev.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+        enc.copy_buffer_to_buffer(&self.grid_buf, 0, &stage, 0, size);
+        enc.clear_buffer(&self.grid_buf, 0, None);
+        g.queue.submit([enc.finish()]);
+        let slice = stage.slice(..size);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |r| {
+            let _ = tx.send(r);
+        });
+        dev.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| format!("GPU read-back failed: {e}"))?;
+        rx.recv().map_err(|e| e.to_string())?.map_err(|e| format!("GPU read-back failed: {e}"))?;
+        {
+            let view = slice.get_mapped_range().map_err(|e| format!("GPU read-back failed: {e}"))?;
+            for (c, b) in self.image.iter_mut().zip(view.as_chunks::<4>().0) {
+                *c += u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as u64;
+            }
+        }
+        stage.unmap();
+        self.grid_pending = 0;
+        add_time(|m| m.download += ms_since(t));
+        Ok(())
+    }
+
+    /// Rays per grid cell so far (row-major from the lower-left corner; empty without a grid).
+    pub fn image(&mut self) -> Result<&[u64], String> {
+        self.read_grid(gpu()?)?;
+        Ok(&self.image)
+    }
+}
+
+/// `n` rays as the kernel's words (position, direction: 6 values, W words each), in blocks across the CPU's threads.
+fn pack_rays<'a>(n: usize, at: impl Fn(usize) -> &'a Ray + Sync + Send, p: Precision) -> Vec<u8> {
+    let w = width(p);
+    let mut out = vec![0u8; n * 6 * w * 4];
+    out.par_chunks_mut(BLOCK * 6 * w * 4).enumerate().for_each(|(b, ch)| {
+        for (i, rec) in ch.chunks_exact_mut(6 * w * 4).enumerate() {
+            let r = at(b * BLOCK + i);
+            for (j, x) in [r.r.x, r.r.y, r.r.z, r.k.x, r.k.y, r.k.z].into_iter().enumerate() {
+                for (k, word) in words(p, x)[..w].iter().enumerate() {
+                    rec[4 * (j * w + k)..4 * (j * w + k) + 4].copy_from_slice(&word.to_le_bytes());
+                }
+            }
+        }
+    });
+    out
+}
+
 #[cfg(test)]
 fn read_back(g: &Gpu, buf: &wgpu::Buffer) -> Result<Vec<u8>, String> {
     let slice = buf.slice(..);
@@ -886,7 +1546,7 @@ mod tests {
         for i in -20..=20 {
             for j in -20..=20 {
                 let (x, y) = (i as f64 * 0.6, j as f64 * 0.6);
-                v.push(Ray { r: V3::new(x, y, -10.0), k: V3::new(0.0, 0.03f64.sin(), 0.03f64.cos()), wavelength_um: 0.5876 });
+                v.push(Ray { r: pt_core::V3::new(x, y, -10.0), k: pt_core::V3::new(0.0, 0.03f64.sin(), 0.03f64.cos()), wavelength_um: 0.5876 });
             }
         }
         v
@@ -1096,7 +1756,14 @@ mod tests {
     #[test]
     fn browser_kernels_match() {
         let build = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/build.py");
-        for (key, pol) in [("geo", false), ("pol", true)] {
+        let ours = [
+            ("geo", shader_source(Precision::F32, false).unwrap()),
+            ("pol", shader_source(Precision::F32, true).unwrap()),
+            ("reduce", reduce_source(1)),
+            ("gen", gen_source(Precision::F32).unwrap()),
+            ("aim", aim_source(Precision::F32).unwrap()),
+        ];
+        for (key, source) in ours {
             let out = match std::process::Command::new("python3").arg(&build).args(["--print-wgsl", key]).output() {
                 Ok(o) if o.status.success() => o.stdout,
                 Ok(o) => panic!("web/build.py --print-wgsl {key}: {}", String::from_utf8_lossy(&o.stderr)),
@@ -1105,7 +1772,7 @@ mod tests {
                     return;
                 }
             };
-            assert!(String::from_utf8(out).unwrap() == shader_source(Precision::F32, pol).unwrap(), "the browser's {key} kernel differs from shader_source(F32, {pol})");
+            assert!(String::from_utf8(out).unwrap() == source, "the browser's {key} kernel differs from this crate's");
         }
     }
 
@@ -1118,6 +1785,15 @@ mod tests {
             naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
                 .validate(&module)
                 .unwrap_or_else(|e| panic!("{}: {e:?}", p.name()));
+        }
+        // the plaid passes
+        for p in PRECISIONS {
+            for (what, src) in [("reduce", reduce_source(width(p))), ("generate", gen_source(p).unwrap()), ("aim", aim_source(p).unwrap())] {
+                let module = naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{what} {}: {}", p.name(), e.emit_to_string(&src)));
+                naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
+                    .validate(&module)
+                    .unwrap_or_else(|e| panic!("{what} {}: {e:?}", p.name()));
+            }
         }
         assert!(shader_source(Precision::F64, false).is_err());
     }
@@ -1185,7 +1861,7 @@ BODY}
         enc.copy_buffer_to_buffer(&obuf, 0, &rbuf, 0, size);
         g.queue.submit([enc.finish()]);
         let bytes = read_back(g, &rbuf).unwrap();
-        let fl: Vec<f32> = bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+        let fl: Vec<f32> = bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
         Some((0..n).map(|i| std::array::from_fn(|j| unwords(&fl[(5 * i + j) * 4..(5 * i + j) * 4 + 4]))).collect())
     }
 

@@ -1,10 +1,10 @@
 //! `null_test`: planning an interferometric test of a concave asphere.
 //!
-//! The surface is tested at its centre of curvature: an interferometer focus F
+//! The surface is tested at its center of curvature: an interferometer focus F
 //! sends a spherical wave to it, and the light retraces its path only where it
 //! meets the surface along the normal.
 //!
-//! 1. **Departure.** F sits at the centre of the best-fit sphere through the
+//! 1. **Departure.** F sits at the center of the best-fit sphere through the
 //!    vertex and the edge. Without a null, the double-pass wavefront is
 //!    OPD(r) = 2(|P(r) − F| − R_bfs), where P(r) is the surface point. The
 //!    command reports its peak-to-valley and its steepest slope (fringes/mm).

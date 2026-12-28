@@ -23,7 +23,7 @@ pub enum Shape {
     /// anamorphic surfaces.
     Polynomial { c: f64, k: f64, terms: Vec<[f64; 3]> },
     /// Zernike freeform: conic base plus Σ aⱼ Zⱼ(r/norm, θ) (see `freeform`);
-    /// `standard`: Noll ordering and normalisation, else Fringe.
+    /// `standard`: Noll ordering and normalization, else Fringe.
     Zernike { c: f64, k: f64, norm: f64, coeffs: Vec<f64>, standard: bool },
     /// Forbes Q-con asphere: conic base plus u⁴ Σ aₘ Qₘᶜᵒⁿ(u²), u = r/norm.
     Qcon { c: f64, k: f64, norm: f64, coeffs: Vec<f64> },

@@ -43,7 +43,7 @@
 //! four modes of layer l as the columns of Ψ_l,
 //! `ψ(top) = Ψ_l diag(e^{−i k₀ q d}) Ψ_l⁻¹ ψ(bottom)`, and
 //! `ψ_inc + Σ r_j ψ_j^A = (Π_l L_l) Σ t_j ψ_j^B`. Layers are listed from the
-//! side that light travelling along the surface's +z normal meets first, in the
+//! side that light traveling along the surface's +z normal meets first, in the
 //! surface's tangent frame (as for ordinary coatings).
 //!
 //! At a mirror, or when every transmitted mode is evanescent (TIR), the traced
@@ -136,7 +136,7 @@ impl Sel {
 #[derive(Clone, Debug)]
 pub struct Resolved {
     pub eps: CM3,
-    /// Uniaxial optic axis (global), for o/e labelling.
+    /// Uniaxial optic axis (global), for o/e labeling.
     pub axis: Option<V3>,
     pub sel: Sel,
     /// Gyration magnitude (optical activity), 0 for none.

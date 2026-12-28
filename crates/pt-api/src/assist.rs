@@ -5,16 +5,16 @@
 //! K = 2(n² − 1)/(n + 2) for an object at infinity), a cemented achromat (thin-lens
 //! powers φa = φV₁/(V₁ − V₂), φb = −φV₂/(V₁ − V₂), crown equiconvex), a Cooke triplet
 //! (the classic SK16/F2 design scaled to the focal length, stop set for the f-number)
-//! or a paraboloidal mirror. Centre thicknesses come from an edge rule
-//! (edge ≥ max(1 mm, 4 % of the diameter), centre ≥ max(1 mm, 3 % of the diameter));
-//! the curvatures and the image distance are then optimised for polychromatic RMS
+//! or a paraboloidal mirror. Center thicknesses come from an edge rule
+//! (edge ≥ max(1 mm, 4 % of the diameter), center ≥ max(1 mm, 3 % of the diameter));
+//! the curvatures and the image distance are then optimized for polychromatic RMS
 //! spot over the field with the focal length held, the clear apertures are set from
 //! the paraxial marginal and chief ray heights, and the image is refocused.
 //!
 //! `design_review`: findings on a design, each with a severity and, where there is
 //! one, a fix the app can apply: focus, f-number, diffraction limit, vignetting,
 //! the dominant third-order aberration against the Airy radius with what usually
-//! cures it, field curvature against the depth of focus, edge and centre
+//! cures it, field curvature against the depth of focus, edge and center
 //! thicknesses, intersecting surfaces, apertures larger than a surface, and
 //! uncoated surfaces that reflect more than 1 %.
 use serde_json::{json, Value};
@@ -68,7 +68,7 @@ pub(crate) fn run_start(req: &Value) -> Result<Value, String> {
     let tmin = 1.0f64.max(0.03 * d);
     let phi = 1.0 / efl;
     let mut notes: Vec<String> = vec![];
-    // centre thickness of a lens with curvatures c1, c2 at semi-diameter h by the edge rule
+    // center thickness of a lens with curvatures c1, c2 at semi-diameter h by the edge rule
     let centre = |c1: f64, c2: f64, h: f64| -> Result<f64, String> {
         let (s1, s2) = (sag(c1, 0.0, h), sag(c2, 0.0, h));
         if !(s1.is_finite() && s2.is_finite()) {
@@ -91,7 +91,7 @@ pub(crate) fn run_start(req: &Value) -> Result<Value, String> {
             let n = n_of(&cat(&crown), wl);
             let k = 2.0 * (n * n - 1.0) / (n + 2.0);
             let (c1, c2) = (phi / (n - 1.0) * (k + 1.0) / 2.0, phi / (n - 1.0) * (k - 1.0) / 2.0);
-            notes.push(format!("Best-form singlet in {crown} (n = {n:.4}): Coddington shape factor K = 2(n² − 1)/(n + 2) = {k:.3}, R₁ = {:.2} mm, R₂ = {:.2} mm, before optimisation.", 1.0 / c1, 1.0 / c2));
+            notes.push(format!("Best-form singlet in {crown} (n = {n:.4}): Coddington shape factor K = 2(n² − 1)/(n + 2) = {k:.3}, R₁ = {:.2} mm, R₂ = {:.2} mm, before optimization.", 1.0 / c1, 1.0 / c2));
             let tc = centre(c1, c2, sd0)?;
             vec![row("Lens front (stop)", Some(1.0 / c1), tc, cat(&crown), Some(sd0)), row("Lens back", Some(1.0 / c2), efl, cat("AIR"), Some(sd0)), row("Image", None, 0.0, cat("AIR"), None)]
         }
@@ -171,7 +171,7 @@ pub(crate) fn run_start(req: &Value) -> Result<Value, String> {
     };
     size_stop(&mut p)?;
     refocus(&mut p)?;
-    // optimise the curvatures and the image distance, focal length held
+    // optimize the curvatures and the image distance, focal length held
     let n = p["rows"].as_array().map_or(0, |r| r.len());
     let mut vars: Vec<Value> = (0..n - 1).filter(|&i| p["rows"][i]["radius"].is_number()).map(|i| json!({"row": i, "param": "curvature"})).collect();
     let ncurv = vars.len();
@@ -205,7 +205,7 @@ pub(crate) fn run_start(req: &Value) -> Result<Value, String> {
         m_start = o["merit_start"].clone();
         m_end = o["merit"].clone();
         its = o["iterations"].as_u64().unwrap_or(0);
-        notes.push(format!("Optimised {ncurv} curvatures{} and the image distance for RMS spot over {} field{} and {} wavelength{}, f held at {efl} mm ({its} iterations).", if kind == "triplet" { ", both air spaces" } else { "" }, fields.len(), if fields.len() > 1 { "s" } else { "" }, wls.len(), if wls.len() > 1 { "s" } else { "" }));
+        notes.push(format!("Optimized {ncurv} curvatures{} and the image distance for RMS spot over {} field{} and {} wavelength{}, f held at {efl} mm ({its} iterations).", if kind == "triplet" { ", both air spaces" } else { "" }, fields.len(), if fields.len() > 1 { "s" } else { "" }, wls.len(), if wls.len() > 1 { "s" } else { "" }));
         size_stop(&mut p)?;
     }
     // clear apertures from the paraxial marginal and chief ray heights, then the edge rule again
@@ -240,7 +240,7 @@ pub(crate) fn run_start(req: &Value) -> Result<Value, String> {
         }
     }
     if optimise {
-        // the apertures and edges are set: a short re-optimisation (thicknesses of glass stay) for best RMS focus
+        // the apertures and edges are set: a short re-optimization (thicknesses of glass stay) for best RMS focus
         let (q, o) = run_opt(&p, &vars, 8)?;
         p = q;
         m_end = o["merit"].clone();
@@ -357,8 +357,8 @@ pub(crate) fn run_review(req: &Value) -> Result<Value, String> {
                 ("coma_tangential", "Coma", "Bend the elements or move the stop; symmetry about the stop cancels it."),
                 ("astigmatism", "Astigmatism", "Move the stop or bend the elements away from it; a meniscus concentric with the stop helps."),
                 ("petzval", "Field curvature (Petzval)", "Add negative power far from the stop or a field flattener near the image; high-index positive and low-index negative glasses reduce the Petzval sum."),
-                ("axial_color", "Axial colour", "Achromatise: pair a crown and a flint (φa/V₁ + φb/V₂ = 0)."),
-                ("lateral_color", "Lateral colour", "Make the design more symmetric about the stop, or correct colour in each group."),
+                ("axial_color", "Axial color", "Achromatise: pair a crown and a flint (φa/V₁ + φb/V₂ = 0)."),
+                ("lateral_color", "Lateral color", "Make the design more symmetric about the stop, or correct color in each group."),
             ];
             let mut ranked: Vec<(f64, usize)> = cures.iter().enumerate().map(|(i, c)| (tr[c.0].as_f64().unwrap_or(0.0).abs(), i)).collect();
             ranked.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal).then(a.1.cmp(&b.1)));
@@ -414,10 +414,10 @@ pub(crate) fn run_review(req: &Value) -> Result<Value, String> {
         let glass = n_of(&a["material"], wl) > 1.01;
         if glass {
             if edge < 0.5 {
-                out.push(finding("edge", "issue", format!("Row {}: edge thickness {:.3} mm", i + 1, edge), format!("Too thin to make (at least about 0.5–1 mm). Thicken the element to an edge of 1 mm: centre {:.3} mm.", t + 1.0 - edge), json!({"kind": "set", "row": i, "param": "thickness", "value": t + 1.0 - edge})));
+                out.push(finding("edge", "issue", format!("Row {}: edge thickness {:.3} mm", i + 1, edge), format!("Too thin to make (at least about 0.5–1 mm). Thicken the element to an edge of 1 mm: center {:.3} mm.", t + 1.0 - edge), json!({"kind": "set", "row": i, "param": "thickness", "value": t + 1.0 - edge})));
             }
             if t < 0.5 {
-                out.push(finding("centre", "warn", format!("Row {}: centre thickness {:.3} mm", i + 1, t), "Very thin at the centre: fragile and hard to polish.".into(), Value::Null));
+                out.push(finding("centre", "warn", format!("Row {}: center thickness {:.3} mm", i + 1, t), "Very thin at the center: fragile and hard to polish.".into(), Value::Null));
             }
         } else if edge < 0.0 {
             out.push(finding("overlap", "issue", format!("Rows {} and {} intersect at the edge ({:.3} mm)", i + 1, i + 2, edge), format!("Widen the air space to clear the edges by 0.2 mm: {:.3} mm.", t - edge + 0.2), json!({"kind": "set", "row": i, "param": "thickness", "value": t - edge + 0.2})));
@@ -452,7 +452,7 @@ pub(crate) fn run_review(req: &Value) -> Result<Value, String> {
 
 pub fn validation(rep: &mut pt_core::validation::Report) {
     let g = "Design assistant";
-    // AST-1: the best-form bending minimises third-order spherical aberration (Coddington; Welford, Aberrations of Optical Systems §12.2)
+    // AST-1: the best-form bending minimizes third-order spherical aberration (Coddington; Welford, Aberrations of Optical Systems §12.2)
     {
         let n = 1.5168f64;
         let k0 = 2.0 * (n * n - 1.0) / (n + 2.0);
@@ -467,7 +467,7 @@ pub fn validation(rep: &mut pt_core::validation::Report) {
         rep.add("AST-1", g, "Thin N-BK7 singlet (f = 100 mm, object at infinity) bent through shape factors K₀ − 1 … K₀ + 1, third-order spherical aberration S_I", "Minimum at the Coddington best form K₀ = 2(n² − 1)/(n + 2) = 0.740 (Welford, Aberrations of Optical Systems §12.2)", "|K at minimum S_I − K₀| (grid step 0.05)", 0.0, (best - k0).abs(), 0.051,
             &format!("S_I(K₀ − 0.2) = {a:.4e}, S_I(K₀) = {b:.4e}, S_I(K₀ + 0.2) = {c:.4e}"));
     }
-    // AST-2: the thin-lens achromat (before optimisation): f and the F–C focal difference
+    // AST-2: the thin-lens achromat (before optimization): f and the F–C focal difference
     {
         let o = call(&json!({"cmd": "design_start", "kind": "achromat", "efl": 100.0, "fno": 10.0, "field_deg": 0.0, "optimize": false}));
         let (mut df, mut ef, mut note) = (f64::NAN, f64::NAN, String::new());
@@ -480,7 +480,7 @@ pub fn validation(rep: &mut pt_core::validation::Report) {
             // a singlet of the same power for comparison: f_F − f_C ≈ f/V
             note = format!("f_d = {fd:.3} mm, f_F − f_C = {:.4} mm (a singlet: ≈ f/V = {:.2} mm)", ff - fc, 100.0 / 64.17);
         }
-        rep.add("AST-2", g, "Cemented N-BK7 / N-F2 achromat from the thin-lens condition φa/V₁ + φb/V₂ = 0 (f = 100 mm, before optimisation, real thicknesses)", "F and C focal lengths nearly equal (thick-lens residue ≪ a singlet's f/V ≈ 1.6 mm); f within the thick-lens correction (2 %)", "|f_F − f_C|/f + max(0, |f_d/100 − 1| − 0.02)", 0.0, df + (ef - 0.02).max(0.0), 2e-3, &note);
+        rep.add("AST-2", g, "Cemented N-BK7 / N-F2 achromat from the thin-lens condition φa/V₁ + φb/V₂ = 0 (f = 100 mm, before optimization, real thicknesses)", "F and C focal lengths nearly equal (thick-lens residue ≪ a singlet's f/V ≈ 1.6 mm); f within the thick-lens correction (2 %)", "|f_F − f_C|/f + max(0, |f_d/100 − 1| − 0.02)", 0.0, df + (ef - 0.02).max(0.0), 2e-3, &note);
     }
     // AST-3: paraboloid on axis
     {

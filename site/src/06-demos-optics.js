@@ -48,7 +48,7 @@
     for (const [col, t, dash] of items) { g.strokeStyle = col; g.lineWidth = 2.4; g.setLineDash(dash || []); g.beginPath(); g.moveTo(x, y); g.lineTo(x + 18, y); g.stroke(); g.setLineDash([]); g.fillStyle = INK2; g.fillText(t, x + 24, y); x += 30 + g.measureText(t).width + 14; }
   }
 
-  // colour: CIE 1931 observer (multi-lobe fit of Wyman, Sloan & Shirley 2013), equal-energy white, sRGB
+  // color: CIE 1931 observer (multi-lobe fit of Wyman, Sloan & Shirley 2013), equal-energy white, sRGB
   const gl = (x, m, a, b) => { const t = (x - m) / (x < m ? a : b); return Math.exp(-0.5 * t * t); };
   const cmf = (l) => [1.056 * gl(l, 599.8, 37.9, 31.0) + 0.362 * gl(l, 442.0, 16.0, 26.7) - 0.065 * gl(l, 501.1, 20.4, 26.2), 0.821 * gl(l, 568.8, 46.9, 40.5) + 0.286 * gl(l, 530.9, 16.3, 31.1), 1.217 * gl(l, 437.0, 11.8, 36.0) + 0.681 * gl(l, 459.0, 26.0, 13.8)];
   const lin = (v) => [3.2406 * v[0] - 1.5372 * v[1] - 0.4986 * v[2], -0.9689 * v[0] + 1.8758 * v[1] + 0.0415 * v[2], 0.0557 * v[0] - 0.2040 * v[1] + 1.0570 * v[2]];
@@ -68,7 +68,7 @@
 
   // 1. Fresnel ───────────────────────────────────────────
   demo('fr', (d) => {
-    const MED = { ag: [1, C(1.5168, 0), 'air', 'N-BK7'], ga: [1.5168, C(1, 0), 'N-BK7', 'air'], al: [1, C(0.958, 6.69), 'air', 'aluminium'] };
+    const MED = { ag: [1, C(1.5168, 0), 'air', 'N-BK7'], ga: [1.5168, C(1, 0), 'N-BK7', 'air'], al: [1, C(0.958, 6.69), 'air', 'aluminum'] };
     let m = segBind('fr-m', (v) => { m = v; redraw(d); }), ang = sliderBind('fr-a', (v) => v.toFixed(1) + '°', (v) => { ang = v; redraw(d); });
     function fres(n1, n2, th) { // Born & Wolf signs: r_p = −r_s at normal incidence, so the phase reads as ellipsometry's Δ
       const s = n1 * Math.sin(th), c = Math.cos(th), n2s = cm(n2, n2), q = csqrt(C(n2s.re - s * s, n2s.im)), a = C(n1 * c, 0);
@@ -414,13 +414,13 @@
       for (let l = 400; l < 700; l += 1) { g.fillStyle = rgbCss(spectral(l + 0.5), 0.85); g.fillRect(X(l), gy + gh + 22, X(l + 1) - X(l) + 0.5, 8); }
       g.fillStyle = INK2; g.font = '12' + FONT; g.textAlign = 'center'; g.fillText('Wavelength (nm)', gx + gw / 2, gy + gh + 48);
       curve(g, xs, ys, X, Y, '#e6ecf3', 1.3);
-      // numbers: the comb, the passband nearest 550 nm, the colour
+      // numbers: the comb, the passband nearest 550 nm, the color
       const peaks = []; for (let i = 1; i < ys.length - 1; i++) if (ys[i] >= ys[i - 1] && ys[i] > ys[i + 1] && ys[i] > 0.5) peaks.push(i);
       let pk = peaks.reduce((b, i) => (b < 0 || Math.abs(xs[i] - 550) < Math.abs(xs[b] - 550) ? i : b), -1), fw = null;
       if (pk >= 0) { let a = pk, b = pk; while (a > 0 && ys[a] > ys[pk] / 2) a--; while (b < ys.length - 1 && ys[b] > ys[pk] / 2) b++; fw = xs[b] - xs[a]; g.strokeStyle = '#bfd247'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(X(xs[a]), Y(ys[pk] / 2)); g.lineTo(X(xs[b]), Y(ys[pk] / 2)); g.stroke(); }
       $('#ly-fw').textContent = fw == null ? '—' : fw.toFixed(fw < 1 ? 2 : 1) + ' nm'; $('#ly-nt').textContent = String(peaks.length);
       $('#ly-fsr').textContent = (550 * 550 / G0).toFixed(1) + ' nm'; // set by the thinnest plate; the thickest sets the width
-      // the teeth can be narrower than WL's 7.5 nm steps, so the colour uses a dense sum
+      // the teeth can be narrower than WL's 7.5 nm steps, so the color uses a dense sum
       const cd = [0, 0, 0], wd = [0, 0, 0]; for (let l = 400; l <= 700; l += 0.25) { const v = lin(cmf(l)), t = T(l); for (let k = 0; k < 3; k++) { cd[k] += t * v[k]; wd[k] += v[k]; } }
       const col = cd.map((v, k) => Math.max(0, v / wd[k])), mx = Math.max(...col) || 1;
       $('#ly-col').innerHTML = '<i style="display:inline-block;width:42px;height:14px;border-radius:4px;vertical-align:-2px;border:1px solid rgba(255,255,255,.15);background:' + rgbCss(col, 0.95 / mx) + '"></i>';

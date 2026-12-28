@@ -18,7 +18,7 @@
 //! condition number κ = √(λ_max/λ_min) of WᵀW (Jacobi eigenvalues; κ ≥ √3
 //! for a Stokes polarimeter, reached by a regular tetrahedron of analyzer
 //! states), equally weighted variance EWV = tr (WᵀW)⁻¹ and the variance of
-//! each parameter for unit intensity noise, diag (WᵀW)⁻¹. `optimize` minimises κ
+//! each parameter for unit intensity noise, diag (WᵀW)⁻¹. `optimize` minimizes κ
 //! (or EWV) over the free angles and retardances by Nelder–Mead from
 //! deterministic Halton starts.
 //!
@@ -202,7 +202,7 @@ fn figures(w: &[Vec<f64>]) -> (f64, f64, Vec<f64>) {
     }
 }
 
-/// Nelder–Mead minimisation (standard coefficients), deterministic.
+/// Nelder–Mead minimization (standard coefficients), deterministic.
 fn nelder_mead(f: &dyn Fn(&[f64]) -> f64, x0: &[f64], step: f64, iters: usize) -> (Vec<f64>, f64) {
     let n = x0.len();
     let mut s: Vec<Vec<f64>> = vec![x0.to_vec()];

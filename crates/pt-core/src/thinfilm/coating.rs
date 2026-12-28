@@ -89,7 +89,7 @@ impl Medium {
 /// Layer thickness specification.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Thickness {
-    /// Physical thickness in nanometres.
+    /// Physical thickness in nanometers.
     Nm(f64),
     /// One quarter-wave optical thickness at the design wavelength (µm).
     Qwot { at_um: f64 },
@@ -124,7 +124,7 @@ pub enum StackItem {
 }
 
 /// A coating. Layers are listed starting from the **front** of the surface — the
-/// side a ray travelling along the surface's local +z meets first.
+/// side a ray traveling along the surface's local +z meets first.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Coating {
     pub name: String,

@@ -17,7 +17,7 @@
 //! the substrate (forward wave only, E = 1) up to the incident medium. At every
 //! depth the forward and backward tangential amplitudes a, b give
 //! |E|² = |a + b|² (s) or |a + b|² + |α/q|²·|a − b|² (p, normal component
-//! included), normalised to the incident wave's |E|² (`peak`: inside the
+//! included), normalized to the incident wave's |E|² (`peak`: inside the
 //! coating or substrate, not the incident medium). Per layer: the peak and
 //! the absorbed fraction (drop in Re(E·H*) across it over the incident flux).
 //! **Damage**: with intrinsic thresholds F (J/cm², `high`/`low`/`substrate`,

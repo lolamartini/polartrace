@@ -3,13 +3,13 @@
 //!
 //! At each point of a field grid the real-ray wavefront (the Jones pupil's OPD,
 //! waves) is fitted with Fringe Zernike terms Z1–Z9 by least squares over the
-//! unit pupil. With H = (Hx + iHy)/h_max the normalised complex field, the
-//! third-order field dependence of a system with tilted or decentred parts is
+//! unit pupil. With H = (Hx + iHy)/h_max the normalized complex field, the
+//! third-order field dependence of a system with tilted or decentered parts is
 //!
 //! * coma `C = Z7 + iZ8 = d₀ + d₁H`: zero at one node H = −d₀/d₁;
 //! * astigmatism `A = Z5 + iZ6 = c₀ + c₁H + c₂H²`: zero at two nodes, the roots;
 //! * focus `Z4 = e₀ + e_x Hx + e_y Hy + e₂|H|²`: a curved image surface whose
-//!   centre sits at −(e_x + ie_y)/(2e₂) (a tilted, displaced Petzval surface).
+//!   center sits at −(e_x + ie_y)/(2e₂) (a tilted, displaced Petzval surface).
 //!
 //! A rotationally symmetric system has c₀ = c₁ = d₀ = 0 (all nodes on axis),
 //! c₂ = −W222/2 and d₁ = −W131/3 (OPD here is ray path minus reference, the opposite sign

@@ -14,7 +14,7 @@
 //! error is reported. Optionally the design is verified by Monte Carlo
 //! (nsc_trace) and the radial irradiance returned.
 //!
-//! Mirrors are aluminium (n = 0.958 + 6.69i) unless `mirror_material` is given.
+//! Mirrors are aluminum (n = 0.958 + 6.69i) unless `mirror_material` is given.
 //!
 //! Geometry: lens — source at z = −r_i, inner sphere (radius −r_i) at z = 0,
 //! outer vertex at z = r₀ − r_i, target at z = D − r_i (D from the source).
@@ -51,7 +51,7 @@ fn inv(x: &[f64], c: &[f64], v: f64) -> f64 {
     if d <= 0.0 { x[lo] } else { x[lo] + (x[hi] - x[lo]) * (v - c[lo]) / d }
 }
 
-/// Least squares by modified Gram–Schmidt QR: minimise |A b − y| (A row-major, m × k).
+/// Least squares by modified Gram–Schmidt QR: minimize |A b − y| (A row-major, m × k).
 pub(crate) fn lstsq(a: &[Vec<f64>], y: &[f64]) -> Vec<f64> {
     let (m, k) = (a.len(), a[0].len());
     let mut q: Vec<Vec<f64>> = (0..k).map(|j| (0..m).map(|i| a[i][j]).collect()).collect();

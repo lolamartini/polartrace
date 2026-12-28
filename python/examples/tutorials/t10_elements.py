@@ -71,7 +71,7 @@ with pt.Engine() as eng:
             nd, vd, pgf = ndvd(r["n"])
             if 1.3 < nd < 2.3 and 10 < vd < 110:
                 cat.append((p["page"].split("/")[1][:-8], p["name"], nd, vd, pgf))
-    print("Glass map: %d catalogue glasses" % len(cat))
+    print("Glass map: %d catalog glasses" % len(cat))
     for g in ("N-SK16", "N-F2"):
         nd, vd, pgf = ndvd(eng.material(material=pt.catalog(g), wavelengths=WLS)["n"])
         near = sorted((((x[2] - nd) / 0.005) ** 2 + ((x[3] - vd) / 1.0) ** 2 + ((x[4] - pgf) / 0.004) ** 2, x) for x in cat

@@ -47,7 +47,7 @@
       for (const off of w ? [w, 0] : [0]) { g.beginPath(); q.forEach((p, i) => (i ? g.lineTo(p[0] + off, p[1]) : g.moveTo(p[0] + off, p[1]))); g.closePath(); g.fill(); g.stroke(); }
       return r;
     };
-    // the field: vectors and the tip curve, coloured along z
+    // the field: vectors and the tip curve, colored along z
     const k = 2 * Math.PI / ((z1 - z0) / 3.1), n = 150;
     let prev = null;
     for (let i = 0; i <= n; i++) {

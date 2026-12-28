@@ -106,7 +106,7 @@ pub fn apply_case(p: &Value, case: &Value) -> Result<Value, String> {
                     let t = p["rows"][i - 1]["thickness"].as_f64().unwrap_or(0.0);
                     p["rows"][i - 1]["thickness"] = json!(t + dz);
                 } else {
-                    return Err("dz on the first row would move the object space: decentre/tilt it or shift the source instead".into());
+                    return Err("dz on the first row would move the object space: decenter/tilt it or shift the source instead".into());
                 }
                 let t = p["rows"][i]["thickness"].as_f64().unwrap_or(0.0);
                 p["rows"][i]["thickness"] = json!(t - dz);
@@ -232,12 +232,12 @@ pub fn validation(rep: &mut pt_core::validation::Report) {
         let got = r["cases"][0]["wavefront_rms_waves"].as_f64().unwrap_or(f64::NAN);
         rep.add("STOP-3", g, "f/10 paraboloidal mirror with a Fringe Z5 (astigmatism) surface deformation of 50 nm amplitude", "A mirror at near-normal incidence doubles a surface error in the reflected wavefront: W = 2δ (e.g. Malacara, Optical Shop Testing)", "RMS wavefront (waves)", want, got, 5e-3 * want, "Expected value: 2δ/λ over the same 31 × 31 pupil samples; the tolerance covers the obliquity (f/10: cos² of the marginal angle).");
     }
-    // STOP-4: a decentred paraboloid stays stigmatic
+    // STOP-4: a decentered paraboloid stays stigmatic
     {
         let par = json!({"name": "p", "ambient": cst(1.0, 0.0), "rows": [row(Some(-400.0), -200.0, cst(0.13, 3.3), Some(30.0), json!({"conic": -1.0, "mirror": true})), row(None, 0.0, cst(1.0, 0.0), Some(10.0), json!({}))]});
         let r = callv(json!({"cmd": "stop_analysis", "prescription": par, "wl": 0.55, "source": {"kind": "collimated", "fields": [[0, 0]], "radius": 10.0, "n": 7}, "cases": [{"name": "decentre", "rows": [{"row": 0, "decenter": [0.1, -0.05]}]}]}));
         let b = &r["cases"][0]["boresight"][0];
         let dev = (b["dx_um"].as_f64().unwrap_or(f64::NAN) - 100.0).abs() + (b["dy_um"].as_f64().unwrap_or(f64::NAN) + 50.0).abs() + r["cases"][0]["fields"][0]["rms_um"].as_f64().unwrap_or(f64::NAN).abs();
-        rep.add("STOP-4", g, "f/10 paraboloidal mirror decentred by (0.1, −0.05) mm, collimated beam along the axis", "The paraboloid still focuses every axis-parallel ray at its own focus: the image moves by exactly the decentre and stays a point", "|Δ boresight − decentre| + RMS spot (µm)", 0.0, dev, 1e-6, "");
+        rep.add("STOP-4", g, "f/10 paraboloidal mirror decentered by (0.1, −0.05) mm, collimated beam along the axis", "The paraboloid still focuses every axis-parallel ray at its own focus: the image moves by exactly the decenter and stays a point", "|Δ boresight − decenter| + RMS spot (µm)", 0.0, dev, 1e-6, "");
     }
 }

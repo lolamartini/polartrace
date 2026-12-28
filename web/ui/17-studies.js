@@ -14,7 +14,7 @@
     const { g } = fitCanvas(cv); g.textAlign = 'left'; g.font = '14px ' + css('--body'); g.fillStyle = bad ? css('--bad') : css('--mute');
     (String(text).match(/.{1,86}(\s|$)/g) || [String(text)]).forEach((l, i) => g.fillText(l.trim(), 16, 28 + 19 * i));
   }
-  /** colour for t in [0, 1] on the sequential ramp, or the diverging ramp for t in [−1, 1] */
+  /** color for t in [0, 1] on the sequential ramp, or the diverging ramp for t in [−1, 1] */
   function divRamp(t) {
     const hx = (s, i) => parseInt(s.slice(1 + 2 * i, 3 + 2 * i), 16), m = css('--div-mid'), e = t < 0 ? css('--div-neg') : css('--div-pos'), a = Math.min(1, Math.abs(t));
     return 'rgb(' + [0, 1, 2].map((i) => Math.round(hx(m, i) + (hx(e, i) - hx(m, i)) * a)).join(',') + ')';
@@ -45,7 +45,7 @@
     g.strokeStyle = css('--line'); g.lineWidth = 1; g.strokeRect(x0 + 0.5, y0 + 0.5, side, side);
     g.fillStyle = css('--mute'); g.font = '11px ' + css('--body'); g.textAlign = 'center'; g.textBaseline = 'top';
     g.fillText(num(xs[0], 2), x0 + cw / 2, y0 + side + 4); g.fillText(num(xs[nx - 1], 2), x0 + side - cw / 2, y0 + side + 4); g.fillText(opts.xlabel || 'x', x0 + side / 2, y0 + side + 4);
-    // colour bar
+    // color bar
     const bx = x0 + side + 18, bh = side;
     for (let k = 0; k < bh; k++) { const t = 1 - k / bh; g.fillStyle = opts.diverging ? divRamp(2 * t - 1) : ramp(t); g.fillRect(bx, y0 + k, 12, 1.2); }
     g.strokeStyle = css('--line'); g.strokeRect(bx + 0.5, y0 + 0.5, 12, bh);
@@ -167,7 +167,7 @@
   const PM_TYPES = [['rotating_retarder', 'Rotating retarder + fixed analyzer'], ['drr', 'Dual rotating retarder (Mueller)'], ['lcvr', 'Two liquid-crystal retarders']];
   const ST_PM = {
     formT: 'Instrument',
-    hint: 'Figures of merit from WᵀW: condition number κ (√3 is the best a Stokes polarimeter can reach) and equally weighted variance. Optimising moves the angles (or retardances) from Halton starts by Nelder–Mead. The calibration demo simulates a dual-rotating-retarder instrument with small errors and recovers them from four reference samples.',
+    hint: 'Figures of merit from WᵀW: condition number κ (√3 is the best a Stokes polarimeter can reach) and equally weighted variance. Optimizing moves the angles (or retardances) from Halton starts by Nelder–Mead. The calibration demo simulates a dual-rotating-retarder instrument with small errors and recovers them from four reference samples.',
     defaults: () => ({ type: 'rotating_retarder', n: 4, ret: 132, ret2: 132, opt: true, show: 'scan', cal: null, calErr: null, scan: null }),
     seg: (s, rd) => select('', s.show, [['scan', 'Condition number against retardance'], ['states', 'Analyzer states on the sphere (S₁S₂ view)']], (x) => { s.show = x; rd(true); }, 'pm-show'),
     form: (s, re) => [
@@ -175,7 +175,7 @@
       field('Measurements', s.n, (x) => { s.n = Math.max(s.type === 'drr' ? 16 : 4, Math.round(numOr(x, 4))); re(); }, { id: 'pm-n' }),
       s.type !== 'lcvr' ? field(s.type === 'drr' ? 'Retardance, first plate (°)' : 'Retardance (°)', s.ret, (x) => { s.ret = numOr(x, 132); re(); }, { id: 'pm-ret' }) : null,
       s.type === 'drr' ? field('Retardance, second plate (°)', s.ret2, (x) => { s.ret2 = numOr(x, 132); re(); }, { id: 'pm-ret2' }) : null,
-      s.type !== 'drr' ? chk('Optimise the settings', s.opt, (v) => { s.opt = v; re(); }, 'pm-opt') : null,
+      s.type !== 'drr' ? chk('Optimize the settings', s.opt, (v) => { s.opt = v; re(); }, 'pm-opt') : null,
       s.type === 'drr' ? btnF(s.cal ? 'Run the calibration demo again' : 'Calibration demo', () => pmCalibrate(s), 'pm-cal') : null],
     req: (s) => {
       const r = { cmd: 'polarimeter', type: s.type, n: s.n };
@@ -239,7 +239,7 @@
     defaults: () => ({ ridge: 'N-BK7', groove: '1', fill: 0.5, period: 0.2, depth: 1, wmin: 400, wmax: 1000, model: 'rytov', show: 'n' }),
     seg: (s, rd) => select('', s.show, [['n', 'Effective indices'], ['ret', 'Retardance of the layer'], ['pb', 'Geometric-phase efficiency']], (x) => { s.show = x; rd(true); }, 'fb-show'),
     form: (s, re) => [
-      field('Ridge (index or catalogue name)', s.ridge, (x) => { s.ridge = String(x || 'N-BK7'); re(); }, { id: 'fb-ridge', text: true }),
+      field('Ridge (index or catalog name)', s.ridge, (x) => { s.ridge = String(x || 'N-BK7'); re(); }, { id: 'fb-ridge', text: true }),
       field('Groove (index or name)', s.groove, (x) => { s.groove = String(x || '1'); re(); }, { id: 'fb-groove', text: true }),
       field('Fill factor', s.fill, (x) => { s.fill = numOr(x, 0.5); re(); }, { id: 'fb-fill' }),
       field('Period (µm)', s.period, (x) => { s.period = numOr(x, 0.2); re(); }, { id: 'fb-per' }),
@@ -304,7 +304,7 @@
       const f = s.res.fit;
       if (!f || !Array.isArray(f.terms)) return h('p', { class: 'hint' }, 'No fit.');
       return h('div', null, stTable(['Term', 'cos 2θ part', 'sin 2θ part', 'Magnitude'], f.terms.map((t) => ['Z' + t.j + ' ' + t.name, fmtv(t.c_cos, 4), fmtv(t.c_sin, 4), fmtv(t.magnitude, 4)])),
-        h('p', { class: 'hint', style: 'margin-top:6px' }, 'Centre (' + num(f.centre[0], 2) + ', ' + num(f.centre[1], 2) + ') mm, radius ' + num(f.radius, 2) + ' mm. Residual RMS ' + f.residual_rms.map((v) => fmtv(v, 4)).join(', ') + '°.'));
+        h('p', { class: 'hint', style: 'margin-top:6px' }, 'Center (' + num(f.centre[0], 2) + ', ' + num(f.centre[1], 2) + ') mm, radius ' + num(f.radius, 2) + ' mm. Residual RMS ' + f.residual_rms.map((v) => fmtv(v, 4)).join(', ') + '°.'));
     },
   };
 
@@ -327,7 +327,7 @@
   function pathSetUi(o, path, v) { const ks = path.split('/'); let a = o; for (let i = 0; i < ks.length - 1; i++) a = a[/^\d+$/.test(ks[i]) ? +ks[i] : ks[i]]; a[ks[ks.length - 1]] = v; }
   const ST_MF = {
     formT: 'Variables and measurements',
-    hint: 'Every point is the chief ray of the current design traced at that angle of incidence (polarization ray tracing through coatings and crystals), normalised to m₀₀, and the ticked prescription values are fitted by Levenberg–Marquardt with 1σ uncertainties. The demo simulates noisy measurements of the design with each variable offset by the amount given, then fits them back. The normalised Mueller matrix of a lens near normal incidence carries little information; mirrors, crystals and oblique coatings are well determined.',
+    hint: 'Every point is the chief ray of the current design traced at that angle of incidence (polarization ray tracing through coatings and crystals), normalized to m₀₀, and the ticked prescription values are fitted by Levenberg–Marquardt with 1σ uncertainties. The demo simulates noisy measurements of the design with each variable offset by the amount given, then fits them back. The normalized Mueller matrix of a lens near normal incidence carries little information; mirrors, crystals and oblique coatings are well determined.',
     defaults: () => {
       let m = 0; try { m = Math.max(...(state.fields || []).map((f) => Math.hypot(f[0] || 0, f[1] || 0))); } catch (e) { m = 0; }
       if (!(m > 0) || state.src.kind !== 'collimated') m = 2;
@@ -394,7 +394,7 @@
       field('From (°C)', s.from, (x) => { s.from = numOr(x, -20); re(); }, { id: 'th-from' }), field('To (°C)', s.to, (x) => { s.to = numOr(x, 60); re(); }, { id: 'th-to' }),
       select('Steps', String(s.steps), [['4', '4'], ['8', '8'], ['16', '16']], (x) => { s.steps = +x; re(); }, 'th-steps'),
       field('Reference (°C)', s.ref, (x) => { s.ref = numOr(x, 20); re(); }, { id: 'th-ref' }),
-      select('Mount', s.mount, [['23.6', 'Aluminium (23.6 ppm/K)'], ['17.3', 'Stainless steel (17.3)'], ['8.6', 'Titanium (8.6)'], ['1.2', 'Invar (1.2)'], ['0', 'No expansion']], (x) => { s.mount = x; re(); }, 'th-mount'),
+      select('Mount', s.mount, [['23.6', 'Aluminum (23.6 ppm/K)'], ['17.3', 'Stainless steel (17.3)'], ['8.6', 'Titanium (8.6)'], ['1.2', 'Invar (1.2)'], ['0', 'No expansion']], (x) => { s.mount = x; re(); }, 'th-mount'),
       select('Mount stress on', String(s.msRow), [['-1', 'None']].concat(state.rows.slice(0, -1).map((r, i) => [String(i), 'Surface ' + (i + 1) + (r.name ? ' ' + r.name : '')])), (x) => { s.msRow = +x; re(); }, 'th-msrow'),
       s.msRow >= 0 ? field('Stress (nm/cm per K)', s.ms, (x) => { s.ms = numOr(x, 0.2); re(); }, { id: 'th-ms' }) : null],
     req: (s) => {
@@ -472,13 +472,14 @@
   // ── requirements and metrics ──
   const MET_CAT = [['efl_mm', 'Effective focal length', 'mm'], ['bfl_mm', 'Back focal length', 'mm'], ['f_number', 'Working f-number', ''], ['total_track_mm', 'Total track', 'mm'], ['rms_spot_um', 'RMS spot (mean over fields)', 'µm'], ['max_rms_spot_um', 'RMS spot (worst field)', 'µm'],
     ['rms_spot_refocused_um', 'RMS spot at best focus', 'µm'], ['best_focus_shift_mm', 'Best-focus shift', 'mm'], ['airy_radius_um', 'Airy radius', 'µm'], ['spot_to_airy', 'Worst RMS spot / Airy radius', ''], ['transmission', 'Rays through / launched', ''],
-    ['distortion_pct', 'Distortion (worst field)', '%'], ['wavefront_rms_waves', 'RMS wavefront (first field)', 'waves'], ['strehl', 'Strehl (first field)', ''], ['retardance_max_deg', 'Peak retardance (first field)', '°'], ['diattenuation_max', 'Peak diattenuation (first field)', '']];
+    ['distortion_pct', 'Distortion (worst field)', '%'], ['wavefront_rms_waves', 'RMS wavefront (first field)', 'waves'], ['strehl', 'Strehl (first field)', ''], ['wavefront_rms_worst_waves', 'RMS wavefront (worst field)', 'waves'], ['strehl_worst', 'Strehl (worst field)', ''], ['mtf', 'MTF at a frequency (worst field)', ''],
+    ['retardance_max_deg', 'Peak retardance (all fields)', '°'], ['diattenuation_max', 'Peak diattenuation (all fields)', '']];
   const reqList = () => (Array.isArray(state.requirements) ? state.requirements : (state.requirements = []));
   const reqNeedsPol = () => reqList().some((r) => r.metric === 'retardance_max_deg' || r.metric === 'diattenuation_max');
-  const reqNeedsWave = () => reqList().some((r) => r.metric === 'wavefront_rms_waves' || r.metric === 'strehl');
+  const reqNeedsWave = () => reqList().some((r) => /^(wavefront_rms|strehl)/.test(r.metric));
   function metricsReq(extra) {
-    const r = traceReq('metrics', { n: 7 }); delete r.wavelengths; r.polarization = reqNeedsPol(); r.wavefront = reqNeedsWave() || !!(extra && extra.wavefront);
-    r.requirements = reqList().map((q) => { const o = { metric: q.metric, label: q.label || undefined }; if (q.op === 'range') { o.min = q.min; o.max = q.max; } else { o.op = q.op; o.value = q.value; if (q.op === '=') o.tol = q.tol || 0; } return o; });
+    const r = traceReq('metrics', { n: 7 }); r.polarization = reqNeedsPol(); r.wavefront = reqNeedsWave() || !!(extra && extra.wavefront);
+    r.requirements = reqList().map((q) => { const o = { metric: q.metric, label: q.label || undefined }; if (q.op === 'range') { o.min = q.min; o.max = q.max; } else { o.op = q.op; o.value = q.value; if (q.op === '=') o.tol = q.tol || 0; } if (q.metric === 'mtf') o.nu = q.nu || 50; return o; });
     return Object.assign(r, extra || {});
   }
   function reqEditor(re) {
@@ -487,10 +488,10 @@
       const opSel = h('select', { id: 'rq-op-' + i, 'aria-label': 'Comparison' }, [['<=', '≤'], ['>=', '≥'], ['=', '= ±'], ['range', 'between']].map(([v, t]) => { const o = h('option', { value: v }, t); if (q.op === v) o.selected = true; return o; }));
       opSel.addEventListener('change', () => { q.op = opSel.value; if (q.op === 'range' && typeof q.min !== 'number') { q.min = q.value; q.max = q.value; } upd(); });
       const mSel = h('select', { id: 'rq-m-' + i, 'aria-label': 'Metric' }, MET_CAT.map(([v, t]) => { const o = h('option', { value: v }, t); if (q.metric === v) o.selected = true; return o; }));
-      mSel.addEventListener('change', () => { q.metric = mSel.value; upd(); });
+      mSel.addEventListener('change', () => { q.metric = mSel.value; if (q.metric === 'mtf') { q.nu = q.nu || 50; if (q.op === '<=') Object.assign(q, { op: '>=', value: 0.3 }); } upd(); });
       const nIn = (k, ph) => { const inp = h('input', { type: 'text', inputmode: 'decimal', class: 'in', style: 'width:72px;min-height:30px;padding:3px 6px', value: typeof q[k] === 'number' ? String(q[k]) : '', placeholder: ph, 'aria-label': ph });
-        inp.addEventListener('change', () => { const v = Number(inp.value); if (!Number.isFinite(v)) { toast('Enter a number'); return; } q[k] = v; upd(); }); return inp; };
-      return h('tr', null, h('td', { style: 'text-align:left' }, mSel), h('td', null, opSel), h('td', null, q.op === 'range' ? [nIn('min', 'min'), ' … ', nIn('max', 'max')] : [nIn('value', 'value'), q.op === '=' ? [' ± ', nIn('tol', 'tol')] : null]),
+        inp.addEventListener('change', () => { const v = Number(inp.value); if (!Number.isFinite(v) || (k === 'nu' && !(v > 0))) { toast(k === 'nu' ? 'Enter a spatial frequency above 0' : 'Enter a number'); return; } q[k] = v; upd(); }); return inp; };
+      return h('tr', null, h('td', { style: 'text-align:left' }, mSel, q.metric === 'mtf' ? h('div', { style: 'margin-top:4px' }, 'at ', nIn('nu', 'cycles/mm'), ' cycles/mm') : null), h('td', null, opSel), h('td', null, q.op === 'range' ? [nIn('min', 'min'), ' … ', nIn('max', 'max')] : [nIn('value', 'value'), q.op === '=' ? [' ± ', nIn('tol', 'tol')] : null]),
         h('td', null, h('button', { class: 'btn sm danger', type: 'button', 'aria-label': 'Remove requirement', onclick: () => { L.splice(i, 1); upd(); } }, '×')));
     });
     return h('div', { style: 'grid-column:1/-1' }, rows.length ? h('div', { class: 'rtable' }, h('table', { style: 'width:100%' }, h('thead', null, h('tr', null, ['Metric', '', 'Target', ''].map((c) => h('th', null, c)))), h('tbody', null, rows))) : h('p', { class: 'hint' }, 'No requirements yet. Add one, or start from the current values.'),
@@ -533,7 +534,7 @@
       });
       g.fillStyle = css('--mute'); g.textAlign = 'center'; g.fillText('Margin: failing ←  0  → passing (scaled to the target)', (ml + w - mr) / 2, hh - 8);
     },
-    tiles: (s) => [tile('Met', s.res.passed + ' / ' + s.res.requirements.length, s.res.failed ? s.res.failed + ' failing' : 'all requirements met'), tile('EFL', fmtv(s.res.metrics.efl_mm, 3), 'mm'), tile('Worst RMS spot', fmtv(s.res.metrics.max_rms_spot_um, 2), 'µm'), tile('Strehl', fmtv(s.res.metrics.strehl, 3), 'first field')],
+    tiles: (s) => [s.res.requirements.length ? tile('Met', s.res.passed + ' / ' + s.res.requirements.length, s.res.failed ? s.res.failed + ' failing' : 'all requirements met') : tile('Met', '—', 'no requirements set'), tile('EFL', fmtv(s.res.metrics.efl_mm, 3), 'mm'), tile('Worst RMS spot', fmtv(s.res.metrics.max_rms_spot_um, 2), 'µm'), tile('Strehl', fmtv(s.res.metrics.strehl_worst, 3), 'worst field, at ' + num(state.wl, 1) + ' nm')],
     subT: () => 'All metrics of the current design',
     table: (s) => stTable(['Metric', 'Value'], MET_CAT.filter(([k]) => k in s.res.metrics).map(([k, lab, u]) => [lab, fmtv(s.res.metrics[k], 5) + (u && typeof s.res.metrics[k] === 'number' ? ' ' + u : '')])),
   };
@@ -591,7 +592,7 @@
       const f = (v) => (typeof v === 'number' ? num(v, 5) : v === null || v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v).slice(0, 60) : String(v));
       return h('div', null, stTable(['Metric', 'A', 'Current', 'Δ', 'Δ %'], s.res.rows.map((r) => [r.label + (r.unit ? ' (' + r.unit + ')' : ''), fmtv(r.a, 5), fmtv(r.b, 5), fmtv(r.delta, 5), fmtv(r.delta_pct, 2)])),
         h('div', { class: 'subh', style: 'margin-top:10px' }, 'Prescription differences'),
-        s.res.changes.length ? stTable(['Row', 'Field', 'A', 'Current'], s.res.changes.slice(0, 200).map((c) => ['S' + (c.row + 1), c.field, f(c.a), f(c.b)])) : h('p', { class: 'hint' }, 'The prescriptions are identical.'));
+        s.res.changes.length ? stTable(['Row', 'Field', 'A', 'Current'], s.res.changes.slice(0, 200).map((c) => [c.row === null ? 'System' : 'S' + (c.row + 1), c.field, f(c.a), f(c.b)])) : h('p', { class: 'hint' }, 'The prescriptions are identical.'));
     },
   };
 

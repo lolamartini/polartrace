@@ -10,7 +10,7 @@ In the full system, Polarization → Pupil maps shows the retardance and diatten
 
 ## Step 2: design the protective layers for zero retardance
 
-Add a thin high-index layer under the SiO₂ and let the optimiser tune both dielectric thicknesses. The targets are retardance on reflection = 0 over 450–650 nm (11 points) and R ≥ 0.98 (weight 0.3):
+Add a thin high-index layer under the SiO₂ and let the optimizer tune both dielectric thicknesses. The targets are retardance on reflection = 0 over 450–650 nm (11 points) and R ≥ 0.98 (weight 0.3):
 
 ```python
 L = lambda m, nm: {"Layer": {"medium": {"Iso": m}, "thickness": {"Nm": nm}, "label": ""}}
@@ -22,11 +22,11 @@ o = eng.coating_optimize(coating=stack, n_in=pt.catalog("AIR"), n_out=pt.catalog
       max_iter=200)
 ```
 
-The optimiser converges in 15 iterations to SiO₂ 91.7 nm over Ta₂O₅ 21.7 nm. The retardance over the band was −3.5…+25.0° and is now −6.1…+5.1°, crossing zero near 470 and 620 nm. Reflectance is 0.965–0.974. Reflectance trades against retardance: the R ≥ 0.98 target is never quite met, and raising its weight buys reflectance at the cost of retardance.
+The optimizer converges in 15 iterations to SiO₂ 91.7 nm over Ta₂O₅ 21.7 nm. The retardance over the band was −3.5…+25.0° and is now −6.1…+5.1°, crossing zero near 470 and 620 nm. Reflectance is 0.965–0.974. Reflectance trades against retardance: the R ≥ 0.98 target is never quite met, and raising its weight buys reflectance at the cost of retardance.
 
 For a single laser line, use one wavelength instead. Validation CDS-3 tunes a silver fold to zero retardance at 633 nm exactly.
 
-## Step 3: put it in the system and optimise polarization directly
+## Step 3: put it in the system and optimize polarization directly
 
 The Optimize tab can target polarization alongside the spot:
 
@@ -36,7 +36,7 @@ The Optimize tab can target polarization alongside the spot:
 - `transmission_min`;
 - `state_error`: the angle on the Poincaré sphere between each ray's output state and a target state.
 
-Layer thicknesses can be variables (`layer_nm`, tied across several mirrors with `tied`), so the coatings and the lens shape are optimised in one run. The example *Fold mirror: tune the overcoat to cancel retardance* (Examples menu) shows this: about 30° of retardance falls to 0.3° RMS over the beam.
+Layer thicknesses can be variables (`layer_nm`, tied across several mirrors with `tied`), so the coatings and the lens shape are optimized in one run. The example *Fold mirror: tune the overcoat to cancel retardance* (Examples menu) shows this: about 30° of retardance falls to 0.3° RMS over the beam.
 
 ## Step 4: tolerance the polarization
 
@@ -44,7 +44,7 @@ Set the tolerance criterion to `retardance_rms_deg` or `leak_mean`. Add `coating
 
 ## Step 5: check what the detector sees
 
-Polarization → Mueller PSF and Analysis → Image simulation with an analyser (linear at θ or circular) show the polarized image. For a polarization camera, send the Stokes maps to the Sensor analysis with the micro-polarizer extinction ratio. It reconstructs DoLP and AoLP per super-pixel and compares them with the input.
+Polarization → Mueller PSF and Analysis → Image simulation with an analyzer (linear at θ or circular) show the polarized image. For a polarization camera, send the Stokes maps to the Sensor analysis with the micro-polarizer extinction ratio. It reconstructs DoLP and AoLP per super-pixel and compares them with the input.
 
 ## Going further
 
@@ -62,7 +62,7 @@ The whole tutorial as one script, `python/examples/tutorials/t03_polarization_pa
 """Tutorial 3: a polarization-critical path, a 45° silver fold that must keep linear polarization.
 
 Measure the fold's retardance, design protective layers for zero retardance over 450-650 nm, put a tunable
-overcoat in the system and optimise polarization directly, then tolerance the retardance.
+overcoat in the system and optimize polarization directly, then tolerance the retardance.
 Run:  python t03_polarization_path.py
 """
 import polartrace as pt

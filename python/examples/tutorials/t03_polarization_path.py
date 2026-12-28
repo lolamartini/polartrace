@@ -1,7 +1,7 @@
 """Tutorial 3: a polarization-critical path, a 45° silver fold that must keep linear polarization.
 
 Measure the fold's retardance, design protective layers for zero retardance over 450-650 nm, put a tunable
-overcoat in the system and optimise polarization directly, then tolerance the retardance.
+overcoat in the system and optimize polarization directly, then tolerance the retardance.
 Run:  python t03_polarization_path.py
 """
 import polartrace as pt

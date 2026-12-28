@@ -28,7 +28,10 @@ def gpu_wgsl():
             skip = False
         elif not skip:
             geo.append(line + "\n")
-    return {"geo": "%s\n%s\n%s" % (pre, eft, "".join(geo)), "pol": "%s\n%s\n%s\n%s" % (pre, eft, pol, trace), "prelude": pre, "eft": eft}
+    # plaid mode: the reduce, generate and aim passes, joined as pt_gpu's reduce_source(1), gen_source(F32) and aim_source(F32)
+    red, gen, aim = ((w / n).read_text() for n in ("reduce.wgsl", "gen.wgsl", "aim.wgsl"))
+    return {"geo": "%s\n%s\n%s" % (pre, eft, "".join(geo)), "pol": "%s\n%s\n%s\n%s" % (pre, eft, pol, trace), "prelude": pre, "eft": eft,
+            "reduce": "const W: u32 = 1u;\n%s\n%s" % (eft, red), "gen": "%s\n%s\n%s" % (pre, eft, gen), "aim": "%s\n%s\n%s" % (pre, eft, aim)}
 
 
 # --print-wgsl geo|pol: the embedded kernel text, exactly (for the test against pt_gpu::shader_source)
@@ -84,14 +87,39 @@ def fonts_css():
     return "\n".join(out)
 
 
+# the release version: Cargo.toml is the only place it is written
+VERSION = re.search(r'^version = "([^"]+)"', (here.parent / "Cargo.toml").read_text(), re.M).group(1)
+
+
+def engine_js():
+    """engine.js with the release version in place of its placeholder."""
+    text = (here / "engine.js").read_text()
+    assert text.count("'@VERSION@'") == 1, "web/engine.js: the version placeholder is missing"
+    return text.replace("'@VERSION@'", "'" + VERSION + "'")
+
+
+def version_badge():
+    """The badge beside the name: the release version (Cargo.toml), linked to the commit this build was made from."""
+    ver = VERSION
+    repo, sha = "https://github.com/lolamartini/polartrace", ""
+    try:
+        sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=here, capture_output=True, text=True, check=True).stdout.strip()
+    except Exception:
+        pass
+    url = repo + "/commit/" + sha if sha else repo
+    tip = "Polartrace %s%s. Opens the source of this build on GitHub." % (ver, ", build " + sha[:7] if sha else "")
+    return '<a href="%s" target="_blank" rel="noopener" title="%s">v%s</a>' % (url, tip, ver)
+
+
 import sys
 # --split DIR: the website build. The material database and the stored conformance cases go to DIR as
 # separate files, fetched by the page only when needed, so the app itself downloads quickly.
 split = pathlib.Path(sys.argv[sys.argv.index("--split") + 1]) if "--split" in sys.argv else None
 wasm = here / "pt_api.wasm"
 parts = {
+    "<!--__VERSION_BADGE__-->": version_badge(),
     "/*__FONTS__*/": fonts_css(),
-    "/*__ENGINE__*/": (here / "engine.js").read_text(),
+    "/*__ENGINE__*/": engine_js(),
     "/*__UI__*/": UI,
     # the WebGPU driver and its kernels, as text: only the Script and Notebook workers load it
     "/*__GPU__*/": "self.PT_GPU_WGSL = " + __import__("json").dumps(gpu_wgsl()) + ";\n" + (here / "gpu.js").read_text(),

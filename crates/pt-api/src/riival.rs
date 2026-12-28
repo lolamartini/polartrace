@@ -101,7 +101,7 @@ pub fn validation(rep: &mut pt_core::validation::Report) {
             "max |Δn| / (½ unit of the last published digit)", 0.0, worst, 1.0, &note.join(", "));
     }
 
-    // RII-3: the database's SCHOTT glasses equal the built-in catalogue
+    // RII-3: the database's SCHOTT glasses equal the built-in catalog
     {
         let mut worst = 0.0f64;
         for name in ["N-BK7", "N-SF11", "N-SK16", "N-F2"] {
@@ -112,7 +112,7 @@ pub fn validation(rep: &mut pt_core::validation::Report) {
                 worst = worst.max((db.index(wl).re - bi.index(wl).re).abs());
             }
         }
-        rep.add("RII-3", g, "SCHOTT N-BK7, N-SF11, N-SK16 and N-F2 from the database against the built-in catalogue, 0.4–1.0 µm", "The same Sellmeier coefficients (SCHOTT datasheets): identical index to rounding", "max |Δn|", 0.0, worst, 1e-12, "The database glasses add k from the datasheet's internal transmittance.");
+        rep.add("RII-3", g, "SCHOTT N-BK7, N-SF11, N-SK16 and N-F2 from the database against the built-in catalog, 0.4–1.0 µm", "The same Sellmeier coefficients (SCHOTT datasheets): identical index to rounding", "max |Δn|", 0.0, worst, 1e-12, "The database glasses add k from the datasheet's internal transmittance.");
     }
 
     // RII-4: a database metal in the thin-film solver
@@ -166,7 +166,7 @@ pub fn validation(rep: &mut pt_core::validation::Report) {
                 note.push(e);
             }
         }
-        rep.add("RII-7", g, "Zemax import of a lens in OHARA S-LAH79, SCHOTT N-SF57 and CDGM H-ZF7LA with no glass catalogue loaded", "Each glass is found among the supplier data of the database, and its n_d equals the supplier datasheet value on the GLAS line (2.0033, 1.84666, 1.80518) to the datasheet's rounding", "max |Δn_d| (+1 per glass not found)", 0.0, worst + miss as f64, 5e-5, &note.join("; "));
+        rep.add("RII-7", g, "Zemax import of a lens in OHARA S-LAH79, SCHOTT N-SF57 and CDGM H-ZF7LA with no glass catalog loaded", "Each glass is found among the supplier data of the database, and its n_d equals the supplier datasheet value on the GLAS line (2.0033, 1.84666, 1.80518) to the datasheet's rounding", "max |Δn_d| (+1 per glass not found)", 0.0, worst + miss as f64, 5e-5, &note.join("; "));
     }
 
     // RII-6: warnings and errors

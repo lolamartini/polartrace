@@ -21,7 +21,7 @@ with pt.Engine() as eng:
               % (mfd, 100 * f["efficiency"], f["efficiency_db"], 100 * f["transmitted"]))
     pm = eng.fiber_coupling(prescription=lens, wl=1.55, beam=beam, polarization=pt.linear(5.0),
                             fiber={"mfd_um": 10.4, "defocus": dz, "kind": "pm", "slow_axis_deg": 0.0}, n=64)
-    print("PM fibre, input 5° off the slow axis: PER %.1f dB" % pm["per_db"])
+    print("PM fiber, input 5° off the slow axis: PER %.1f dB" % pm["per_db"])
     d = eng.drawing(prescription=lens, wl=1.55, edge_margin=0.5, tolerances={"thickness_mm": 0.02})
     open("smf_coupler_lens.svg", "w").write(d["svg"])
     for fmt in ("stl", "step"):

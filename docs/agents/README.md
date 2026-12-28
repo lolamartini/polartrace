@@ -2,7 +2,7 @@
 
 Polartrace can be driven by an AI agent. Give the agent a lens-design task
 ("a 75 mm f/4 camera lens, ±12°, under 95 mm long") and it uses the engine
-directly: it starts a design, evaluates, optimises, swaps glasses, tolerances,
+directly: it starts a design, evaluates, optimizes, swaps glasses, tolerances,
 and writes the files and the report. It does not need to read the repository.
 
 There are three ways in, from least to most code:
@@ -21,11 +21,11 @@ server and the workspace add what an agent needs on top of it:
 * **Checked edits with undo.** Edits are small operations (`set`, `insert`,
   `delete`, `setting`), applied all or nothing. The engine validates the
   result before it is kept.
-* **Optimiser results applied.** `optimize` writes the new values (and the
+* **Optimizer results applied.** `optimize` writes the new values (and the
   winning glass of a glass search) into the design and reports before and after.
 * **Requirements stored with the design.** Every change reports how many
   pass and which fail.
-* **Compact answers.** Floats are rounded, long arrays are summarised as
+* **Compact answers.** Floats are rounded, long arrays are summarized as
   min/max/mean, and bulky text is left out. A 150 kB `trace` answer comes back
   as 2 kB. The full answer goes to a file with `save_to`.
 * **Documentation on demand.** The `help` tool serves the spec and the
@@ -100,13 +100,13 @@ Copy it to `~/.claude/skills/` to use it in other projects.
 | `evaluate` | every metric, requirements with margins, optional design review and polarization |
 | `compare_designs` | two designs metric by metric |
 | `optimize` | local or global (multi-start, glass search), applied to the design |
-| `tolerance` | sensitivity and Monte Carlo, summarised |
+| `tolerance` | sensitivity and Monte Carlo, summarized |
 | `run_command` | any of the engine's ~80 commands, with the design filled in, compacted or saved |
 | `write_report` | the printable HTML report |
 | `list_designs` | what is in the workspace |
 
 The tool list costs an agent about 2.5k tokens of context. A typical design
-step answers in 200–2,500 characters. A full job runs in seconds: start, optimise, glass
+step answers in 200–2,500 characters. A full job runs in seconds: start, optimize, glass
 search, AR coating, polarization check, 100-trial Monte Carlo, MTF, ghosts,
 save and report together took 5.5 s.
 
@@ -151,7 +151,7 @@ Each method returns the same answer as the MCP tool of the same purpose.
 ```
 python/polartrace/agent/
   compact.py      result compaction (pure function, unit-tested)
-  workspace.py    named designs, edits, optimiser write-back, file access under the root
+  workspace.py    named designs, edits, optimizer write-back, file access under the root
   help.py         serves docs/agent-spec.md and the playbook by section or command
   mcp_server.py   MCP over stdio (JSON-RPC 2.0, standard library only)
   docs/           copies of docs/agent-spec.md and docs/agents/lens-design-playbook.md
@@ -160,9 +160,9 @@ python/tests/test_agent.py tests (run by CI)
 ```
 
 The workspace holds no physics: every number comes from the engine through
-the same JSON API the workbench and the Python package use. The optimiser
+the same JSON API the workbench and the Python package use. The optimizer
 write-back mirrors `set_var` in `crates/pt-api/src/optimize.rs`. If the
-optimiser gains a parameter, add it to `apply_variable` in `workspace.py`
+optimizer gains a parameter, add it to `apply_variable` in `workspace.py`
 (an unknown parameter raises an error rather than being skipped).
 
 After editing `docs/agent-spec.md` or the playbook, run
@@ -185,7 +185,7 @@ Ideas for later, roughly in order of value:
    (achromat, Cooke triplet, double Gauss, polarization-critical fold) and
    a script that runs an agent on each, then scores requirements met, time
    and tool calls. This catches regressions in the tools and the playbook.
-5. **A design journal.** A log of every edit and optimisation with its
+5. **A design journal.** A log of every edit and optimization with its
    metrics, saved next to the design, so a person can review how the agent
    got there.
 6. **Remote transport.** Serve MCP over streamable HTTP for hosted agents,

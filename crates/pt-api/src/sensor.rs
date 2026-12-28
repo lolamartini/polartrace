@@ -6,7 +6,7 @@
 //! and/or its Stokes maps `stokes` [S0, S1, S2, S3]; `irradiance_w_m2` is the
 //! irradiance of a sample of value 1, `wl` the wavelength (µm).
 //!
-//! **Pixels** (`sensor`): pitch `pixel_um` on a grid centred on the input,
+//! **Pixels** (`sensor`): pitch `pixel_um` on a grid centered on the input,
 //! square active area of side pitch·√`fill_factor`, integrated over
 //! `subsample`² points with bilinear interpolation of the input (edge values
 //! held). Photons per pixel N = v̄·E·A·t·λ/(hc), electrons
@@ -19,7 +19,7 @@
 //!
 //! **Polarization camera** (`polarizer`: `extinction_ratio`): a 2 × 2 mosaic of
 //! wire-grid micro-polarizers at 90°, 45° / 135°, 0° (rows); a pixel at
-//! analyser angle θ receives ½[(q + r)S0 + (q − r)(S1 cos 2θ + S2 sin 2θ)] with
+//! analyzer angle θ receives ½[(q + r)S0 + (q − r)(S1 cos 2θ + S2 sin 2θ)] with
 //! q = 1, r = 1/ER. Each 2 × 2 super-pixel is reconstructed as S0 = ΣI/(2(q + r)),
 //! S1 = (I₀ − I₉₀)/(q − r), S2 = (I₄₅ − I₁₃₅)/(q − r), and DoLP, AoLP compared
 //! with the input's.

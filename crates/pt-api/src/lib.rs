@@ -10,6 +10,9 @@
 use pt_core::analysis::{self, Launch};
 
 mod batch;
+mod mem;
+mod rayfile;
+mod stream;
 pub mod optimize;
 pub mod coatdesign;
 pub mod imagesim;
@@ -55,7 +58,8 @@ pub mod polarimeter;
 pub mod formbire;
 pub mod thermal;
 pub mod ghostfocus;
-pub mod metrics;
+pub mod fields;
+mod metrics;
 pub mod physics;
 pub mod opcheck;
 pub mod validation;
@@ -125,7 +129,7 @@ pub fn bundle(pattern: &str, radius: f64, n: usize, field_deg: [f64; 2], wl: f64
 use pt_core::prt::transverse_basis;
 
 /// One ray for single-ray commands: `ray: {r, k}`, else the chief ray of the first
-/// field through normalised pupil coordinates `pupil` (default [0, 0]), aimed at the stop if requested.
+/// field through normalized pupil coordinates `pupil` (default [0, 0]), aimed at the stop if requested.
 pub(crate) fn single_ray(t: &TraceReq, req: &Value, sys: &System) -> Result<Ray, String> {
     let wl = t.wl;
     let pupil: [f64; 2] = match req.get("pupil") {
@@ -259,7 +263,7 @@ fn solve_aims(problems: &[analysis::AimProblem], gpu: bool) -> Vec<Vec<((f64, f6
 }
 
 /// Aim every request of `reqs` (each with its system) not yet in the aim cache, all together:
-/// an optimiser's candidates share each GPU launch. Their `rays(sys, _, force_grid, n_override)` then find the aims in the cache.
+/// an optimizer's candidates share each GPU launch. Their `rays(sys, _, force_grid, n_override)` then find the aims in the cache.
 fn prefetch_aims(reqs: &[(&TraceReq, &System)], force_grid: bool, n_override: Option<usize>) {
     let mut inputs = vec![];
     for (t, sys) in reqs {
@@ -460,7 +464,7 @@ impl TraceReq {
                 let inp = self.aim_inputs(sys, force_grid, n_override)?.ok_or("no stop to aim at")?;
                 let preps: Vec<_> = inp.wls.iter().map(|w| inp.aim_sys.prepare(*w)).collect();
                 // the aim depends only on the system up to the stop, its indices, the launches and the targets
-                // (an optimiser's candidates that change something after the stop share it)
+                // (an optimizer's candidates that change something after the stop share it)
                 let key = inp.key(&preps, self.aim_gpu);
                 let aimed = match aim_cache_get(&key) {
                     Some(a) => a,
@@ -501,8 +505,8 @@ impl TraceReq {
             targets_from: format!("{pattern:?} {n} {ax:?} {ay:?}"),
         }))
     }
-    /// The chief ray of field `fi` at wavelength `wl`: aimed at the stop centre,
-    /// or through the centre of the first vertex plane when not aiming.
+    /// The chief ray of field `fi` at wavelength `wl`: aimed at the stop center,
+    /// or through the center of the first vertex plane when not aiming.
     fn chief(&self, sys: &System, fi: usize, wl: f64) -> Result<Option<Ray>, String> {
         let launches = self.launches()?;
         let Some((launch, _)) = launches.get(fi) else { return Ok(None) };
@@ -533,7 +537,7 @@ fn aim_cache_get(key: &str) -> Option<Aimed> {
 
 fn aim_cache_put(key: String, v: Aimed) {
     let mut c = aim_cache().lock().unwrap_or_else(|e| e.into_inner());
-    // an optimiser's Jacobian puts one entry per candidate
+    // an optimizer's Jacobian puts one entry per candidate
     if c.len() >= 256 {
         c.pop_front();
     }
@@ -761,7 +765,7 @@ pub fn call(request: &str) -> String {
     }
 }
 
-/// Handle one request given as JSON (used by custom optimisation operands).
+/// Handle one request given as JSON (used by custom optimization operands).
 pub(crate) fn run_value(req: &Value) -> Result<Value, String> {
     handle(&req.to_string())
 }
@@ -790,7 +794,7 @@ fn request_wavelengths(req: &Value) -> Vec<f64> {
 }
 
 /// Refuse a request whose prescription (or, for `compare`, either prescription) does not have the shape of a
-/// [`Prescription`]. Many commands edit the prescription as JSON before they deserialise it; checking it first
+/// [`Prescription`]. Many commands edit the prescription as JSON before they deserialize it; checking it first
 /// turns a malformed row into a clear error instead of a panic in that editing code.
 /// Most layers a coating may expand to (a `Repeat` of a `Repeat` can ask for billions).
 pub(crate) const MAX_COATING_LAYERS: u64 = 100_000;
@@ -977,7 +981,10 @@ fn handle(request: &str) -> Result<Value, String> {
             }));
         }
     }
-    let w = range_warnings(&req);
+    let mut w = range_warnings(&req);
+    if top {
+        w.extend(fields::warnings(&req));
+    }
     if !w.is_empty() {
         if let Some(o) = out.as_object_mut() {
             let mut all: Vec<Value> = match o.get("warnings") {
@@ -997,7 +1004,7 @@ fn handle(request: &str) -> Result<Value, String> {
 }
 
 /// Row arrays: a row with `array` {nx, ny, pitch: [px, py], rows} stands for `rows` consecutive rows (default 1,
-/// itself first) repeated on an nx × ny grid centred on their own position: each copy is offset by
+/// itself first) repeated on an nx × ny grid centered on their own position: each copy is offset by
 /// ((i − (nx−1)/2)·px, (j − (ny−1)/2)·py) along global x, y (added to `global.origin`, or else to `decenter`).
 /// Copies follow i fastest, then j; names get " [i,j]". Row references (`front_medium_of`, `back_medium_of`,
 /// `stop`) are renumbered, a reference inside a group to the same copy. Applied to a request's `prescription`
@@ -1604,6 +1611,7 @@ fn handle_req(req: &Value) -> Result<Value, String> {
         "colour" | "color" => colour::run(&req),
         "eye_rows" => eye::run_rows(&req),
         "illum_design" => illum::run(&req),
+        "parse_rays" if req.get("path").is_some_and(|v| !v.is_null()) => rayfile::parse_path(&req),
         "parse_ies" | "parse_ldt" | "parse_rays" => luminaire::run_parse(&req),
         "eyebox" => eye::run(&req),
         "coating_colour" | "coating_color" => colour::run_coating(&req),
@@ -1729,10 +1737,10 @@ fn handle_req(req: &Value) -> Result<Value, String> {
             Ok(json!({"wl": wl, "n": idx.iter().map(|z| z.re).collect::<Vec<_>>(), "k": idx.iter().map(|z| z.im).collect::<Vec<_>>()}))
         }
         "parse_agf" => {
-            let text = req.get("text").and_then(|v| v.as_str()).ok_or("parse_agf needs the catalogue contents in 'text'")?;
+            let text = req.get("text").and_then(|v| v.as_str()).ok_or("parse_agf needs the catalog contents in 'text'")?;
             let (gs, warn) = pt_core::material::parse_agf(text);
             if gs.is_empty() {
-                return Err("no glasses found: is this a Zemax glass catalogue (.agf)?".into());
+                return Err("no glasses found: is this a Zemax glass catalog (.agf)?".into());
             }
             Ok(json!({"glasses": gs, "warnings": warn, "count": gs.len()}))
         }

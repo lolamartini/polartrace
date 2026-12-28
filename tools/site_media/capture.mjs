@@ -2,8 +2,10 @@
 //
 //   python3 site/build.py                        # builds site/dist/app.html
 //   python3 -m http.server -d site/dist 8765 &
-//   node tools/site_media/capture.mjs shots      # site/img/tolerance.webp, measured.webp, synth.webp, grating.webp, ghosts.webp, elements.webp, nodal.webp, nulltest.webp
+//   node tools/site_media/capture.mjs shots      # site/img/tolerance.webp, measured.webp, synth.webp, grating.webp, ghosts.webp, elements.webp, nodal.webp, nulltest.webp, conoscope.webp
 //   node tools/site_media/capture.mjs depth      # only nodal.webp and nulltest.webp
+//   node tools/site_media/capture.mjs conoscope  # only conoscope.webp
+//   node tools/site_media/capture.mjs fast       # only fasttrace.webp (the Fast trace tab)
 //   node tools/site_media/capture.mjs videos [workbench|solver|measured]   # site/media/*.mp4 and *_poster.jpg
 //
 // Needs Playwright with Chromium, ffmpeg and Python Pillow (for WebP). Dark theme,
@@ -27,7 +29,7 @@ async function open(browser, opts = {}) {
   return { ctx, page };
 }
 async function app(page, hash) {
-  await page.goto(BASE + 'app.html' + (hash ? '#' + hash : ''));
+  await page.goto(BASE + 'app.html?preview' + (hash ? '#' + hash : ''));   // ?preview: the badge reads “Preview”, so pictures do not date with each release
   await page.waitForSelector('#tabbtn-lens');
   await sleep(2500);
   await page.keyboard.press('Escape');            // the welcome card
@@ -181,8 +183,62 @@ async function depth() {
   console.log('wrote site/img/nodal.webp, site/img/nulltest.webp');
 }
 
+// conoscope.webp: the conoscopic figure of the liquid-crystal C-plate, as the example opens (Jones pupil at 121 x 121)
+async function conoscope() {
+  const browser = await chromium.launch();
+  const tmp = mkdtempSync(join(tmpdir(), 'pt-shots-'));
+  try {
+    const { ctx, page } = await open(browser, { scale: 1.5 });
+    await app(page, 'example=' + encodeURIComponent('Conoscopic figure: liquid-crystal C-plate'));
+    await page.waitForFunction(() => /11289 rays in/.test(document.querySelector('#tab-pol')?.textContent || ''), null, { timeout: 180000 });
+    await sleep(2500);
+    await page.evaluate(() => document.querySelector('#toast')?.classList.remove('on'));
+    await page.mouse.move(5, 875);
+    await sleep(400);
+    await page.screenshot({ path: join(tmp, 'conoscope.png') });
+    webp(join(tmp, 'conoscope.png'), join(ROOT, 'site/img/conoscope.webp'));
+    await ctx.close();
+  } finally { rmSync(tmp, { recursive: true, force: true }); await browser.close(); }
+  console.log('wrote site/img/conoscope.webp');
+}
+
+// fasttrace.webp: the Fast trace tab after a million rays of the triplet's outermost field (the comet-shaped flare).
+// The picture shows the speed of the machine that takes it: CAPTURE_CHANNEL=chrome CAPTURE_HEADED=1 uses the
+// installed Chrome with its window, and so the real graphics card; headless Chromium falls back to software,
+// and then only the map and the spots are pictured (set the picture's width and height in site/src/03-sections.html).
+async function fast() {
+  const browser = await chromium.launch({ channel: process.env.CAPTURE_CHANNEL || undefined, headless: !process.env.CAPTURE_HEADED, args: process.env.CAPTURE_HEADED ? [] : ['--enable-unsafe-webgpu', '--enable-unsafe-swiftshader', '--enable-features=Vulkan'] });
+  const tmp = mkdtempSync(join(tmpdir(), 'pt-shots-'));
+  try {
+    const { ctx, page } = await open(browser, { scale: 1.5 });
+    await app(page, 'example=' + encodeURIComponent('Cooke triplet, three fields') + '&tab=fast');
+    await page.waitForSelector('#ft-run');
+    for (const [id, v] of [['ft-rays', '1000000'], ['ft-field', '2'], ['ft-map', '256']]) { await page.selectOption('#' + id, v); await sleep(200); }
+    await page.click('#ft-run');
+    await page.waitForFunction(() => /rays in \d/.test(document.querySelector('#tab-fast')?.textContent || ''), null, { timeout: 600000 });
+    await sleep(800);
+    await page.evaluate(() => document.querySelector('#toast')?.classList.remove('on'));
+    await page.mouse.move(5, 875);
+    await sleep(400);
+    // a software renderer's speed says nothing about a graphics card: picture the map and the spots alone, without the time
+    const soft = await page.evaluate(() => /software fallback/.test(document.querySelector('#tab-fast').textContent));
+    const clip = !soft ? undefined : await page.evaluate(() => {
+      document.querySelector('#ftStatus').textContent = '';
+      const map = document.querySelector('#ftStatus').closest('.panel').getBoundingClientRect(), t = document.querySelector('#tab-fast .rtable').getBoundingClientRect();
+      return { x: map.x - 8, y: map.y - 8, width: map.width + 16, height: t.bottom - map.y + 24 };
+    });
+    if (soft) console.log('software renderer: no speed in the picture (see CAPTURE_CHANNEL above for a real card)');
+    await page.screenshot({ path: join(tmp, 'fasttrace.png'), clip });
+    webp(join(tmp, 'fasttrace.png'), join(ROOT, 'site/img/fasttrace.webp'));
+    await ctx.close();
+  } finally { rmSync(tmp, { recursive: true, force: true }); await browser.close(); }
+  console.log('wrote site/img/fasttrace.webp');
+}
+
 const what = process.argv[2];
-if (what === 'shots') { await shots(); await depth(); }
+if (what === 'shots') { await shots(); await depth(); await conoscope(); await fast(); }
+else if (what === 'fast') await fast();
 else if (what === 'depth') await depth();
+else if (what === 'conoscope') await conoscope();
 else if (what === 'videos') { const { videos } = await import('./videos.mjs'); await videos({ open, app, button, selectByLabel, solverToTolerance, sleep, ROOT }); }
-else { console.error('usage: node tools/site_media/capture.mjs shots|depth|videos'); process.exit(1); }
+else { console.error('usage: node tools/site_media/capture.mjs shots|depth|conoscope|fast|videos'); process.exit(1); }

@@ -21,7 +21,7 @@
 //! obliquity included) and the ray-tube Jacobian (√(dA_in/dA_out), by finite
 //! differences of the entrance → exit map), masked by the clear aperture and scaled by the normal
 //! incidence transmission (or reflectance) of the coating or bare interface.
-//! Tilts and decentres are not supported (the system must be coaxial).
+//! Tilts and decenters are not supported (the system must be coaxial).
 //!
 //! Input `beam`: `kind` `gaussian` (`waist` [x, y] or one number, `waist_z`),
 //! `tophat` (`radius`), or `fiber` (`mode_radius` or `mfd_um`), `start_z`
@@ -36,7 +36,7 @@ use crate::psf::fft2;
 
 const PI: f64 = std::f64::consts::PI;
 
-/// Swap quadrants of an N × N array (N even): centred ↔ FFT order.
+/// Swap quadrants of an N × N array (N even): centered ↔ FFT order.
 fn shift(a: &mut [f64], n: usize) {
     let h = n / 2;
     for j in 0..h {
@@ -239,7 +239,7 @@ pub fn run(req: &Value) -> Result<Value, String> {
             continue;
         }
         if r.global.is_some() || r.tilt.iter().any(|t| *t != 0.0) || r.decenter.iter().any(|d| *d != 0.0) {
-            return Err(format!("row {}: physical optics propagation needs a coaxial system (no tilts, decentres or global placement)", i + 1));
+            return Err(format!("row {}: physical optics propagation needs a coaxial system (no tilts, decenters or global placement)", i + 1));
         }
     }
     let b = &req["beam"];
@@ -259,7 +259,7 @@ pub fn run(req: &Value) -> Result<Value, String> {
             ([r, r], start_z, Some(r))
         }
         "fiber" => {
-            let w = b["mode_radius"].as_f64().or_else(|| b["mfd_um"].as_f64().map(|d| d * 5e-4)).ok_or("a fibre beam needs mode_radius (mm) or mfd_um")?;
+            let w = b["mode_radius"].as_f64().or_else(|| b["mfd_um"].as_f64().map(|d| d * 5e-4)).ok_or("a fiber beam needs mode_radius (mm) or mfd_um")?;
             ([w, w], start_z, None)
         }
         k => return Err(format!("unknown beam kind '{k}' (gaussian, tophat, fiber)")),
@@ -472,9 +472,9 @@ pub fn run(req: &Value) -> Result<Value, String> {
         }
     }
     out["image"] = json!({"m": m, "dx": dxm, "irradiance": irr, "far": f.far.is_some()});
-    // exact fibre coupling at the last plane
+    // exact fiber coupling at the last plane
     if let Some(fb) = req.get("fiber").filter(|v| !v.is_null()) {
-        let wf = fb["mode_radius"].as_f64().or_else(|| fb["mfd_um"].as_f64().map(|d| d * 5e-4)).ok_or("the fibre needs mode_radius (mm) or mfd_um")?;
+        let wf = fb["mode_radius"].as_f64().or_else(|| fb["mfd_um"].as_f64().map(|d| d * 5e-4)).ok_or("the fiber needs mode_radius (mm) or mfd_um")?;
         let off = pair(&fb["offset"], 0.0);
         let (mut or_, mut oi, mut fp) = (0.0, 0.0, 0.0);
         for j in 0..n {

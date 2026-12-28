@@ -11,7 +11,7 @@
 //!    σ₁ = diag(1, −1), σ₂ = [[0, 1], [1, 0]] and — for this engine's Stokes
 //!    convention, S₃ > 0 for (1, −i)/√2 — σ₃ = [[0, i], [−i, 0]]. `vec J =
 //!    (j₁₁, j₁₂, j₂₁, j₂₂)`, so `tr H = 2 m₀₀`. `H` is Hermitian; `M` is physical iff
-//!    `H ⪰ 0`. Diagonalising `H = Σ λᵢ cᵢcᵢ†` gives `Jᵢ = √λᵢ unvec(cᵢ)` (row by
+//!    `H ⪰ 0`. Diagonalizing `H = Σ λᵢ cᵢcᵢ†` gives `Jᵢ = √λᵢ unvec(cᵢ)` (row by
 //!    row) and `M = Σ M(Jᵢ)`. Negative eigenvalues (measurement noise) are
 //!    clipped (Cloude filtering) and reported; components below 1e-12 λ_max are
 //!    dropped.
@@ -122,7 +122,7 @@ pub fn fluctuation(m: &Mueller, mean: &CM2) -> Result<Vec<CM2>, String> {
     }).collect())
 }
 
-/// Pivoted (incomplete) Cholesky factorisation `K ≈ L Lᵀ` of a positive
+/// Pivoted (incomplete) Cholesky factorization `K ≈ L Lᵀ` of a positive
 /// semidefinite n × n kernel given element-wise; stops when the residual trace
 /// is ≤ `tol` or after `max_rank` columns. Pivots on the largest residual
 /// diagonal (first index on ties). Returns the columns and the residual trace.

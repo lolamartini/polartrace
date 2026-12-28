@@ -5,7 +5,7 @@
 //! Each branch is an ordinary sequential trace with the crystal modes forced.
 //! Its Jones matrix is taken from the cumulative PRT between the input basis and
 //! the local output basis (x′ = global x ⟂ k, y′ = k × x′), scaled by √(flux) so
-//! that |J E|² is power. When every branch ends travelling in the same direction
+//! that |J E|² is power. When every branch ends traveling in the same direction
 //! the branches are added coherently, each with the phase of its optical path to
 //! a common plane ⟂ k̂ through the first branch's end point:
 //!

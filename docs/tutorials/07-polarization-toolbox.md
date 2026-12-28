@@ -25,7 +25,7 @@ The same command is `pol_synth` in scripts and in Python.
 Press Ctrl K, type `synth` and press Enter, or choose Polarization → view *Polarization synthesis: retarder solver*. The view has four parts:
 
 - **Problem (right):** the task, the states or target, the band and the element sequences, one per line, for example `QWP HWP QWP` or `LCVR0 LCVR45`. Blank means the defaults listed in the box.
-- **Sphere (left):** the selected solution. Each element's arc is drawn in its own colour, with a square at its fast axis (rotators use S₃). Rings mark the start, dots the end and a diamond the target. Drag to rotate.
+- **Sphere (left):** the selected solution. Each element's arc is drawn in its own color, with a square at its fast axis (rotators use S₃). Rings mark the start, dots the end and a diamond the target. Drag to rotate.
 - **Tiles:** the target, the error, the geometric phase, the sensitivity and the band error of the selected solution.
 - **Table:** every sequence with all of its settings. Unreachable sequences show their closest setting. Click a row to draw it.
 
@@ -126,7 +126,7 @@ An even number of half-wave plates is a rotator at λ₀, never a half-wave plat
 
 For an **achromatic quarter-wave plate**, use plates `90, 180, 90`. The fitted azimuths are 45.23°, 157.98°, 45.23°, and the worst error falls from 20.0° to 11.7°.
 
-Real plates can be modelled two ways:
+Real plates can be modeled two ways:
 
 - **Crystal dispersion:** `plate: {no, ne}` uses a crystal's own Δn(λ). Quartz (`main/SiO2/Ghosh-o` and `-e`) disperses more than 1/λ, so the same design reaches 13.4°, against 22.7° for one quartz plate.
 - **Multi-order plates:** `order: 3` makes the stack useless across a band: 153.8° against 180°. Multi-order plates belong in narrow-band systems only.
@@ -139,7 +139,7 @@ Load a design with a metal fold, set Task to *Compensate this design*, and leave
 
 For a lens and a bare 45° silver fold at 633 nm, the chief ray shows 156.36° of retardance in the local basis (the reflection's 180° is included). A Q-H-Q compensator at 45°, 84.09°, 45° cancels it exactly for the chief ray. Across the converging beam (about f/3) 6.6° RMS remains, 12.4° at the edge, because that part varies across the pupil and no uniform plate can remove it. In a collimated beam the residual is zero (validation SYN-10).
 
-If only one input must survive, for example linear at 30°, enter it in *Keep this state*. The solver restores that state instead of cancelling everything, usually with fewer elements, and the table adds the state error over the pupil. In the full optimiser, the *Output polarization state* target does the same for every ray at once, with tilts, decentres or crystal angles free.
+If only one input must survive, for example linear at 30°, enter it in *Keep this state*. The solver restores that state instead of canceling everything, usually with fewer elements, and the table adds the state error over the pupil. In the full optimizer, the *Output polarization state* target does the same for every ray at once, with tilts, decenters or crystal angles free.
 
 ## Step 9: geometric phase of any loop
 

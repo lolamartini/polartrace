@@ -116,7 +116,7 @@ class Engine:
         for r in reqs:
             if not isinstance(r, dict) or "cmd" not in r:
                 raise ValueError("a request must be a dict with a 'cmd' key")
-        # encode everything first: a request that cannot be sent (NaN, an unserialisable value) must not leave
+        # encode everything first: a request that cannot be sent (NaN, an unserializable value) must not leave
         # the process with some lines of the batch written and no one to read their answers
         lines = [json.dumps(r, allow_nan=False) for r in reqs]
         if self._native is not None:

@@ -3,12 +3,12 @@
 //!
 //! **Fans** (`fans`). For each field and wavelength, rays across the pupil
 //! along y (tangential, `px = 0`) and along x (sagittal, `py = 0`), in the
-//! same normalised pupil coordinates as the Jones pupil (on the stop when rays
+//! same normalized pupil coordinates as the Jones pupil (on the stop when rays
 //! are aimed at it, otherwise on the first vertex plane). Transverse ray
 //! aberration `(εx, εy)` is the landing point on the image surface (its own
 //! frame) minus that of the primary-wavelength chief ray of the field, so lateral
-//! colour appears as an offset. OPD is referred to each wavelength's own chief
-//! ray and reference sphere (centred on that chief ray's image point, through the
+//! color appears as an offset. OPD is referred to each wavelength's own chief
+//! ray and reference sphere (centered on that chief ray's image point, through the
 //! exit pupil), as in the Jones pupil.
 //!
 //! **Field curves** (`field_curves`, collimated sources). For field angles
@@ -21,7 +21,7 @@
 //! field 10⁻⁴ of the maximum (the paraxial image height for this system).
 //!
 //! **Seidel sums** (`seidel`): paraxial marginal and chief rays through a
-//! coaxial system (no tilts or decentres), W. T. Welford, *Aberrations of
+//! coaxial system (no tilts or decenters), W. T. Welford, *Aberrations of
 //! Optical Systems* (1986), ch. 7–8. With `A = n(u + yc)`, `Ā = n(ū + ȳc)`,
 //! `H = n(ūy − uȳ)`:
 //! `S_I = −A²yΔ(u/n)`, `S_II = −AĀyΔ(u/n)`, `S_III = −Ā²yΔ(u/n)`,
@@ -33,13 +33,13 @@
 //! `W131 = S_II/2`, `W222 = S_III/2`, `W220 = S_IV/4`, `W311 = S_V/2`.
 //! With this engine's slope sign (n′u′ < 0 for a converging beam) the marginal
 //! transverse aberrations are `ε = S/(2n′u′)` (×3 for tangential coma, ×2 for
-//! astigmatism and colour), the S and T foci lie `−(S_III + S_IV)/(2n′u′²)` and
+//! astigmatism and color), the S and T foci lie `−(S_III + S_IV)/(2n′u′²)` and
 //! `−(3S_III + S_IV)/(2n′u′²)` from the paraxial image, and the fractional
 //! distortion at the edge of the field is `−S_V/(2H)` — checked against real
 //! rays in the validation suite.
 use super::*;
 
-/// Launches rays at normalised pupil coordinates of one field, as the Jones pupil does.
+/// Launches rays at normalized pupil coordinates of one field, as the Jones pupil does.
 pub(crate) struct Launcher {
     pub launch: Launch,
     aim_sys: Option<System>,
@@ -230,7 +230,7 @@ pub(crate) fn run_seidel(req: &Value) -> Result<Value, String> {
     let rows: Vec<(usize, &RowSpec)> = p.rows.iter().enumerate().filter(|(_, r)| !r.nonsequential).collect();
     for (i, r) in &rows {
         if r.tilt.iter().any(|x| *x != 0.0) || r.decenter.iter().any(|x| *x != 0.0) || r.global.is_some() {
-            return Err(format!("Seidel sums need a coaxial system: row {} is tilted, decentred or placed globally", i + 1));
+            return Err(format!("Seidel sums need a coaxial system: row {} is tilted, decentered or placed globally", i + 1));
         }
         if !matches!(r.kind, SurfaceKind::Standard) {
             return Err(format!("Seidel sums support standard (conic / even asphere) surfaces only; row {} is not", i + 1));
@@ -303,7 +303,7 @@ pub(crate) fn run_seidel(req: &Value) -> Result<Value, String> {
             (r, u1 * r)
         }
     };
-    // chief ray: through the centre of the stop at the largest field
+    // chief ray: through the center of the stop at the largest field
     let fields: Vec<[f64; 2]> = t.source.as_ref().map(|s| {
         let mut f = s.fields.clone();
         if f.is_empty() {
@@ -314,7 +314,7 @@ pub(crate) fn run_seidel(req: &Value) -> Result<Value, String> {
     let (yb, ub) = if finite {
         let pts: Vec<[f64; 3]> = t.source.as_ref().map(|s| if s.points.is_empty() { s.position.into_iter().collect() } else { s.points.clone() }).unwrap_or_default();
         let h = pts.iter().map(|q| q[0].hypot(q[1])).fold(0.0, f64::max);
-        // ray from (h, z0): y(z=0) = h + u·(−z0); choose u so it crosses the stop centre
+        // ray from (h, z0): y(z=0) = h + u·(−z0); choose u so it crosses the stop center
         let a = trace(h, 0.0)[stop].0 - 0.0;
         let b = trace(-z0, 1.0)[stop].0;
         let u = if b.abs() > 1e-300 { -a / b } else { 0.0 };
@@ -390,100 +390,118 @@ pub(crate) fn run_seidel(req: &Value) -> Result<Value, String> {
 // ───────────── MTF, through-focus MTF, encircled energy ─────────────
 //
 // For each wavelength the Jones pupil of the field is traced against ONE
-// reference sphere — the primary wavelength's (centred on its chief-ray image
-// point) — so lateral and axial colour appear as wavefront tilt and defocus. The
+// reference sphere — the primary wavelength's (centered on its chief-ray image
+// point) — so lateral and axial color appear as wavefront tilt and defocus. The
 // unpolarized PSF of a wavelength is m₀₀ = ½ Σ |ARM_ij|² (the incoherent sum
 // over polarizations; with shared-mode depolarizing surfaces, summed over the
 // components), sampled at dx = λ/(n′ m Δα) as in `psf_matrix`. Its Fourier
-// transform, normalised to 1 at zero frequency, is that wavelength's OTM, which
+// transform, normalized to 1 at zero frequency, is that wavelength's OTM, which
 // is resampled onto a common frequency axis; the polychromatic OTM is the
 // weighted complex sum Σ wλ Tλ OTMλ / Σ wλ Tλ (Tλ the pupil throughput), and the
 // MTF its modulus. Tangential = frequencies along y (the field direction),
 // sagittal = along x. The diffraction-limited reference is the same with the
-// wavefront set to zero. Through focus, the reference centre moves by dz along
+// wavefront set to zero. Through focus, the reference center moves by dz along
 // the chief ray (radius s − dz). Encircled energy integrates each wavelength's
-// PSF over discs about the reference point (pixel centres), weighted the same;
+// PSF over discs about the reference point (pixel centers), weighted the same;
 // the geometric curve counts ray landing points (weighted by power).
 
+/// The Jones elements of a pupil: one set (four elements, real and imaginary, n × n) per depolarizer component.
 struct Mono {
-    psf: Vec<f64>,
+    n: usize,
+    m: usize,
+    valid: f64,
+    sets: Vec<(Vec<Vec<f64>>, Vec<Vec<f64>>)>,
     dx: f64,
     dy: f64,
     t: f64,
 }
 
-/// Unpolarized PSF (FFT order, m × m) of a Jones pupil; `flat` drops the wavefront.
-fn mono_psf(jp: &psf::JonesPupil, m: usize, flat: bool) -> Mono {
+/// The pupil as the MTF needs it, for an m × m transform; `flat` drops the wavefront.
+fn mono_pupil(jp: &psf::JonesPupil, m: usize, flat: bool) -> Mono {
     let n = jp.n;
-    let half = (n - 1) / 2;
-    let mm = m * m;
     let valid = jp.points.iter().filter(|p| p.jones.is_some()).count().max(1) as f64;
-    let mut out = vec![0.0; mm];
-    let mut tsum = 0.0;
-    let mut add = |js: &dyn Fn(&psf::PupilPoint) -> Vec<CM2>| {
-        let mut sets: Vec<(Vec<Vec<f64>>, Vec<Vec<f64>>)> = vec![];
-        for p in &jp.points {
-            if p.jones.is_none() {
-                continue;
-            }
-            let list = js(p);
-            while sets.len() < list.len() {
-                sets.push((vec![vec![0.0; mm]; 4], vec![vec![0.0; mm]; 4]));
-            }
-            let iu = (p.i as isize - half as isize).rem_euclid(m as isize) as usize;
-            let iv = (p.j as isize - half as isize).rem_euclid(m as isize) as usize;
-            for (k, j) in list.iter().enumerate() {
-                let j = if flat {
-                    let ph = C::from_polar(1.0, -2.0 * std::f64::consts::PI * p.opd_waves);
-                    j * ph
-                } else {
-                    *j
-                };
-                for (e, z) in [j[(0, 0)], j[(0, 1)], j[(1, 0)], j[(1, 1)]].iter().enumerate() {
-                    sets[k].0[e][iv * m + iu] = z.re;
-                    sets[k].1[e][iv * m + iu] = z.im;
-                }
-            }
-        }
-        for (re, im) in sets.iter_mut() {
-            for e in 0..4 {
-                psf::fft2(&mut re[e], &mut im[e], m, 1.0);
-                for k in 0..mm {
-                    let (a, b) = (re[e][k] / valid, im[e][k] / valid);
-                    out[k] += 0.5 * (a * a + b * b);
-                }
-            }
-        }
-    };
     let has_comps = jp.points.iter().any(|p| p.comps.is_some());
-    if has_comps {
-        add(&|p: &psf::PupilPoint| p.comps.as_ref().map(|c| c.iter().map(|(_, j)| *j).collect()).unwrap_or_else(|| vec![p.jones.unwrap()]));
-    } else {
-        add(&|p: &psf::PupilPoint| vec![p.jones.unwrap()]);
-    }
+    let mut sets: Vec<(Vec<Vec<f64>>, Vec<Vec<f64>>)> = vec![];
+    let mut tsum = 0.0;
     for p in &jp.points {
         if let Some(j) = &p.comps {
             tsum += j.iter().map(|(_, x)| pt_core::polarization::mean_intensity(x)).sum::<f64>();
         } else if let Some(j) = p.jones {
             tsum += pt_core::polarization::mean_intensity(&j);
         }
+        let Some(j0) = p.jones else { continue };
+        let list: Vec<CM2> = match &p.comps {
+            Some(c) if has_comps => c.iter().map(|(_, j)| *j).collect(),
+            _ => vec![j0],
+        };
+        while sets.len() < list.len() {
+            sets.push((vec![vec![0.0; n * n]; 4], vec![vec![0.0; n * n]; 4]));
+        }
+        for (set, j) in sets.iter_mut().zip(&list) {
+            let j = if flat { j * C::from_polar(1.0, -2.0 * std::f64::consts::PI * p.opd_waves) } else { *j };
+            for (e, z) in [j[(0, 0)], j[(0, 1)], j[(1, 0)], j[(1, 1)]].iter().enumerate() {
+                set.0[e][p.j * n + p.i] = z.re;
+                set.1[e][p.j * n + p.i] = z.im;
+            }
+        }
     }
     let dp = 2.0 / (n - 1) as f64;
     let lam = jp.wl / 1000.0;
     let dx = lam / (jp.n_img * m as f64 * jp.s_alpha.abs() * dp);
     let dy = lam / (jp.n_img * m as f64 * jp.s_beta.abs() * dp);
-    Mono { psf: out, dx, dy, t: tsum / valid }
+    Mono { n, m, valid, sets, dx, dy, t: tsum / valid }
 }
 
-/// OTM along ν_x (row 0) and ν_y (column 0), normalised to 1 at zero frequency.
-fn otm_axes(psf: &[f64], m: usize) -> (Vec<C>, Vec<C>) {
-    let mut re = psf.to_vec();
-    let mut im = vec![0.0; m * m];
-    psf::fft2(&mut re, &mut im, m, -1.0);
-    let d = re[0];
-    let x = (0..m / 2).map(|k| c(re[k], im[k]) / d).collect();
-    let y = (0..m / 2).map(|k| c(re[k * m], im[k * m]) / d).collect();
-    (x, y)
+/// Unpolarized PSF (FFT order, m × m).
+fn mono_psf(mo: &Mono) -> Vec<f64> {
+    let (n, m, half) = (mo.n, mo.m, (mo.n - 1) / 2);
+    let mut out = vec![0.0; m * m];
+    for (pr, pi) in &mo.sets {
+        for e in 0..4 {
+            let (mut re, mut im) = (vec![0.0; m * m], vec![0.0; m * m]);
+            for j in 0..n {
+                for i in 0..n {
+                    let q = ((j + m - half) % m) * m + (i + m - half) % m;
+                    re[q] = pr[e][j * n + i];
+                    im[q] = pi[e][j * n + i];
+                }
+            }
+            psf::fft2(&mut re, &mut im, m, 1.0);
+            for k in 0..m * m {
+                let (a, b) = (re[k] / mo.valid, im[k] / mo.valid);
+                out[k] += 0.5 * (a * a + b * b);
+            }
+        }
+    }
+    out
+}
+
+/// OTM along ν_x and ν_y at the bins up to frequency `nu`, normalized to 1 at zero: the
+/// overlap of the pupil with itself shifted by k samples, which is the PSF's transform
+/// (Wiener–Khinchin; m ≥ 2n, so nothing wraps).
+fn otm_axes(mo: &Mono, nu: f64) -> (Vec<C>, Vec<C>) {
+    let (n, m) = (mo.n, mo.m);
+    let d: f64 = mo.sets.iter().flat_map(|(re, im)| re.iter().chain(im)).flatten().map(|x| x * x).sum();
+    let axis = |step: f64, along_x: bool| -> Vec<C> {
+        let len = (m / 2).min(((nu / step).floor() as usize).saturating_add(3));
+        (0..len).map(|k| {
+            let (mut a, mut b) = (0.0, 0.0);
+            for (re, im) in mo.sets.iter().filter(|_| k < n) {
+                for (r, i) in re.iter().zip(im) {
+                    let (rows, cols, shift) = if along_x { (n, n - k, k) } else { (n - k, n, k * n) };
+                    for j in 0..rows {
+                        for q in j * n..j * n + cols {
+                            let w = q + shift;
+                            a += r[w] * r[q] + i[w] * i[q];
+                            b += i[w] * r[q] - r[w] * i[q];
+                        }
+                    }
+                }
+            }
+            c(a, b) / d
+        }).collect()
+    };
+    (axis(1.0 / (m as f64 * mo.dx), true), axis(1.0 / (m as f64 * mo.dy), false))
 }
 
 fn interp(v: &[C], step: f64, nu: f64) -> C {
@@ -511,9 +529,10 @@ pub(crate) fn run_mtf(req: &Value) -> Result<Value, String> {
     let base = psf::jones_pupil_at(&t, n, fi, t.wl, None)?;
     let refpt = (base.p0, base.s);
     let monos: Vec<(f64, f64, Mono, Mono, psf::JonesPupil)> = wls.iter().zip(weights.iter()).map(|(&wl, &w)| {
-        let jp = psf::jones_pupil_at(&t, n, fi, wl, Some(refpt))?;
-        let a = mono_psf(&jp, m, false);
-        let b = mono_psf(&jp, m, true);
+        // the primary wavelength's pupil is the reference itself
+        let jp = if wl == t.wl { base.clone() } else { psf::jones_pupil_at(&t, n, fi, wl, Some(refpt))? };
+        let a = mono_pupil(&jp, m, false);
+        let b = mono_pupil(&jp, m, true);
         Ok((wl, w, a, b, jp))
     }).collect::<Result<_, String>>()?;
     let na = base.n_img * base.s_alpha.abs().max(base.s_beta.abs());
@@ -529,7 +548,7 @@ pub(crate) fn run_mtf(req: &Value) -> Result<Value, String> {
         for mo in &monos {
             let p = pick(mo);
             let w = mo.1 * p.t;
-            let (ox, oy) = otm_axes(&p.psf, m);
+            let (ox, oy) = otm_axes(p, nu_max);
             let (stx, sty) = (1.0 / (m as f64 * p.dx), 1.0 / (m as f64 * p.dy));
             for (k, nu) in nus.iter().enumerate() {
                 sx[k] += interp(&ox, stx, *nu) * w;
@@ -559,8 +578,8 @@ pub(crate) fn run_mtf(req: &Value) -> Result<Value, String> {
             let (mut sx, mut sy, mut wsum) = (c(0.0, 0.0), c(0.0, 0.0), 0.0);
             for (k, w) in weights.iter().enumerate() {
                 let jp = psf::reref(&monos[k].4, rp.0, rp.1);
-                let mo = mono_psf(&jp, m, false);
-                let (ox, oy) = otm_axes(&mo.psf, m);
+                let mo = mono_pupil(&jp, m, false);
+                let (ox, oy) = otm_axes(&mo, nu0);
                 let ww = w * mo.t;
                 sx += interp(&ox, 1.0 / (m as f64 * mo.dx), nu0) * ww;
                 sy += interp(&oy, 1.0 / (m as f64 * mo.dy), nu0) * ww;
@@ -570,6 +589,9 @@ pub(crate) fn run_mtf(req: &Value) -> Result<Value, String> {
             tt.push(if wsum > 0.0 { sy.norm() / wsum } else { 0.0 });
         }
         out["through_focus"] = json!({"dz": dzs, "nu": nu0, "tangential": tt, "sagittal": ts});
+    }
+    if req["encircled"] == false {
+        return Ok(out); // the caller wants the MTF alone: the encircled energy traces 41 × 41 more rays per wavelength
     }
     // encircled energy (radius range: 5 Airy radii, or more if the geometric spot is larger)
     // geometric: ray landing points about the reference point, in the image frame
@@ -622,7 +644,7 @@ pub(crate) fn run_mtf(req: &Value) -> Result<Value, String> {
         for mo in &monos {
             let p = pick(mo);
             let w = mo.1 * p.t;
-            let mut re = p.psf.clone();
+            let mut re = mono_psf(p);
             let mut im = vec![0.0; m * m];
             psf::fft2(&mut re, &mut im, m, -1.0);
             let d = re[0];

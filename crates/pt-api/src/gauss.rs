@@ -1,20 +1,20 @@
-//! Gaussian beams and fibre coupling.
+//! Gaussian beams and fiber coupling.
 //!
 //! * `gaussian_beam`: a (possibly elliptical, M² > 1) Gaussian beam is carried
 //!   through the system with the complex beam parameter q. The ray-transfer
 //!   (ABCD) matrices come from real rays traced next to the beam's central ray
 //!   (a position and an angle offset in each transverse direction), so tilted,
-//!   decentred and folded systems work; reduced angles n·u keep det = 1:
+//!   decentered and folded systems work; reduced angles n·u keep det = 1:
 //!   q̃′ = (A q̃ + B)/(C q̃ + D), q̃ = q/n, q = z + i z_R, z_R = π n w₀²/(M² λ).
 //! * `fiber_coupling`: the beam is sampled at a start plane (amplitude and
 //!   wavefront curvature of the Gaussian there), traced as rays, and each exit ray
-//!   is followed to a plane ⟂ the fibre axis just after the last surface before
+//!   is followed to a plane ⟂ the fiber axis just after the last surface before
 //!   the image (field there: amplitude from the ray density, phase k₀·OPL). The
-//!   coupling is the overlap with the fibre mode backed up to that plane (Gaussian
+//!   coupling is the overlap with the fiber mode backed up to that plane (Gaussian
 //!   amplitude from q, wavefront the exact sphere of the beam's radius R),
 //!   η = |Σ √(I dA dA′) (ê·E) e^{iφ} F*|² / (P · ∫|F|²dA′), dA′ = |∂(X,Y)/∂(u,v)| dA
-//!   from neighbouring rays and E the PRT field times √(flux factor). A single-mode fibre sums its two polarization modes;
-//!   a PM fibre reports the slow and fast axes and the extinction ratio.
+//!   from neighboring rays and E the PRT field times √(flux factor). A single-mode fiber sums its two polarization modes;
+//!   a PM fiber reports the slow and fast axes and the extinction ratio.
 
 use pt_core::math::*;
 use pt_core::prt::transverse_basis;
@@ -208,10 +208,10 @@ pub fn run_fiber(req: &Value) -> Result<Value, String> {
     let wf = match (fb["mode_radius"].as_f64(), fb["mfd_um"].as_f64()) {
         (Some(r), _) => r,
         (None, Some(d)) => d * 5e-4,
-        _ => return Err("the fibre needs a mode_radius (mm) or mfd_um".into()),
+        _ => return Err("the fiber needs a mode_radius (mm) or mfd_um".into()),
     };
     if !(wf > 0.0) {
-        return Err("the fibre mode radius must be positive".into());
+        return Err("the fiber mode radius must be positive".into());
     }
     let pm = fb["kind"].as_str() == Some("pm");
     let off = pair(&fb["offset"], 0.0);
@@ -264,7 +264,7 @@ pub fn run_fiber(req: &Value) -> Result<Value, String> {
     let du = 2.0 * extent * wst[0] / n as f64;
     let dv = 2.0 * extent * wst[1] / n as f64;
     let da = du * dv;
-    // overlap plane ⟂ fibre axis, through the chief ray just after the last surface before the image
+    // overlap plane ⟂ fiber axis, through the chief ray just after the last surface before the image
     let nh = chief.hits.len();
     let (q_pt, n_pl) = if nh >= 2 { (chief.hits[nh - 2].r, chief.hits[nh - 2].n_out.re) } else { (o, n_amb) };
     if (n_pl - n_img).abs() > 1e-12 {
@@ -338,7 +338,7 @@ pub fn run_fiber(req: &Value) -> Result<Value, String> {
             sj[idx] = jac(idx).sqrt() * da;
         }
     }
-    // overlap with the fibre mode backed up to the plane
+    // overlap with the fiber mode backed up to the plane
     let overlap = |d: f64| -> (f64, f64) {
         // field exp(i k n ρ²/(2q)) with q = z − i z_R (phase convention e^{+ikz}); here z = −D
         let q = c(-d, -zr_f);

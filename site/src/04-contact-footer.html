@@ -1,3 +1,28 @@
+<section id="about" aria-labelledby="abh">
+  <div class="wrap">
+    <p class="kicker">Who made this</p>
+    <h2 id="abh">One optical engineer’s dream tool, built in the open.</h2>
+    <div class="about">
+      <div class="me">
+        <p>I'm Lola Rosa Martinez, an optical engineer who specializes in polarization ray tracing. There is beauty in the waves and vibrations of light, and in the way the right design brings them into harmony. Polartrace is my dream optical design software, and I wanted to share it with the world.</p>
+        <p>I should be plain about how it was made. I did not type this code line by line: I built it with Claude, Anthropic’s AI, deciding what it should do and how its physics should be checked. That is why the checking is out in the open. The engine exists twice, in Rust and in JavaScript, and the two are compared with each other and with the textbooks on every build. Where a model is approximate, the technical reference says so.</p>
+        <p>It is free and open source because a calculation you are going to rely on should be one you can read. If it saves you a week, or gets something wrong, I would like to hear about either.</p>
+      </div>
+      <div class="more">
+        <div>
+          <h3>Follow the work</h3>
+          <p>New features land on <a href="https://github.com/lolamartini/polartrace" target="_blank" rel="noopener">GitHub</a> first: star or watch the repository, or read the <a href="https://github.com/lolamartini/polartrace/blob/main/docs/ROADMAP.md" target="_blank" rel="noopener">roadmap</a>. My papers and other projects are at <a href="https://lola.art" target="_blank" rel="noopener">lola.art</a>.</p>
+        </div>
+        <div>
+          <h3>Cite it</h3>
+          <p class="cite"><span id="citeText">Martinez, L. R. <i>Polartrace: polarization ray tracing and lens design</i> [software]. https://polartrace.studio</span> <button class="copy" type="button" data-copy="Martinez, L. R. Polartrace: polarization ray tracing and lens design [software]. https://polartrace.studio" aria-label="Copy the citation">Copy</button></p>
+          <p>The repository has a <a href="https://github.com/lolamartini/polartrace/blob/main/CITATION.cff" target="_blank" rel="noopener">CITATION.cff</a> for reference managers.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section id="contact" aria-labelledby="ch">
   <div class="wrap">
     <p class="kicker">Contact</p>
@@ -15,7 +40,7 @@
   <div class="wrap">
     <div>
       <a class="logo" href="#top"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width="1.5"/><ellipse cx="16" cy="16" rx="12.5" ry="5.6" transform="rotate(-32 16 16)" fill="none" stroke="url(#g)" stroke-width="2.6"/><circle cx="16" cy="16" r="1.9" fill="currentColor"/></svg>Polartrace</a>
-      <p>A polarization ray tracer and lens-design workbench. A reference engine in Rust, an exact JavaScript port that runs in the page, and a Python package. Set in IBM Plex, under the SIL Open Font License.</p>
+      <p>A polarization ray tracer and lens-design workbench. Made by <a href="#about">Lola Rosa Martinez</a> with Claude: a reference engine in Rust, an exact JavaScript port that runs in the page, and a Python package. Set in IBM Plex, under the SIL Open Font License.</p>
       <p class="lic">© 2026 Lola Rosa Martinez. Open source under the <a href="https://github.com/lolamartini/polartrace#license" target="_blank" rel="noopener">MIT or Apache-2.0 license</a>, free for commercial and research use.</p>
     </div>
     <nav class="fl" aria-label="Footer">
@@ -27,8 +52,10 @@
     </nav>
     <nav class="fl" aria-label="Documentation">
       <b>Learn it</b>
-      <a href="https://github.com/lolamartini/polartrace/blob/main/docs/tutorials/README.md" target="_blank" rel="noopener">Tutorials</a>
-      <a href="https://github.com/lolamartini/polartrace/blob/main/docs/technical-reference.md" target="_blank" rel="noopener">Technical reference</a>
+      <a href="docs/">Tutorials</a>
+      <a href="docs/technical-reference/">Technical reference</a>
+      <a href="docs/validation/">How it is checked</a>
+      <a href="#script">Python and command line</a>
       <a href="https://github.com/lolamartini/polartrace" target="_blank" rel="noopener">Source on GitHub</a>
     </nav>
   </div>

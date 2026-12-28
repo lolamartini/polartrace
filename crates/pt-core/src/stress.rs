@@ -33,7 +33,7 @@ pub struct Stress {
     /// `uniform`: slow-axis azimuth from local x (degrees).
     #[serde(default)]
     pub angle_deg: f64,
-    /// `radial`: normalising radius R (mm); default 10.
+    /// `radial`: normalizing radius R (mm); default 10.
     #[serde(default)]
     pub radius: Option<f64>,
     /// `radial`: exponent of r/R; default 2.

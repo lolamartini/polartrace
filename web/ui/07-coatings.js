@@ -24,7 +24,7 @@
       if (k === 'biaxial') { it.na = it.na || 1.8; it.nb = it.nb || 1.57; it.nc = it.nc || 1.57; it.az = it.az || 0; } else it.material = it.material || 'MgF2';
       coatChanged(true);
     } }, label)));
-    const thick = [select('Thickness as', it.mode, [['nm', 'Nanometres'], ['qwot', 'Quarter-wave at λ (nm)']], (v) => { it.mode = v; coatChanged(true); }, nid('c-mode')),
+    const thick = [select('Thickness as', it.mode, [['nm', 'Nanometers'], ['qwot', 'Quarter-wave at λ (nm)']], (v) => { it.mode = v; coatChanged(true); }, nid('c-mode')),
       field(it.mode === 'qwot' ? 'Design wavelength (nm)' : 'Thickness (nm)', it.v, (v) => { if (v > 0) it.v = v; coatChanged(); }, { id: nid('c-v') })];
     const fields = it.kind === 'biaxial'
       ? [field('n along a (in plane)', it.na, (v) => { it.na = v || 1; coatChanged(); }, { id: nid('c-na') }), field('n along b (in plane)', it.nb, (v) => { it.nb = v || 1; coatChanged(); }, { id: nid('c-nb') }),
@@ -58,7 +58,7 @@
       coatDesigner(items));
     const seg = (el, opts, cur, set) => el.replaceChildren(...opts.map(([k, label]) => h('button', { type: 'button', class: cur === k ? 'on' : '', onclick: () => { set(k); renderCoat(); } }, label)));
     seg($('#coatScan'), [['wavelength', 'vs wavelength'], ['angle', 'vs angle']], coat.scan, (k) => { coat.scan = k; });
-    seg($('#coatShow'), [['r', 'R'], ['t', 'T'], ['a', 'Absorbed'], ['pr', 'Phase r'], ['pt', 'Phase t'], ['col', 'Colour'], ['e', 'E-field']], coat.show, (k) => { coat.show = k; });
+    seg($('#coatShow'), [['r', 'R'], ['t', 'T'], ['a', 'Absorbed'], ['pr', 'Phase r'], ['pt', 'Phase t'], ['col', 'Color'], ['e', 'E-field']], coat.show, (k) => { coat.show = k; });
     $('#coatScan').style.display = coat.show === 'e' || coat.show === 'col' ? 'none' : '';
     const mats = Object.keys(state.materials), F = $('#coatForm');
     const common = [select('Incident medium', coat.nin, mats, (v) => { coat.nin = v; plotCoat(); }, 'coat-nin'), select('Exit medium', coat.nout, mats, (v) => { coat.nout = v; plotCoat(); }, 'coat-nout')];
@@ -165,7 +165,7 @@
     cdUi.msg = 'Merit ' + num(res.merit_start, 4) + ' → ' + num(res.merit, 4) + ' in ' + res.iterations + ' iterations' + (res.removed ? ', ' + res.removed + ' layer' + (res.removed > 1 ? 's' : '') + ' removed or merged' : '') + (res.converged ? '' : ' (not converged; run again to continue)') + ', ' + ((performance.now() - t0) / 1000).toFixed(1) + ' s. Undo restores the stack.';
     changed(true); renderCoat();
   }
-  // ── colour of coatings: CIE 1931 diagram and swatches (0.26) ──
+  // ── color of coatings: CIE 1931 diagram and swatches (0.26) ──
   let cieLocus = null;
   function locus() {
     if (cieLocus) return cieLocus;
@@ -210,7 +210,7 @@
       });
     });
     g.fillStyle = css('--mute'); g.fillText('angle of incidence · luminous Y (%)', x1, 18 + 2 * ch + 40 + 40);
-    $('#coatLegend').replaceChildren(h('span', null, h('i', { style: 'border-color:' + cR }), 'reflected, 0–80°'), h('span', null, h('i', { class: 'd', style: 'border-color:' + cT }), 'transmitted'), h('span', { class: 'hint' }, 'unpolarized; sRGB swatches (colours outside sRGB are clipped)'));
+    $('#coatLegend').replaceChildren(h('span', null, h('i', { style: 'border-color:' + cR }), 'reflected, 0–80°'), h('span', null, h('i', { class: 'd', style: 'border-color:' + cT }), 'transmitted'), h('span', { class: 'hint' }, 'unpolarized; sRGB swatches (colors outside sRGB are clipped)'));
     const r0 = R[0];
     $('#coatSum').textContent = 'Reflected at 0°: x ' + num(r0.x, 4) + ', y ' + num(r0.y, 4) + ', Y ' + num(r0.Y, 3) + ' % · transmitted Y ' + num(T[0].Y, 2) + ' % · ' + (performance.now() - t0).toFixed(0) + ' ms';
   }
@@ -228,7 +228,7 @@
       field('Packing density, high-index', E.hiP, set('hiP', 0, 1), { id: 'cenv-hip' }), field('Packing density, low-index', E.loP, set('loP', 0, 1), { id: 'cenv-lop' }),
       field('dn/dT, high-index (10⁻⁶/K)', E.hiDn, set('hiDn'), { id: 'cenv-hidn' }), field('dn/dT, low-index (10⁻⁶/K)', E.loDn, set('loDn'), { id: 'cenv-lodn' }),
       field('Expansion, high-index (ppm/K)', E.hiCte, set('hiCte'), { id: 'cenv-hicte' }), field('Expansion, low-index (ppm/K)', E.loCte, set('loCte'), { id: 'cenv-locte' }),
-      h('p', { class: 'hint', style: 'grid-column:1/-1;margin:0' }, 'Porous films take up water: the index rises as √(n² + (1 − P)·RH·(1.333² − 1)) for packing density P (1 = dense, no shift; evaporated oxides 0.8–0.95). dn/dT and the film’s expansion act on the change from the reference temperature. Layers above n = 1.8 use the high-index values.' + (coat.show === 'e' || coat.show === 'col' ? '' : ' The dashed grey curve is the stack at the reference, dry.')));
+      h('p', { class: 'hint', style: 'grid-column:1/-1;margin:0' }, 'Porous films take up water: the index rises as √(n² + (1 − P)·RH·(1.333² − 1)) for packing density P (1 = dense, no shift; evaporated oxides 0.8–0.95). dn/dT and the film’s expansion act on the change from the reference temperature. Layers above n = 1.8 use the high-index values.' + (coat.show === 'e' || coat.show === 'col' ? '' : ' The dashed gray curve is the stack at the reference, dry.')));
     return h('div', { style: 'grid-column:1/-1;display:grid;grid-template-columns:inherit;gap:inherit' }, ...out);
   }
   function plotCoatField() {

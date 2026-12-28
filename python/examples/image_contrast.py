@@ -1,4 +1,4 @@
-"""Polarized image simulation: contrast of bar targets through an aluminium Cassegrain,
+"""Polarized image simulation: contrast of bar targets through an aluminum Cassegrain,
 for x-polarized light with no analyzer, a parallel analyzer and a crossed analyzer,
 against the bar period. Writes image_contrast.png (and cassegrain_leak.png) if
 matplotlib is installed.

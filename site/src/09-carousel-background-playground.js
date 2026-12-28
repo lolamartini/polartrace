@@ -28,7 +28,7 @@
   $('#dprev').addEventListener('click', () => goTo(cur - 1)); $('#dnext').addEventListener('click', () => goTo(cur + 1));
   dots.forEach((b) => b.addEventListener('click', () => goTo(+b.dataset.i)));
   track.addEventListener('keydown', (e) => { if (e.target !== track) return; if (e.key === 'ArrowRight') { e.preventDefault(); goTo(cur + 1); } if (e.key === 'ArrowLeft') { e.preventDefault(); goTo(cur - 1); } });
-  track.addEventListener('click', (e) => { // neighbours are inert, so a click on one lands on the track: bring that one in
+  track.addEventListener('click', (e) => { // neighbors are inert, so a click on one lands on the track: bring that one in
     if (e.target !== track) return;
     const k = slides.findIndex((s) => { const r = s.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right; });
     if (k >= 0 && k !== cur) goTo(k);
@@ -152,7 +152,7 @@
     if (ex) q.push('example=' + encodeURIComponent(ex));
     if (tab) q.push('tab=' + tab);
     if (view) q.push('view=' + view);
-    return 'app.html' + (q.length ? '#' + q.join('&') : '');
+    return 'app.html' + (/[?&]preview(=1)?(&|$)/.test(location.search) ? '?preview' : '') + (q.length ? '#' + q.join('&') : '');   // ?preview on this page: the workbench shows “Preview”, not its version
   }
   // a hover or focus on any button that opens the playground starts fetching it, so it opens almost at once
   { let pf = false; const warm = (e) => { if (pf || !(e.target.closest && e.target.closest('[data-open], a[href="#playground-open"]'))) return; pf = true; const l = document.createElement('link'); l.rel = 'prefetch'; l.href = 'app.html'; document.head.append(l); };

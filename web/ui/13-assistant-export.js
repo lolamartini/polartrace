@@ -57,13 +57,13 @@
       select('Flint (achromat)', asst.flint, ASST_GLASS, (v) => { asst.flint = v; }, 'as-flint'));
     const body = [
       h('div', { class: 'subh' }, 'Start a design'),
-      h('p', { class: 'hint', style: 'margin:4px 0 8px' }, 'A starting point from first principles: a best-form singlet (Coddington shape factor), a cemented achromat (thin-lens achromat condition), the classic Cooke triplet scaled to your focal length, or a paraboloid. Thicknesses follow an edge rule, then the curvatures and the image distance are optimised for RMS spot over the field with the focal length held, and the clear apertures are set from the ray heights. It replaces the current design (Undo brings it back).'),
+      h('p', { class: 'hint', style: 'margin:4px 0 8px' }, 'A starting point from first principles: a best-form singlet (Coddington shape factor), a cemented achromat (thin-lens achromat condition), the classic Cooke triplet scaled to your focal length, or a paraboloid. Thicknesses follow an edge rule, then the curvatures and the image distance are optimized for RMS spot over the field with the focal length held, and the clear apertures are set from the ray heights. It replaces the current design (Undo brings it back).'),
       form,
       h('div', { class: 'acts', style: 'margin:8px 0 14px' }, h('button', { class: 'btn pri', type: 'button', id: 'as-create', disabled: asst.busy ? 'disabled' : null, onclick: assistCreate }, asst.busy ? 'Working…' : 'Create design')),
       asst.out ? h('div', { class: 'hint', style: 'margin-bottom:12px' }, h('ul', null, asst.out.notes.map((n) => h('li', null, n))),
         'RMS spot: ' + asst.out.spots.map((s, i) => 'field ' + (i + 1) + ' ' + num(s.rms_um, 3) + ' µm (Airy ' + num(s.airy_um, 3) + ')').join(', ') + '.') : null,
       h('div', { class: 'subh' }, 'Review this design'),
-      h('p', { class: 'hint', style: 'margin:4px 0 8px' }, 'Checks focus, f-number, the diffraction limit, vignetting, the dominant aberrations (with what usually cures them), field curvature, edge and centre thicknesses, intersecting surfaces, apertures larger than a surface and uncoated surfaces. Some findings have a one-click fix.'),
+      h('p', { class: 'hint', style: 'margin:4px 0 8px' }, 'Checks focus, f-number, the diffraction limit, vignetting, the dominant aberrations (with what usually cures them), field curvature, edge and center thicknesses, intersecting surfaces, apertures larger than a surface and uncoated surfaces. Some findings have a one-click fix.'),
       h('div', { class: 'acts', style: 'margin-bottom:8px' }, h('button', { class: 'btn', type: 'button', id: 'as-review', disabled: asst.busy ? 'disabled' : null, onclick: assistReview }, asst.busy ? 'Working…' : 'Review')),
       asst.err ? h('p', { style: 'color:var(--bad,#c0392b)' }, asst.err) : null,
       asst.review ? h('div', { id: 'as-findings' }, h('p', null, h('b', null, 'Summary: '), asst.review.summary),
@@ -85,7 +85,7 @@
     };
     const rows = p.rows.map((r, i) => {
       const g = (res.glass_names || [])[i];
-      const mk = r.mirror ? keyOf(r.material, 'Aluminium (mirror substrate)') : keyOf(r.material, g && g !== 'MIRROR' ? g : null);
+      const mk = r.mirror ? keyOf(r.material, 'Aluminum (mirror substrate)') : keyOf(r.material, g && g !== 'MIRROR' ? g : null);
       return row(r.name || 'S' + (i + 1), r.radius || null, r.thickness || 0, mk, r.semi_diameter || null, {
         conic: r.conic || 0, asph: r.asphere || [], kind: r.kind || 'standard', poly: r.poly || [], zern: r.zernike || [], zset: r.zernike_set || 'fringe', qc: r.qcon || [], normR: r.norm_radius || null, mirror: !!r.mirror, stop: p.stop === i, dx: (r.decenter || [0, 0])[0], dy: (r.decenter || [0, 0])[1],
         tx: (r.tilt || [0, 0, 0])[0], ty: (r.tilt || [0, 0, 0])[1], tz: (r.tilt || [0, 0, 0])[2], follow: r.follow || 'None' });
@@ -93,6 +93,13 @@
     const wls = [res.wl].concat(res.wavelengths.filter((w) => w !== res.wl)).map((w) => +(w * 1000).toFixed(4));
     const st = { name: p.name || 'Imported', materials: mats, coatings: state ? state.coatings : clone(DEF_COATS), wl: wls[0], wls, ambient: 'Air', pattern: 'fan_y', nrays: 7, pol: { kind: 'unpol', angle: 0 }, rows };
     if (src.kind === 'point') { st.field = [0, 0]; st.fields = [[0, 0]]; st.beam = src.radius; st.src = { kind: 'point', points: src.points, pos: src.points[0], aim: src.radius, csv: '', fill: src.aim === 'stop' ? 'stop' : 'first' }; }
+    else if (src.kind === 'list') {
+      // back to the Rays panel's lines: x, y, z, kx, ky, kz[, nm[, polarization]]
+      const tok = (j) => { const q = polFromJones(j); return q.kind === 'lin' ? 'lin:' + q.angle : q.kind === 'ell' ? 'ell:' + q.angle + ':' + q.chi : q.kind; };
+      const csv = (src.rays || []).map((q) => q.r.concat(q.k).join(', ') + (q.wl || q.jones ? ', ' + (q.wl ? +(q.wl * 1000).toFixed(6) : '-') : '') + (q.jones ? ', ' + tok(q.jones) : '')).join('\n');
+      const rad = Math.max(1e-3, ...(src.rays || []).map((q) => Math.hypot(q.r[0], q.r[1])));
+      st.fields = [[0, 0]]; st.field = [0, 0]; st.beam = rad; st.src = { kind: 'list', pos: [0, 0, -100], aim: rad, csv, fill: 'first' };
+    }
     else { st.fields = src.fields; st.field = src.fields[0]; st.beam = src.radius; st.src = { kind: 'collimated', pos: [0, 0, -100], aim: src.radius, csv: '', fill: src.aim === 'stop' ? 'stop' : 'first' }; }
     if (res.keepExtras) importExtras(res, st, keyOf);
     return st;
@@ -104,8 +111,8 @@
     const items = (list) => (list || []).map((it) => {
       if (it.Repeat) return { t: 'repeat', times: it.Repeat.times | 0, items: items(it.Repeat.items) };
       const L = it.Layer || {}, md = L.medium || {}, th = L.thickness || {};
-      if (md.Biaxial) { const n = md.Biaxial.n.map(nOf); if (n.every((x) => x !== null)) return { t: 'layer', kind: 'biaxial', na: n[0], nb: n[1], nc: n[2], az: md.Biaxial.phi_deg || 0, mode: 'nm', v: th.Nm || 0 }; }
-      if (!md.Iso) { warn.push('A coating layer with a tensor or non-constant biaxial medium was replaced by an air gap.'); return { t: 'layer', kind: 'iso', material: keyOf({ Catalog: { name: 'AIR' } }, 'Air'), mode: 'nm', v: 0 }; }
+      if (md.Biaxial) { const n = md.Biaxial.n.map(nOf); if (n.every((x) => x !== null) && !th.Waves && !md.Biaxial.theta_deg && !md.Biaxial.psi_deg) return Object.assign({ t: 'layer', kind: 'biaxial', na: n[0], nb: n[1], nc: n[2], az: md.Biaxial.phi_deg || 0 }, th.Qwot ? { mode: 'qwot', v: th.Qwot.at_um * 1000 } : { mode: 'nm', v: th.Nm || 0 }); }
+      if (!md.Iso) { warn.push('A coating layer with a tensor, a tilted axis or a dispersive biaxial medium was replaced by an air gap.'); return { t: 'layer', kind: 'iso', material: keyOf({ Catalog: { name: 'AIR' } }, 'Air'), mode: 'nm', v: 0 }; }
       const material = keyOf(md.Iso, null);
       if (th.Qwot) return { t: 'layer', kind: 'iso', material, mode: 'qwot', v: th.Qwot.at_um * 1000 };
       if (th.Waves) {
@@ -119,9 +126,12 @@
       const R = st.rows[i], c = r.coating;
       if (c && c.items && c.items.length) {
         const ui = items(c.items), js = JSON.stringify(ui);
-        let name = c.name || 'Imported coating', k = 2;
-        while (coats[name] && JSON.stringify(coats[name]) !== js) name = (c.name || 'Imported coating') + ' (' + k++ + ')';
-        coats[name] = ui; R.coating = name; R.flip = false;
+        // the same coating with its layers listed the other way round is that coating, turned over
+        const base = c.name || 'Imported coating', turned = coats[base] && JSON.stringify(coats[base]) !== js && JSON.stringify(reverseItems(coats[base])) === js;
+        let name = base, k = 2;
+        while (!turned && coats[name] && JSON.stringify(coats[name]) !== js) name = base + ' (' + k++ + ')';
+        if (!turned) coats[name] = ui;
+        R.coating = name; R.flip = !!turned;
       }
       const a = r.aperture;
       if (a === 'None') R.ap = 'none';
@@ -131,24 +141,101 @@
       else if (a && a.Circular) { R.ap = 'circular'; R.sd = a.Circular.radius; }
       if (r.grin) R.grin = r.grin;
       if (r.coating_taper) { R.taper = r.coating_taper.power || 0; R.taperA2 = r.coating_taper.a2 || 0; }
-      const extra = ['grating', 'crystal', 'stress', 'thermal_gradient', 'scatter', 'depolarizer', 'deformation', 'mesh', 'global'].filter((f) => r[f]);
-      if (extra.length) warn.push('Row ' + (i + 1) + ': ' + extra.join(', ') + ' not imported; set it in the Surface panel.');
+      importRowExtras(r, R, keyOf);
     });
     if (res.ambient) st.ambient = keyOf(res.ambient, 'Air');
     const pz = res.polarization;
-    if (pz && pz.jones) {
-      const [[xr, xi], [yr, yi]] = pz.jones, r = Math.SQRT1_2;
-      if (Math.abs(xi) < 1e-9 && Math.abs(yi) < 1e-9) st.pol = { kind: 'lin', angle: +(Math.atan2(yr, xr) * 180 / Math.PI).toFixed(4) };
-      else if (Math.abs(xr - r) < 1e-6 && Math.abs(yi + r) < 1e-6) st.pol = { kind: 'rcp', angle: 0 };
-      else if (Math.abs(xr - r) < 1e-6 && Math.abs(yi - r) < 1e-6) st.pol = { kind: 'lcp', angle: 0 };
-      else warn.push('Elliptical input polarization was set to unpolarized.');
-    } else if (pz && pz.stokes) {
+    if (pz && pz.jones) st.pol = polFromJones(pz.jones);
+    else if (pz && pz.stokes) {
       const [s0, s1, s2, s3] = pz.stokes, dop = Math.hypot(s1, s2, s3) / (s0 || 1);
-      if (dop < 1e-6) st.pol = { kind: 'unpol', angle: 0 };
-      else if (Math.abs(s3) < 1e-6 * (s0 || 1)) st.pol = { kind: 'lin', angle: +(Math.atan2(s2, s1) * 90 / Math.PI).toFixed(4) };
-      else if (Math.abs(Math.abs(s3) - (s0 || 1)) < 1e-6) st.pol = { kind: s3 > 0 ? 'rcp' : 'lcp', angle: 0 };
-      else warn.push('Partially or elliptically polarized input was set to unpolarized.');
+      if (dop > 1 - 1e-6) st.pol = polFromStokes(s1, s2, s3);
+      else if (dop > 1e-6) warn.push('Partially polarized input (degree of polarization ' + num(dop, 3) + ') was set to unpolarized.');
     }
+    const th = res.prescription.thermal;
+    if (th && Number.isFinite(th.temperature_c)) { st.tempC = th.temperature_c; st.tempRef = Number.isFinite(th.reference_c) ? th.reference_c : 20; st.mountCte = Number.isFinite(th.mount_cte) ? +(th.mount_cte * 1e6).toFixed(9) : 23.6; }
+    if (Array.isArray(res.requirements) && res.requirements.length) {
+      st.requirements = [];
+      for (const q of res.requirements) {
+        const lo = Number.isFinite(q.min), hi = Number.isFinite(q.max), o = { metric: q.metric, label: q.label || '' };
+        if (!MET_CAT.some((m) => m[0] === q.metric)) { warn.push('Requirement “' + (q.label || q.metric) + '”: ' + q.metric + ' is not a metric the app knows; left out.'); continue; }
+        if (lo && hi) Object.assign(o, { op: 'range', min: q.min, max: q.max });
+        else if (lo || hi) Object.assign(o, { op: lo ? '>=' : '<=', value: lo ? q.min : q.max });
+        else Object.assign(o, { op: { '<': '<=', '>': '>=', '==': '=' }[q.op] || q.op || '<=', value: q.value, tol: q.tol || 0 });
+        if (q.metric === 'mtf') o.nu = Number.isFinite(q.nu) ? q.nu : Number.isFinite(res.mtf_nu) ? res.mtf_nu : 50;
+        st.requirements.push(o);
+      }
+    }
+  }
+  /** The rest of an engine row (medium, surface physics, placement) in the app's row fields: the inverse of prescription(). */
+  function importRowExtras(r, R, keyOf) {
+    const nz = (v, d) => (Number.isFinite(v) ? v : d), deg = 180 / Math.PI;
+    if (R.normR === null && r.semi_diameter && (r.kind === 'zernike' || r.kind === 'qcon')) R.normR = r.semi_diameter;
+    if (r.radius_x) R.rx = r.radius_x;
+    if (r.conic_x) R.kx = r.conic_x;
+    if (r.mesh && r.mesh.length) Object.assign(R, { mesh: r.mesh, meshName: 'from the file', meshScale: 1, meshCenter: false });
+    if (r.global) { R.place = 'global'; R.g = r.global.origin.concat(r.global.tilt || [0, 0, 0]); }
+    if (r.surface_mode) R.smode = r.surface_mode;
+    if (r.reflect_mode) R.reflMode = r.reflect_mode;
+    const c = r.crystal;
+    if (c) {
+      const a = Array.isArray(c.axis) ? c.axis : [0, 0, 1], l = Math.hypot(...a) || 1, ix = c.indices || [];
+      Object.assign(R, { cry: c.kind || 'uniaxial', cryNo: keyOf(ix[0], 'Crystal n_o'), cryNe: keyOf(ix[1] || ix[0], 'Crystal n_e'), cryTheta: Math.acos(Math.max(-1, Math.min(1, a[2] / l))) * deg, cryPhi: Math.atan2(a[1], a[0]) * deg,
+        cryEuler: (c.euler || [0, 0, 0]).slice(), cryMode: c.mode || 'o', cryFrame: c.frame || 'local', cryRot: c.rotation_deg_per_mm || 0, cryRotWl: +(nz(c.rotation_wl_um, 0.5893) * 1000).toFixed(6) });
+      if (ix[2]) R.cryN3 = keyOf(ix[2], 'Crystal n_z');
+    }
+    const d = r.deformation;
+    if (d && Array.isArray(d.zernike)) R.deform = Object.assign({}, d, { norm_radius: d.norm_radius || r.semi_diameter || (r.aperture && r.aperture.Circular && r.aperture.Circular.radius) || 1 });
+    const sc = r.scatter;
+    if (sc) Object.assign(R, { sc: sc.model, scTis: sc.tis || 0, scSide: sc.side || '', scSigma: nz(sc.sigma_deg, 2), scSlope: nz(sc.slope, -2), scRoll: nz(sc.rolloff, 0.01), scDepol: sc.depolarization || 0, scRings: sc.rings || 4, scAz: sc.azimuths || 12 });
+    const s = r.stress, tg = r.thermal_gradient;
+    if (s) Object.assign(R, { st: s.kind === 'radial' ? 'radial' : 'uniform', stB: s.nm_per_cm || 0, stAng: s.angle_deg || 0, stR: nz(s.radius, 10), stP: nz(s.power, 2) });
+    else if (tg) Object.assign(R, { st: 'thermal', stDT: tg.delta_k || 0, stR: tg.radius || r.semi_diameter || 10, stE: nz(tg.youngs_gpa, 82), stK: nz(tg.stress_optic, 2.77), stCte: nz(tg.cte, null) });
+    const g = r.grating;
+    if (g) {
+      const rm = g.ridge_medium && g.ridge_medium.Biaxial, pg = g.profile === 'polarization';
+      Object.assign(R, { gr: g.model === 'ideal' ? 'ideal' : 'rcwa', grPeriod: g.period_um, grDepth: g.depth_um || 0, grFill: nz(g.fill, 0.5), grAngle: g.angle_deg || 0, grOrder: g.order || 0, grRidge: g.ridge ? keyOf(g.ridge, 'Grating ridge') : R.grRidge, grGroove: g.groove ? keyOf(g.groove, 'Grating groove') : '',
+        grN: nz(g.harmonics, 10), grTp: nz(g.t_pass, 1), grTb: nz(g.t_block, g.phase ? 1 : 0), grProfile: pg ? 'pg' : g.profile || 'lamellar', grBire: !!rm && !pg, grSlices: g.slices || 16, grSlant: g.slant_deg || 0 });
+      if (rm) Object.assign(R, { grNo: keyOf(rm.n[0], 'Ridge n_o'), grNe: keyOf(rm.n[2], 'Ridge n_e'), grAxTh: rm.theta_deg || 0, grAxPh: rm.phi_deg || 0 });
+      const ph = g.phase;
+      if (ph && (ph.kind === 'radial' || ph.kind === 'hyperbolic')) Object.assign(R, { grPh: ph.kind, grPhC: (ph.coeffs || []).join(' '), grPhR: ph.norm_radius || 1, grPhF: nz(ph.focal_mm, 100), grPhW: +(nz(ph.design_um, 0.55) * 1000).toFixed(6), grPhEff: ph.efficiency || 'ideal' });
+    }
+    const dp = r.depolarizer;
+    if (dp && Array.isArray(dp.mueller)) {
+      Object.assign(R, { dep: 'custom', depM: dp.mueller.map((x) => x.join(' ')).join('\n'), depCombine: dp.combine || 'after', depFrame: dp.frame || 'sp' });
+      if (dp.correlation) { R.depCorr = 'partial'; R.depL = dp.correlation.length_mm; const m = dp.correlation.mean_jones; R.depMu = m ? m[0][0][0] : 0; }
+    }
+    if (r.nonsequential) {
+      R.ns = true;
+      R.nsFront = Number.isInteger(r.front_medium_of) ? 'row:' + r.front_medium_of : r.front_material ? 'mat:' + keyOf(r.front_material, 'Front medium') : 'amb';
+      R.nsBack = Number.isInteger(r.back_medium_of) ? 'row:' + r.back_medium_of : 'self';
+    }
+  }
+  /** What the opened design would send back to the engine that differs from the file: a list of "row n: field" (empty: nothing lost). */
+  function importLosses(st, p) {
+    const keep = state, out = []; let q;
+    try { state = normalize(clone(st)); q = prescription(); } catch (e) { return []; } finally { state = keep; }
+    const empty = (v) => v === null || v === undefined || v === false || v === 0 || v === '' || v === 'None' || (Array.isArray(v) && v.every(empty)) || (typeof v === 'object' && !Object.keys(v).length);
+    const same = (a, b) => {
+      if (empty(a)) return true; // left at its default in the file
+      if (typeof a === 'number') return typeof b === 'number' && Math.abs(a - b) <= 1e-7 * Math.max(1e-6, Math.abs(a));
+      if (Array.isArray(a)) return Array.isArray(b) ? a.every((x, i) => same(x, b[i]) && (!empty(x) || empty(b[i]))) : false;
+      if (typeof a === 'object') return !!b && typeof b === 'object' && Object.keys(a).every((k) => same(a[k], b[k]));
+      return a === b;
+    };
+    p.rows.forEach((r, i) => {
+      const w = q.rows[i] || {};
+      for (const k of Object.keys(r)) {
+        // names, coatings (reported on their own), apertures given in another form, media a mirror or crystal does not use
+        if (k === 'name' || k === 'coating' || k === 'kind' || (k === 'material' && (r.crystal || r.mirror)) || (k === 'semi_diameter' && r.aperture)) continue;
+        if (k === 'aperture' && r.aperture && r.aperture.Circular) continue;
+        let a = r[k];
+        if (k === 'crystal' && a && Array.isArray(a.axis)) { const l = Math.hypot(...a.axis) || 1; a = Object.assign({}, a, { axis: a.axis.map((x) => x / l) }); if (!same(a.axis, w.crystal && w.crystal.axis.map((x) => (Math.abs(x) < 1e-12 ? 0 : x)))) { out.push('row ' + (i + 1) + ': crystal axis'); continue; } delete a.axis; }
+        if (same(a, w[k])) continue;
+        const inner = a && typeof a === 'object' && !Array.isArray(a) ? Object.keys(a).filter((x) => !same(a[x], (w[k] || {})[x])) : [];
+        out.push('row ' + (i + 1) + ': ' + k.replace(/_/g, ' ') + (inner.length ? ' (' + inner.join(', ').replace(/_/g, ' ') + ')' : ''));
+      }
+    });
+    return out;
   }
   // Turns any file text the app understands into a design: a saved design, an engine request (.json),
   // or a JSON-lines request file (one request per line; the first line with a prescription is used).
@@ -177,20 +264,23 @@
     const wl = +j.wl || (j.wavelengths && j.wavelengths[0]) || 0.5876;
     const r0 = p.rows[0] || {}, a0 = r0.aperture || {};
     const src = j.source || { kind: 'collimated', radius: (a0.Circular && a0.Circular.radius) || r0.semi_diameter || 1, fields: [[0, 0]], aim: p.stop !== null && p.stop !== undefined ? 'stop' : 'first' };
-    if (src.kind === 'list') throw new Error('its source is a ray list, which the workbench cannot hold');
-    if (!src.fields) src.fields = [[0, 0]];
-    const res = { prescription: p, source: src, wl, wavelengths: (j.wavelengths && j.wavelengths.length ? j.wavelengths : [wl]), glass_names: [], ambient: p.ambient, polarization: j.polarization, keepExtras: true, warnings: [] };
+    if (src.kind === 'point' && !(src.points && src.points.length)) src.points = [src.position || [0, 0, -100]];
+    if (!src.fields || !src.fields.length) src.fields = [src.field || [0, 0]];
+    if (!Number.isFinite(src.radius)) src.radius = r0.semi_diameter || 1;
+    const res = { prescription: p, source: src, wl, wavelengths: (j.wavelengths && j.wavelengths.length ? j.wavelengths : [wl]), glass_names: [], ambient: p.ambient, polarization: j.polarization, requirements: j.requirements, mtf_nu: j.mtf_nu, keepExtras: true, warnings: [] };
     if (!j.source) res.warnings.push('The file has no source or wavelengths, so the beam is on axis with radius ' + src.radius + ' mm' + (j.wl || j.wavelengths ? '' : ' at 587.6 nm') + '. Set them in the Rays panel.');
     const st = stateFromImport(res);
     if (src.pattern) st.pattern = src.pattern;
     if (src.n) st.nrays = src.n;
+    const lost = importLosses(st, p);
+    if (lost.length) res.warnings.push('The app cannot hold these exactly, so they differ from the file: ' + lost.slice(0, 20).join('; ') + (lost.length > 20 ? '; and ' + (lost.length - 20) + ' more' : '') + '.');
     return { st, warnings: res.warnings, msg: 'Opened ' + (p.name || name) + (j.bare ? ' (a bare prescription)' : lines > 1 ? ' from line ' + (idx + 1) + ' of ' + lines + ' (a request file)' : ' from an engine request') };
   }
   function openText(txt, name, srcKind) {
     let d;
     try { d = designFromText(txt, name); adopt(d.st, d.msg, { src: srcKind, file: name }); }
     catch (e) { toast(name + ' could not be opened: ' + e.message); return; }
-    if (d.warnings && d.warnings.length) showDialog('Opened ' + name, [h('p', null, 'Check these before you analyse the design:'), h('ul', null, d.warnings.map((w) => h('li', null, w)))]);
+    if (d.warnings && d.warnings.length) showDialog('Opened ' + name, [h('p', null, 'Check these before you analyze the design:'), h('ul', null, d.warnings.map((w) => h('li', null, w)))]);
   }
   /** a .zmx, optionally with its coating file (.dat, Zemax's COATING.DAT format), chosen together */
   function importZemax() {
@@ -202,12 +292,18 @@
     });
     document.body.append(inp); inp.click();
   }
+  /** A Zemax file's field and wavelength weights, for the Optimize tab (in the app's order: primary wavelength first). */
+  function importWeights(res, st) {
+    const fw = res.field_weights || [], w0 = res.wavelength_weights || [], uneq = (a) => a.some((x) => x !== a[0]);
+    const nm = res.wavelengths.map((w) => +(w * 1000).toFixed(4)), ww = st.wls.map((w) => { const i = nm.indexOf(w); return i < 0 ? 1 : w0[i]; });
+    if (uneq(fw) || uneq(ww)) st.optWeights = { fields: fw, wls: ww };
+  }
   function importZmxBuf(buf, name, coatingFile) {
     {
       let res;
       const glasses = Object.keys(state.materials).filter((k) => state.materials[k].Zemax).map((k) => ({ name: k, material: state.materials[k] }));
       try { res = call(Object.assign({ cmd: 'import_zmx', text: decodeText(buf), glasses }, coatingFile !== undefined ? { coating_file: coatingFile } : {})); } catch (e) { toast('Could not import ' + name + ': ' + e.message); return; }
-      try { adopt(stateFromImport(res), 'Imported ' + name, { src: 'zmx', file: name }); } catch (e) { toast('Could not import ' + name + ': ' + e.message); return; }
+      try { const st = stateFromImport(res); importWeights(res, st); adopt(st, 'Imported ' + name, { src: 'zmx', file: name }); } catch (e) { toast('Could not import ' + name + ': ' + e.message); return; }
       showDialog('Imported ' + name, [h('p', null, res.prescription.rows.length + ' surfaces, ' + res.wavelengths.length + ' wavelength' + (res.wavelengths.length > 1 ? 's' : '') + ', ' + (res.source.fields || res.source.points).length + ' field' + ((res.source.fields || res.source.points).length > 1 ? 's' : '') + '.' + (res.source.aim === 'stop' ? ' Rays are aimed at the stop.' : '')),
         res.warnings.length ? h('ul', null, res.warnings.map((w) => h('li', null, w))) : h('p', null, 'No warnings.'),
         h('p', { class: 'hint' }, 'Check the layout and the first-order data against the original. Coatings are read from a coating file (.dat) chosen together with the .zmx' + (coatingFile !== undefined ? ' (one was read)' : '') + '; tolerance, merit-function and multi-configuration data are not read.')]);
@@ -279,7 +375,11 @@
   function loadFromParams() {
     const hs = location.hash || '';
     if (!/^#(example|tab|view)=/.test(hs)) return false;
-    const q = new URLSearchParams(hs.slice(1)), ex = q.get('example'), tab = q.get('tab'), view = q.get('view');
+    const q = new URLSearchParams(hs.slice(1)), tab = q.get('tab'), view = q.get('view');
+    // links made before four examples were renamed still open them
+    const OLD = { 'Fibre coupling: asphere into SMF-28 at 1550 nm': 'Fiber coupling: asphere into SMF-28 at 1550 nm', 'Stock lens: replace a custom achromat by a catalogue lens': 'Stock lens: replace a custom achromat by a catalog lens',
+      'Cylindrical lens, three colours': 'Cylindrical lens, three colors', 'Cassegrain telescope (aluminium mirrors)': 'Cassegrain telescope (aluminum mirrors)' };
+    const ex = OLD[q.get('example')] || q.get('example');
     if (ex && EXAMPLES[ex]) { loadExampleUI(ex); const sh = EXAMPLES[ex].show || {}; if (!tab && !view) showTab(sh.tab || (sh.pol ? 'pol' : sh.ana ? 'ana' : 'lens')); }
     else if (ex) toast('No example called “' + ex + '”');
     if (view && VIEWS.some(([v]) => v === view)) { pol.view = view; showTab('pol'); if (refreshers.pol) refreshers.pol(); }
@@ -348,7 +448,7 @@
         h('li', null, 'Undo and redo any edit with ↶ ↷ in the header, or Ctrl+Z and Ctrl+Shift+Z.'),
         h('li', null, 'Use the tabs for analyses; every panel can export its picture (PNG) or table (CSV) from the buttons in its header.')),
       h('h3', null, 'What each tab does'),
-      h('ul', null, li('Spots', 'spot diagrams per field with the Airy disk, on the image or any other surface.'), li('Rays', 'every ray at every surface (or one surface) as a sortable table, exported as CSV. Choose here which ray data is tracked: switching off polarization or Jones matrices saves time and memory, and the choice is saved with the design.'), li('Lens', 'the layout and the surface editor; Sequential or Non-sequential at the top of the layout. Non-sequential mode launches sources (collimated, point, Lambertian, sphere, Gaussian) by Monte Carlo through every surface in any order, splitting at interfaces and gratings, with irradiance and stray-light maps on detector surfaces. Each surface can be set to refract, reflect, both, absorb or pass.'), li('Analysis', 'ray and OPD fans, field curvature and distortion, Seidel sums, polychromatic and through-focus MTF, encircled energy, Gaussian beams, fibre coupling, physical optics propagation (diffraction of the sampled field through the system) and element drawings.'),
+      h('ul', null, li('Spots', 'spot diagrams per field with the Airy disk, on the image or any other surface.'), li('Rays', 'every ray at every surface (or one surface) as a sortable table, exported as CSV. Choose here which ray data is tracked: switching off polarization or Jones matrices saves time and memory, and the choice is saved with the design.'), li('Lens', 'the layout and the surface editor; Sequential or Non-sequential at the top of the layout. Non-sequential mode launches sources (collimated, point, Lambertian, sphere, Gaussian) by Monte Carlo through every surface in any order, splitting at interfaces and gratings, with irradiance and stray-light maps on detector surfaces. Each surface can be set to refract, reflect, both, absorb or pass.'), li('Analysis', 'ray and OPD fans, field curvature and distortion, Seidel sums, polychromatic and through-focus MTF, encircled energy, Gaussian beams, fiber coupling, physical optics propagation (diffraction of the sampled field through the system) and element drawings.'),
         li('Optimize', 'damped least squares on curvatures, thicknesses, conics, aspheres and coating layers, toward a small spot and focal-length, track and polarization targets (retardance, diattenuation, cross-polarized leak, transmission), plus any operands you add in the merit function editor (distortion, field curvature, Seidel terms, MTF, or any number from any analysis).'), li('Tolerance', 'sensitivity table and Monte Carlo of manufacturing errors with a refocus compensator.'),
         li('Coatings', 'thin-film stacks, isotropic and anisotropic; the shift with temperature and humidity; the standing-wave E-field inside the stack and a laser-damage estimate.'), li('File → Design report', 'a printable report of the design: layout, prescription, spots, MTF, aberrations, polarization, tolerancing and element drawings.'), li('Gratings', 'rigorous (RCWA) efficiencies of lamellar gratings and wire grids against angle, wavelength, height, period or fill; a surface can carry a grating and trace one order.'), li('Polarization', 'pupil maps (at any surface), maps across the field, Jones and Mueller pupils, polarization PSF and MTF, Zernike fits, Lu–Chipman decomposition, Poincaré sphere, ray doubling in crystals, depolarization, and the retarder solver: waveplate and LCVR settings between any two states, Euler (Q-H-Q, LCVR 0°/45°/0°) decompositions, achromatic stacks and compensators.'),
         li('Ghosts', 'ghost paths and full polarization ray splitting.'), li('Materials', 'dispersion data.'), li('Verify', 'replays stored results of the reference Rust engine on this device.')),
@@ -369,7 +469,7 @@
     Object.assign(req, { title: R.title || state.name || 'Optical design', author: R.author, notes: R.notes, date: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'), sections: REPORT_SECTIONS.map((x) => x[0]).filter((k) => R.sections.includes(k)),
       material_names: state.rows.map((r) => (r.mirror ? null : r.material)), requirements: metricsReq().requirements, comments: cmList().map((c) => ({ target: c.target, text: c.text, author: c.author, time: c.time ? c.time.slice(0, 10) : '', resolved: !!c.resolved })) });
     if (R.sections.includes('drawing')) req.drawing = { edge_margin: ana.cad.margin || 0 };
-    if (R.sections.includes('tolerance')) req.tolerance = { monte_carlo: { trials: 30 } };
+    if (R.sections.includes('tolerance')) req.tolerance = Object.assign(tolWire(), { n: tol.n, compensator: tol.comp === 'focus' || tol.comp === 'focusopt' ? 'focus' : 'none' });
     return req;
   }
   function reportDialog() {
@@ -475,7 +575,7 @@
         select('Format', cadUi.fmt, CAD_FORMATS, (v) => { cadUi.fmt = v; re(); }, 'cad-fmt'),
         mesh ? select('Parts', cadUi.fmt === '3mf' ? 'bodies' : cadUi.parts, cadUi.fmt === '3mf' ? [['bodies', 'One file']] : [['bodies', 'One file'], ['separate', 'A file per part (zip)']], (v) => { cadUi.parts = v; keep(); }, 'cad-parts') : null,
         mesh ? select('Mesh quality', cadUi.quality, [['draft', 'Draft (fast, small)'], ['normal', 'Normal'], ['fine', 'Fine (smooth, large)']], (v) => { cadUi.quality = v; keep(); }, 'cad-q') : null,
-        mesh ? select('Units', cadUi.units, [['mm', 'Millimetres'], ['in', 'Inches']], (v) => { cadUi.units = v; keep(); }, 'cad-units') : null,
+        mesh ? select('Units', cadUi.units, [['mm', 'Millimeters'], ['in', 'Inches']], (v) => { cadUi.units = v; keep(); }, 'cad-units') : null,
         mesh ? select('Coordinates', cadUi.frame, [['global', 'Global (assembled)'], ['local', 'Per part (local)']], (v) => { cadUi.frame = v; keep(); }, 'cad-frame') : null),
       h('div', { class: 'acts', style: 'flex-wrap:wrap;gap:6px 18px' },
         ck('Housing (barrel, spacers, retainers)', 'housing', 'cad-hs'),

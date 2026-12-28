@@ -2,7 +2,7 @@
 
 The classic prescription (tools/opt_cooke.py) leaves 0.47 mm of edge on L1 and 0.09 mm on L3, which the
 element designer rightly flags. This thickens L1 and L3 until their edge at the clear aperture is 1.1 mm,
-re-optimises the six curvatures and the air spaces for RMS spot at f = 50 mm, and repeats until it settles.
+re-optimizes the six curvatures and the air spaces for RMS spot at f = 50 mm, and repeats until it settles.
 The result is the "Cooke triplet, three fields" example in web/ui/01-examples.js.  Run:  python tools/cooke_edges.py
 """
 import polartrace as pt, copy, math

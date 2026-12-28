@@ -54,7 +54,7 @@ with pt.Engine() as eng:
 
     # 9.3 Over temperature: three mounts, then mount stress on surface 1
     sweep = dict(base, prescription=doublet, from_c=-20, to_c=60, steps=8, reference_c=20, pupil_n=9)
-    for name, cte in (("Aluminium", 23.6), ("Titanium", 8.6), ("Stainless steel", 17.3)):
+    for name, cte in (("Aluminum", 23.6), ("Titanium", 8.6), ("Stainless steel", 17.3)):
         s = eng.thermal_sweep(sweep, mount_cte=cte * 1e-6)["summary"]
         print("9.3     %-16s focus %+.2f µm/K, %.1f µm over the range, depth of focus ±%.1f µm, athermal: %s"
               % (name, s["focus_um_per_k"], 1000 * s["max_focus_shift_mm"], 1000 * s["depth_of_focus_mm"], "yes" if s["athermal"] else "no"))

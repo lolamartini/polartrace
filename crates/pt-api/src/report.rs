@@ -321,7 +321,7 @@ pub fn run(req: &Value) -> Result<Value, String> {
                         tr["n"] = json!(7);
                     }
                     let rays = run(tr).unwrap_or(json!({}));
-                    format!("{}<p class=\"note\">Meridional section (y–z), rays of each field in its own colour, shaded glass.</p>", layout_svg(&lay, &rays))
+                    format!("{}<p class=\"note\">Meridional section (y–z), rays of each field in its own color, shaded glass.</p>", layout_svg(&lay, &rays))
                 }
                 "prescription" => {
                     let mut rr = vec![];
@@ -380,8 +380,8 @@ pub fn run(req: &Value) -> Result<Value, String> {
                     let t = &s["transverse_mm"];
                     let names = [("W040", "Spherical", "spherical"), ("W131", "Coma", "coma_tangential"), ("W222", "Astigmatism", "astigmatism"), ("W220", "Field curvature (Petzval)", "petzval"), ("W311", "Distortion", "distortion")];
                     let mut rr: Vec<Vec<String>> = names.iter().map(|(k, n, tk)| vec![n.to_string(), k.to_string(), fx(f(&w[*k]), 4), fx(f(&t[*tk]).map(|v| v * 1e3), 3)]).collect();
-                    rr.push(vec!["Axial colour".into(), "W020 (Δλ)".into(), fx(f(&w["W020"]), 4), fx(f(&t["axial_color"]).map(|v| v * 1e3), 3)]);
-                    rr.push(vec!["Lateral colour".into(), "W111 (Δλ)".into(), fx(f(&w["W111"]), 4), fx(f(&t["lateral_color"]).map(|v| v * 1e3), 3)]);
+                    rr.push(vec!["Axial color".into(), "W020 (Δλ)".into(), fx(f(&w["W020"]), 4), fx(f(&t["axial_color"]).map(|v| v * 1e3), 3)]);
+                    rr.push(vec!["Lateral color".into(), "W111 (Δλ)".into(), fx(f(&w["W111"]), 4), fx(f(&t["lateral_color"]).map(|v| v * 1e3), 3)]);
                     format!("{}<p class=\"note\">Third-order (Seidel) sums at the edge of the field and pupil: wavefront coefficients in waves and transverse aberrations in µm. Distortion {} %.</p>", table(&["Aberration", "Coefficient", "Waves", "Transverse (µm)"], &rr), fx(f(&s["distortion_percent"]), 4))
                 }
                 "field" => {
@@ -433,16 +433,22 @@ pub fn run(req: &Value) -> Result<Value, String> {
                     ps.sort_by(|a, b| f(&b["worst"]).unwrap_or(0.0).abs().total_cmp(&f(&a["worst"]).unwrap_or(0.0).abs()));
                     let rr: Vec<Vec<String>> = ps.iter().take(12).map(|q| vec![format!("{} on surface {}", esc(q["kind"].as_str().unwrap_or("")), q["row"].as_i64().map(|v| v + 1).unwrap_or(0)), fx(f(&q["tolerance"]), 4), fx(f(&q["delta_minus"]), 3), fx(f(&q["delta_plus"]), 3)]).collect();
                     let mc = &o["monte_carlo"];
-                    let crit = match o["criterion"].as_str().unwrap_or("rms_spot_um") {
+                    let key = o["criterion"].as_str().unwrap_or("rms_spot_um");
+                    // transmission and MTF get worse downwards: quote the value 90 % of builds stay above
+                    let falls = matches!(key, "transmission_mean" | "mtf");
+                    let crit = match key {
                         "rms_spot_um" => "RMS spot, µm",
+                        "rms_spot_worst_um" => "RMS spot, worst field, µm",
+                        "wavefront_rms_worst_waves" => "RMS wavefront, worst field, waves",
+                        "mtf" => "MTF, worst field",
                         "retardance_rms_deg" => "RMS retardance, °",
                         "diattenuation_mean" => "mean diattenuation",
                         "leak_mean" => "mean cross-polarized leak",
                         "transmission_mean" => "mean transmission",
                         c => c,
                     };
-                    format!("<div class=\"tiles\"><div class=\"tile\"><span>Nominal</span><b>{}</b><span>{}</span></div><div class=\"tile\"><span>RSS estimate</span><b>{}</b><span>{}</span></div><div class=\"tile\"><span>Monte Carlo 90 %</span><b>{}</b><span>{} trials, compensator {}</span></div></div>{}<p class=\"note\">Largest sensitivities: change in the criterion for − and + tolerance.</p>",
-                        fx(f(&o["nominal"]), 3), esc(crit), fx(f(&o["estimated"]), 3), esc(crit), fx(f(&mc["p90"]), 3), mc["trials"].as_i64().unwrap_or(0), esc(o["compensator"].as_str().unwrap_or("none")),
+                    format!("<div class=\"tiles\"><div class=\"tile\"><span>Nominal</span><b>{}</b><span>{}</span></div><div class=\"tile\"><span>RSS estimate</span><b>{}</b><span>{}</span></div><div class=\"tile\"><span>Monte Carlo {} %</span><b>{}</b><span>{} trials, compensator {}</span></div></div>{}<p class=\"note\">Largest sensitivities: change in the criterion for − and + tolerance.</p>",
+                        fx(f(&o["nominal"]), 3), esc(crit), fx(f(&o["estimated"]), 3), esc(crit), if falls { 10 } else { 90 }, fx(f(if falls { &mc["metrics"][key]["p10"] } else { &mc["p90"] }), 3), mc["trials"].as_i64().unwrap_or(0), esc(o["compensator"].as_str().unwrap_or("none")),
                         table(&["Perturbation", "Tolerance", "Δ for −", "Δ for +"], &rr))
                 }
                 "drawing" => {

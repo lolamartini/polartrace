@@ -14,7 +14,7 @@ are µm.
 1. Write the brief down as requirements.
 2. Get a starting design.
 3. Evaluate it with the review on, and read what fails.
-4. Change one thing (an edit or an optimisation), evaluate, keep or undo.
+4. Change one thing (an edit or an optimization), evaluate, keep or undo.
 5. When the requirements pass, tolerance it.
 6. Save it, write the report, and say what was traded off.
 
@@ -57,11 +57,11 @@ the primary with `field:"wl"`. The field of view lives in `source.fields`
 | kind | for |
 |---|---|
 | `singlet` | one lens, slow (f/8+), narrow field, single wavelength |
-| `achromat` | cemented doublet: colour-corrected, ≤ ~2° field, f/4 and slower |
+| `achromat` | cemented doublet: color-corrected, ≤ ~2° field, f/4 and slower |
 | `triplet` | Cooke triplet: ~±20° field, f/3.5–f/5 |
-| `paraboloid` | a mirror (no colour), on-axis |
+| `paraboloid` | a mirror (no color), on-axis |
 
-It is already optimised for RMS spot at the focal length you give. For a
+It is already optimized for RMS spot at the focal length you give. For a
 design the user supplies, use `load_design` (request JSON, workbench file or
 Zemax `.zmx`), or `create_design` with rows you write.
 
@@ -79,7 +79,7 @@ aberration and the row that contributes most, with the usual cure, for example:
 
 * **Spherical aberration**: bend the lens, split the power over more elements,
   use higher-index glass, or put an asphere (`a4`) near the stop.
-* **Axial colour**: a crown–flint pair (achromat condition φ₁/V₁ + φ₂/V₂ = 0).
+* **Axial color**: a crown–flint pair (achromat condition φ₁/V₁ + φ₂/V₂ = 0).
 * **Field curvature (Petzval)**: negative power away from the stop, a field
   flattener near the image, high-index positive and low-index negative glasses.
 * **Coma / astigmatism**: bend elements, move the stop, use symmetry about the stop.
@@ -89,7 +89,7 @@ aberration and the row that contributes most, with the usual cure, for example:
 smaller than `rms_spot_um` means the image distance is wrong; free the last
 thickness.
 
-## 4. Optimise
+## 4. Optimize
 
 `optimize` writes the result into the design; `undo` takes it back.
 
@@ -100,7 +100,7 @@ Variables, in the order to try them:
    `{"row":n-2,"param":"thickness","min":…}`.
 3. Air spaces, then glass thicknesses, with bounds that keep the lens
    buildable (`min` 0.5–1 mm for air, ~1.5 mm or 10 % of the diameter for glass).
-4. Conics or aspheric terms (`conic`, `a4`, `a6`) only if the brief allows
+4. Conics or aspheric terms (`conic`, `a4`, `a6`, … `a20`) only if the brief allows
    aspheres.
 
 Operands: always `spot_weight: 1` (RMS spot in µm over all fields and
@@ -108,6 +108,11 @@ wavelengths) plus whatever must be held. Residuals are summed in their own
 units (µm for spot, mm for lengths), so weight ≈ (spot µm you accept) / (error
 you accept). To hold f within 1 µm against a 5 µm spot: `"efl":{"value":100,"weight":5000}`.
 Limit the length with `"track_max":{"value":120,"weight":10}`.
+Keep the lens buildable whenever thicknesses or strong curvatures are free:
+`"min_center_glass":{"value":1.5,"weight":100}`, `"min_edge_glass":{"value":1,"weight":100}`,
+`"min_center_air"` and `"min_edge_air"` (0.1–0.5 mm). A limit not met is in the
+answer's `warnings`: raise its weight. `"field_weights":[1,1,2]` and
+`"wavelength_weights"` favor some fields or wavelengths.
 
 Anything else becomes a **custom operand**: any metric or command output,
 e.g. distortion within ±0.8 %:
@@ -126,7 +131,7 @@ stalls close to the optimum, `options: {"jacobian": "central"}` gives more
 accurate derivatives at twice the cost. With `method:"global"`, `algorithm` is
 the polish of every start.
 
-Keep the lens buildable while optimising: bound glass thicknesses (`min`
+Keep the lens buildable while optimizing: bound glass thicknesses (`min`
 ≈ 1.5–2.5 mm), air gaps (`min` ≈ 1 mm) and the image distance (`min` = the
 back clearance the mount needs, e.g. a C-mount's 17.5 mm flange distance).
 
@@ -154,17 +159,17 @@ AIR, N-BK7, N-SF11, N-SK16, N-F2, SIO2, MGF2, AL2O3, CALCITE-O/E, QUARTZ-O/E.
 
 **Adding an element.** Use `copy_design` to make a variant, `edit_design` to
 insert two rows (front surface with the glass, back surface with AIR) and
-shorten the neighbouring air gap, then optimise. Compare the variant with the
+shorten the neighboring air gap, then optimize. Compare the variant with the
 original using `compare_designs`, and keep the better one.
 
 **AR coating.** A quarter wave of MgF₂ on a surface:
 `{op:"set", row:i, field:"coating", value:{"name":"MgF2 AR","items":[{"Layer":{"medium":{"Iso":{"Catalog":{"name":"MGF2"}}},"thickness":{"Qwot":{"at_um":0.55}}}}]}}`.
 Multilayers are designed with `run_command` `coating_optimize` (help('optimization')).
 
-**Is it buildable?** `run_command` `drawing` lists every element's centre and
+**Is it buildable?** `run_command` `drawing` lists every element's center and
 edge thickness and its diameter. Edge thickness under ~1 mm (positive lenses)
-or a centre thickness under ~1 mm (negative lenses) needs a fix: bound that
-thickness and re-optimise.
+or a center thickness under ~1 mm (negative lenses) needs a fix: bound that
+thickness and re-optimize.
 
 ## 5. Polarization
 
@@ -175,7 +180,7 @@ display, a fold mirror, metal coatings or high angles of incidence:
   `diattenuation_max` (peaks over every field's pupil).
 * `run_command` `jones_pupil` (one field) shows where in the pupil retardance
   and diattenuation arise; `pupil_decompose` fits them.
-* Optimiser operands `retardance`, `diattenuation`, `leak`, or `state_error`
+* Optimizer operands `retardance`, `diattenuation`, `leak`, or `state_error`
   hold them (help('optimization')).
 * `pol_synth` designs waveplate sequences that map one state to another
   (help('pol_synth')).
@@ -188,10 +193,12 @@ and `monte_carlo: {"trials":200,"seed":1}`. Focus is the compensator by default.
 
 Read `worst` (the tolerances that matter), `rss_rise` and the Monte Carlo
 `p90`. The default criterion `rms_spot_um` is the RMS spot **averaged over
-the fields**. Against a worst-field requirement, scale it by the nominal
-ratio `max_rms_spot_um / rms_spot_um` and say so. A design whose p90 breaks the spec is not done: tighten only the
+the fields**. Tolerance on what the brief asks for with `options`:
+`{"criterion":"rms_spot_worst_um"}`, `"wavefront_rms_worst_waves"`, or
+`{"criterion":"mtf","mtf_nu":50}` (then read `p10`: 90 % of builds are above it).
+Add `element_decenter_mm` and `element_tilt_deg` for how whole lenses sit in the mount. A design whose p90 breaks the spec is not done: tighten only the
 tolerances at the top of `worst` (`options: {"per_row":[{"row":r,"kind":k,"tol":t}]}`),
-or desensitise the design (lower incidence angles on the sensitive surfaces,
+or desensitize the design (lower incidence angles on the sensitive surfaces,
 or split their power). `run_command` `tolerance_cost` allocates tolerances
 against a budget.
 
@@ -209,7 +216,7 @@ against a budget.
 ## Save context
 
 * `show_design` is short; `run_command` answers are compacted. Arrays are
-  summarised as min/max/mean.
+  summarized as min/max/mean.
 * Need the full numbers (a ray table, an MTF curve)? Pass `save_to` and read
   the file selectively.
 * Read help one section at a time: `help()` for the index, `help("mtf")` for a
@@ -219,14 +226,14 @@ against a budget.
 
 ## Pitfalls
 
-* Optimising before the requirements are set, then judging by eye.
+* Optimizing before the requirements are set, then judging by eye.
 * Freeing every thickness at once with no bounds: lenses go to zero thickness
   or the track explodes.
 * Hitting the f-number by shrinking the beam: `f_number` follows
   `source.radius`. Change the beam, not the lens, for a different f/#.
 * Forgetting that `efl_mm` is the image-space value n′/Φ; with the image in
   air, it equals `efl_air_mm`.
-* A mirror's `material` is its substrate (aluminium, silver); a mirror of AIR
+* A mirror's `material` is its substrate (aluminum, silver); a mirror of AIR
   reflects nothing.
 * Renumbering: inserting or deleting rows shifts the row numbers that follow.
   Re-read `show_design` before writing more variables.

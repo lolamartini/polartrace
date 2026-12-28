@@ -147,7 +147,7 @@ pub fn extend(rep: &mut Report) {
             d = d.max((num(&hb["r"][i]) - r0[i]).abs()).max((num(&b["end_k"][i]) + k0[i]).abs());
         }
         d = d.max((num(&hb["opl_cum"]) - num(&hf["opl_cum"])).abs()).max((num(&hb["transmission_cum"]) - num(&hf["transmission_cum"])).abs());
-        rep.add("CLS-7", g, "A ray through a tilted, decentred asphere/sphere singlet (bare surfaces, Fresnel losses), then reversed from its end point through the reversed system", "Helmholtz reciprocity: the reversed ray retraces the path to the start point and direction, with the same optical path and the same transmittance", "max deviation (mm, or absolute)", 0.0, d, 1e-12, "");
+        rep.add("CLS-7", g, "A ray through a tilted, decentered asphere/sphere singlet (bare surfaces, Fresnel losses), then reversed from its end point through the reversed system", "Helmholtz reciprocity: the reversed ray retraces the path to the start point and direction, with the same optical path and the same transmittance", "max deviation (mm, or absolute)", 0.0, d, 1e-12, "");
     }
     // CLS-8 Kretschmann surface plasmon resonance against the Airy formula
     {

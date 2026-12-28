@@ -15,7 +15,7 @@
 //!   and 0.2 ms. A loop already running on a worker thread stays serial (the
 //!   outer loop has the threads).
 //!
-//! Every decision is recorded; [`report`] summarises them for a request.
+//! Every decision is recorded; [`report`] summarizes them for a request.
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -190,6 +190,26 @@ fn run_par<R: Send>(n: usize, from: usize, f: &(impl Fn(usize) -> R + Sync + Sen
     };
     out.extend(rest);
     out
+}
+
+/// Fill `out` in place, `block` items at a time: `f(first index, block)`. Across the threads
+/// unless the mode is `Off` or the caller already runs on a worker thread; the result does not
+/// depend on which.
+pub fn fill<T: Send>(out: &mut [T], block: usize, f: impl Fn(usize, &mut [T]) + Sync + Send) {
+    let block = block.max(1);
+    let nested = rayon::current_thread_index().is_some();
+    let th = threads();
+    if mode() == Mode::Off || th < 2 || out.len() <= block || nested {
+        record(false, out.len().div_ceil(block), f64::NAN, f64::NAN);
+        out.chunks_mut(block).enumerate().for_each(|(b, ch)| f(b * block, ch));
+        return;
+    }
+    record(true, out.len().div_ceil(block), f64::NAN, f64::NAN);
+    let mut go = || out.par_chunks_mut(block).enumerate().for_each(|(b, ch)| f(b * block, ch));
+    match pool(th) {
+        Some(p) => p.install(go),
+        None => go(),
+    }
 }
 
 /// Map `f` over a slice (results in order), serially or in parallel per the mode.

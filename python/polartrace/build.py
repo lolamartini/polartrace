@@ -37,7 +37,7 @@ AIR = constant(1.0)
 # ── coatings ──
 
 def layer(material: Dict[str, Any], nm: Optional[float] = None, qwot_um: Optional[float] = None, label: str = "") -> Dict[str, Any]:
-    """An isotropic layer, given in nanometres or as a quarter wave at ``qwot_um``."""
+    """An isotropic layer, given in nanometers or as a quarter wave at ``qwot_um``."""
     if (nm is None) == (qwot_um is None):
         raise ValueError("give exactly one of nm or qwot_um")
     th = {"Nm": float(nm)} if nm is not None else {"Qwot": {"at_um": float(qwot_um)}}

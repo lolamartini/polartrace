@@ -28,9 +28,9 @@ Assistant → Review names the causes:
 
 Analysis → Field curves shows the T and S foci separating with field; Analysis → Seidel shows the contribution of each surface. The field aberrations, not spherical aberration, set the image quality. The cure is (a) bending and spacing and (b) higher-index positive glasses, which lower the Petzval sum.
 
-## Step 2: optimise the shape, then the glasses
+## Step 2: optimize the shape, then the glasses
 
-First optimise the shape:
+First optimize the shape:
 
 - **Variables:** all six curvatures, the two air spaces (min 1 mm) and the back distance.
 - **Operands:** EFL 50 (weight 10) and track ≤ 65 mm (weight 10).
@@ -62,21 +62,21 @@ The search takes 16 s. It replaces both crowns with N-LAK9 (n\_d ≈ 1.69) and k
 
 Distortion is −0.64 %, and the track is 55.7 mm. The higher-index crowns did what the Petzval diagnosis predicted. Save a version named "LAK9 crowns".
 
-**Checking on a sensor:** Analysis → Image simulation (field mode) shows bars and a Siemens star across the field, with distortion and lateral colour included. Then send the image to the Sensor analysis with your camera's pixel pitch, QE and noise to see the contrast after sampling.
+**Checking on a sensor:** Analysis → Image simulation (field mode) shows bars and a Siemens star across the field, with distortion and lateral color included. Then send the image to the Sensor analysis with your camera's pixel pitch, QE and noise to see the contrast after sampling.
 
 ## Step 3: tolerance with the right compensators
 
-The tolerances are ±0.3 % radius, ±0.05 mm thickness, ±0.02 mm decentre, ±0.02° tilt and ±0.0005 index, with 300 trials and seed 11. Three compensator setups were compared:
+The tolerances are ±0.3 % radius, ±0.05 mm thickness, ±0.02 mm decenter, ±0.02° tilt and ±0.0005 index, with 300 trials and seed 11. Three compensator setups were compared:
 
 | Compensators | p50 | p90 | p98 |
 | --- | --- | --- | --- |
 | Focus only (default) | 10.9 µm | 13.4 µm | 15.6 µm |
 | L2–L3 air space, plus the default focus | 12.5 µm | 18.6 µm | 24.6 µm |
-| **L2–L3 space (10 µm shims) and image distance, re-optimised together** | **10.1 µm** | **11.5 µm** | **12.7 µm** |
+| **L2–L3 space (10 µm shims) and image distance, re-optimized together** | **10.1 µm** | **11.5 µm** | **12.7 µm** |
 
-The nominal is 8.8 µm. The largest sensitivities are the stop element's decentre (row 4) and the L2–L3 space.
+The nominal is 8.8 µm. The largest sensitivities are the stop element's decenter (row 4) and the L2–L3 space.
 
-**The lesson:** a compensator is re-optimised on its own. If it is the air space alone, the image is held fixed during that step, so the space is spent on correcting focus rather than on balancing the field. Make the image distance a compensator too, and set `compensator: "none"`, so that both are re-optimised together.
+**The lesson:** a compensator is re-optimized on its own. If it is the air space alone, the image is held fixed during that step, so the space is spent on correcting focus rather than on balancing the field. Make the image distance a compensator too, and set `compensator: "none"`, so that both are re-optimized together.
 
 ```python
 C = [{"row": 3, "param": "thickness", "step": 0.01}, {"row": 5, "param": "thickness"}]
@@ -84,7 +84,7 @@ r = eng.tolerance(prescription=q, tolerances=tol, compensators=C, compensator="n
                   monte_carlo={"trials": 300, "seed": 11}, n=7, **base)
 ```
 
-The `step: 0.01` snaps the space to a kit of 10 µm shims after optimisation, as on the assembly bench (validation ASM-1).
+The `step: 0.01` snaps the space to a kit of 10 µm shims after optimization, as on the assembly bench (validation ASM-1).
 
 ## Step 4: allocate by cost, and check the yield
 
@@ -96,12 +96,12 @@ With the nominal tolerances (cost 88 units), the Monte Carlo already puts 74 % o
 | 1.0 µm | 88 | 41 % |
 | 0.75 µm | 117 | 53 % |
 
-With compensators in the loop, the response is not linear in the tolerances. The allocator's linear sensitivity model therefore misjudges what it can loosen, and here the hand-set tolerances beat it. Use the allocation as a guide to which items matter (the stop element's decentre should be tightened to about ±0.012 mm; the L1 and L2 thicknesses can open to about ±0.09 mm). Then confirm any set you release with a Monte Carlo yield.
+With compensators in the loop, the response is not linear in the tolerances. The allocator's linear sensitivity model therefore misjudges what it can loosen, and here the hand-set tolerances beat it. Use the allocation as a guide to which items matter (the stop element's decenter should be tightened to about ±0.012 mm; the L1 and L2 thicknesses can open to about ±0.09 mm). Then confirm any set you release with a Monte Carlo yield.
 
 ## Going further
 
 - **See the field curvature.** Ctrl K → `field curvature` and press *Expand* on the panel. The T and S curves bend back toward each other once N-LAK9 replaces N-SK16. Ctrl Z the glass change and watch them part again.
-- **What the sensor sees.** Polarization → *Image simulation* in field mode puts bars and a Siemens star across the whole field, with distortion and lateral colour. Analysis → *Camera sensor* (Ctrl K → `sensor`) then images a Siemens star onto your camera's pixels, with noise, so you can see whether the lens or the pixels set the limit.
+- **What the sensor sees.** Polarization → *Image simulation* in field mode puts bars and a Siemens star across the whole field, with distortion and lateral color. Analysis → *Camera sensor* (Ctrl K → `sensor`) then images a Siemens star onto your camera's pixels, with noise, so you can see whether the lens or the pixels set the limit.
 - **Try the polarization-camera example.** Examples → *Camera: Cooke triplet on a 3.45 µm sensor* runs the same family of lens onto a micro-polarizer sensor. It reconstructs DoLP and AoLP per super-pixel.
 - **Pin and compare.** Pin the MTF of the start design and of the LAK9 version to the Board tab and look at them side by side.
 
@@ -112,7 +112,7 @@ The whole tutorial as one script, `python/examples/tutorials/t02_triplet.py`. Se
 ```python
 """Tutorial 2: a wide-field camera lens (Cooke triplet), f = 50 mm, f/4, ±20°.
 
-Start and diagnose, optimise the shape and then the glasses, tolerance with compensators (a 10 µm shim kit
+Start and diagnose, optimize the shape and then the glasses, tolerance with compensators (a 10 µm shim kit
 on the L2-L3 space plus refocus), and allocate tolerances by cost. Run:  python t02_triplet.py  (under a minute)
 """
 import copy
@@ -150,7 +150,7 @@ with pt.Engine() as eng:
     for f in eng.design_review(prescription=p, **base)["findings"][:4]:
         print("Step 1  [%s] %s" % (f["severity"], f["title"]))
 
-    # Step 2a: optimise the shape (six curvatures, two air spaces, the image distance), track at most 65 mm
+    # Step 2a: optimize the shape (six curvatures, two air spaces, the image distance), track at most 65 mm
     V = [{"row": i, "param": "curvature"} for i in range(6)] + [
         {"row": 1, "param": "thickness", "min": 1}, {"row": 3, "param": "thickness", "min": 1},
         {"row": 5, "param": "thickness"}]

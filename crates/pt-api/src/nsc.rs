@@ -29,7 +29,7 @@
 //! the same mulberry32 generator in both engines (`seed`).
 //!
 //! Photometry: taking ray power in watts, detectors also report luminous flux
-//! (683 lm/W × ȳ(λ)), an illuminance map in lux and the colour of the detected
+//! (683 lm/W × ȳ(λ)), an illuminance map in lux and the color of the detected
 //! light; the far field adds luminous intensity in candela.
 //!
 //! Sources also include `luminaire` (an IES/EULUMDAT intensity table, see
@@ -457,7 +457,7 @@ pub(crate) fn run(req: &Value) -> Result<Value, String> {
                             ang_lum[ih * anv + iv] += 683.0 * pw * colour::cmf(wl)[1];
                         }
                         // Cartesian far field: direction cosines on the axis's transverse basis (x, y for +z), light
-                        // travelling along `axis`
+                        // traveling along `axis`
                         let (kx, ky, kz) = (end.k.dot(&f_ex), end.k.dot(&f_ey), end.k.dot(&f_axis));
                         if fnx > 0 && kz > 0.0 {
                             let sm = fmax.to_radians().sin();

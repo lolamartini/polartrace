@@ -8,13 +8,13 @@
 //! mid-angles (rings of equal width; for `harvey` a core disc of radius l and
 //! geometrically growing rings) — and each gets the weight BSDF·cos θ·dΩ =
 //! BSDF·dA_β of its cell (BSDF at the mid-radius),
-//! normalised over the propagating cells (|β| < 1) so the scattered power is
+//! normalized over the propagating cells (|β| < 1) so the scattered power is
 //! exactly `tis` times the specular power:
-//! * `lambertian`: constant BSDF, grid centred on β = 0 out to |β| = 1;
-//! * `gaussian`: BSDF ∝ exp(−|β − β₀|²/(2σ²)), σ = sin `sigma_deg`, centred on
+//! * `lambertian`: constant BSDF, grid centered on β = 0 out to |β| = 1;
+//! * `gaussian`: BSDF ∝ exp(−|β − β₀|²/(2σ²)), σ = sin `sigma_deg`, centered on
 //!   the specular direction β₀ out to 3σ;
 //! * `harvey`: BSDF ∝ (1 + (|β − β₀|/l)²)^(s/2) (s < 0, `slope`; l = `rolloff`,
-//!   default 0.01), centred on β₀ out to |β − β₀| = 1 + |β₀|.
+//!   default 0.01), centered on β₀ out to |β − β₀| = 1 + |β₀|.
 //!
 //! Scattered light keeps the specular Jones matrix (a polarization-preserving
 //! model); `depolarization` (0…1) is carried along each path as the fraction of

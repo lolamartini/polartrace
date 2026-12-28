@@ -1,7 +1,7 @@
 //! `ghost_focus`: where the double-reflection ghosts of a laser beam come to
 //! focus, and how much they concentrate its fluence.
 //!
-//! The system is taken on axis (a centred, refracting sequential
+//! The system is taken on axis (a centered, refracting sequential
 //! prescription) and the beam as a Gaussian of 1/e² radius w and beam
 //! quality M², with its waist `waist_z` mm before the first surface. The
 //! complex beam parameter, in reduced form q̂ = q/n with 1/q = 1/R − iM²λ/(πnw²),
@@ -10,7 +10,7 @@
 //! * transfer by d in index n: [[1, d/n], [0, 1]];
 //! * refraction at curvature c from n₁ to n₂: [[1, 0], [−(n₂ − n₁)c, 1]];
 //! * reflection at curvature c in index n, unfolded: [[1, 0], [2nc·s, 1]] with s = +1 when the
-//!   beam meets the surface travelling +z and −1 travelling −z (a concave face
+//!   beam meets the surface traveling +z and −1 traveling −z (a concave face
 //!   seen by the beam focuses).
 //!
 //! A ghost (i, j), i < j, runs forward to surface j, reflects, travels back to
@@ -170,12 +170,12 @@ pub fn run(req: &Value) -> Result<Value, String> {
     let wl = req["wl"].as_f64().unwrap_or(1.064);
     for (k, r) in rows.iter().enumerate() {
         if r["mirror"].as_bool() == Some(true) {
-            return Err(format!("row {k} is a mirror: ghost_focus handles centred refracting systems"));
+            return Err(format!("row {k} is a mirror: ghost_focus handles centered refracting systems"));
         }
         let t = r["tilt"].as_array().is_some_and(|a| a.iter().any(|x| x.as_f64().unwrap_or(0.0) != 0.0));
         let d = r["decenter"].as_array().is_some_and(|a| a.iter().any(|x| x.as_f64().unwrap_or(0.0) != 0.0));
         if t || d || !r["global"].is_null() {
-            return Err(format!("row {k} is tilted or decentred: ghost_focus works on axis"));
+            return Err(format!("row {k} is tilted or decentered: ghost_focus works on axis"));
         }
     }
     let amb = mat_index(&p["ambient"], wl)?;
@@ -317,7 +317,7 @@ pub fn validation(rep: &mut pt_core::validation::Report) {
     let (ir, ii) = (qr / d - 1.0 / f, -qi / d);
     let d2 = ir * ir + ii * ii;
     let (pr, pi) = (ir / d2, -ii / d2);
-    let zw = -pr; // waist distance from the rear face, travelling back toward the front
+    let zw = -pr; // waist distance from the rear face, traveling back toward the front
     let w0 = (lam * pi / (std::f64::consts::PI * n)).sqrt();
     let z_got = g01["focus"]["z"].as_f64().unwrap_or(f64::NAN);
     let w_got = g01["min_radius_mm"].as_f64().unwrap_or(f64::NAN);

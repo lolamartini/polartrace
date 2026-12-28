@@ -9,28 +9,28 @@
     sn: { scene: 'star', period: null, irr: 0.04, pixel: 3.45, ff: 0.9, qe: 0.7, fw: 10000, rn: 2.5, dark: 5, exp: 10, bits: 12, pol: false, er: 300, noise: true, seed: 1 },
     pc: { obj: 'bars', period: null, duty: 0.5, bg: 0, depth: 0.2, il: 'disk', sigma: 0.5, sin: 0.3, sout: 0.7, sc: 0.5, rad: 0.2, ns: 21, n: 33 },
     gb: { w: null, wy: null, wz: null, sz: -1, m2: 1, after: null, mfd: 10.4, fkind: 'sm', slow: 0, ox: 0, oy: 0, dz: null, tilt: 0, n: 64 }, gbAuto: 0 };
-  const ANA_VIEWS = [['fan', 'Ray fans (transverse aberration)'], ['opd', 'OPD fans'], ['field', 'Field curvature and distortion'], ['foot', 'Footprints and vignetting'], ['seidel', 'Seidel aberrations'], ['nodal', 'Full-field aberrations (nodal)'], ['null', 'Interferometric null test (CGH)'], ['mtf', 'MTF (polychromatic)'], ['tf', 'Through-focus MTF'], ['ee', 'Encircled energy'], ['gauss', 'Gaussian beam (q-parameter)'], ['fiber', 'Fibre coupling (SM / PM)'], ['pop', 'Physical optics propagation'], ['eyebox', 'Eye box: the design seen by an eye'], ['pulse', 'Ultrafast pulse: dispersion and pulse front'], ['pcoh', 'Partially coherent imaging (bars, edges)'], ['sensor', 'Camera sensor: sampling, noise, polarization camera'], ['stop', 'STOP: surface deformations, rigid-body motion, temperature'], ['stock', 'Stock-lens matching'], ['draw', 'Element drawings and CAD export']];
+  const ANA_VIEWS = [['fan', 'Ray fans (transverse aberration)'], ['opd', 'OPD fans'], ['field', 'Field curvature and distortion'], ['foot', 'Footprints and vignetting'], ['seidel', 'Seidel aberrations'], ['nodal', 'Full-field aberrations (nodal)'], ['null', 'Interferometric null test (CGH)'], ['mtf', 'MTF (polychromatic)'], ['tf', 'Through-focus MTF'], ['ee', 'Encircled energy'], ['gauss', 'Gaussian beam (q-parameter)'], ['fiber', 'Fiber coupling (SM / PM)'], ['pop', 'Physical optics propagation'], ['eyebox', 'Eye box: the design seen by an eye'], ['pulse', 'Ultrafast pulse: dispersion and pulse front'], ['pcoh', 'Partially coherent imaging (bars, edges)'], ['sensor', 'Camera sensor: sampling, noise, polarization camera'], ['stop', 'STOP: surface deformations, rigid-body motion, temperature'], ['stock', 'Stock-lens matching'], ['draw', 'Element drawings and CAD export']];
   const ANA_HINT = {
-    null: 'Plan the interferometer test of a concave mirror or lens surface at its centre of curvature. The departure from the best-fit sphere shows how many fringes the bare test would give; a computer-generated hologram (CGH) between the interferometer focus and the surface turns the spherical wave into the surface’s normals. The whole double-pass test is then traced through the designed CGH: its residual is the null’s design error.',
-    nodal: 'Astigmatism and coma across the whole field, from real-ray Zernike fits (Fringe Z5/Z6 and Z7/Z8) on a field grid. In a centred system both vanish on axis; tilting or decentring an element moves these zeros (the nodes) off axis, and astigmatism usually splits into two nodes. Lines show the astigmatism axis, arrows the coma direction, both scaled to the largest; red marks are the fitted nodes. Put the image surface at best focus first: a far-defocused reference adds false coma.',
+    null: 'Plan the interferometer test of a concave mirror or lens surface at its center of curvature. The departure from the best-fit sphere shows how many fringes the bare test would give; a computer-generated hologram (CGH) between the interferometer focus and the surface turns the spherical wave into the surface’s normals. The whole double-pass test is then traced through the designed CGH: its residual is the null’s design error.',
+    nodal: 'Astigmatism and coma across the whole field, from real-ray Zernike fits (Fringe Z5/Z6 and Z7/Z8) on a field grid. In a centered system both vanish on axis; tilting or decentering an element moves these zeros (the nodes) off axis, and astigmatism usually splits into two nodes. Lines show the astigmatism axis, arrows the coma direction, both scaled to the largest; red marks are the fitted nodes. Put the image surface at best focus first: a far-defocused reference adds false coma.',
     foot: 'Where the beam lands on each surface, against its semi-diameter, and how much of the entrance pupil reaches the image at each field. Pick a surface; a 21 × 21 grid per field and wavelength is traced through every surface in one run.',
-    stock: 'Replace one lens element of the design by a stock lens. Candidates come from a generic catalogue of plano-convex, biconvex and plano-concave N-BK7 singlets and cemented N-BK7/N-SF11 achromats (D 6–50.8 mm, f 10–1000 mm; radii follow the usual vendor formulas, so check the vendor’s own data before ordering). Lenses whose focal length is within the tolerance of the element’s, and whose diameter covers the element but is at most the given ratio larger, are tried in both orientations. For each, the air spaces before and after it are re-optimised for polychromatic RMS spot with the system focal length held. Candidates that keep the system focal length within the EFL tolerance are ranked first by RMS spot, the others after them (greyed): the air spaces cannot restore the focal length of a single-element system, and a longer focal length would otherwise win on spot size alone. The design itself, with the same air spaces free, is the reference. “Use” puts the lens and its air spaces into the design.',
-    fan: 'Transverse ray aberration on the image surface against normalised pupil coordinate, for the tangential (y) and sagittal (x) fans, relative to the primary-wavelength chief ray (so lateral colour shows as an offset). Pupil coordinates are on the stop when rays are aimed at it.',
-    opd: 'Optical path difference (waves) along the same fans, referred to each wavelength\'s chief ray and its reference sphere centred on the chief-ray image point.',
+    stock: 'Replace one lens element of the design by a stock lens. Candidates come from a generic catalog of plano-convex, biconvex and plano-concave N-BK7 singlets and cemented N-BK7/N-SF11 achromats (D 6–50.8 mm, f 10–1000 mm; radii follow the usual vendor formulas, so check the vendor’s own data before ordering). Lenses whose focal length is within the tolerance of the element’s, and whose diameter covers the element but is at most the given ratio larger, are tried in both orientations. For each, the air spaces before and after it are re-optimized for polychromatic RMS spot with the system focal length held. Candidates that keep the system focal length within the EFL tolerance are ranked first by RMS spot, the others after them (grayed): the air spaces cannot restore the focal length of a single-element system, and a longer focal length would otherwise win on spot size alone. The design itself, with the same air spaces free, is the reference. “Use” puts the lens and its air spaces into the design.',
+    fan: 'Transverse ray aberration on the image surface against normalized pupil coordinate, for the tangential (y) and sagittal (x) fans, relative to the primary-wavelength chief ray (so lateral color shows as an offset). Pupil coordinates are on the stop when rays are aimed at it.',
+    opd: 'Optical path difference (waves) along the same fans, referred to each wavelength\'s chief ray and its reference sphere centered on the chief-ray image point.',
     field: 'Tangential and sagittal focus positions (from close rays either side of the chief ray) measured from the image surface, and distortion of the chief-ray image height against its paraxial value, for field angles along y up to the largest field. Needs a collimated source.',
-    seidel: 'Third-order (Seidel) sums per surface from paraxial marginal and chief rays (Welford): S_I spherical, S_II coma, S_III astigmatism, S_IV Petzval, S_V distortion, C_I axial and C_II lateral colour. Needs a coaxial system without tilts or decentres.',
-    mtf: 'Diffraction MTF of the unpolarized PSF (incoherent sum over polarizations, depolarizing surfaces included), every wavelength on the primary wavelength\'s reference sphere so colour is included, weighted equally. Tangential = frequencies along y. The grey curves are the same pupil without aberrations.',
+    seidel: 'Third-order (Seidel) sums per surface from paraxial marginal and chief rays (Welford): S_I spherical, S_II coma, S_III astigmatism, S_IV Petzval, S_V distortion, C_I axial and C_II lateral color. Needs a coaxial system without tilts or decenters.',
+    mtf: 'Diffraction MTF of the unpolarized PSF (incoherent sum over polarizations, depolarizing surfaces included), every wavelength on the primary wavelength\'s reference sphere so color is included, weighted equally. Tangential = frequencies along y. The gray curves are the same pupil without aberrations.',
     tf: 'MTF at one spatial frequency as the image plane moves along the chief ray, from the same pupil data.',
     ee: 'Fraction of the energy inside a circle about the primary chief-ray image point: diffraction (from the polychromatic PSF), geometric (ray landing points) and the aberration-free limit.',
     gauss: 'A Gaussian beam (1/e² radius w₀ at its waist, optionally elliptical and with M² > 1) carried through the lens with the complex beam parameter q. The ABCD matrices come from real rays traced next to the beam\'s axis, so tilted and folded systems work; x and y are treated separately (the cross-coupling of the two is reported). Primary wavelength; the beam enters along z from the start plane.',
-    pop: 'Physical optics propagation: the beam is sampled as a complex field on an N × N grid and diffracted from surface to surface, following a Gaussian pilot beam: by the angular spectrum near a focus, and on a grid of direction cosines against an exact spherical wavefront far from it, so fast beams and tiny foci stay resolved. Each surface is crossed by local rays (exact refraction or reflection, sag and obliquity in the optical path, ray-tube Jacobian for the irradiance), with its aperture and the coating or Fresnel transmission at normal incidence. It includes diffraction by apertures, truncation, aberrations and focal shift. The map is the irradiance at the image surface (log scale optional); the fibre coupling is the exact overlap with the mode. Coaxial systems only.',
+    pop: 'Physical optics propagation: the beam is sampled as a complex field on an N × N grid and diffracted from surface to surface, following a Gaussian pilot beam: by the angular spectrum near a focus, and on a grid of direction cosines against an exact spherical wavefront far from it, so fast beams and tiny foci stay resolved. Each surface is crossed by local rays (exact refraction or reflection, sag and obliquity in the optical path, ray-tube Jacobian for the irradiance), with its aperture and the coating or Fresnel transmission at normal incidence. It includes diffraction by apertures, truncation, aberrations and focal shift. The map is the irradiance at the image surface (log scale optional); the fiber coupling is the exact overlap with the mode. Coaxial systems only.',
     eyebox: 'An eye looks into the instrument: the Navarro schematic eye (aspheric cornea and lens, accommodation, dispersive media) is placed behind the last row, its cornea at the eye relief, and moved over a grid of positions across the eye box, looking straight ahead. At each position every field is traced to the retina. Brightness is the fraction of the launched rays that pass the eye pupil; blur is the RMS retinal spot as a visual angle; the perceived direction comes from where the image lands on the retina. Pupil swim is how much that direction wanders as the eye moves; uniformity is the dimmest over the brightest position that sees the field. Put the last row of the design where the eye should be (for an afocal instrument, near its exit pupil).',
-    draw: 'Manufacturing drawing of each element (lens: a row with glass after it and the next row; mirror: a mirror row with a substrate behind it). Each surface ends at its clear aperture; the edge margin adds a flat annulus out to the mounting diameter. Tolerance codes follow ISO 10110 (0/ stress birefringence, 3/ form in fringes power(irregularity), 4/ centring, 5/ surface imperfections) and are written as you enter them. STEP export writes exact spherical, flat and cylindrical faces (spheres and flats on a common axis only); STL writes a triangle mesh of any surface. Coordinates are global, in mm.',
-    pulse: 'An ultrafast pulse through the design. The spectral phase φ(ω) = ωL/c + coating phase is traced at five frequencies across the pupil (on the central wavelength\'s reference sphere), giving the group delay, group-delay dispersion (GDD) and third-order dispersion (TOD) of every pupil sample. The pulse-front delay is how far the pulse front lags the phase front relative to the chief ray (a lens delays the centre of the pulse front, Bor 1988); it lengthens a focused pulse even when the GDD is compensated. The temporal pulse at the reference point is the coherent sum over the pupil; put the image surface at focus. Pre-chirp the input (negative GDD) to compensate the glass.',
+    draw: 'Manufacturing drawing of each element (lens: a row with glass after it and the next row; mirror: a mirror row with a substrate behind it). Each surface ends at its clear aperture; the edge margin adds a flat annulus out to the mounting diameter. Tolerance codes follow ISO 10110 (0/ stress birefringence, 3/ form in fringes power(irregularity), 4/ centering, 5/ surface imperfections) and are written as you enter them. STEP export writes exact spherical, flat and cylindrical faces (spheres and flats on a common axis only); STL writes a triangle mesh of any surface. Coordinates are global, in mm.',
+    pulse: 'An ultrafast pulse through the design. The spectral phase φ(ω) = ωL/c + coating phase is traced at five frequencies across the pupil (on the central wavelength\'s reference sphere), giving the group delay, group-delay dispersion (GDD) and third-order dispersion (TOD) of every pupil sample. The pulse-front delay is how far the pulse front lags the phase front relative to the chief ray (a lens delays the center of the pulse front, Bor 1988); it lengthens a focused pulse even when the GDD is compensated. The temporal pulse at the reference point is the coherent sum over the pupil; put the image surface at focus. Pre-chirp the input (negative GDD) to compensate the glass.',
     pcoh: 'Image of a one-dimensional object (bars, a sine grating or an edge) under partially coherent Köhler illumination, by Abbe\'s method: every point of the source (a disk of radius σ, an annulus or a dipole, in units of the pupil radius) lights the object from its own direction, the object\'s diffraction orders pass through the traced pupil (its apodization and aberrations at the primary wavelength), and the intensities from all source points add. σ = 0 is coherent (cutoff NA/λ), σ = 1 fills the pupil (cutoff 2NA/λ). Periods are in the image plane. The right-hand chart is the contrast of the object against its frequency.',
     sensor: 'A test scene imaged through the design (the polarized image simulation: Mueller PSF of the first field at the primary wavelength, with the input polarization from Rays) onto an image sensor: square pixels with a fill factor, quantum efficiency, dark current, full well, shot and read noise and quantization (12 bits by default; gain = full well / 2^bits). The polarization camera puts 0°, 45°, 90° and 135° wire-grid micro-polarizers on the pixels in 2 × 2 super-pixels and reconstructs the degree and angle of linear polarization; set the input polarization in Rays → Input. Irradiance is for a scene value of 1.',
-    stop: 'Structural–thermal–optical performance. A load case deforms one surface by Fringe Zernike terms (µm, over the semi-diameter unless given; load FEA nodal displacements x, y, dz from a CSV file to fit them, piston and tilt removed as rigid-body motion), moves it rigidly (decentre, axial shift, tilt) and soaks the whole design at a temperature. The deformation is traced exactly as part of the surface. Compared with the nominal design: RMS spot and centroid (boresight) per field on the image surface, best-focus shift, and RMS wavefront and Strehl of the first field. “Apply to the design” keeps the deformation on the row.',
-    fiber: 'Coupling into a single-mode or polarization-maintaining fibre at the image surface: the Gaussian beam is sampled as rays (amplitude and wavefront curvature at the start plane), traced with full polarization, and overlapped with the fibre mode backed up to the plane after the last lens. Fresnel and coating losses, aberrations, clipping and polarization are all included. Defocus blank = at the Gaussian waist. PM fibres report the power in the slow and fast modes and the extinction ratio (PER) for the Lens tab\'s input polarization (linear x when unpolarized).' };
+    stop: 'Structural–thermal–optical performance. A load case deforms one surface by Fringe Zernike terms (µm, over the semi-diameter unless given; load FEA nodal displacements x, y, dz from a CSV file to fit them, piston and tilt removed as rigid-body motion), moves it rigidly (decenter, axial shift, tilt) and soaks the whole design at a temperature. The deformation is traced exactly as part of the surface. Compared with the nominal design: RMS spot and centroid (boresight) per field on the image surface, best-focus shift, and RMS wavefront and Strehl of the first field. “Apply to the design” keeps the deformation on the row.',
+    fiber: 'Coupling into a single-mode or polarization-maintaining fiber at the image surface: the Gaussian beam is sampled as rays (amplitude and wavefront curvature at the start plane), traced with full polarization, and overlapped with the fiber mode backed up to the plane after the last lens. Fresnel and coating losses, aberrations, clipping and polarization are all included. Defocus blank = at the Gaussian waist. PM fibers report the power in the slow and fast modes and the extinction ratio (PER) for the Lens tab\'s input polarization (linear x when unpolarized).' };
   // ═════════ FOOTPRINTS AND VIGNETTING ═════════
   // One grid trace (ray_table, every surface) per request: the beam's footprint on any surface against its clear
   // aperture, how full each surface is, and the fraction of the entrance pupil that reaches the image per field.
@@ -106,7 +106,7 @@
     $('#anaTiles').replaceChildren(tile('Footprint', lenNum(2 * rAll, 3), lenUnit() + ' across, all fields'), tile('Aperture used', fill === null ? '—' : num(100 * fill, 1) + ' %', apSd > 0 ? 'of the ' + lenFmt(2 * apSd, 2) + ' diameter' : 'no semi-diameter set'),
       tile('Edge field', num(100 * thr[thr.length - 1], 1) + ' %', 'of the pupil gets through'), tile('Vignetting', num(100 * (1 - rel[rel.length - 1]), 1) + ' %', 'at the edge, relative to the axis'));
     const pf = (p) => fieldLabel(p.f);
-    $('#anaTable').replaceChildren(stTable(['Field', 'Through', 'Hits here', 'Centre x, y (' + lenUnit() + ')', 'Half-width x, y', 'Largest radius', '% of semi-diameter'],
+    $('#anaTable').replaceChildren(stTable(['Field', 'Through', 'Hits here', 'Center x, y (' + lenUnit() + ')', 'Half-width x, y', 'Largest radius', '% of semi-diameter'],
       per.map((p, i) => [pf(p), num(100 * thr[i], 1) + ' %', String(p.n), p.n ? lenNum(p.cx, 3) + ', ' + lenNum(p.cy, 3) : '—', p.n ? lenNum(p.hx, 3) + ', ' + lenNum(p.hy, 3) : '—', p.n ? lenNum(p.rmax, 3) : '—', p.n && apSd > 0 ? num(100 * p.rmax / apSd, 1) + ' %' : '—'])),
       h('p', { class: 'hint', style: 'margin-top:6px' }, 'Through = rays of a ' + F.n + ' × ' + F.n + ' grid over the entrance pupil that reach the image, per field and over all wavelengths. A lens surface filled past about 90 % of its semi-diameter leaves little room for the mount; one far below it is bigger than it needs to be. The aperture stop is full by definition.' + (D.truncated ? ' The row limit was reached: use fewer rays.' : '')));
     $('#anaLegend').replaceChildren(...fieldsN.map((f) => h('span', null, h('i', { style: 'border-color:' + fcol(f) }), fieldLabel(f))));
@@ -377,12 +377,12 @@
         field('Start plane z (mm, before the first surface)', g.sz, (x) => { if (Number.isFinite(x)) g.sz = x; computeAna(false); }, { id: 'gb-sz' }),
         field('M²', g.m2, (x) => { g.m2 = x >= 1 ? x : 1; computeAna(false); }, { id: 'gb-m2' }));
       if (v === 'gauss') form.push(field('Show beyond the image (mm, blank = past the waist)', g.after, up('after', true), { id: 'gb-after', placeholder: 'auto' }));
-      else form.push(select('Fibre', g.fkind, [['sm', 'Single-mode'], ['pm', 'Polarization-maintaining']], (x) => { g.fkind = x; computeAna(false); }, 'fc-kind'),
+      else form.push(select('Fiber', g.fkind, [['sm', 'Single-mode'], ['pm', 'Polarization-maintaining']], (x) => { g.fkind = x; computeAna(false); }, 'fc-kind'),
         field('Mode-field diameter (µm)', g.mfd, (x) => { if (x > 0) g.mfd = x; computeAna(false); }, { id: 'fc-mfd' }),
         g.fkind === 'pm' ? field('Slow axis from x (deg)', g.slow, (x) => { g.slow = x || 0; computeAna(false); }, { id: 'fc-slow' }) : null,
-        field('Fibre offset x (µm)', g.ox, (x) => { g.ox = x || 0; computeAna(false); }, { id: 'fc-ox' }), field('Fibre offset y (µm)', g.oy, (x) => { g.oy = x || 0; computeAna(false); }, { id: 'fc-oy' }),
-        field('Fibre defocus from the image surface (mm, blank = at the waist)', g.dz, up('dz'), { id: 'fc-dz', placeholder: 'waist' }),
-        field('Fibre tilt about x (deg)', g.tilt, (x) => { g.tilt = x || 0; computeAna(false); }, { id: 'fc-tilt' }),
+        field('Fiber offset x (µm)', g.ox, (x) => { g.ox = x || 0; computeAna(false); }, { id: 'fc-ox' }), field('Fiber offset y (µm)', g.oy, (x) => { g.oy = x || 0; computeAna(false); }, { id: 'fc-oy' }),
+        field('Fiber defocus from the image surface (mm, blank = at the waist)', g.dz, up('dz'), { id: 'fc-dz', placeholder: 'waist' }),
+        field('Fiber tilt about x (deg)', g.tilt, (x) => { g.tilt = x || 0; computeAna(false); }, { id: 'fc-tilt' }),
         select('Beam samples', String(g.n), [['32', '32 × 32'], ['64', '64 × 64'], ['96', '96 × 96'], ['128', '128 × 128']], (x) => { g.n = +x; computeAna(false); }, 'fc-n'));
     }
     if (v === 'stock') {
@@ -392,14 +392,14 @@
         field('Largest diameter / element diameter', c.dmax, set('dmax', 1, 10), { id: 'sk-dmax' }),
         field('System EFL tolerance (fraction)', c.etol, set('etol', 0, 1), { id: 'sk-etol' }),
         select('Candidates tried', String(c.maxc), [['3', '3'], ['5', '5'], ['10', '10'], ['20', '20']], (x) => { c.maxc = +x; computeAna(false); }, 'sk-maxc'),
-        select('Optimiser iterations', String(c.iters), [['5', '5'], ['10', '10'], ['20', '20']], (x) => { c.iters = +x; computeAna(false); }, 'sk-it'));
+        select('Optimizer iterations', String(c.iters), [['5', '5'], ['10', '10'], ['20', '20']], (x) => { c.iters = +x; computeAna(false); }, 'sk-it'));
     }
     if (v === 'stop') {
       const c = ana.st, last = state.rows.length - 1, rowsSel = state.rows.map((r, i) => [String(i), (i + 1) + ' ' + (r.name || 'Surface ' + (i + 1))]).slice(0, last);
       const set = (k) => (x) => { c[k] = Number.isFinite(x) ? x : 0; computeAna(false); };
       form.push(select('Surface', String(Math.min(c.row, Math.max(last - 1, 0))), rowsSel, (x) => { c.row = +x; c.fit = null; computeAna(false); }, 'st-row'),
         field('Deformation: Fringe Zernike Z1, Z2, … (µm)', c.z, (x) => { c.z = x === null ? '' : String(x); computeAna(false); }, { text: true, id: 'st-z', placeholder: 'e.g. 0, 0, 0, 0.05, 0.02' }),
-        field('Normalisation radius (mm, blank = semi-diameter)', c.norm, (x) => { c.norm = x > 0 ? x : null; computeAna(false); }, { id: 'st-norm', placeholder: 'semi-diameter' }),
+        field('Normalization radius (mm, blank = semi-diameter)', c.norm, (x) => { c.norm = x > 0 ? x : null; computeAna(false); }, { id: 'st-norm', placeholder: 'semi-diameter' }),
         select('FEA node units', c.units, [['mm', 'x, y, dz in mm'], ['um', 'x, y in mm, dz in µm']], (x) => { c.units = x; }, 'st-units'),
         h('label', { class: 'f' }, c.fit ? 'Fit: ' + c.fit.nodes + ' nodes, residual ' + num(1e6 * c.fit.residual_rms, 3) + ' nm rms' : 'FEA nodes', h('button', { class: 'btn sm', type: 'button', id: 'st-load', onclick: () => readBinaryFile('.csv,.txt,.dat', (buf, name) => {
           const rows0 = decodeText(buf).split(/\r?\n/).map((l) => l.trim().split(/[\s,;]+/).map(Number)).filter((a) => a.length >= 3 && a.slice(0, 3).every(Number.isFinite));
@@ -409,7 +409,7 @@
           c.fit = r0; c.norm = r0.norm_radius; c.z = r0.zernike.map((x) => +(x * 1000).toPrecision(6)).join(', ');
           toast('Fitted ' + r0.nodes + ' nodes: ' + num(1e6 * r0.surface_rms, 4) + ' nm rms surface after piston and tilt'); computeAna(false);
         }) }, 'Load FEA nodes (x y dz)…')),
-        field('Decentre x (µm)', c.dx, set('dx'), { id: 'st-dx' }), field('Decentre y (µm)', c.dy, set('dy'), { id: 'st-dy' }), field('Axial shift (µm, not the first surface)', c.dz, set('dz'), { id: 'st-dz' }),
+        field('Decenter x (µm)', c.dx, set('dx'), { id: 'st-dx' }), field('Decenter y (µm)', c.dy, set('dy'), { id: 'st-dy' }), field('Axial shift (µm, not the first surface)', c.dz, set('dz'), { id: 'st-dz' }),
         field('Tilt about x (arcsec)', c.tx, set('tx'), { id: 'st-tx' }), field('Tilt about y (arcsec)', c.ty, set('ty'), { id: 'st-ty' }),
         field('Soak temperature (°C, blank = nominal)', c.temp, (x) => { c.temp = Number.isFinite(x) ? x : null; computeAna(false); }, { id: 'st-temp', placeholder: 'nominal' }),
         h('label', { class: 'f' }, 'Keep it', h('button', { class: 'btn sm', type: 'button', id: 'st-apply', onclick: () => {
@@ -443,7 +443,7 @@
         select('Illumination', c.il, [['disk', 'Disk (σ)'], ['annular', 'Annular'], ['dipole', 'Dipole (along x)']], (x) => { c.il = x; computeAna(false); }, 'pc-il'),
         c.il === 'disk' ? field('σ (0 = coherent, 1 = fills the pupil)', c.sigma, set('sigma', 0, 2), { id: 'pc-sigma' }) : null,
         c.il === 'annular' ? field('σ inner', c.sin, set('sin', 0, 2), { id: 'pc-sin' }) : null, c.il === 'annular' ? field('σ outer', c.sout, set('sout', 0, 2), { id: 'pc-sout' }) : null,
-        c.il === 'dipole' ? field('Pole centre σ_c', c.sc, set('sc', 0, 2), { id: 'pc-sc' }) : null, c.il === 'dipole' ? field('Pole radius', c.rad, set('rad', 0.01, 1), { id: 'pc-rad' }) : null,
+        c.il === 'dipole' ? field('Pole center σ_c', c.sc, set('sc', 0, 2), { id: 'pc-sc' }) : null, c.il === 'dipole' ? field('Pole radius', c.rad, set('rad', 0.01, 1), { id: 'pc-rad' }) : null,
         select('Source samples across', String(c.ns), [['11', '11'], ['21', '21'], ['41', '41'], ['81', '81 (slow)']], (x) => { c.ns = +x; computeAna(false); }, 'pc-ns'),
         select('Pupil samples', String(c.n), [['17', '17 × 17'], ['33', '33 × 33'], ['49', '49 × 49']], (x) => { c.n = +x; computeAna(false); }, 'pc-n'));
     }
@@ -467,7 +467,7 @@
     }
     if (v === 'pop') {
       const pp = ana.pp, g = ana.gb;
-      form.push(select('Beam', pp.kind, [['gaussian', 'Gaussian (waist below)'], ['tophat', 'Uniform (top hat)'], ['fiber', 'Fibre mode (MFD below)']], (x) => { pp.kind = x; computeAna(false); }, 'pop-kind'),
+      form.push(select('Beam', pp.kind, [['gaussian', 'Gaussian (waist below)'], ['tophat', 'Uniform (top hat)'], ['fiber', 'Fiber mode (MFD below)']], (x) => { pp.kind = x; computeAna(false); }, 'pop-kind'),
         pp.kind === 'gaussian' ? field('Waist radius w₀ (mm, blank = half the beam radius)', g.w, (x) => { g.w = x > 0 ? x : null; computeAna(false); }, { id: 'pop-w', placeholder: 'auto' }) : null,
         pp.kind === 'gaussian' ? field('Waist position z (mm, blank = start plane)', g.wz, (x) => { g.wz = Number.isFinite(x) ? x : null; computeAna(false); }, { id: 'pop-wz', placeholder: 'start plane' }) : null,
         pp.kind === 'tophat' ? field('Radius (mm, blank = beam radius)', pp.radius, (x) => { pp.radius = x > 0 ? x : null; computeAna(false); }, { id: 'pop-r', placeholder: 'beam radius' }) : null,
@@ -476,7 +476,7 @@
         select('Grid', String(pp.n), [['128', '128 × 128'], ['256', '256 × 256'], ['512', '512 × 512'], ['1024', '1024 × 1024 (slow)']], (x) => { pp.n = +x; computeAna(false); }, 'pop-n'),
         field('Grid width at the start (mm, blank = auto)', pp.width, (x) => { pp.width = x > 0 ? x : null; computeAna(false); }, { id: 'pop-width', placeholder: 'auto' }),
         select('Map scale', pp.log ? 'log' : 'lin', [['lin', 'Linear'], ['log', 'Logarithmic (5 decades)']], (x) => { pp.log = x === 'log'; drawAna(); }, 'pop-log'),
-        select('Fibre at the image', pp.fib ? 'on' : 'off', [['off', 'No'], ['on', 'Couple into a fibre (exact overlap)']], (x) => { pp.fib = x === 'on'; computeAna(false); }, 'pop-fib'));
+        select('Fiber at the image', pp.fib ? 'on' : 'off', [['off', 'No'], ['on', 'Couple into a fiber (exact overlap)']], (x) => { pp.fib = x === 'on'; computeAna(false); }, 'pop-fib'));
     }
     if (v === 'draw') {
       const c = ana.cad, up = (k) => (x) => { c[k] = Number.isFinite(x) ? x : c[k]; computeAna(false); };
@@ -484,8 +484,8 @@
       form.push(els.length > 1 ? select('Element', String(c.el), els.map((e, i) => [String(i), (e.kind === 'mirror' ? 'Mirror' : 'Lens') + ' ' + (e.front + 1) + ' — ' + e.material]), (x) => { c.el = +x; computeAna(false); }, 'cad-el') : null,
         field('Edge margin beyond the clear apertures (mm)', c.margin, (x) => { c.margin = Math.max(x || 0, 0); computeAna(false); }, { id: 'cad-margin' }),
         field('Mirror substrate thickness (mm, blank = radius/3)', c.mirrorT, (x) => { c.mirrorT = x > 0 ? x : null; computeAna(false); }, { id: 'cad-mt', placeholder: 'radius/3' }),
-        field('Centre thickness ± (mm)', c.tct, up('tct'), { id: 'cad-tct' }), field('Diameter −(mm)', c.tdia, up('tdia'), { id: 'cad-tdia' }), field('Radius ± (%)', c.trad, up('trad'), { id: 'cad-trad' }),
-        field('3/ power (fringes)', c.pow, up('pow'), { id: 'cad-pow' }), field('3/ irregularity (fringes)', c.irr, up('irr'), { id: 'cad-irr' }), field('4/ centring (arcmin)', c.cen, up('cen'), { id: 'cad-cen' }),
+        field('Center thickness ± (mm)', c.tct, up('tct'), { id: 'cad-tct' }), field('Diameter −(mm)', c.tdia, up('tdia'), { id: 'cad-tdia' }), field('Radius ± (%)', c.trad, up('trad'), { id: 'cad-trad' }),
+        field('3/ power (fringes)', c.pow, up('pow'), { id: 'cad-pow' }), field('3/ irregularity (fringes)', c.irr, up('irr'), { id: 'cad-irr' }), field('4/ centering (arcmin)', c.cen, up('cen'), { id: 'cad-cen' }),
         field('0/ stress birefringence (nm/cm)', c.stress, up('stress'), { id: 'cad-stress' }), field('5/ imperfections', c.imp, (x) => { c.imp = String(x === null ? '' : x); computeAna(false); }, { text: true, id: 'cad-imp' }),
         h('label', { class: 'f' }, 'Download', h('div', { class: 'acts' },
           h('button', { class: 'btn', type: 'button', onclick: () => { if (ana.data && ana.data.svg) download(fileStem() + '-element' + (ana.cad.el + 1) + '.svg', 'image/svg+xml', ana.data.svg); } }, 'SVG'),
@@ -509,7 +509,7 @@
       const all = f.wavelengths.flatMap((wv) => (opd ? wv.tangential.opd.concat(wv.sagittal.opd) : wv.tangential.ey.concat(wv.sagittal.ex)).filter((x) => x != null));
       const mx = Math.max(0, ...all.map(Math.abs)) * (opd ? 1 : 1000);
       $('#anaTiles').replaceChildren(tile(opd ? 'Largest |OPD|' : 'Largest |ε|', num(mx, 3), opd ? 'waves, both fans' : 'µm, both fans'), tile('Field', fieldLabel(Math.min(ana.field, fl.length - 1)), f.wavelengths.length + ' wavelength' + (f.wavelengths.length > 1 ? 's' : '')),
-        tile('Lateral colour', f.wavelengths.length > 1 ? num(1000 * Math.max(...f.wavelengths.map((wv) => Math.hypot(wv.chief[0], wv.chief[1]))), 3) : '—', 'µm, chief-ray spread'));
+        tile('Lateral color', f.wavelengths.length > 1 ? num(1000 * Math.max(...f.wavelengths.map((wv) => Math.hypot(wv.chief[0], wv.chief[1]))), 3) : '—', 'µm, chief-ray spread'));
       $('#anaTable').replaceChildren(h('div', { class: 'rtable' }, h('table', null, h('caption', null, unit + ' at pupil edge'), h('thead', null, h('tr', null, ['λ (nm)', 'T −1', 'T +1', 'S −1', 'S +1'].map((x) => h('th', null, x)))),
         h('tbody', null, f.wavelengths.map((wv) => { const k = opd ? 'opd' : null, g = (fan, i, c) => { const x = fan[c][i]; return x == null ? '—' : num(opd ? x : x * 1000, 4); }; return h('tr', null, h('td', null, num(wv.wl * 1000, 1)), h('td', null, g(wv.tangential, 0, k || 'ey')), h('td', null, g(wv.tangential, d.n - 1, k || 'ey')), h('td', null, g(wv.sagittal, 0, k || 'ex')), h('td', null, g(wv.sagittal, d.n - 1, k || 'ex'))); })))));
       return;
@@ -522,7 +522,7 @@
       anaChart('anaC2', { x: d.fields, xlabel: 'Field (deg) · distortion (%)', series: s2 });
       const c0 = d.curves[0], last = (a) => a[a.length - 1];
       $('#anaTiles').replaceChildren(tile('Distortion', num(last(c0.distortion_percent), 4), '% at ' + num(d.max_field, 2) + '°'), tile('Astigmatism', num(1000 * ((last(c0.tangential) || 0) - (last(c0.sagittal) || 0)), 2), 'µm T − S at the edge'),
-        tile('Field curvature', num(1000 * (((last(c0.tangential) || 0) + (last(c0.sagittal) || 0)) / 2 - ((c0.tangential[0] || 0) + (c0.sagittal[0] || 0)) / 2), 2), 'µm mean focus, edge − centre'));
+        tile('Field curvature', num(1000 * (((last(c0.tangential) || 0) + (last(c0.sagittal) || 0)) / 2 - ((c0.tangential[0] || 0) + (c0.sagittal[0] || 0)) / 2), 2), 'µm mean focus, edge − center'));
       $('#anaTable').replaceChildren(h('div', { class: 'rtable' }, h('table', null, h('caption', null, 'Primary wavelength'), h('thead', null, h('tr', null, ['Field (°)', 'T (mm)', 'S (mm)', 'Distortion (%)', 'Chief height (mm)'].map((x) => h('th', null, x)))),
         h('tbody', null, d.fields.map((f, i) => h('tr', null, h('td', null, num(f, 3)), h('td', null, num(c0.tangential[i], 5)), h('td', null, num(c0.sagittal[i], 5)), h('td', null, num(c0.distortion_percent[i], 5)), h('td', null, num(c0.chief_height[i], 5))))))));
       return;
@@ -544,8 +544,8 @@
       $('#anaLegend').replaceChildren();
       nodalPlot('anaC1', d);
       const z6 = (v) => (Math.abs(v) < 1e-4 * d.h_max_deg ? 0 : v), pt = (q) => (q ? '(' + num(z6(q[0]), 3) + '°, ' + num(z6(q[1]), 3) + '°)' : '—'), an = d.astigmatism.nodes_deg;
-      $('#anaTiles').replaceChildren(tile('Coma node', pt(d.coma.node_deg), 'field where coma vanishes'), tile('Astigmatism nodes', an ? pt(an[0]) + ' · ' + pt(an[1]) : '—', 'one double node when centred'),
-        tile('Image-surface centre', pt(d.focus.centre_deg), 'vertex of the fitted focus bowl'), tile('Fit residual', num(Math.max(d.astigmatism.fit_rms_waves, d.coma.fit_rms_waves), 3), 'waves RMS, A and C fits'));
+      $('#anaTiles').replaceChildren(tile('Coma node', pt(d.coma.node_deg), 'field where coma vanishes'), tile('Astigmatism nodes', an ? pt(an[0]) + ' · ' + pt(an[1]) : '—', 'one double node when centered'),
+        tile('Image-surface center', pt(d.focus.centre_deg), 'vertex of the fitted focus bowl'), tile('Fit residual', num(Math.max(d.astigmatism.fit_rms_waves, d.coma.fit_rms_waves), 3), 'waves RMS, A and C fits'));
       const ok = d.fields.filter((f) => !f.error);
       const cfmtN = (c) => num(Math.abs(c[0]) < 1e-9 ? 0 : c[0], 5) + (Math.abs(c[1]) > 1e-9 ? (c[1] < 0 ? ' − ' : ' + ') + num(Math.abs(c[1]), 5) + 'i' : '');
       const coefRows = [['Astigmatism c₀ (constant)', d.astigmatism.c0], ['Astigmatism c₁ (linear in H)', d.astigmatism.c1], ['Astigmatism c₂ (quadratic in H)', d.astigmatism.c2], ['Coma d₀ (constant)', d.coma.d0], ['Coma d₁ (linear in H)', d.coma.d1]]
@@ -553,7 +553,7 @@
       const fieldRows = ok.map((f) => h('tr', null, h('td', null, num(f.field[0], 2) + ', ' + num(f.field[1], 2)), h('td', null, num(f.astigmatism_waves, 4)), h('td', null, num(f.astigmatism_angle_deg, 1)),
         h('td', null, num(f.coma_waves, 4)), h('td', null, num(f.coma_angle_deg, 1)), h('td', null, num(f.zernike_waves[3], 4)), h('td', null, num(f.residual_rms_waves, 4))));
       $('#anaTable').replaceChildren(
-        h('div', { class: 'rtable' }, h('table', null, h('caption', null, 'Nodal coefficients (H normalised to ' + num(d.h_max_deg, 3) + '°; waves)'), h('tbody', null, coefRows))),
+        h('div', { class: 'rtable' }, h('table', null, h('caption', null, 'Nodal coefficients (H normalized to ' + num(d.h_max_deg, 3) + '°; waves)'), h('tbody', null, coefRows))),
         h('div', { class: 'rtable', style: 'margin-top:8px' }, h('table', null, h('caption', null, 'Per field'),
           h('thead', null, h('tr', null, ['Field (°)', 'Astig. (waves)', 'Axis (°)', 'Coma (waves)', 'Dir. (°)', 'Z4 focus', 'Fit resid.'].map((x) => h('th', null, x)))), h('tbody', null, fieldRows))));
       return;
@@ -567,8 +567,8 @@
       $('#anaTable').replaceChildren(h('div', { class: 'rtable' }, h('table', null, h('caption', null, 'Seidel sums (mm)'), h('thead', null, h('tr', null, ['Surface'].concat(['S_I', 'S_II', 'S_III', 'S_IV', 'S_V', 'C_I', 'C_II']).map((x) => h('th', null, x)))),
         h('tbody', null, d.surfaces.map((s) => h('tr', null, h('td', null, (s.row + 1) + (s.name ? ' ' + s.name : '')), ...keys.map((k) => h('td', null, num(s[k], 5))))).concat([h('tr', null, h('td', null, h('b', null, 'Total')), ...keys.map((k) => h('td', null, h('b', null, num(d.total[k], 5)))))])))),
         h('div', { class: 'rtable', style: 'margin-top:8px' }, h('table', null, h('caption', null, 'Wavefront coefficients and marginal-ray aberrations'), h('tbody', null,
-          [['W040 spherical', num(ww.W040, 4) + ' waves'], ['W131 coma', num(ww.W131, 4) + ' waves'], ['W222 astigmatism', num(ww.W222, 4) + ' waves'], ['W220 field curvature', num(ww.W220, 4) + ' waves'], ['W311 distortion', num(ww.W311, 4) + ' waves'], ['W020 axial colour', num(ww.W020, 4) + ' waves'], ['W111 lateral colour', num(ww.W111, 4) + ' waves'],
-            ['Spherical (transverse)', num(1000 * tm.spherical, 4) + ' µm'], ['Coma, tangential', num(1000 * tm.coma_tangential, 4) + ' µm'], ['Astigmatism (transverse)', num(1000 * tm.astigmatism, 4) + ' µm'], ['Axial colour (longitudinal)', num(1000 * d.longitudinal_mm.axial_color, 4) + ' µm'], ['Lateral colour', num(1000 * tm.lateral_color, 4) + ' µm'],
+          [['W040 spherical', num(ww.W040, 4) + ' waves'], ['W131 coma', num(ww.W131, 4) + ' waves'], ['W222 astigmatism', num(ww.W222, 4) + ' waves'], ['W220 field curvature', num(ww.W220, 4) + ' waves'], ['W311 distortion', num(ww.W311, 4) + ' waves'], ['W020 axial color', num(ww.W020, 4) + ' waves'], ['W111 lateral color', num(ww.W111, 4) + ' waves'],
+            ['Spherical (transverse)', num(1000 * tm.spherical, 4) + ' µm'], ['Coma, tangential', num(1000 * tm.coma_tangential, 4) + ' µm'], ['Astigmatism (transverse)', num(1000 * tm.astigmatism, 4) + ' µm'], ['Axial color (longitudinal)', num(1000 * d.longitudinal_mm.axial_color, 4) + ' µm'], ['Lateral color', num(1000 * tm.lateral_color, 4) + ' µm'],
             ['Sagittal / tangential focus', num(1000 * d.longitudinal_mm.sagittal_focus, 4) + ' / ' + num(1000 * d.longitudinal_mm.tangential_focus, 4) + ' µm'], ['Lagrange invariant H', num(d.lagrange, 6) + ' mm']].map(([a, b]) => h('tr', null, h('td', { style: 'text-align:left' }, a), h('td', null, b)))))));
       return;
     }
@@ -596,13 +596,13 @@
     }
     if (v === 'stock') {
       const rs = d.results || [], xs = rs.map((_, i) => i + 1);
-      if (rs.length) anaChart('anaC1', { x: xs, xlabel: 'Candidate rank · RMS spot after re-optimisation (µm)', ymin: 0, series: [{ name: 'Stock lens', color: css('--accent'), y: rs.map((r) => r.rms_spot_um) }, { name: 'Design', color: css('--mute'), dash: [6, 4], y: rs.map(() => d.design_rms_spot_um) }] });
+      if (rs.length) anaChart('anaC1', { x: xs, xlabel: 'Candidate rank · RMS spot after re-optimization (µm)', ymin: 0, series: [{ name: 'Stock lens', color: css('--accent'), y: rs.map((r) => r.rms_spot_um) }, { name: 'Design', color: css('--mute'), dash: [6, 4], y: rs.map(() => d.design_rms_spot_um) }] });
       else clearChart('anaC1', 'No stock lens within the tolerances');
       clearChart('anaC2', '');
       const b = rs[0];
-      $('#anaTiles').replaceChildren(tile('Element', num(d.element_f, 5), 'mm focal length, D ' + num(d.element_diameter, 4) + ' mm'), tile('Design', num(d.design_rms_spot_um, 4), 'µm RMS spot (air spaces re-optimised)'),
+      $('#anaTiles').replaceChildren(tile('Element', num(d.element_f, 5), 'mm focal length, D ' + num(d.element_diameter, 4) + ' mm'), tile('Design', num(d.design_rms_spot_um, 4), 'µm RMS spot (air spaces re-optimized)'),
         b ? tile('Best stock', num(b.rms_spot_um, 4), 'µm · ' + b.name + (b.orientation === 'reversed' ? ' (reversed)' : '')) : h('span'), tile('Candidates', String(d.candidates_considered), 'lenses × 2 orientations'));
-      $('#anaTable').replaceChildren(h('div', { class: 'rtable' }, h('table', null, h('caption', null, 'Ranked candidates (greyed: the system focal length changes by more than ' + num(100 * ana.sk.etol, 3) + ' %)'), h('thead', null, h('tr', null, ['#', 'Lens', 'Way round', 'RMS spot (µm)', 'System EFL (mm)', ''].map((x) => h('th', null, x)))),
+      $('#anaTable').replaceChildren(h('div', { class: 'rtable' }, h('table', null, h('caption', null, 'Ranked candidates (grayed: the system focal length changes by more than ' + num(100 * ana.sk.etol, 3) + ' %)'), h('thead', null, h('tr', null, ['#', 'Lens', 'Way round', 'RMS spot (µm)', 'System EFL (mm)', ''].map((x) => h('th', null, x)))),
         h('tbody', null, rs.map((r, i) => h('tr', r.efl_ok === false ? { style: 'opacity:0.55' } : null, h('td', null, String(i + 1)), h('td', { style: 'text-align:left' }, r.name), h('td', { style: 'text-align:left' }, r.orientation), h('td', null, num(r.rms_spot_um, 4)), h('td', null, num(r.efl, 5)),
           h('td', null, h('button', { class: 'btn sm', type: 'button', id: 'sk-use-' + i, onclick: () => useStock(i) }, 'Use'))))))));
       return;
@@ -632,7 +632,7 @@
       };
       gray('anaC1', r.nx, r.ny, r.dn, 0, Math.max(r.max_dn, 1), r.nx + ' × ' + r.ny + ' pixels of ' + num(r.pixel_um, 3) + ' µm · DN 0 … ' + num(r.max_dn, 5));
       if (r.polarization) { const p = r.polarization; gray('anaC2', p.nx, p.ny, p.dolp, 0, 1, 'Degree of linear polarization 0 … 1 (super-pixels)', (t) => 'rgb(' + Math.round(40 + 200 * t) + ',' + Math.round(60 + 60 * t) + ',' + Math.round(200 - 150 * t) + ')'); }
-      else { const row = r.dn.slice(Math.floor(r.ny / 2) * r.nx, Math.floor(r.ny / 2) * r.nx + r.nx); anaChart('anaC2', { x: row.map((_, i) => (i - (r.nx - 1) / 2) * r.pixel_um), xlabel: 'Centre row (µm) · DN', ymin: 0, series: [{ name: 'DN', color: css('--accent'), y: row }] }); }
+      else { const row = r.dn.slice(Math.floor(r.ny / 2) * r.nx, Math.floor(r.ny / 2) * r.nx + r.nx); anaChart('anaC2', { x: row.map((_, i) => (i - (r.nx - 1) / 2) * r.pixel_um), xlabel: 'Center row (µm) · DN', ymin: 0, series: [{ name: 'DN', color: css('--accent'), y: row }] }); }
       const tl = [tile('Peak signal', num(r.peak_signal_e, 5), 'e⁻'), tile('Peak SNR', num(r.snr_peak, 4), num(20 * Math.log10(Math.max(r.snr_peak, 1e-9)), 3) + ' dB'), tile('Saturated', String(r.saturated_pixels), 'pixels'),
         tile('Dynamic range', num(r.dynamic_range_db, 4), 'dB'), tile('Nyquist', num(r.nyquist_per_mm, 4), 'cycles/mm · pixel MTF ' + num(r.pixel_mtf_nyquist, 3)), tile('Optics', num(1000 / (2 * d.im.dx_um), 4), 'cycles/mm at the PSF pitch')];
       if (r.polarization) tl.push(tile('DoLP error', num(r.polarization.dolp_rms_error, 3), 'rms'), tile('AoLP error', num(r.polarization.aolp_rms_error_deg, 3), '° rms'));
@@ -654,10 +654,10 @@
     if (v === 'pulse') {
       const f = d.focus;
       anaChart('anaC1', { x: f.t_fs, xlabel: 'Time (fs) · intensity / transform-limited peak', ymin: 0,
-        series: [{ name: 'Focused pulse', color: css('--accent'), y: f.intensity }, { name: 'Chief ray only (dispersion, normalised)', color: css('--pick'), dash: [6, 4], y: f.chief_intensity.map((v0) => v0 * Math.max(...f.intensity)) }] });
+        series: [{ name: 'Focused pulse', color: css('--accent'), y: f.intensity }, { name: 'Chief ray only (dispersion, normalized)', color: css('--pick'), dash: [6, 4], y: f.chief_intensity.map((v0) => v0 * Math.max(...f.intensity)) }] });
       const cut = (axis) => d.pupil.filter((p) => Math.abs(axis === 'x' ? p.py : p.px) < 1e-9).sort((a, b) => (axis === 'x' ? a.px - b.px : a.py - b.py));
       const cx = cut('x'), cy = cut('y');
-      if (cx.length > 1) anaChart('anaC2', { x: cx.map((p) => p.px), xlabel: 'Normalised pupil coordinate · pulse-front delay (fs)', series: [{ name: 'along x', color: css('--accent'), y: cx.map((p) => p.pfd_fs) }].concat(cy.length === cx.length ? [{ name: 'along y', color: css('--pick'), dash: [6, 4], y: cy.map((p) => p.pfd_fs) }] : []) });
+      if (cx.length > 1) anaChart('anaC2', { x: cx.map((p) => p.px), xlabel: 'Normalized pupil coordinate · pulse-front delay (fs)', series: [{ name: 'along x', color: css('--accent'), y: cx.map((p) => p.pfd_fs) }].concat(cy.length === cx.length ? [{ name: 'along y', color: css('--pick'), dash: [6, 4], y: cy.map((p) => p.pfd_fs) }] : []) });
       else clearChart('anaC2', '');
       $('#anaTiles').replaceChildren(tile('Group delay', num(d.group_delay_fs / 1000, 6), 'ps (chief ray)'), tile('GDD', num(d.gdd_fs2, 5), 'fs²'), tile('TOD', num(d.tod_fs3, 5), 'fs³'),
         tile('Pulse-front delay', num(d.pulse_front_delay_fs, 4), 'fs across the pupil'), tile('Pulse at focus', num(f.fwhm_fs, 4), 'fs FWHM (input ' + num(f.input_fwhm_fs, 4) + ')'), tile('Peak', num(100 * f.peak_rel_transform_limited, 4), '% of transform-limited'));
@@ -723,18 +723,18 @@
       const last = d.planes[d.planes.length - 1] || {}, pc = (x) => num(100 * x, 3) + ' %';
       const tiles = [tile('Power at the image', pc(last.power || 0), 'of the launched beam'), tile('Beam radius', last.radius ? num(1000 * last.radius[0], 4) + (Math.abs(last.radius[0] - last.radius[1]) > 1e-9 ? ' × ' + num(1000 * last.radius[1], 4) : '') : '—', 'µm, second moment (D4σ/2)'),
         tile('Peak irradiance', num(last.peak || 0, 4), 'per mm² of launched power')];
-      if (d.coupling !== undefined) tiles.push(tile('Fibre coupling', pc(d.coupling), num(10 * Math.log10(Math.max(d.coupling, 1e-300)), 3) + ' dB'));
+      if (d.coupling !== undefined) tiles.push(tile('Fiber coupling', pc(d.coupling), num(10 * Math.log10(Math.max(d.coupling, 1e-300)), 3) + ' dB'));
       $('#anaTiles').replaceChildren(...tiles);
       $('#anaTable').replaceChildren(h('div', { class: 'rtable' }, h('table', null, h('thead', null, h('tr', null, ['Surface', 'z (mm)', 'Power', 'Radius (µm)', 'Pilot w (µm)', 'Grid (µm)', 'Zone'].map((x) => h('th', null, x)))),
         h('tbody', null, d.planes.map((q) => h('tr', null, h('td', { style: 'text-align:left' }, (q.surface + 1) + ' ' + q.name), h('td', null, num(q.z, 3)), h('td', null, pc(q.power)), h('td', null, num(1000 * q.radius[0], 4)), h('td', null, num(1000 * q.pilot_w, 4)), h('td', null, num(1000 * q.dx, 4)), h('td', null, q.zone)))))),
-        h('p', { class: 'hint', style: 'margin-top:6px' }, 'Grid ' + d.n + ' × ' + d.n + ', ' + num(d.start_width, 4) + ' mm wide at the start plane. "far" planes are carried against a sphere centred on the pilot waist; the grid rescales there.'));
+        h('p', { class: 'hint', style: 'margin-top:6px' }, 'Grid ' + d.n + ' × ' + d.n + ', ' + num(d.start_width, 4) + ' mm wide at the start plane. "far" planes are carried against a sphere centered on the pilot waist; the grid rescales there.'));
       return;
     }
     if (v === 'draw') {
       $('#anaSvg').innerHTML = d.svg;
       const svgEl = $('#anaSvg').querySelector('svg'); if (svgEl) { svgEl.removeAttribute('width'); svgEl.removeAttribute('height'); svgEl.style.width = '100%'; svgEl.style.height = 'auto'; }
       const e = d.elements[d.element];
-      $('#anaTiles').replaceChildren(tile('Elements', String(d.elements.length), 'lenses and mirrors'), tile('Centre thickness', num(e.center_thickness, 4), 'mm'), tile('Edge thickness', num(e.edge_thickness, 4), 'mm' + (e.edge_thickness < 1 ? ' — thin edge' : '')), tile('Volume', num(e.volume_mm3 / 1000, 4), 'cm³'));
+      $('#anaTiles').replaceChildren(tile('Elements', String(d.elements.length), 'lenses and mirrors'), tile('Center thickness', num(e.center_thickness, 4), 'mm'), tile('Edge thickness', num(e.edge_thickness, 4), 'mm' + (e.edge_thickness < 1 ? ' — thin edge' : '')), tile('Volume', num(e.volume_mm3 / 1000, 4), 'cm³'));
       $('#anaTable').replaceChildren(h('div', { class: 'rtable' }, h('table', null, h('thead', null, h('tr', null, ['Element', 'Material', '⌀ (mm)', 'CT (mm)', 'ET (mm)', 'Volume (cm³)'].map((x) => h('th', null, x)))),
         h('tbody', null, d.elements.map((x) => h('tr', null, h('td', { style: 'text-align:left' }, (x.kind === 'mirror' ? 'Mirror ' : 'Lens ') + (x.front + 1)), h('td', { style: 'text-align:left' }, x.material), h('td', null, num(x.diameter, 3)), h('td', null, num(x.center_thickness, 4)), h('td', null, num(x.edge_thickness, 4)), h('td', null, num(x.volume_mm3 / 1000, 4))))))));
       return;
@@ -754,19 +754,19 @@
     }
     if (v === 'fiber') {
       const f = d.fc, pct = (x) => num(100 * x, 3) + ' %', sc_ = f.scan;
-      anaChart('anaC1', { x: sc_.defocus.map((x) => x * 1000), xlabel: 'Fibre position from the image surface (µm) · coupling efficiency', ymin: 0, series: [{ name: 'Efficiency', color: css('--accent'), y: sc_.efficiency }] });
+      anaChart('anaC1', { x: sc_.defocus.map((x) => x * 1000), xlabel: 'Fiber position from the image surface (µm) · coupling efficiency', ymin: 0, series: [{ name: 'Efficiency', color: css('--accent'), y: sc_.efficiency }] });
       const tiles = [tile('Coupling', pct(f.efficiency), f.efficiency_db === null ? '' : num(f.efficiency_db, 3) + ' dB')];
       if (f.kind === 'pm') tiles.push(tile('PER', f.per_db === null ? '∞' : num(f.per_db, 3), 'dB slow / fast' + (d.pol ? '' : ' (linear x input)')));
       tiles.push(tile('Transmitted', pct(f.transmitted), 'of the beam, through the optics'), tile('Mode match', pct(f.efficiency / Math.max(f.transmitted, 1e-300)), 'coupling ÷ transmission'));
       $('#anaTiles').replaceChildren(...tiles);
       const im = d.gb.image;
       $('#anaTable').replaceChildren(h('div', { class: 'rtable' }, h('table', null, h('tbody', null, [
-        ['Fibre', f.kind === 'pm' ? 'polarization-maintaining' : 'single-mode'], ['Mode-field diameter', num(2000 * f.mode_radius, 4) + ' µm (NA ' + num(f.fiber_na, 4) + ')'],
+        ['Fiber', f.kind === 'pm' ? 'polarization-maintaining' : 'single-mode'], ['Mode-field diameter', num(2000 * f.mode_radius, 4) + ' µm (NA ' + num(f.fiber_na, 4) + ')'],
         ['Focused beam waist', num(2000 * (im.waist[0] + im.waist[1]) / 2, 4) + ' µm diameter, ' + num((im.waist_distance[0] + im.waist_distance[1]) / 2, 4) + ' mm beyond the image surface'],
-        ['Fibre defocus', num(d.dz, 5) + ' mm' + (d.auto ? ' (at the waist)' : '')],
+        ['Fiber defocus', num(d.dz, 5) + ' mm' + (d.auto ? ' (at the waist)' : '')],
         ['Slow / fast mode', f.kind === 'pm' ? pct(f.slow) + ' / ' + pct(f.fast) : '—'],
         ['Beam within the apertures', pct(f.through)], ['Rays traced', String(f.samples)],
-        ['Fibre position (global)', f.fiber_position.map((x) => num(x, 4)).join(', ') + ' mm']].map(([a, b]) => h('tr', null, h('td', { style: 'text-align:left;vertical-align:top' }, a), h('td', { style: 'white-space:normal;text-align:left' }, b)))))));
+        ['Fiber position (global)', f.fiber_position.map((x) => num(x, 4)).join(', ') + ' mm']].map(([a, b]) => h('tr', null, h('td', { style: 'text-align:left;vertical-align:top' }, a), h('td', { style: 'white-space:normal;text-align:left' }, b)))))));
       return;
     }
     if (v === 'ee') {

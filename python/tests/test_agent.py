@@ -49,10 +49,10 @@ def test_material_shorthand():
 
 
 def test_help_index_sections_and_commands():
-    assert "playbook/4-optimise" in help_text()
+    assert "playbook/4-optimize" in help_text()
     assert help_text("optimization").startswith("## Optimization")
     assert "nu_max" in help_text("mtf")
-    assert "Glass choice" in help_text("playbook/optimise")
+    assert "Glass choice" in help_text("playbook/optimize")
     assert help_text("no-such-thing").startswith("No section")
 
 
@@ -120,7 +120,7 @@ def test_optimize_writes_the_result_back(ws):
     assert 1 / rows[1]["radius"] == pytest.approx(got[(1, "curvature")], rel=1e-5)
     assert rows[2]["thickness"] == pytest.approx(got[(2, "thickness")], rel=1e-5)
     assert rows[0]["asphere"][0] == pytest.approx(got[(0, "a4")], rel=1e-5)
-    # the design as written back reproduces what the optimiser reported
+    # the design as written back reproduces what the optimizer reported
     assert out["after"]["efl_mm"] == pytest.approx(out["operands_now"]["efl"], rel=1e-4)
     assert out["after"]["rms_spot_um"] < out["before"]["rms_spot_um"]
     ws.undo("o")
@@ -146,6 +146,26 @@ def test_tolerance_summary(ws):
     t = ws.tolerance("t", {"radius_frac": 0.005, "thickness_mm": 0.05}, {"trials": 20, "seed": 3}, top=3)
     assert t["criterion"] == "rms_spot_um" and len(t["worst"]) == 3
     assert t["monte_carlo"]["trials"] == 20 and t["monte_carlo"]["p90"] >= t["nominal"] * 0.5
+
+
+def test_thickness_limits_and_higher_aspheres(ws):
+    ws.new("thin", kind="achromat", efl=100, fno=5, field_deg=1)
+    V = [{"row": 0, "param": "a10"}, {"row": 0, "param": "thickness"}]
+    out = ws.optimize("thin", V, {"spot_weight": 0, "min_center_glass": {"value": 12, "weight": 100}}, max_iter=10)
+    rows = ws.get("thin")["prescription"]["rows"]
+    assert rows[0]["thickness"] == pytest.approx(12, abs=0.05) and len(rows[0]["asphere"]) == 4
+    assert {(v["row"], v["param"]) for v in out["variables"]} == {(0, "a10"), (0, "thickness")}
+
+
+def test_tolerance_of_elements_and_mtf(ws):
+    ws.new("te", kind="achromat", efl=100, fno=5, field_deg=1)
+    only = {"radius_frac": 0, "thickness_mm": 0, "decenter_mm": 0, "tilt_deg": 0, "index": 0, "coating_frac": 0, "element_tilt_deg": 0.2}
+    t = ws.tolerance("te", only, {"trials": 10, "seed": 3}, criterion="mtf", mtf_nu=30)
+    assert {w["kind"] for w in t["worst"]} == {"element_tilt_x", "element_tilt_y"}
+    assert t["worst"][0]["rows"] == [0, 1, 2]  # the cemented doublet moves as one
+    assert 0 < t["monte_carlo"]["p10"] <= t["monte_carlo"]["p50"]
+    with pytest.raises(Exception, match="radius_fraction"):
+        ws.tolerance("te", {"radius_fraction": 0.1})
 
 
 def test_run_compacts_and_saves(ws):

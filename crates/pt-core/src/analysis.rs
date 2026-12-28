@@ -7,7 +7,7 @@ use crate::system::*;
 use serde::Serialize;
 
 /// Collimated bundle on a square grid clipped to a circular pupil of the given
-/// radius, starting at plane `z = z0`, travelling along direction `dir`.
+/// radius, starting at plane `z = z0`, traveling along direction `dir`.
 pub fn collimated_grid(radius: f64, n: usize, z0: f64, dir: V3, wl_um: f64) -> Vec<Ray> {
     let dir = dir.normalize();
     let mut rays = vec![];
@@ -152,7 +152,7 @@ pub fn polarization_pupil_map(sys: &System, radius: f64, n: usize, wl_um: f64) -
 
 // ───────────── ray aiming ─────────────
 
-/// How a ray is launched. Both kinds are parameterised by the point `(x, y)`
+/// How a ray is launched. Both kinds are parameterized by the point `(x, y)`
 /// where the straight, unrefracted ray crosses the plane `z = 0`.
 #[derive(Clone, Copy, Debug)]
 pub enum Launch {
@@ -540,14 +540,14 @@ fn solve(problems: &[AimProblem], frames: &[Option<(M3, V3)>], counts: &[usize],
 
 /// Up to `SEED_CELLS`² targets spread over the others: the targets fall into cells of equal
 /// counts along x and along y (so a far stray target does not crowd the rest into one cell),
-/// and each cell gives the one nearest its centre (the first of equals).
+/// and each cell gives the one nearest its center (the first of equals).
 fn seed_targets(targets: &[(f64, f64)]) -> Vec<usize> {
     let n = targets.len();
     if n == 0 || targets.iter().any(|t| !(t.0.is_finite() && t.1.is_finite())) {
         return vec![];
     }
     let m = SEED_CELLS;
-    // per axis: each target's cell, and the cells' centres (between their least and greatest values)
+    // per axis: each target's cell, and the cells' centers (between their least and greatest values)
     let axis = |c: fn(&(f64, f64)) -> f64| {
         let mut order: Vec<usize> = (0..n).collect();
         order.sort_by(|a, b| c(&targets[*a]).total_cmp(&c(&targets[*b])).then(a.cmp(b)));
@@ -580,7 +580,7 @@ type Poly = [[f64; FIT_DEGREE + 1]; FIT_DEGREE + 1];
 /// A polynomial map from stop targets to launch points, fitted to aimed seeds (in coordinates
 /// scaled to their bounding box).
 struct AimFit {
-    centre: (f64, f64),
+    center: (f64, f64),
     scale: (f64, f64),
     degree: usize,
     /// `x` and `y`, and their derivatives along `v` (`j·c[i][j]` at `[i][j − 1]`).
@@ -611,7 +611,7 @@ impl AimFit {
         }
         let half = |lo: f64, hi: f64| if hi > lo { 0.5 * (hi - lo) } else { 1.0 };
         let zero = [[0.0; FIT_DEGREE + 1]; FIT_DEGREE + 1];
-        let mut fit = AimFit { centre: (0.5 * (x0 + x1), 0.5 * (y0 + y1)), scale: (half(x0, x1), half(y0, y1)), degree, cx: zero, cy: zero, dx: zero, dy: zero };
+        let mut fit = AimFit { center: (0.5 * (x0 + x1), 0.5 * (y0 + y1)), scale: (half(x0, x1), half(y0, y1)), degree, cx: zero, cy: zero, dx: zero, dy: zero };
         // the monomials u^i v^j by total degree
         let mono: Vec<(usize, usize)> = (0..=degree).flat_map(|d| (0..=d).rev().map(move |i| (i, d - i))).collect();
         let uv: Vec<(f64, f64)> = seeds.iter().map(|(t, _)| fit.uv(*t)).collect();
@@ -665,7 +665,7 @@ impl AimFit {
         Some(fit)
     }
     fn uv(&self, t: (f64, f64)) -> (f64, f64) {
-        ((t.0 - self.centre.0) / self.scale.0, (t.1 - self.centre.1) / self.scale.1)
+        ((t.0 - self.center.0) / self.scale.0, (t.1 - self.center.1) / self.scale.1)
     }
     /// The launch point for target `t`, and its derivative d(x, y)/d(t) (row-major).
     fn guess(&self, t: (f64, f64)) -> ((f64, f64), [f64; 4]) {
@@ -695,6 +695,83 @@ impl AimFit {
         let (su, sv) = (1.0 / self.scale.0, 1.0 / self.scale.1);
         ((x, y), [xu * su, xv * sv, yu * su, yv * sv])
     }
+}
+
+/// A polynomial map from stop targets to launch points, for one launch and wavelength: what a
+/// GPU aims the rays of a pupil grid from (it starts each ray at the map's point and steps with
+/// the map's derivative, tracing to the stop itself).
+#[derive(Clone, Debug)]
+pub struct AimMap {
+    /// The targets' bounding box: `u = (tx − center.0) / scale.0`, and `v` alike.
+    pub center: (f64, f64),
+    pub scale: (f64, f64),
+    pub degree: usize,
+    /// Coefficients of the launch point's `x` and `y`: entry `11·i + j` multiplies `uⁱ vʲ`.
+    pub cx: Vec<f64>,
+    pub cy: Vec<f64>,
+    /// The greatest distance (mm) between the map and the aimed launch point, over check
+    /// targets the fit did not see.
+    pub residual: f64,
+    /// The stop's frame: the first two rows of its inverse rotation, then its origin
+    /// (a global point `e` meets the stop at `(row0·(e − o), row1·(e − o))`).
+    pub frame: [f64; 9],
+}
+
+/// Fit an [`AimMap`] over the stop targets `(±half.0, ±half.1)` × the unit disc: about 450 seed
+/// targets (a 23 × 23 grid in the disc and 32 on its rim) are aimed as [`aim`] aims them, and
+/// 64 more, spread between them, measure the fit. `prep` must be prepared from
+/// [`aiming_system`]. `None` when a seed cannot be aimed or the fit fails.
+pub fn aim_map(prep: &PreparedSystem, launch: &Launch, wl: f64, half: (f64, f64)) -> Option<AimMap> {
+    let stop = prep.system.image()?;
+    let mut targets: Vec<(f64, f64)> = vec![];
+    const N: i32 = 23;
+    for iy in 0..N {
+        for ix in 0..N {
+            let (x, y) = (2.0 * ix as f64 / (N - 1) as f64 - 1.0, 2.0 * iy as f64 / (N - 1) as f64 - 1.0);
+            if x * x + y * y <= 1.0 {
+                targets.push((x, y));
+            }
+        }
+    }
+    for k in 0..32 {
+        let a = std::f64::consts::TAU * (k as f64 + 0.5) / 32.0;
+        targets.push((a.cos(), a.sin()));
+    }
+    let n_seeds = targets.len();
+    // the check targets: a sunflower spiral over the disc
+    for k in 0..64 {
+        let (r, a) = (((k as f64 + 0.5) / 64.0).sqrt(), 2.399963229728653 * k as f64);
+        targets.push((r * a.cos(), r * a.sin()));
+    }
+    let scaled: Vec<(f64, f64)> = targets.iter().map(|t| (t.0 * half.0, t.1 * half.1)).collect();
+    prep.aimer.get_or_init(|| crate::batch::Aimer::new(prep));
+    let aimed = crate::par::map(&scaled, |t| aim(prep, launch, *t, wl));
+    if aimed.iter().any(|a| !a.1) {
+        return None;
+    }
+    let seeds: Vec<((f64, f64), (f64, f64))> = scaled[..n_seeds].iter().zip(&aimed).map(|(t, a)| (*t, a.0)).collect();
+    let fit = AimFit::new(&seeds)?;
+    let residual = scaled[n_seeds..].iter().zip(&aimed[n_seeds..]).map(|(t, a)| {
+        let (g, _) = fit.guess(*t);
+        (g.0 - a.0 .0).hypot(g.1 - a.0 .1)
+    }).fold(0.0, f64::max);
+    if !residual.is_finite() {
+        return None;
+    }
+    let rt = stop.rotation.transpose();
+    let row = |i: usize| rt * V3::new((i == 0) as u8 as f64, (i == 1) as u8 as f64, (i == 2) as u8 as f64);
+    // rows of the inverse rotation: column j of the result of (Rᵀ eⱼ) holds its entries
+    let (c0, c1, c2) = (row(0), row(1), row(2));
+    let o = stop.origin;
+    Some(AimMap {
+        center: fit.center,
+        scale: fit.scale,
+        degree: fit.degree,
+        cx: fit.cx.iter().flatten().copied().collect(),
+        cy: fit.cy.iter().flatten().copied().collect(),
+        residual,
+        frame: [c0.x, c1.x, c2.x, c0.y, c1.y, c2.y, o.x, o.y, o.z],
+    })
 }
 
 /// [`aim_many`] for several problems at once (systems, launches, wavelengths):
@@ -855,7 +932,7 @@ impl FocusSums {
         self.n += o.n;
         self.terms.extend_from_slice(&o.terms);
     }
-    /// Shift that minimises the RMS radius (0 if the beam is collimated).
+    /// Shift that minimizes the RMS radius (0 if the beam is collimated).
     pub fn best_shift(&self) -> f64 {
         if self.c > 0.0 { -self.b / self.c } else { 0.0 }
     }

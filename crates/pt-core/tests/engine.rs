@@ -36,7 +36,7 @@ fn back_side_hit_equals_flipped_surface() {
         flipped = flipped.layer(Medium::Tensor { eps }, Thickness::Nm(l.thickness_nm()));
     }
     let rot = rot_y(0.3) * rot_x(-0.2);
-    let k = V3::new(-0.2, 0.35, -1.0); // travelling toward −z: hits the back of surface A
+    let k = V3::new(-0.2, 0.35, -1.0); // traveling toward −z: hits the back of surface A
     for mirror in [false, true] {
         let mk = |rotation: M3, c: &Coating| {
             let mut s = Surface::new("plate", V3::zeros(), Shape::Plane).with_rotation(rotation).with_material(Material::constant(1.52)).with_coating(c.clone());

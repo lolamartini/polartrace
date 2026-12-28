@@ -36,7 +36,7 @@ const PW: u32 = 41u;
 
 // surface record: 0–2 origin, 3–11 rotation (row-major), 12 c, 13 k, 14 n after,
 // 15–16 aperture bounds, 17–28 asphere coefficients (biconic: 17 c and 18 k in y; Q-con: 17 the
-// normalisation radius), 29 imaginary part of the index after, grating: 30 λ/period, 31–33 the
+// normalization radius), 29 imaginary part of the index after, grating: 30 λ/period, 31–33 the
 // grating vector's direction (global), 34–35 cos and sin of its angle, 36–37 t_pass and t_block (ideal model);
 // the order in meta word 9; gradient-index medium after the surface (flags 8): 38–43 nr2, nr4, nr6, nz1, nz2, nz3,
 // 44 the integration step Δt = step/n₀ (n₀ the index after, slot 14); a coating taper (flags 16): 45–47 power, a2, a4

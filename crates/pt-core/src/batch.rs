@@ -91,7 +91,7 @@ pub struct BatchSurface {
     pub k2: f64,
     /// Even-asphere coefficients (a4, a6, …) or Q-con coefficients (a0, a1, …).
     pub coeffs: Vec<f64>,
-    /// A Q-con surface's normalisation radius.
+    /// A Q-con surface's normalization radius.
     pub norm: f64,
     /// Polynomial terms `(i, j, a)` for a·xⁱyʲ, `a` a double-double (hi, lo).
     pub terms: Vec<(u32, u32, (f64, f64))>,
@@ -773,7 +773,7 @@ fn jacobi_sum<R: Real>(w: &[R], a: f64, b: f64, t: R) -> R {
 }
 
 /// Q-con sag u⁴ Σ aₘ Qₘ(u²) on a conic base, and its slopes, through
-/// dz/d(r²) = (2u² S + u⁴ S′)/norm² (no division by r at the centre).
+/// dz/d(r²) = (2u² S + u⁴ S′)/norm² (no division by r at the center).
 fn qcon_sag<R: Real>(s: &SurfR<R>, x: R, y: R) -> Option<(R, R, R)> {
     let one = R::from_f64(1.0);
     let two = R::from_f64(2.0);
@@ -1431,6 +1431,33 @@ pub fn trace_cpu_many_map<T: Send>(jobs: &[(&BatchSystem, &[Ray])], precision: P
         Precision::Qf128 => go::<Qf, T>(jobs, pol, &f),
         Precision::Dd => go::<Dd, T>(jobs, pol, &f),
     })
+}
+
+/// Trace `rays` on the CPU at `precision` (geometry only) and fold them, `block` rays at a time
+/// across the threads: each block starts from `new()` and takes its rays in order through
+/// `f(acc, ray index, ray)`. The blocks' results in order, so the outcome does not depend on the
+/// number of threads. No record outlives its call to `f`.
+pub fn trace_cpu_fold<A: Send>(sys: &BatchSystem, rays: &[Ray], precision: Precision, block: usize, new: impl Fn() -> A + Sync, f: impl Fn(&mut A, usize, &BatchRay) + Sync) -> Vec<A> {
+    type Fold<'f, A> = dyn Fn(&mut A, usize, &BatchRay) + Sync + 'f;
+    fn go<R: Real, A: Send>(sys: &BatchSystem, rays: &[Ray], block: usize, new: &(dyn Fn() -> A + Sync), f: &Fold<A>) -> Vec<A> {
+        let conv: Vec<SurfR<R>> = sys.surfaces.iter().map(SurfR::new).collect();
+        let block = block.max(1);
+        crate::par::map_range(rays.len().div_ceil(block), |b| {
+            let mut acc = new();
+            let lo = b * block;
+            for (i, ray) in rays[lo..(lo + block).min(rays.len())].iter().enumerate() {
+                f(&mut acc, lo + i, &trace_one(sys, &conv, ray, false).0);
+            }
+            acc
+        })
+    }
+    match precision {
+        Precision::F32 => go::<f32, A>(sys, rays, block, &new, &f),
+        Precision::Df64 => go::<Df, A>(sys, rays, block, &new, &f),
+        Precision::F64 => go::<f64, A>(sys, rays, block, &new, &f),
+        Precision::Qf128 => go::<Qf, A>(sys, rays, block, &new, &f),
+        Precision::Dd => go::<Dd, A>(sys, rays, block, &new, &f),
+    }
 }
 
 /// Trace `rays` on the CPU at `precision`.
