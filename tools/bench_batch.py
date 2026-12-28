@@ -18,6 +18,8 @@
     python3 tools/bench_batch.py --plaid --only plaid 1e9 1e10  # only some rows: any of pol, geo, plaid, cpu, gpu
     python3 tools/bench_batch.py --plaid --aim --only plaid 1e8 # the rays aimed at the stop (plaid on the GPU aims them there)
 
+To run all of these one after another, unattended: python3 tools/bench_all.py (see that file).
+
 Set WGPU_ADAPTER_NAME to part of an adapter's name to pick one GPU among several.
 
 Everything printed is also saved, line by line as it is printed, to bench-results/ (one file per run,
