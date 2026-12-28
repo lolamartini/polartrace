@@ -14,6 +14,10 @@
     python3 tools/bench_batch.py --mesh 200            # a lens whose front is a mesh of 2 × 200 × 200 triangles, 256 × 256 rays
 
 Set WGPU_ADAPTER_NAME to part of an adapter's name to pick one GPU among several.
+
+Everything printed is also saved, line by line as it is printed, to bench-results/ (one file per run,
+named by date, time and arguments), so the results survive a closed window or an interrupted run.
+--out FILE saves to FILE instead.
 """
 import json
 import subprocess
@@ -237,5 +241,39 @@ def main():
               + (f'{c["max_dprt"]:>12.2e}' if pol else "") + phases)
 
 
+class Tee:
+    """Print to the terminal and to a file, flushing the file after every write."""
+
+    def __init__(self, path):
+        self.term, self.file = sys.stdout, open(path, "a", encoding="utf-8")
+
+    def write(self, text):
+        self.term.write(text)
+        self.file.write(text)
+        self.file.flush()
+
+    def flush(self):
+        self.term.flush()
+        self.file.flush()
+
+
+def save_output():
+    """Send everything printed to a results file too; return its path."""
+    if "--out" in sys.argv:
+        i = sys.argv.index("--out")
+        path = Path(sys.argv[i + 1])
+        del sys.argv[i:i + 2]
+    else:
+        tag = "-".join(a.lstrip("-") for a in sys.argv[1:]) or "default"
+        path = Path(__file__).resolve().parent.parent / "bench-results" / (time.strftime("%Y-%m-%d_%H-%M-%S") + "_" + tag + ".txt")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    sys.stdout = Tee(path)
+    print("bench_batch.py " + " ".join(sys.argv[1:]) + "   (" + time.strftime("%Y-%m-%d %H:%M:%S") + ")")
+    print("results are saved to", path)
+    return path
+
+
 if __name__ == "__main__":
+    out = save_output()
     main()
+    print("saved to", out)

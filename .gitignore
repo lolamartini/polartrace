@@ -17,6 +17,7 @@ __pycache__/
 /python/polartrace/bin/
 
 # Generated reports and archives
+/bench-results/
 /report.html
 *.tar.gz
 
