@@ -394,6 +394,7 @@ fn algorithms(rep: &mut Report) {
         ("Nelder–Mead", with(vreq.clone(), json!({"algorithm": "nelder_mead"}))),
         ("multi-start (8)", with(vreq.clone(), json!({"cmd": "global_optimize", "starts": 8, "seed": 1, "algorithm": "trust_region"}))),
         ("differential evolution", with(vreq.clone(), json!({"cmd": "global_optimize", "strategy": "differential_evolution", "seed": 1, "algorithm": "trust_region"}))),
+        ("gorilla troops", with(vreq.clone(), json!({"cmd": "global_optimize", "strategy": "gorilla", "seed": 1, "algorithm": "trust_region"}))),
     ];
     for (name, r) in &runs {
         let o = ok(r);
@@ -404,8 +405,8 @@ fn algorithms(rep: &mut Report) {
         seen.push((*name, num(&o["now"]["t_mean"]), o["variables"].as_array().unwrap().iter().map(|v| num(&v["value"])).collect::<Vec<_>>()));
     }
     let desc: String = seen.iter().map(|(n, t, v)| format!("{n}: T = {t:.6} at ({:.1}, {:.1}) nm; ", v[0], v[1])).collect();
-    rep.add("ALG-9", g, "Two-layer AR coating from a poor start (180, 100 nm), layers bounded to 0–400 nm: every algorithm and both global strategies stay inside the bounds", "Bounds are hard limits", "largest violation (nm)", 0.0, viol, 0.0, &desc);
-    for (k, idx) in [(10, 1usize), (11, 2), (12, 4)] {
+    rep.add("ALG-9", g, "Two-layer AR coating from a poor start (180, 100 nm), layers bounded to 0–400 nm: every algorithm and the three global strategies stay inside the bounds", "Bounds are hard limits", "largest violation (nm)", 0.0, viol, 0.0, &desc);
+    for (k, idx) in [(10, 1usize), (11, 2), (12, 4), (17, 5)] {
         let (name, t, _) = &seen[idx];
         rep.add(&format!("ALG-{k}"), g, &format!("Same coating, {name}: transmission reached"), "A perfect two-layer AR front surface leaves only the bare back surface: T = 1 − ((1.52 − 1)/2.52)² = 0.957420", "", t_best, *t, 2e-5, if idx == 1 { "Damped least squares from this start drives the first layer to its 400 nm bound and stops there, a genuine constrained local minimum; the trust region takes a different path into the global one. Neither local method is guaranteed to; the global strategies exist for this." } else { "" });
     }
@@ -418,6 +419,15 @@ fn algorithms(rep: &mut Report) {
     let curve: Vec<f64> = a["evolution"]["best_merit"].as_array().unwrap().iter().map(num).collect();
     let rises = curve.windows(2).filter(|w| w[1] > w[0]).count();
     rep.add("ALG-15", g, "Differential evolution: best merit of the population, generation by generation", "Selection keeps a trial only if it is no worse than its parent, so the best never rises", "rises", 0.0, rises as f64, 0.0, &format!("{:.4e} → {:.4e} over {} generations.", curve[0], curve[curve.len() - 1], curve.len() - 1));
+    // the gorilla troops: deterministic for a seed, seed-independent at convergence, and the silverback never worsens
+    let gto = |seed: u64| ok(&with(vreq.clone(), json!({"cmd": "global_optimize", "strategy": "gorilla", "seed": seed, "algorithm": "trust_region"})));
+    let (a, b, c) = (gto(1), gto(1), gto(7));
+    let same = a["variables"] == b["variables"] && a["merit"] == b["merit"] && a["evolution"] == b["evolution"];
+    rep.add("ALG-18", g, "Gorilla troops optimizer run twice with the same seed", "Identical results (seeded generator; each phase builds every candidate before any is evaluated)", "identical", 1.0, f64::from(u8::from(same)), 0.0, "");
+    rep.add("ALG-19", g, "Gorilla troops optimizer with another seed (7)", "The same optimum, T = 0.957420", "", t_best, num(&c["now"]["t_mean"]), 2e-5, &format!("{} merit evaluations in {} generations.", c["evolution"]["evaluations"], c["evolution"]["generations"]));
+    let curve: Vec<f64> = a["evolution"]["best_merit"].as_array().unwrap().iter().map(num).collect();
+    let rises = curve.windows(2).filter(|w| w[1] > w[0]).count();
+    rep.add("ALG-20", g, "Gorilla troops optimizer: the silverback's merit, generation by generation", "A candidate replaces its gorilla only if strictly better, so the best never rises", "rises", 0.0, rises as f64, 0.0, &format!("{:.4e} → {:.4e} over {} generations.", curve[0], curve[curve.len() - 1], curve.len() - 1));
     // a request for an unknown method is an error
     let sreq0 = with(sreq.clone(), json!({"max_iter": 0}));
     let errs = [json!({"algorithm": "newton"}), json!({"jacobian": "complex_step"}), json!({"cmd": "global_optimize", "strategy": "anneal"})].iter().filter(|e| call(&with(sreq0.clone(), (*e).clone())).get("error").is_some()).count();

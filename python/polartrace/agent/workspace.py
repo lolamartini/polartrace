@@ -478,7 +478,7 @@ class Workspace:
     def optimize(self, name: str, variables: List[Dict[str, Any]], operands: Optional[Dict[str, Any]] = None,
                  max_iter: int = 30, method: str = "local", apply: bool = True, algorithm: Optional[str] = None,
                  **options: Any) -> Dict[str, Any]:
-        """Run the optimizer (``method="global"``: several starts or, with ``strategy="differential_evolution"``,
+        """Run the optimizer (``method="global"``: several starts or, with ``strategy="differential_evolution"`` or ``"gorilla"``,
         a population search; an optional ``glass`` search) and, with ``apply``, write the result into the
         design (undo restores it).
 

@@ -25,6 +25,9 @@
 //!    A generation's merits are evaluated together (with `backend`/`precision`, one
 //!    batch-tracer call: one GPU launch).
 //!
+//! 3″. **Gorilla Troops Optimizer** (`strategy: "gorilla"`), in the same box with the same
+//!    population and `generations`; see `gsearch.rs` for both searches.
+//!
 //! The local runs use the request's `algorithm` and `jacobian`.
 //!
 //! The answer is the best local run's result (variables, merit, diagnostics)
@@ -166,17 +169,13 @@ pub fn run(req: &Value) -> Result<Value, String> {
         }
     }
     let strategy = req.get("strategy").and_then(|v| v.as_str()).unwrap_or("multistart");
-    if !matches!(strategy, "multistart" | "differential_evolution") {
-        return Err(format!("unknown strategy '{strategy}' (multistart, differential_evolution)"));
+    if !matches!(strategy, "multistart" | "differential_evolution" | "gorilla") {
+        return Err(format!("unknown strategy '{strategy}' (multistart, differential_evolution, gorilla)"));
     }
     let spread = req.get("spread").and_then(|v| v.as_f64()).unwrap_or(1.0);
     let mut rng = Rng(req.get("seed").and_then(|v| v.as_u64()).unwrap_or(1) as u32);
-    if strategy == "differential_evolution" {
+    if crate::gsearch::STRATEGIES.contains(&strategy) {
         let nv = vars.len();
-        let np = req.get("population").and_then(|v| v.as_u64()).map(|x| x as usize).unwrap_or((5 * nv).max(10)).clamp(4, 60);
-        let gens = req.get("generations").and_then(|v| v.as_u64()).unwrap_or(30).min(500) as usize;
-        let fmut = req.get("mutation").and_then(|v| v.as_f64()).unwrap_or(0.7);
-        let cr = req.get("crossover").and_then(|v| v.as_f64()).unwrap_or(0.9);
         let x0 = values_now(&cur, &vars)?;
         let (mut blo, mut bhi) = (vec![0.0; nv], vec![0.0; nv]);
         for (j, v) in vars.iter().enumerate() {
@@ -190,15 +189,6 @@ pub fn run(req: &Value) -> Result<Value, String> {
                 bhi[j] = blo[j];
             }
         }
-        let boxed = |x: &mut Vec<f64>| {
-            for j in 0..nv {
-                x[j] = x[j].max(blo[j]).min(bhi[j]);
-            }
-        };
-        let mut pop: Vec<Vec<f64>> = vec![x0.clone()];
-        for _ in 1..np {
-            pop.push((0..nv).map(|j| blo[j] + rng.next() * (bhi[j] - blo[j])).collect());
-        }
         // a generation's merits, all traced together (one GPU launch with `backend: "gpu"`); a set the
         // optimizer cannot evaluate counts as infinitely bad
         let merits = |xs: &[Vec<f64>]| -> Vec<f64> {
@@ -209,46 +199,8 @@ pub fn run(req: &Value) -> Result<Value, String> {
                 Err(_) => vec![f64::INFINITY; xs.len()],
             }
         };
-        let mut fit: Vec<f64> = merits(&pop);
-        let mut evaluations = np;
-        let best_of = |fit: &[f64]| fit.iter().enumerate().fold((0usize, f64::INFINITY), |b, (i, &f)| if f < b.1 { (i, f) } else { b });
-        let mut curve = vec![best_of(&fit).1];
-        let pick = |rng: &mut Rng, not: &[usize]| -> usize {
-            loop {
-                let k = ((rng.next() * np as f64) as usize).min(np - 1);
-                if !not.contains(&k) {
-                    return k;
-                }
-            }
-        };
-        for _ in 0..gens {
-            let mut trials = Vec::with_capacity(np);
-            for i in 0..np {
-                let a = pick(&mut rng, &[i]);
-                let b = pick(&mut rng, &[i, a]);
-                let c = pick(&mut rng, &[i, a, b]);
-                let jr = ((rng.next() * nv as f64) as usize).min(nv - 1);
-                let mut t = pop[i].clone();
-                for j in 0..nv {
-                    if rng.next() < cr || j == jr {
-                        t[j] = pop[a][j] + fmut * (pop[b][j] - pop[c][j]);
-                    }
-                }
-                boxed(&mut t);
-                trials.push(t);
-            }
-            let ft: Vec<f64> = merits(&trials);
-            evaluations += np;
-            for (i, (t, f)) in trials.into_iter().zip(ft).enumerate() {
-                if f <= fit[i] {
-                    pop[i] = t;
-                    fit[i] = f;
-                }
-            }
-            curve.push(best_of(&fit).1);
-        }
-        let (ib, fb) = best_of(&fit);
-        let trial = set_values(&cur, &vars, &pop[ib])?;
+        let found = crate::gsearch::search(strategy, req, &x0, &blo, &bhi, &mut rng, merits);
+        let trial = set_values(&cur, &vars, &found.x)?;
         calls += 1;
         let mut polished = json!(null);
         if let Ok(out) = optimize::run(&trial) {
@@ -261,7 +213,9 @@ pub fn run(req: &Value) -> Result<Value, String> {
         let mut out = best;
         out["merit_initial"] = json!(merit_initial);
         out["strategy"] = json!(strategy);
-        out["evolution"] = json!({"population": np, "generations": gens, "evaluations": evaluations, "best_merit": curve, "best_member_merit": fb, "polished_merit": polished});
+        let mut ev = found.report(strategy);
+        ev["polished_merit"] = polished;
+        out["evolution"] = ev;
         out["glass"] = json!(changes);
         out["local_runs"] = json!(calls);
         return Ok(out);

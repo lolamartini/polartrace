@@ -623,10 +623,10 @@
     const g = o.global = o.global || { starts: 8, spread: 1, seed: 1, rows: '', cands: '', passes: 1 };
     if (!g.strategy) g.strategy = 'multistart';
     if (!g.gens) g.gens = 30;
-    const de = g.strategy === 'differential_evolution';
+    const de = g.strategy === 'differential_evolution' || g.strategy === 'gorilla';
     const res = optUi.global;
     const box = h('div', { class: 'form' },
-      select('Strategy', g.strategy, [['multistart', 'Random starts'], ['differential_evolution', 'Differential evolution']], (v) => { g.strategy = v; save(); renderOpt(); }, 'og-strategy'),
+      select('Strategy', g.strategy, [['multistart', 'Random starts'], ['differential_evolution', 'Differential evolution'], ['gorilla', 'Gorilla troops']], (v) => { g.strategy = v; save(); renderOpt(); }, 'og-strategy'),
       de ? field('Population (0 = 5 per variable)', g.pop || 0, (v) => { g.pop = clamp(Math.round(v || 0), 0, 60); save(); }, { id: 'og-pop' }) : field('Random starts', g.starts, (v) => { g.starts = clamp(Math.round(v || 0), 0, 200); save(); }, { id: 'og-starts' }),
       de ? field('Generations', g.gens, (v) => { g.gens = clamp(Math.round(v || 1), 1, 500); save(); }, { id: 'og-gens' }) : null,
       field('Spread (× 30 % of each value)', g.spread, (v) => { if (v > 0) g.spread = v; save(); }, { id: 'og-spread' }),
@@ -635,13 +635,13 @@
       field('Candidate glasses (blank = every glass in Materials)', g.cands, (v) => { g.cands = String(v === null ? '' : v); save(); }, { text: true, id: 'og-cands', placeholder: 'all glasses' }),
       field('Passes over the surfaces', g.passes, (v) => { g.passes = clamp(Math.round(v || 1), 1, 5); save(); }, { id: 'og-passes' }));
     const out = [h('div', { class: 'subh', style: 'margin-top:10px' }, 'Global search'),
-      h('p', { class: 'hint' }, 'Runs the optimizer (up to "Most iterations" each time) from the current design, then tries every candidate glass on the listed surfaces (re-optimizing each), then from random starts around the best design so far (or, with differential evolution, evolves a population spread over the variables’ bounds, or ± the spread where a variable has none, and polishes the best member); keeps the best. Uses the variables, targets and method above. Several minutes for big searches; the result can be undone.'),
+      h('p', { class: 'hint' }, 'Runs the optimizer (up to "Most iterations" each time) from the current design, then tries every candidate glass on the listed surfaces (re-optimizing each), then from random starts around the best design so far (or, with differential evolution or the gorilla troops optimizer, evolves a population spread over the variables’ bounds, or ± the spread where a variable has none, and polishes the best member); keeps the best. Uses the variables, targets and method above. Several minutes for big searches; the result can be undone.'),
       box, h('div', { class: 'acts' }, h('button', { class: 'btn', type: 'button', id: 'og-run', disabled: optUi.running || !count, onclick: runGlobal }, optUi.running && optUi.globalRunning ? 'Searching…' : 'Global search'))];
     if (res) {
       const st = res.starts || [], gl = res.glass || [];
       out.push(h('p', { class: 'hint' }, 'Merit ' + num(res.merit_initial, 5) + ' → ' + num(res.merit, 5) + ' in ' + res.local_runs + ' local runs. ' +
         (gl.length ? gl.map((x) => 'Surface ' + (x.row + 1) + ': ' + (x.kept ? 'now ' + x.name : 'kept its glass') + (x.ranked.length ? ' (best: ' + x.ranked.slice(0, 3).map((r) => r.name + ' ' + num(r.merit, 4)).join(', ') + ')' : '')).join('; ') + '. ' : '') +
-        (res.evolution ? 'Differential evolution: ' + res.evolution.population + ' members, ' + res.evolution.generations + ' generations, ' + res.evolution.evaluations + ' merit evaluations; best member ' + num(res.evolution.best_member_merit, 4) + ', polished ' + num(res.evolution.polished_merit, 4) + '. ' : '') +
+        (res.evolution ? (res.evolution.strategy === 'gorilla' ? 'Gorilla troops: ' : 'Differential evolution: ') + res.evolution.population + ' members, ' + res.evolution.generations + ' generations, ' + res.evolution.evaluations + ' merit evaluations; best member ' + num(res.evolution.best_member_merit, 4) + ', polished ' + num(res.evolution.polished_merit, 4) + '. ' : '') +
         (st.length > 1 ? 'Starts: ' + st.map((x) => (x.error ? '✕' : num(x.merit, 4)) + (x.kept && x.start ? ' ✓' : '')).join(' · ') + '.' : '')));
     }
     return h('div', null, ...out);
@@ -658,7 +658,7 @@
     const wire = vars.filter((v) => !Number.isInteger(v.config));
     const req = traceReq('global_optimize', { n: o.n, variables: wire, operands, ignore_apertures: o.ignoreAp, max_iter: o.iters, starts: g.starts, spread: g.spread, seed: g.seed, algorithm: o.alg || 'dls' });
     if (o.jac === 'central' && o.alg !== 'nelder_mead') req.jacobian = 'central';
-    if (g.strategy === 'differential_evolution') { req.strategy = g.strategy; req.generations = g.gens || 30; if (g.pop) req.population = g.pop; }
+    if (g.strategy === 'differential_evolution' || g.strategy === 'gorilla') { req.strategy = g.strategy; req.generations = g.gens || 30; if (g.pop) req.population = g.pop; }
     if (rows.length && names.length) req.glass = { rows, passes: g.passes || 1, candidates: names.map((nm) => ({ name: nm, material: matWire(nm) })) };
     snapshot('Before global search', true);
     histRecord(true); optUi.undo = clone(state.rows); optUi.undoMc = state.mc ? clone(state.mc) : null; optUi.running = true; optUi.globalRunning = true; optUi.msg = 'global search…'; renderOpt();

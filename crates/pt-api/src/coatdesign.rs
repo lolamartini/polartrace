@@ -27,6 +27,13 @@
 //! merged into one layer, and the optimization restarts; at most 10 rounds.
 //! `source` gives, for each output item, the input item it came from.
 //!
+//! **Global search** (`strategy`: `differential_evolution` or `gorilla`, default `local`): before
+//! the local optimization, a population search over the varied thicknesses in the box
+//! [min, max] per layer (without `max`: up to twice the start or 100 nm more), member 0 the
+//! starting stack; `population`, `generations`, `seed` and each strategy's options as in
+//! `global_optimize` (see `gsearch.rs`). The best member is then polished as above; `search`
+//! reports the run.
+//!
 //! web/engine.js implements the same algorithm with the same order of operations.
 use super::*;
 use pt_core::thinfilm::coating::{Layer, StackItem, Thickness};
@@ -227,6 +234,47 @@ pub fn run(req: &Value) -> Result<Value, String> {
         dot(&r, &r)
     };
     let mut history = vec![merit_start];
+    // a population search over the varied thicknesses first (`strategy`), then the local polish below
+    let strategy = req.get("strategy").and_then(|v| v.as_str()).unwrap_or("local");
+    let mut search = Value::Null;
+    if strategy != "local" {
+        if !crate::gsearch::STRATEGIES.contains(&strategy) {
+            return Err(format!("unknown strategy '{strategy}' (local, differential_evolution, gorilla)"));
+        }
+        let idx: Vec<usize> = (0..slots.len()).filter(|&i| slots[i].var.is_some()).collect();
+        let x0: Vec<f64> = idx.iter().map(|&i| match &slots[i].item { StackItem::Layer(l) => l.thickness_nm(), _ => 0.0 }).collect();
+        let lo: Vec<f64> = idx.iter().map(|&i| slots[i].var.unwrap().0).collect();
+        // a layer without an upper bound may grow to twice its start, or by 100 nm
+        let hi: Vec<f64> = idx.iter().zip(&x0).zip(&lo).map(|((&i, &x), &l)| {
+            let h = slots[i].var.unwrap().1;
+            if h.is_finite() { h } else { (2.0 * x).max(x + 100.0) }.max(l)
+        }).collect();
+        let at = |x: &[f64]| -> Vec<Slot> {
+            let mut sl = slots.clone();
+            for (j, &i) in idx.iter().enumerate() {
+                if let StackItem::Layer(l) = &mut sl[i].item {
+                    l.thickness = Thickness::Nm(x[j]);
+                }
+            }
+            sl
+        };
+        let merit = |x: &Vec<f64>| -> f64 {
+            match values(&at(x)) {
+                Ok(v) => {
+                    let r = resid(&v);
+                    let m = dot(&r, &r);
+                    if m.is_nan() { f64::INFINITY } else { m }
+                }
+                Err(_) => f64::INFINITY,
+            }
+        };
+        let mut rng = crate::tolerance::Rng(req.get("seed").and_then(|v| v.as_u64()).unwrap_or(1) as u32);
+        // the members are independent: across the threads, each merit as it would be alone
+        let found = crate::gsearch::search(strategy, req, &x0, &lo, &hi, &mut rng, |xs| pt_core::par::map(xs, merit));
+        slots = at(&found.x);
+        history.push(found.merit);
+        search = found.report(strategy);
+    }
     let mut iterations = 0usize;
     let mut converged = false;
     let mut removed = 0usize;
@@ -264,14 +312,15 @@ pub fn run(req: &Value) -> Result<Value, String> {
             it += 1;
             iterations += 1;
             let h = 1e-6;
-            let mut jac: Vec<Vec<f64>> = Vec::with_capacity(nv);
-            for j in 0..nv {
+            // the columns are independent: across the threads, each as it would be alone
+            let cols = pt_core::par::map_range(nv, |j| -> Result<Vec<f64>, String> {
                 let mut u2 = u.clone();
                 u2[j] = if u[j] + h > hi[j] { u[j] - h } else { u[j] + h };
                 let r2 = eval(&u2)?;
                 let du = u2[j] - u[j];
-                jac.push(r2.iter().zip(&r).map(|(a, b)| (a - b) / du).collect());
-            }
+                Ok(r2.iter().zip(&r).map(|(a, b)| (a - b) / du).collect())
+            });
+            let jac: Vec<Vec<f64>> = cols.into_iter().collect::<Result<_, _>>()?;
             let mut a = vec![vec![0.0; nv]; nv];
             let mut g = vec![0.0; nv];
             for i in 0..nv {
@@ -366,6 +415,6 @@ pub fn run(req: &Value) -> Result<Value, String> {
     }
     let out_coat = Coating { name: coat.name.clone(), items: slots.iter().map(|s| s.item.clone()).collect() };
     Ok(json!({"coating": out_coat, "varied": slots.iter().map(|s| s.var.is_some()).collect::<Vec<_>>(), "source": slots.iter().map(|s| s.src).collect::<Vec<_>>(), "merit_start": merit_start, "merit": m, "history": history,
-        "iterations": iterations, "converged": converged, "removed": removed, "lambda": lambda, "targets": tv,
+        "iterations": iterations, "converged": converged, "removed": removed, "lambda": lambda, "targets": tv, "search": search,
         "layers": out_coat.layer_count(), "thickness_nm": out_coat.total_thickness_nm()}))
 }

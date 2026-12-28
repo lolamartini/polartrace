@@ -158,9 +158,10 @@ Each algorithm (damped least squares with forward or central differences,
 trust region, Nelder–Mead) must find K = −1 for a stigmatic mirror and the
 third-order best-form singlet. A bounded two-layer AR coating started far
 away tests bounds and global search: every method stays in bounds, and trust
-region, Nelder–Mead and differential evolution reach the physical limit
-T = 0.957420. Differential evolution must be reproducible for a seed and never
-lose its best member.
+region, Nelder–Mead, differential evolution and the gorilla troops optimizer
+reach the physical limit T = 0.957420. Both population searches must be
+reproducible for a seed, reach the same limit from another seed, and never
+lose their best member.
 
 ## Two engines, one answer
 

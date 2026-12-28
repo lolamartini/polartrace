@@ -27,6 +27,7 @@ pub mod luminaire;
 pub mod illum;
 pub mod cad;
 pub mod global;
+mod gsearch;
 pub mod psf;
 pub mod zernike;
 pub mod decompose;

@@ -3713,6 +3713,70 @@
       default: throw new Error("unknown coating target '" + q + "'");
     }
   }
+  // ───────── population searches in a box (mirrors gsearch.rs, draw for draw) ─────────
+  const POP_STRATEGIES = ['differential_evolution', 'gorilla'];
+  function cosSeries(x) { const x2 = x * x; let s = 1, t = 1; for (let k = 1; k <= 15; k++) { t = -t * x2 / ((2 * k - 1) * (2 * k)); s += t; } return s; }
+  function popSearch(strategy, req, x0, lo, hi, rng, merits) {
+    const nv = x0.length, int = (v) => (Number.isInteger(v) && v >= 0 ? v : null), num = (v, d) => (typeof v === 'number' ? v : d);
+    const np = Math.min(Math.max(int(req.population) ?? Math.max(5 * nv, 10), 4), 60), gens = Math.min(int(req.generations) ?? 30, 500);
+    const boxed = (x) => { for (let j = 0; j < nv; j++) x[j] = Math.min(Math.max(x[j], lo[j]), hi[j]); return x; };
+    const pop = [x0.slice()];
+    for (let i = 1; i < np; i++) { const x = []; for (let j = 0; j < nv; j++) x.push(lo[j] + rng() * (hi[j] - lo[j])); pop.push(x); }
+    const fit = merits(pop);
+    let evaluations = np;
+    const bestOf = () => { let bi = 0, bf = Infinity; fit.forEach((f, i) => { if (f < bf) { bi = i; bf = f; } }); return [bi, bf]; };
+    const curve = [bestOf()[1]];
+    const pick = (not) => { for (;;) { const k = Math.min(Math.floor(rng() * np), np - 1); if (!not.includes(k)) return k; } };
+    if (strategy === 'gorilla') {
+      const p = num(req.migration, 0.03), w = num(req.follow, 0.8), beta = num(req.beta, 3);
+      const normal = () => { let t = 0; for (let k = 0; k < 12; k++) t += rng(); return t - 6; };
+      const step = (cand) => { const fc = merits(cand); evaluations += np; cand.forEach((x, i) => { if (fc[i] < fit[i]) { pop[i] = x; fit[i] = fc[i]; } }); };
+      for (let t = 0; t < gens; t++) {
+        const c = (cosSeries(2 * rng()) + 1) * (1 - t / gens), l = c * (2 * rng() - 1);
+        const cand = [];
+        for (let i = 0; i < np; i++) {
+          const x = [];
+          if (rng() < p) { for (let j = 0; j < nv; j++) x.push(lo[j] + rng() * (hi[j] - lo[j])); }
+          else if (rng() >= 0.5) { const r = pick([i]); for (let j = 0; j < nv; j++) { const a = rng() - c, z = c * (2 * rng() - 1); x.push(a * pop[r][j] + l * z * pop[i][j]); } }
+          else { const r = pick([i]); for (let j = 0; j < nv; j++) { const d = pop[i][j] - pop[r][j]; x.push(pop[i][j] - l * (l * d + rng() * d)); } }
+          cand.push(boxed(x));
+        }
+        step(cand);
+        const sb = pop[bestOf()[0]].slice(), cand2 = [];
+        if (c >= w) {
+          const m = []; for (let j = 0; j < nv; j++) { let su = 0; for (const x of pop) su += x[j]; m.push(Math.abs(su / np)); }
+          for (const x of pop) { const y = []; for (let j = 0; j < nv; j++) y.push(l * m[j] * (x[j] - sb[j]) + x[j]); cand2.push(boxed(y)); }
+        } else {
+          for (const x of pop) {
+            const q = 2 * rng() - 1;
+            let e;
+            if (rng() >= 0.5) { e = []; for (let j = 0; j < nv; j++) e.push(normal()); } else { const n1 = normal(); e = x.map(() => n1); }
+            const y = []; for (let j = 0; j < nv; j++) y.push(sb[j] - (sb[j] * q - x[j] * q) * (beta * e[j]));
+            cand2.push(boxed(y));
+          }
+        }
+        step(cand2);
+        curve.push(bestOf()[1]);
+      }
+    } else {
+      const fmut = num(req.mutation, 0.7), cr = num(req.crossover, 0.9);
+      for (let gI = 0; gI < gens; gI++) {
+        const trials = [];
+        for (let i = 0; i < np; i++) {
+          const a = pick([i]), b = pick([i, a]), c = pick([i, a, b]), jr = Math.min(Math.floor(rng() * nv), nv - 1);
+          const t = pop[i].slice();
+          for (let j = 0; j < nv; j++) if (rng() < cr || j === jr) t[j] = pop[a][j] + fmut * (pop[b][j] - pop[c][j]);
+          trials.push(boxed(t));
+        }
+        const ft = merits(trials);
+        evaluations += np;
+        trials.forEach((t, i) => { if (ft[i] <= fit[i]) { pop[i] = t; fit[i] = ft[i]; } });
+        curve.push(bestOf()[1]);
+      }
+    }
+    const [ib, fb] = bestOf();
+    return { x: pop[ib].slice(), merit: fb, report: { strategy, population: np, generations: gens, evaluations, best_merit: curve, best_member_merit: fb } };
+  }
   function coatingOptimize(req) {
     const coat = req.coating, targets = req.targets || [];
     const maxIter = typeof req.max_iter === 'number' ? Math.floor(req.max_iter) : 50;
@@ -3758,6 +3822,21 @@
       return d * scale;
     });
     const startVals = values(slots), r0 = resid(startVals), meritStart = dotv(r0, r0), history = [meritStart];
+    // a population search over the varied thicknesses first (mirrors coatdesign.rs)
+    const strategy = typeof req.strategy === 'string' ? req.strategy : 'local';
+    let search = null;
+    if (strategy !== 'local') {
+      if (!POP_STRATEGIES.includes(strategy)) throw new Error("unknown strategy '" + strategy + "' (local, differential_evolution, gorilla)");
+      const idx = slots.map((_, i) => i).filter((i) => slots[i].v);
+      const x0 = idx.map((i) => thicknessNm(slots[i].item.Layer)), lo = idx.map((i) => slots[i].v[0]);
+      const hi = idx.map((i, j) => { const h = slots[i].v[1]; return Math.max(Number.isFinite(h) ? h : Math.max(2 * x0[j], x0[j] + 100), lo[j]); });
+      const at = (x) => slots.map((sl, i) => { const j = idx.indexOf(i); return j < 0 ? sl : { item: { Layer: Object.assign({}, sl.item.Layer, { thickness: { Nm: x[j] } }) }, v: sl.v, src: sl.src }; });
+      const merit = (x) => { try { const r = resid(values(at(x))), mm = dotv(r, r); return Number.isNaN(mm) ? Infinity : mm; } catch (e) { return Infinity; } };
+      const found = popSearch(strategy, req, x0, lo, hi, mulberry(Number.isInteger(req.seed) && req.seed >= 0 ? req.seed : 1), (xs) => xs.map(merit));
+      slots = at(found.x);
+      history.push(found.merit);
+      search = found.report;
+    }
     let iterations = 0, converged = false, removed = 0, m;
     for (let round = 0; round < 10; round++) {
       const idx = slots.map((_, i) => i).filter((i) => slots[i].v), nv = idx.length, sc = 10;
@@ -3828,7 +3907,7 @@
       return { quantity: t.quantity, value: t.value, kind: t.kind || 'eq', wl: ix.map((k) => pts[k].wl), aoi_deg: ix.map((k) => pts[k].aoi), start: ix.map((k) => startVals[k]), now: ix.map((k) => finalVals[k]) };
     });
     const items = slots.map((sl) => sl.item), layers = flatten(items);
-    return { coating: { name: coat.name, items }, varied: slots.map((sl) => !!sl.v), source: slots.map((sl) => sl.src), merit_start: meritStart, merit: m, history, iterations, converged, removed, lambda, targets: tv,
+    return { coating: { name: coat.name, items }, varied: slots.map((sl) => !!sl.v), source: slots.map((sl) => sl.src), merit_start: meritStart, merit: m, history, iterations, converged, removed, lambda, targets: tv, search,
       layers: layers.length, thickness_nm: layers.reduce((s, l) => s + thicknessNm(l), 0) };
   }
 
@@ -8658,15 +8737,11 @@
       }
     }
     const strategy = typeof req.strategy === 'string' ? req.strategy : 'multistart';
-    if (strategy !== 'multistart' && strategy !== 'differential_evolution') throw new Error("unknown strategy '" + strategy + "' (multistart, differential_evolution)");
+    if (strategy !== 'multistart' && !POP_STRATEGIES.includes(strategy)) throw new Error("unknown strategy '" + strategy + "' (multistart, differential_evolution, gorilla)");
     const spread = typeof req.spread === 'number' ? req.spread : 1;
     const rng = mulberry(Number.isInteger(req.seed) && req.seed >= 0 ? req.seed : 1);
-    if (strategy === 'differential_evolution') {
-      // mirrors global.rs: DE/rand/1/bin in a box per variable, then a local polish of the best member
-      const nv = vars.length;
-      const np = Math.min(Math.max(Number.isInteger(req.population) && req.population >= 0 ? req.population : Math.max(5 * nv, 10), 4), 60);
-      const gens = Math.min(Number.isInteger(req.generations) && req.generations >= 0 ? req.generations : 30, 500);
-      const fmut = typeof req.mutation === 'number' ? req.mutation : 0.7, cr = typeof req.crossover === 'number' ? req.crossover : 0.9;
+    if (POP_STRATEGIES.includes(strategy)) {
+      // mirrors global.rs: a population search in a box per variable, then a local polish of the best member
       const x0 = vars.map((v) => getVar(Number.isInteger(v.config) ? cur.configs[v.config].prescription : cur.prescription, v));
       const blo = [], bhi = [];
       vars.forEach((v, j) => {
@@ -8675,34 +8750,13 @@
         if (v.param === 'layer_nm') blo[j] = Math.max(blo[j], 0);
         if (bhi[j] < blo[j]) bhi[j] = blo[j];
       });
-      const boxed = (x) => { for (let j = 0; j < nv; j++) x[j] = Math.min(Math.max(x[j], blo[j]), bhi[j]); };
-      const pop = [x0.slice()];
-      for (let i = 1; i < np; i++) pop.push(vars.map((_, j) => blo[j] + rng() * (bhi[j] - blo[j])));
       const merit = (x) => { try { const o = optimize(Object.assign(setValues(cur, x), { max_iter: 0 })); return typeof o.merit === 'number' && Number.isFinite(o.merit) ? o.merit : Infinity; } catch (e) { return Infinity; } };
-      const fit = pop.map(merit);
-      let evaluations = np;
-      const bestOf = () => { let bi = 0, bf = Infinity; fit.forEach((f, i) => { if (f < bf) { bi = i; bf = f; } }); return [bi, bf]; };
-      const curve = [bestOf()[1]];
-      const pick = (not) => { for (;;) { const k = Math.min(Math.floor(rng() * np), np - 1); if (!not.includes(k)) return k; } };
-      for (let gI = 0; gI < gens; gI++) {
-        const trials = [];
-        for (let i = 0; i < np; i++) {
-          const a = pick([i]), b = pick([i, a]), c = pick([i, a, b]), jr = Math.min(Math.floor(rng() * nv), nv - 1);
-          const t = pop[i].slice();
-          for (let j = 0; j < nv; j++) if (rng() < cr || j === jr) t[j] = pop[a][j] + fmut * (pop[b][j] - pop[c][j]);
-          boxed(t); trials.push(t);
-        }
-        const ft = trials.map(merit);
-        evaluations += np;
-        trials.forEach((t, i) => { if (ft[i] <= fit[i]) { pop[i] = t; fit[i] = ft[i]; } });
-        curve.push(bestOf()[1]);
-      }
-      const [ib, fb] = bestOf();
-      const trial = setValues(cur, pop[ib]);
+      const found = popSearch(strategy, req, x0, blo, bhi, rng, (xs) => xs.map(merit));
+      const trial = setValues(cur, found.x);
       calls += 1;
       let polished = null;
       try { const o = optimize(trial), m = typeof o.merit === 'number' ? o.merit : Infinity; polished = m; if (m < mBest * (1 - 1e-6)) best = o; } catch (e) { polished = null; }
-      return Object.assign({}, best, { merit_initial: meritInitial, strategy, evolution: { population: np, generations: gens, evaluations, best_merit: curve, best_member_merit: fb, polished_merit: polished }, glass: changes, local_runs: calls });
+      return Object.assign({}, best, { merit_initial: meritInitial, strategy, evolution: Object.assign(found.report, { polished_merit: polished }), glass: changes, local_runs: calls });
     }
     const starts = Math.min(Number.isInteger(req.starts) && req.starts >= 0 ? req.starts : 8, 200), list = [{ start: 0, merit: mBest, kept: true }];
     for (let s = 1; s <= starts; s++) {

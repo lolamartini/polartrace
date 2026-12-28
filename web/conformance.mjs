@@ -274,6 +274,15 @@ reqs.push({ cmd: 'report', prescription: doublet, wl: 0.5876, sections: ['requir
   reqs.push({ cmd: 'coating_optimize', coating: lp, n_in: C(1), n_out: C(1.52), max_iter: 4, targets: [{ quantity: 'T', wl: [0.68, 0.8], aoi_deg: 10, value: 1, points: 7 }, { quantity: 'Ts', wl: [0.45, 0.55], value: 0.02, kind: 'max', points: 6 }, { quantity: 'retardance_t', wl: 0.7, aoi_deg: [0, 30], value: 0, points: 4, weight: 0.2 }] });
   const bc = { name: 'birefringent', items: [layer(biax([1.5, 1.7, 1.9], 20, 35, -50), { Nm: 210 }), layer(iso(C(2.1)), { Nm: 70 })] };
   reqs.push({ cmd: 'coating_optimize', coating: bc, n_in: C(1), n_out: C(1.6), max_iter: 5, targets: [{ quantity: 'Rp', wl: 0.55, aoi_deg: [20, 50], value: 0.1, points: 4 }, { quantity: 'A', wl: 0.55, value: 0 }] });
+  // population searches before the polish: a half mirror for a pancake lens (R = T = 0.5, no retardance) and a
+  // short birefringent reflective polarizer (block p, pass s)
+  const hm = { name: 'half mirror', items: [layer(iso(C(2.3)), { Nm: 60 }), layer(iso(C(1.46)), { Nm: 60 }), layer(iso(C(0.13, 3.3)), { Nm: 10 }), layer(iso(C(1.46)), { Nm: 60 }), layer(iso(C(2.3)), { Nm: 60 })] };
+  const hmt = ['Rs', 'Rp', 'Ts', 'Tp'].map((q) => ({ quantity: q, wl: [0.45, 0.65], aoi_deg: 10, value: 0.5, points: 5 })).concat([{ quantity: 'retardance_r', wl: [0.45, 0.65], aoi_deg: 10, value: 0, points: 5 }]);
+  const hmv = [0, 1, 2, 3, 4].map((i) => ({ layer: i, min: 0, max: i === 2 ? 40 : 250 }));
+  for (const [strategy, seed] of [['gorilla', 1], ['gorilla', 7], ['differential_evolution', 3]]) reqs.push({ cmd: 'coating_optimize', coating: hm, variables: hmv, n_in: C(1.57), n_out: C(1.57), targets: hmt, max_iter: 6, strategy, seed, population: 10, generations: 6 });
+  const rp = { name: 'reflective polarizer', items: [0, 1, 2, 3].flatMap((k) => [layer(biax([1.8, 1.57, 1.57], 0, 0, 0), { Nm: 70 + 6 * k }), layer(iso(C(1.57)), { Nm: 80 + 6 * k })]) };
+  reqs.push({ cmd: 'coating_optimize', coating: rp, variables: rp.items.map((_, i) => ({ layer: i, min: 30, max: 140 })), n_in: C(1.57), n_out: C(1.57), max_iter: 4, strategy: 'gorilla', population: 8, generations: 4, seed: 2,
+    targets: [{ quantity: 'Rp', wl: [0.5, 0.6], aoi_deg: [0, 15], value: 1, kind: 'min', points: 3 }, { quantity: 'Ts', wl: [0.5, 0.6], aoi_deg: 15, value: 1, kind: 'min', points: 3 }] });
 }
 for (const m of [cat('N-BK7'), cat('N-SF11'), cat('SiO2'), cat('MgF2'), cat('Al2O3'), C(1.7, 0.1)]) reqs.push({ cmd: 'material', material: m, from: 0.35, to: 1.6, steps: 25 });
 for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere, 0.55, [0, 0], 8, { jones: [[1, 0], [0, 0]] }], [pancake, 0.55, [3, 5], 6, { jones: [[0.7071, 0], [0, -0.7071]] }], [fold, 0.55, [0, 0], 8, null], [prism, 0.6328, [1, 1], 5, { jones: [[0.6, 0], [0.8, 0]] }]])
@@ -752,6 +761,8 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
     for (const alg of ['dls', 'trust_region', 'nelder_mead']) reqs.push({ cmd: 'optimize', prescription: vc(180, 100), wl: 0.55, source: { kind: 'collimated', fields: [[0, 0]], radius: 1, n: 3 }, variables: vv, operands: vo, max_iter: 8, algorithm: alg });
     reqs.push({ cmd: 'global_optimize', prescription: vc(180, 100), wl: 0.55, source: { kind: 'collimated', fields: [[0, 0]], radius: 1, n: 3 }, variables: vv, operands: vo, max_iter: 6, strategy: 'differential_evolution', seed: 2, population: 8, generations: 5 });
     reqs.push({ cmd: 'global_optimize', prescription: sg, wl: 0.55, source: ssrc, variables: sv, operands: so, max_iter: 6, strategy: 'differential_evolution', population: 8, generations: 4, seed: 5, algorithm: 'trust_region' });
+    reqs.push({ cmd: 'global_optimize', prescription: vc(180, 100), wl: 0.55, source: { kind: 'collimated', fields: [[0, 0]], radius: 1, n: 3 }, variables: vv, operands: vo, max_iter: 6, strategy: 'gorilla', seed: 4, population: 8, generations: 4 });
+    reqs.push({ cmd: 'global_optimize', prescription: sg, wl: 0.55, source: ssrc, variables: sv, operands: so, max_iter: 6, strategy: 'gorilla', population: 8, generations: 3, seed: 9 });
     // custom operands inherit the beam; one that gives nothing is reported
     reqs.push({ cmd: 'optimize', prescription: sg, wl: 0.55, source: ssrc, variables: sv, max_iter: 0,
       operands: { spot_weight: 0, custom: [{ cmd: { cmd: 'spots' }, path: 'fields[*].rms', agg: 'max', value: 0, weight: 1000 }, { cmd: { cmd: 'first_order' }, path: 'no_such_key', value: 0 }] } });
