@@ -494,6 +494,8 @@ class Workspace:
         ``wavelength_weights`` (see help("optimization")).
         ``backend="gpu"`` / ``precision="qf128"`` (in ``options``): trace the merit with the batch tracer, on the GPU
         or the CPU, at f32, df64, f64, qf128 or dd (plane, conic and even-asphere rows; polarization operands through isotropic coatings).
+        Without either, the CPU batch tracer in f64 is used when it gives the full tracer's answer at the start (else the full
+        tracer); ``backend="full"`` forces the full tracer.
         """
         if method not in ("local", "global"):
             raise WorkspaceError("method is 'local' or 'global'")

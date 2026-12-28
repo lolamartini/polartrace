@@ -767,7 +767,9 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
     const ssrc = { kind: 'collimated', fields: [[0, 0]], radius: 2, n: 9 };
     const sv = [{ row: 0, param: 'curvature' }, { row: 1, param: 'curvature' }, { row: 1, param: 'thickness', min: 90, max: 110 }];
     const so = { spot_weight: 1, efl: { value: 100, weight: 100 } };
-    for (const extra of [{ algorithm: 'trust_region' }, { algorithm: 'nelder_mead', max_iter: 12 }, { jacobian: 'central' }, { algorithm: 'trust_region', jacobian: 'central', radius: 0.5 }])
+    // (the first is traced by the full tracer: from this start the trust region magnifies the engines' ~1e-7 differences in the
+    // first step about a thousandfold, near the 1e-4 limit; the others take the default, the batch tracer)
+    for (const extra of [{ algorithm: 'trust_region', backend: 'full' }, { algorithm: 'nelder_mead', max_iter: 12 }, { jacobian: 'central' }, { algorithm: 'trust_region', jacobian: 'central', radius: 0.5 }])
       reqs.push(Object.assign({ cmd: 'optimize', prescription: sg, wl: 0.55, source: ssrc, variables: sv, operands: so, max_iter: 6 }, extra));
     // a two-layer AR coating from a poor start: bounds active (damped least squares stops at 400 nm)
     const vc = (d1, d2) => ({ name: 'v-coat', ambient: C(1), rows: [row(null, 5, C(1.52), null, { coating: { name: 'v', items: [layer(iso(C(1.38)), { Nm: d1 }), layer(iso(C(2.1)), { Nm: d2 })] } }), row(null, 10, C(1), null), row(null, 0, C(1), null)] });

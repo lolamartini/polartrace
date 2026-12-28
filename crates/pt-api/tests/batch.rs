@@ -116,10 +116,14 @@ fn opt_request(base: &Value) -> Value {
 #[test]
 fn optimizer_batch_cpu_matches_full_tracer() {
     let req = opt_request(&triplet(7));
-    let full = call(req.clone());
+    let full = call(with(&req, json!({"backend": "full"})));
     assert!(full.get("error").is_none(), "{full}");
-    assert!(full.get("precision").is_none());
+    assert!(full.get("precision").is_none() && full["backend"] == "full");
     let mf = full["merit"].as_f64().unwrap();
+    // the default: the batch tracer in f64, which gives the full tracer's answer here
+    let auto = call(req.clone());
+    assert!(auto["backend"] == "cpu" && auto["backend_auto"] == true, "{auto}");
+    assert!(((auto["merit"].as_f64().unwrap() - mf) / mf).abs() < 1e-9);
     for (p, rel) in [("f64", 1e-9), ("dd", 1e-9), ("qf128", 1e-9), ("df64", 1e-6), ("f32", 0.1)] {
         let r = call(with(&req, json!({"backend": "cpu", "precision": p})));
         assert!(r.get("error").is_none(), "{p}: {r}");
@@ -210,7 +214,7 @@ fn optimizer_batch_takes_polarization_operands() {
     req["operands"] = json!({"efl": {"value": 50, "weight": 100}, "retardance": {"value": 0, "weight": 10}, "diattenuation": {"value": 0, "weight": 100}, "transmission_min": {"value": 0.99, "weight": 10}});
     // two iterations: this merit is flat enough that one rounding apart grows by ~10³ per step
     req["max_iter"] = json!(2);
-    let full = call(req.clone());
+    let full = call(with(&req, json!({"backend": "full"})));
     assert!(full.get("error").is_none(), "{full}");
     let (m0, mf) = (full["merit_start"].as_f64().unwrap(), full["merit"].as_f64().unwrap());
     // (so the final merits are held to the start's bound times 10⁶ and a little: how far apart they end
@@ -360,7 +364,7 @@ fn spots_through_the_batch_tracer_match_the_full_tracer() {
 #[test]
 fn differential_evolution_takes_the_batch_tracer() {
     let base = with(&opt_request(&triplet(5)), json!({"cmd": "global_optimize", "strategy": "differential_evolution", "generations": 4, "population": 12, "max_iter": 3, "seed": 4}));
-    let full = call(base.clone());
+    let full = call(with(&base, json!({"backend": "full"})));
     assert!(full.get("error").is_none(), "{full}");
     let cpu = call(with(&base, json!({"backend": "cpu"})));
     assert!((cpu["merit"].as_f64().unwrap() - full["merit"].as_f64().unwrap()).abs() <= 1e-9 * full["merit"].as_f64().unwrap(), "{} vs {}", cpu["merit"], full["merit"]);

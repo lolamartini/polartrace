@@ -3586,8 +3586,26 @@
     const jacIn = typeof req.jacobian === 'string' ? req.jacobian : 'forward';
     if (jacIn !== 'forward' && jacIn !== 'central') throw new Error("unknown jacobian '" + jacIn + "' (forward, central)");
     const central = jacIn === 'central';
-    // backend/precision: the merit traced by the batch tracer (this engine has no GPU)
-    const mode = batchModeOf(req);
+    // backend/precision: the merit traced by the batch tracer (this engine has no GPU); backend "full" the full
+    // tracer; without either, the batch tracer in f64 when its start equals the full tracer's (mirrors optimize.rs)
+    const auto = (req.backend === undefined || req.backend === null) && (req.precision === undefined || req.precision === null);
+    let mode = req.backend === 'full' ? null : batchModeOf(req);
+    if (auto) {
+      const cpu = batchPrecision('f64');
+      const near = (x, y) => (x === null || y === null || Number.isNaN(x) || Number.isNaN(y) ? (x === null || Number.isNaN(x)) && (y === null || Number.isNaN(y)) : Math.abs(x - y) <= 1e-8 * (1 + Math.max(Math.abs(x), Math.abs(y))));
+      const same = (a, b) => {
+        const da = a.diag, db = b.diag;
+        return a.r.length === b.r.length && a.r.every((x, i) => near(x, b.r[i])) && da.failed === db.failed && da.rays === db.rays && (da.efl === null) === (db.efl === null) && near(da.efl, db.efl)
+          && ['rms_um', 'track', 'ret_rms_deg', 'dia_mean', 'leak_mean', 't_mean', 'state_err_mean_deg'].every((k) => near(da[k], db[k]))
+          && da.custom.length === db.custom.length && da.custom.every((x, i) => near(x, db.custom[i])) && JSON.stringify(a.notes) === JSON.stringify(b.notes);
+      };
+      let ok = true;
+      configs.forEach((c, k) => {
+        if (!ok) return;
+        try { ok = same(optResiduals(req, apply(u, k), c.ops, ignore, false, ctx, null), optResiduals(req, apply(u, k), c.ops, ignore, false, ctx, cpu)); } catch (e) { ok = false; }
+      });
+      if (ok) mode = cpu;
+    }
     const hStep = mode ? Math.max(Math.sqrt(mode.EPS), 1e-6) : 1e-6;
     let evals = 0;
     const evalAt = (uu, geo) => {
@@ -3731,6 +3749,8 @@
     if (moved) cur = evalAt(u, false);
     configs.forEach((c, k) => { for (const n of optGapNotes(c.prescription, apply(u, k), c.ops, req.wl)) warnings.push(nc > 1 ? 'configuration ' + (k + 1) + ': ' + n : n); });
     const out = { variables: vars.map((v, j) => Object.assign({ row: v.row, param: v.param, value: u[j] * scales[j] }, typeof v.layer === 'number' ? { layer: v.layer } : {}, typeof v.term === 'number' ? { term: v.term } : {}, Number.isInteger(v.config) ? { config: v.config } : {})), merit_start: mStart, merit: m, history, iterations, converged, start: dStart, now: stripNotes(cur.diag), algorithm, evaluations: evals };
+    out.backend = 'full';
+    if (auto) out.backend_auto = true;
     if (mode) { out.backend = 'cpu'; out.precision = mode.name; }
     if (algorithm === 'dls') out.lambda = lambda; else if (algorithm === 'trust_region') out.radius = radius;
     if (warnings.length) out.warnings = warnings;

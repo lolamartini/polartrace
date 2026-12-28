@@ -460,6 +460,15 @@ fn algorithms(rep: &mut Report) {
     let quarter = ((1.52f64 - 1.46 * 1.46) / (1.52 + 1.46 * 1.46)).powi(2);
     rep.add("ALG-27", g, "Needle optimization with gradual evolution: a broadband AR coating (420–680 nm, glass 1.52) grown from one low-index layer with materials 2.30 and 1.46", "Tikhonravov, Trubetskov & DeBell, Appl. Opt. 35, 5493 (1996): needles and grown layers reach designs no thickness optimization of the start can. A single 1.46 layer cannot go below its quarter-wave minimum, R = ((1.52 − 1.46²)/(1.52 + 1.46²))² = 2.81 %; the grown design's mean R must be below a fifth of that", "mean R above 0.56 %", 0.0, (mean_r(&grown) - quarter / 5.0).max(0.0), 0.0,
         &format!("single layer optimized: mean R {:.3} %; grown: {} layers, {:.0} nm, mean R {:.3} %, {} passes.", 100.0 * mean_r(&one), grown["layers"], num(&grown["thickness_nm"]), 100.0 * mean_r(&grown), grown["needle"]["passes"].as_array().map_or(0, |p| p.len())));
+    // the default tracer: the batch tracer where it gives the full tracer's answer, else the full tracer
+    let s20 = with(sreq.clone(), json!({"max_iter": 20}));
+    let (auto, full) = (ok(&s20), ok(&with(s20.clone(), json!({"backend": "full"}))));
+    let mut coated = sreq["prescription"].clone();
+    coated["rows"][0]["coating"] = json!({"name": "b", "items": [{"Layer": {"medium": {"Biaxial": {"n": [cst(1.6, 0.0), cst(1.5, 0.0), cst(1.5, 0.0)], "phi_deg": 30, "theta_deg": 0, "psi_deg": 0}}, "thickness": {"Nm": 100.0}, "label": ""}}]});
+    let fallback = ok(&with(s20.clone(), json!({"prescription": coated})));
+    let wrong = usize::from(auto["backend"] != "cpu") + usize::from(full["backend"] != "full") + usize::from(fallback["backend"] != "full");
+    rep.add("ALG-28", g, "The optimizer's default tracer: the singlet above (20 iterations), and the same lens with a birefringent coating, which the batch tracer cannot trace with polarization", "The batch tracer (CPU, f64) where its start equals the full tracer's, with the same result; else the full tracer", "relative merit difference + wrong choices", 0.0, rel(num(&auto["merit"]), num(&full["merit"])) + wrong as f64, 1e-9,
+        &format!("merit {:.12} (batch) against {:.12} (full); with the birefringent coating: {}.", num(&auto["merit"]), num(&full["merit"]), fallback["backend"]));
     // a request for an unknown method is an error
     let sreq0 = with(sreq.clone(), json!({"max_iter": 0}));
     let errs = [json!({"algorithm": "newton"}), json!({"jacobian": "complex_step"}), json!({"cmd": "global_optimize", "strategy": "anneal"})].iter().filter(|e| call(&with(sreq0.clone(), (*e).clone())).get("error").is_some()).count();

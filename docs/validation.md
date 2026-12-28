@@ -164,6 +164,11 @@ annealing) reach the physical limit T = 0.957420. Each population search must
 be reproducible for a seed and never lose its best member; differential
 evolution and the gorilla troops must also reach the limit from another seed.
 
+By default the optimizer traces with the faster batch tracer where it gives
+the full tracer's answer: on a singlet the two must end at the same merit to
+1e-9, and a lens with a birefringent coating, which the batch tracer cannot
+trace with polarization, must fall back to the full tracer.
+
 For coating design, the analytic thickness derivatives of every target
 quantity (reflectance, transmittance, absorptance, retardance, diattenuation)
 of a lossy stack with a silver layer at 40° must agree with central

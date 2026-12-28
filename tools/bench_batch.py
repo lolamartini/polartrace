@@ -80,7 +80,7 @@ def optimize(d, n, info, pol):
     base = {"cmd": "optimize", "prescription": coat(d["prescription"]) if pol else d["prescription"], "wl": d["wl"], "wavelengths": d["wavelengths"],
             "source": dict(d["source"], n=n, pattern="grid"), "variables": variables,
             "operands": operands, "max_iter": 15}
-    runs = [("full tracer", {}), ("cpu f64", {"backend": "cpu"}), ("cpu dd", {"backend": "cpu", "precision": "dd"}),
+    runs = [("default", {}), ("full tracer", {"backend": "full"}), ("cpu f64", {"backend": "cpu"}), ("cpu dd", {"backend": "cpu", "precision": "dd"}),
             ("cpu qf128", {"backend": "cpu", "precision": "qf128"})]
     if info.get("available"):
         runs += [("gpu " + p, {"backend": "gpu", "precision": p}) for p in info["precisions"]]
@@ -136,7 +136,7 @@ def global_search(d, n, info):
     base = {"cmd": "global_optimize", "prescription": d["prescription"], "wl": d["wl"], "wavelengths": d["wavelengths"],
             "source": dict(d["source"], n=n, pattern="grid"), "variables": [{"row": i, "param": "curvature"} for i in range(6)],
             "operands": {"efl": {"value": 50, "weight": 100}}, "max_iter": 10, "strategy": "differential_evolution", "population": 60, "generations": 30, "seed": 1}
-    runs = [("full tracer", {}), ("cpu f64", {"backend": "cpu"})]
+    runs = [("default", {}), ("full tracer", {"backend": "full"}), ("cpu f64", {"backend": "cpu"})]
     if info.get("available"):
         runs += [("gpu " + p, {"backend": "gpu", "precision": p}) for p in info["precisions"]]
     print(f'{"traced by":14}{"merit":>18}{"s":>9}')

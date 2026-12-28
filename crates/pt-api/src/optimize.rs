@@ -779,6 +779,22 @@ pub(crate) fn residuals(t: &TraceReq, p: &Prescription, ops: &Operands, ignore_a
     finish(t, p, &su, ops, &land, &pq, &sq, ctx)
 }
 
+/// Two evaluations (residuals and diagnostics) agree to 1e-8, relative (NaN matches NaN).
+fn same_residuals(a: &(Vec<f64>, Diag), b: &(Vec<f64>, Diag)) -> bool {
+    let near = |x: f64, y: f64| (x.is_nan() && y.is_nan()) || (x - y).abs() <= 1e-8 * (1.0 + x.abs().max(y.abs()));
+    let (da, db) = (&a.1, &b.1);
+    a.0.len() == b.0.len()
+        && a.0.iter().zip(&b.0).all(|(x, y)| near(*x, *y))
+        && da.failed == db.failed
+        && da.rays == db.rays
+        && da.efl.is_some() == db.efl.is_some()
+        && near(da.efl.unwrap_or(0.0), db.efl.unwrap_or(0.0))
+        && [(da.rms_um, db.rms_um), (da.track, db.track), (da.ret_rms_deg, db.ret_rms_deg), (da.dia_mean, db.dia_mean), (da.leak_mean, db.leak_mean), (da.t_mean, db.t_mean), (da.state_err_mean_deg, db.state_err_mean_deg)].iter().all(|(x, y)| near(*x, *y))
+        && da.custom.len() == db.custom.len()
+        && da.custom.iter().zip(&db.custom).all(|(x, y)| near(*x, *y))
+        && da.notes == db.notes
+}
+
 /// The batch tracer the merit is traced with (`backend`, `precision`), if the request names one.
 #[derive(Clone, Copy)]
 pub(crate) struct BatchMode {
@@ -1198,8 +1214,22 @@ pub fn run(req: &Value) -> Result<Value, String> {
         j => return Err(format!("unknown jacobian '{j}' (forward, central)")),
     };
     let evals = std::sync::atomic::AtomicUsize::new(0);
-    // `backend`/`precision`: the merit traced by the batch tracer (CPU or GPU) instead of the full tracer
-    let mode = crate::batch::mode(req)?;
+    // `backend`/`precision`: the merit traced by the batch tracer (CPU or GPU) instead of the full tracer;
+    // `backend: "full"` the full tracer. Without either, the batch tracer on the CPU in f64 when it can
+    // trace this design: its residuals and diagnostics at the start must equal the full tracer's to
+    // 1e-8 (relative), else the full tracer is used
+    let backend_req = req.get("backend").filter(|v| !v.is_null());
+    let auto = backend_req.is_none() && req.get("precision").is_none_or(|v| v.is_null());
+    let mut mode = if backend_req.and_then(|v| v.as_str()) == Some("full") { None } else { crate::batch::mode(req)? };
+    if auto {
+        let items: Vec<(Prescription, &Operands)> = (0..nc).map(|k| (apply(&u, k), configs[k].operands.as_ref().unwrap_or(&ops))).collect();
+        let cpu = BatchMode { gpu: false, precision: pt_core::hprec::Precision::F64, aim: false };
+        let full = residuals_many(&t, &items, ignore, state, false, &ctx, None);
+        let fast = residuals_many(&t, &items, ignore, state, false, &ctx, Some(cpu));
+        if full.iter().zip(&fast).all(|(a, b)| matches!((a, b), (Ok(a), Ok(b)) if same_residuals(a, b))) {
+            mode = Some(cpu);
+        }
+    }
     let t_run = pt_core::clock::Instant::now();
     crate::batch::reset_gpu_timing();
     // finite-difference step in the scaled variables: above the noise of the working precision
@@ -1598,6 +1628,10 @@ pub fn run(req: &Value) -> Result<Value, String> {
     let mut out = json!({"variables": values, "merit_start": m_start, "merit": m, "history": history,
         "iterations": iterations, "converged": converged, "start": dj(&diag_start), "now": dj(&diag), "algorithm": algorithm,
         "evaluations": evals.load(std::sync::atomic::Ordering::Relaxed)});
+    out["backend"] = json!("full");
+    if auto {
+        out["backend_auto"] = json!(true);
+    }
     if let Some(m) = mode {
         out["backend"] = json!(if m.gpu { "gpu" } else { "cpu" });
         out["precision"] = json!(m.precision.name());
