@@ -468,11 +468,11 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
         /// Where it landed (x, y; only when it got through).
         xy: (f64, f64),
         /// The whole record, when the rays are listed or written to a file.
-        full: Option<BatchRay>,
+        full: Option<Box<BatchRay>>,
         /// Polarization figures (retardance deg, diattenuation, leak, transmission), and the Jones matrix when listed.
-        fig: Option<([f64; 4], Option<Value>)>,
+        fig: Option<Box<([f64; 4], Option<Value>)>>,
         /// Against the check's reference: fates differ, both through, |dr|, |dk|, |dopl|, |dPRT|, |dflux|.
-        dev: Option<(bool, bool, [f64; 5])>,
+        dev: Option<Box<(bool, bool, [f64; 5])>>,
     }
     let d = |a: (f64, f64), b: (f64, f64)| ((a.0 - b.0) + (a.1 - b.1)).abs();
     let nw = stream.wls.len();
@@ -566,20 +566,28 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
                     by.into_iter().map(|((f, wi), v)| (f as usize, wi as usize, std::borrow::Cow::Owned(v))).collect()
                 }
             };
-            for (f, wi, rays) in parts {
-                let t0 = pt_core::clock::Instant::now();
-                match reducer.as_mut() {
-                    Some(rd) => rd.trace(wi, f * nw + wi, &bsys[wi], &rays, &mut |group, sums| reduced[group].merge(sums))?,
-                    None => {
+            let t0 = pt_core::clock::Instant::now();
+            match reducer.as_mut() {
+                Some(rd) => {
+                    for (f, wi, rays) in parts {
+                        rd.trace(wi, f * nw + wi, &bsys[wi], &rays, &mut |group, sums| reduced[group].merge(sums))?;
+                    }
+                }
+                None => {
+                    // every group of the chunk in one parallel loop (group by group, a group of a few
+                    // blocks left most of the threads idle)
+                    let g = grid.as_ref().map(|g| (g, cells.as_slice()));
+                    let jobs: Vec<(&BatchSystem, &[Ray])> = parts.iter().map(|(_, wi, rays)| (&bsys[*wi], &rays[..])).collect();
+                    let folded = pt_core::batch::trace_cpu_fold_many(&jobs, precision, FOLD_BLOCK, Reduced::default, |a, _, _, r| a.add(r, g));
+                    for ((f, wi, _), blocks) in parts.iter().zip(folded) {
                         let acc = &mut reduced[f * nw + wi];
-                        let g = grid.as_ref().map(|g| (g, cells.as_slice()));
-                        for b in pt_core::batch::trace_cpu_fold(&bsys[wi], &rays, precision, FOLD_BLOCK, Reduced::default, |a, _, r| a.add(r, g)) {
+                        for b in blocks {
                             acc.merge(&b);
                         }
                     }
                 }
-                ms += t0.elapsed().as_secs_f64() * 1e3;
             }
+            ms += t0.elapsed().as_secs_f64() * 1e3;
             continue;
         }
         let mut kept: Vec<Option<Kept>> = (0..m).map(|_| None).collect();
@@ -604,7 +612,7 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
                 let ok = r.stop == Stop::Ok;
                 let fig = p.filter(|p| p.hit && ok).map(|p| {
                     let pe = crate::optimize::PolEnd::from_batch(r, p);
-                    (crate::optimize::ray_pol(&pe, &rays[i].k, (c(1.0, 0.0), c(0.0, 0.0))), listed.then(|| super::cm2(&pe.jones())))
+                    Box::new((crate::optimize::ray_pol(&pe, &rays[i].k, (c(1.0, 0.0), c(0.0, 0.0))), listed.then(|| super::cm2(&pe.jones()))))
                 });
                 let dev = reference.get(i).map(|(w, wp)| {
                     let mut m = [0.0f64; 5];
@@ -622,9 +630,9 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
                             m[4] = d(gp.flux, *flux);
                         }
                     }
-                    (r.stop != w.stop, both, m)
+                    Box::new((r.stop != w.stop, both, m))
                 });
-                Kept { stop: r.stop, xy: if ok { (dd(r.r[0]), dd(r.r[1])) } else { (0.0, 0.0) }, full: (listed || filed).then_some(*r), fig, dev }
+                Kept { stop: r.stop, xy: if ok { (dd(r.r[0]), dd(r.r[1])) } else { (0.0, 0.0) }, full: (listed || filed).then(|| Box::new(*r)), fig, dev }
             };
             let t0 = pt_core::clock::Instant::now();
             let got = trace_jobs_map(gpu, precision, &job, polar, visit)?.pop().unwrap_or_default();
@@ -645,7 +653,8 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
                     moments[f * nw + wi].add((k.xy.0, 0.0), (k.xy.1, 0.0));
                 }
             }
-            if let Some((fig, _)) = &k.fig {
+            if let Some(b) = &k.fig {
+                let fig = &b.0;
                 pol_sum.0 += 1;
                 pol_sum.1 += fig[3];
                 pol_sum.2 += fig[1];
@@ -654,7 +663,7 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
                     pol_sum.4 += 1;
                 }
             }
-            if let Some((dif, bo, dm)) = k.dev {
+            if let Some(&(dif, bo, dm)) = k.dev.as_deref() {
                 chk_differ += dif as u64;
                 chk_both += bo as u64;
                 for j in 0..5 {
@@ -674,7 +683,8 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
                     o["k_lo"] = json!(r.k.map(residual));
                     o["opl_lo"] = json!(residual(r.opl));
                 }
-                if let Some((fig, j)) = &k.fig {
+                if let Some(b) = &k.fig {
+                    let (fig, j) = &**b;
                     o["transmission"] = json!(fig[3]);
                     o["diattenuation"] = json!(fig[1]);
                     o["retardance_deg"] = json!(fig[0]);
@@ -685,7 +695,7 @@ pub(crate) fn trace_batch(req: &Value) -> Result<Value, String> {
             #[cfg(not(target_arch = "wasm32"))]
             if let Some(wr) = writer.as_mut() {
                 let r = k.full.as_ref().expect("kept when written");
-                let fig = k.fig.as_ref().map_or([f64::NAN; 3], |(g, _)| [g[3], g[1], g[0]]);
+                let fig = k.fig.as_deref().map_or([f64::NAN; 3], |(g, _)| [g[3], g[1], g[0]]);
                 wr.write(&crate::rayfile::Record {
                     v: [dd(r.r[0]), dd(r.r[1]), dd(r.r[2]), dd(r.k[0]), dd(r.k[1]), dd(r.k[2]), dd(r.opl), wl],
                     status: r.stop as u32, at: r.at as u32, field: f as u32, wl_index: wi as u32,

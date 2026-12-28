@@ -17,6 +17,8 @@ use crate::ray::Ray;
 use crate::surface::{Aperture, Behaviour, Mode, Shape};
 use crate::system::PreparedSystem;
 
+mod lanes;
+
 /// Most even-asphere coefficients (a4 … a26) the batch tracer takes.
 pub const MAX_COEFFS: usize = 12;
 /// Highest power of x or y in a polynomial (and expanded Zernike) surface.
@@ -1353,7 +1355,47 @@ impl Aimer {
 
 pub fn trace_in<R: Real>(sys: &BatchSystem, rays: &[Ray]) -> Vec<BatchRay> {
     let conv: Vec<SurfR<R>> = sys.surfaces.iter().map(SurfR::new).collect();
-    crate::par::map(rays, |r| trace_one(sys, &conv, r, false).0)
+    let fast = lanes_ok(sys);
+    let blocks: Vec<(usize, usize, usize)> = runs(&[rays.len()]);
+    crate::par::map(&blocks, |&(_, lo, hi)| {
+        let mut v = Vec::with_capacity(hi - lo);
+        trace_run(sys, &conv, fast, &rays[lo..hi], |_, b| v.push(*b));
+        v
+    })
+    .concat()
+}
+
+/// Rays per task of the parallel geometric loops (a whole number of lane groups).
+const RUN: usize = 256;
+
+/// The geometric trace of several rays at once applies: surfaces it handles (in every precision:
+/// the same operations in the same order, so the same results as one ray at a time).
+fn lanes_ok(sys: &BatchSystem) -> bool {
+    lanes::eligible(sys)
+}
+
+/// `(job, lo, hi)`: each job's rays cut into runs of [`RUN`], in order.
+fn runs(lens: &[usize]) -> Vec<(usize, usize, usize)> {
+    lens.iter().enumerate().flat_map(|(j, &n)| (0..n.div_ceil(RUN)).map(move |b| (j, b * RUN, ((b + 1) * RUN).min(n)))).collect()
+}
+
+/// Trace `rays` geometrically in order, handing each record to `f(index in rays, record)`:
+/// [`lanes::L`] at a time where `fast` (from [`lanes_ok`]), else one by one. The records are the
+/// same either way.
+fn trace_run<R: Real>(sys: &BatchSystem, conv: &[SurfR<R>], fast: bool, rays: &[Ray], mut f: impl FnMut(usize, &BatchRay)) {
+    if fast {
+        let mut buf = [lanes::BLANK; lanes::L];
+        for (g, group) in rays.chunks(lanes::L).enumerate() {
+            lanes::trace(sys, conv, group, &mut buf);
+            for (i, b) in buf[..group.len()].iter().enumerate() {
+                f(g * lanes::L + i, b);
+            }
+        }
+    } else {
+        for (i, r) in rays.iter().enumerate() {
+            f(i, &trace_one(sys, conv, r, false).0);
+        }
+    }
 }
 
 /// Trace several systems, each with its own rays, on the CPU at `precision`:
@@ -1361,10 +1403,18 @@ pub fn trace_in<R: Real>(sys: &BatchSystem, rays: &[Ray]) -> Vec<BatchRay> {
 pub fn trace_cpu_many(jobs: &[(&BatchSystem, &[Ray])], precision: Precision) -> Vec<Vec<BatchRay>> {
     fn go<R: Real>(jobs: &[(&BatchSystem, &[Ray])]) -> Vec<Vec<BatchRay>> {
         let conv: Vec<Vec<SurfR<R>>> = jobs.iter().map(|(s, _)| s.surfaces.iter().map(SurfR::new).collect()).collect();
-        let flat: Vec<(usize, &Ray)> = jobs.iter().enumerate().flat_map(|(j, (_, rays))| rays.iter().map(move |r| (j, r))).collect();
-        let all = crate::par::map(&flat, |(j, r)| trace_one(jobs[*j].0, &conv[*j], r, false).0);
-        let mut it = all.into_iter();
-        jobs.iter().map(|(_, rays)| it.by_ref().take(rays.len()).collect()).collect()
+        let fast: Vec<bool> = jobs.iter().map(|(s, _)| lanes_ok(s)).collect();
+        let blocks = runs(&jobs.iter().map(|(_, r)| r.len()).collect::<Vec<_>>());
+        let parts = crate::par::map(&blocks, |&(j, lo, hi)| {
+            let mut v = Vec::with_capacity(hi - lo);
+            trace_run(jobs[j].0, &conv[j], fast[j], &jobs[j].1[lo..hi], |_, b| v.push(*b));
+            v
+        });
+        let mut out: Vec<Vec<BatchRay>> = jobs.iter().map(|(_, r)| Vec::with_capacity(r.len())).collect();
+        for (&(j, ..), part) in blocks.iter().zip(parts) {
+            out[j].extend(part);
+        }
+        out
     }
     match precision {
         Precision::F32 => go::<f32>(jobs),
@@ -1413,6 +1463,21 @@ pub fn trace_cpu_many_map<T: Send>(jobs: &[(&BatchSystem, &[Ray])], precision: P
     type Visit<'f, T> = dyn Fn(usize, usize, &BatchRay, Option<&BatchPol>) -> T + Sync + 'f;
     fn go<R: Real, T: Send>(jobs: &[(&BatchSystem, &[Ray])], pol: bool, f: &Visit<T>) -> Vec<Vec<T>> {
         let conv: Vec<Vec<SurfR<R>>> = jobs.iter().map(|(s, _)| s.surfaces.iter().map(SurfR::new).collect()).collect();
+        if !pol {
+            // geometry only: runs of rays, several at once where the lanes apply
+            let fast: Vec<bool> = jobs.iter().map(|(s, _)| lanes_ok(s)).collect();
+            let blocks = runs(&jobs.iter().map(|(_, r)| r.len()).collect::<Vec<_>>());
+            let parts = crate::par::map(&blocks, |&(j, lo, hi)| {
+                let mut v = Vec::with_capacity(hi - lo);
+                trace_run(jobs[j].0, &conv[j], fast[j], &jobs[j].1[lo..hi], |i, b| v.push(f(j, lo + i, b, None)));
+                v
+            });
+            let mut out: Vec<Vec<T>> = jobs.iter().map(|(_, r)| Vec::with_capacity(r.len())).collect();
+            for (&(j, ..), part) in blocks.iter().zip(parts) {
+                out[j].extend(part);
+            }
+            return out;
+        }
         let flat: Vec<(usize, usize)> = jobs.iter().enumerate().flat_map(|(j, (_, rays))| (0..rays.len()).map(move |i| (j, i))).collect();
         let all = crate::par::map(&flat, |&(j, i)| {
             let (a, b) = trace_one(jobs[j].0, &conv[j], &jobs[j].1[i], pol);
@@ -1438,25 +1503,62 @@ pub fn trace_cpu_many_map<T: Send>(jobs: &[(&BatchSystem, &[Ray])], precision: P
 /// `f(acc, ray index, ray)`. The blocks' results in order, so the outcome does not depend on the
 /// number of threads. No record outlives its call to `f`.
 pub fn trace_cpu_fold<A: Send>(sys: &BatchSystem, rays: &[Ray], precision: Precision, block: usize, new: impl Fn() -> A + Sync, f: impl Fn(&mut A, usize, &BatchRay) + Sync) -> Vec<A> {
-    type Fold<'f, A> = dyn Fn(&mut A, usize, &BatchRay) + Sync + 'f;
-    fn go<R: Real, A: Send>(sys: &BatchSystem, rays: &[Ray], block: usize, new: &(dyn Fn() -> A + Sync), f: &Fold<A>) -> Vec<A> {
-        let conv: Vec<SurfR<R>> = sys.surfaces.iter().map(SurfR::new).collect();
+    trace_cpu_fold_many(&[(sys, rays)], precision, block, new, |a, _, i, r| f(a, i, r)).pop().unwrap_or_default()
+}
+
+/// [`trace_cpu_fold`] for several systems, each with its own rays, in one parallel loop:
+/// `f(acc, job, ray index, ray)`. Per job, its blocks' results in order; each job's rays are cut
+/// into blocks from its first ray, as [`trace_cpu_fold`] cuts them, so the results are the same.
+pub fn trace_cpu_fold_many<A: Send>(jobs: &[(&BatchSystem, &[Ray])], precision: Precision, block: usize, new: impl Fn() -> A + Sync, f: impl Fn(&mut A, usize, usize, &BatchRay) + Sync) -> Vec<Vec<A>> {
+    type Fold<'f, A> = dyn Fn(&mut A, usize, usize, &BatchRay) + Sync + 'f;
+    fn go<R: Real, A: Send>(jobs: &[(&BatchSystem, &[Ray])], block: usize, new: &(dyn Fn() -> A + Sync), f: &Fold<A>) -> Vec<Vec<A>> {
+        let conv: Vec<Vec<SurfR<R>>> = jobs.iter().map(|(s, _)| s.surfaces.iter().map(SurfR::new).collect()).collect();
+        let fast: Vec<bool> = jobs.iter().map(|(s, _)| lanes_ok(s)).collect();
         let block = block.max(1);
-        crate::par::map_range(rays.len().div_ceil(block), |b| {
-            let mut acc = new();
-            let lo = b * block;
-            for (i, ray) in rays[lo..(lo + block).min(rays.len())].iter().enumerate() {
-                f(&mut acc, lo + i, &trace_one(sys, &conv, ray, false).0);
+        let blocks: Vec<(usize, usize)> = jobs.iter().enumerate().flat_map(|(j, (_, rays))| (0..rays.len().div_ceil(block)).map(move |b| (j, b * block))).collect();
+        if blocks.len() < 4 * crate::par::threads() {
+            // too few blocks to keep the threads busy: trace the rays in short runs across the
+            // threads, then fold each block in order (the same results; the records of a few
+            // blocks are small)
+            let lens: Vec<usize> = jobs.iter().map(|(_, r)| r.len()).collect();
+            let rs = runs(&lens);
+            let parts = crate::par::map(&rs, |&(j, lo, hi)| {
+                let mut v = Vec::with_capacity(hi - lo);
+                trace_run(jobs[j].0, &conv[j], fast[j], &jobs[j].1[lo..hi], |_, b| v.push(*b));
+                v
+            });
+            let mut recs: Vec<Vec<BatchRay>> = lens.iter().map(|n| Vec::with_capacity(*n)).collect();
+            for (&(j, ..), part) in rs.iter().zip(parts) {
+                recs[j].extend(part);
             }
+            let mut out: Vec<Vec<A>> = jobs.iter().map(|_| vec![]).collect();
+            for &(j, lo) in &blocks {
+                let mut acc = new();
+                for (i, r) in recs[j][lo..(lo + block).min(lens[j])].iter().enumerate() {
+                    f(&mut acc, j, lo + i, r);
+                }
+                out[j].push(acc);
+            }
+            return out;
+        }
+        let accs = crate::par::map(&blocks, |&(j, lo)| {
+            let (sys, rays) = jobs[j];
+            let mut acc = new();
+            trace_run(sys, &conv[j], fast[j], &rays[lo..(lo + block).min(rays.len())], |i, r| f(&mut acc, j, lo + i, r));
             acc
-        })
+        });
+        let mut out: Vec<Vec<A>> = jobs.iter().map(|_| vec![]).collect();
+        for (&(j, _), a) in blocks.iter().zip(accs) {
+            out[j].push(a);
+        }
+        out
     }
     match precision {
-        Precision::F32 => go::<f32, A>(sys, rays, block, &new, &f),
-        Precision::Df64 => go::<Df, A>(sys, rays, block, &new, &f),
-        Precision::F64 => go::<f64, A>(sys, rays, block, &new, &f),
-        Precision::Qf128 => go::<Qf, A>(sys, rays, block, &new, &f),
-        Precision::Dd => go::<Dd, A>(sys, rays, block, &new, &f),
+        Precision::F32 => go::<f32, A>(jobs, block, &new, &f),
+        Precision::Df64 => go::<Df, A>(jobs, block, &new, &f),
+        Precision::F64 => go::<f64, A>(jobs, block, &new, &f),
+        Precision::Qf128 => go::<Qf, A>(jobs, block, &new, &f),
+        Precision::Dd => go::<Dd, A>(jobs, block, &new, &f),
     }
 }
 
@@ -1508,6 +1610,95 @@ mod tests {
             }
         }
         v
+    }
+
+    /// Planes and conics, with what can stop a ray: steep curves that rays miss, apertures, total
+    /// internal reflection in dense glass, a tilted and decentered mirror, a plane met edge-on.
+    fn lane_systems() -> Vec<crate::system::System> {
+        let dense = Material::Constant { n: 1.9, k: 0.0 };
+        let glass = Material::Constant { n: 1.5168, k: 0.0 };
+        let rows = vec![
+            Row::new(18.0, 6.0, dense.clone(), 11.0),
+            Row::new(-30.0, 2.5, glass.clone(), 12.5).conic(-0.7),
+            Row::new(f64::INFINITY, 3.0, dense, 12.0),
+            Row::new(-12.0, 5.0, Material::air(), 9.0).conic(2.0),
+            Row::new(f64::INFINITY, 30.0, Material::air(), 20.0),
+            Row::new(f64::INFINITY, 0.0, Material::air(), 15.0),
+        ];
+        let plain = from_prescription("lanes", Material::air(), &rows);
+        // a tilted, decentered concave mirror after the lens, then an absorbing stop
+        let mut folded = from_prescription("lanes", Material::air(), &rows);
+        folded.surfaces[4].shape = Shape::Conic { c: -1.0 / 60.0, k: -0.5 };
+        folded.surfaces[4].mode = Mode::Reflect;
+        folded.surfaces[4].rotation = crate::math::rot_x(0.2);
+        folded.surfaces[4].origin += V3::new(0.4, -0.3, 0.0);
+        folded.surfaces[5].origin = V3::new(0.0, -8.0, folded.surfaces[3].origin.z + 10.0);
+        let mut stopped = from_prescription("lanes", Material::air(), &rows);
+        stopped.surfaces[2].behaviour = Behaviour::Absorb;
+        stopped.surfaces[2].aperture = Aperture::Annular { inner: 4.0, outer: 12.0 };
+        vec![plain, folded, stopped]
+    }
+
+    /// Rays from near the axis to grazing, some starting off to the side.
+    fn lane_rays() -> Vec<Ray> {
+        let mut v = vec![];
+        for i in -7..=7 {
+            for j in -7..=7 {
+                let (x, y) = (i as f64 * 1.7, j as f64 * 1.7);
+                let a = 0.11 * j as f64 - 0.03 * i as f64;
+                v.push(Ray { r: V3::new(x, y, -5.0), k: V3::new(0.02 * i as f64, a.sin(), a.cos()).normalize(), wavelength_um: 0.55 });
+            }
+        }
+        v.push(Ray { r: V3::new(0.0, 0.0, -5.0), k: V3::new(1.0, 0.0, 0.0), wavelength_um: 0.55 });
+        v
+    }
+
+    #[test]
+    fn lanes_match_one_ray_at_a_time_bit_for_bit() {
+        fn check<R: Real>(b: &BatchSystem, rays: &[Ray]) -> [usize; 5] {
+            assert!(lanes::eligible(b));
+            let conv: Vec<SurfR<R>> = b.surfaces.iter().map(SurfR::new).collect();
+            let mut fates = [0; 5];
+            // groups of every size from 1 to L, so padded lanes are covered too
+            let mut at = 0;
+            let mut size = 1;
+            while at < rays.len() {
+                let group = &rays[at..(at + size).min(rays.len())];
+                let mut out = [lanes::BLANK; lanes::L];
+                lanes::trace(b, &conv, group, &mut out);
+                for (ray, got) in group.iter().zip(&out) {
+                    let want = trace_one(b, &conv, ray, false).0;
+                    assert_eq!(*got, want, "{} {ray:?}", R::NAME);
+                    fates[want.stop as usize] += 1;
+                }
+                at += group.len();
+                size = size % lanes::L + 1;
+            }
+            fates
+        }
+        let rays = lane_rays();
+        let mut seen = [0; 5];
+        for sys in lane_systems() {
+            let p = sys.prepare(0.55);
+            let b = BatchSystem::new(&p).unwrap();
+            for (s, f) in seen.iter_mut().zip(check::<f64>(&b, &rays)) {
+                *s += f;
+            }
+            check::<f32>(&b, &rays);
+            check::<Df>(&b, &rays);
+            check::<Dd>(&b, &rays);
+            // and through the parallel entry points, which cut the rays into runs
+            for prec in [Precision::F32, Precision::F64] {
+                let one: Vec<BatchRay> = match prec {
+                    Precision::F32 => { let c: Vec<SurfR<f32>> = b.surfaces.iter().map(SurfR::new).collect(); rays.iter().map(|r| trace_one(&b, &c, r, false).0).collect() }
+                    _ => { let c: Vec<SurfR<f64>> = b.surfaces.iter().map(SurfR::new).collect(); rays.iter().map(|r| trace_one(&b, &c, r, false).0).collect() }
+                };
+                assert_eq!(trace_cpu(&b, &rays, prec), one);
+                assert_eq!(trace_cpu_many(&[(&b, &rays[..])], prec).pop().unwrap(), one);
+            }
+        }
+        // every way of stopping occurs (ok, missed, vignetted, absorbed); TIR keeps rays going
+        assert!(seen[Stop::Ok as usize] > 20 && seen[Stop::Missed as usize] > 0 && seen[Stop::Vignetted as usize] > 0 && seen[Stop::Absorbed as usize] > 0, "{seen:?}");
     }
 
     #[test]

@@ -484,7 +484,8 @@ fn otm_axes(mo: &Mono, nu: f64) -> (Vec<C>, Vec<C>) {
     let d: f64 = mo.sets.iter().flat_map(|(re, im)| re.iter().chain(im)).flatten().map(|x| x * x).sum();
     let axis = |step: f64, along_x: bool| -> Vec<C> {
         let len = (m / 2).min(((nu / step).floor() as usize).saturating_add(3));
-        (0..len).map(|k| {
+        // each shift on its own (across the threads; every sum in the same order as serially)
+        pt_core::par::map_range(len, |k| {
             let (mut a, mut b) = (0.0, 0.0);
             for (re, im) in mo.sets.iter().filter(|_| k < n) {
                 for (r, i) in re.iter().zip(im) {
@@ -499,7 +500,7 @@ fn otm_axes(mo: &Mono, nu: f64) -> (Vec<C>, Vec<C>) {
                 }
             }
             c(a, b) / d
-        }).collect()
+        })
     };
     (axis(1.0 / (m as f64 * mo.dx), true), axis(1.0 / (m as f64 * mo.dy), false))
 }
@@ -664,12 +665,16 @@ pub(crate) fn run_mtf(req: &Value) -> Result<Value, String> {
                     }
                 }
             }
-            for (k, r) in rs_.iter().enumerate() {
+            // each radius on its own (across the threads; every sum in the same order as serially)
+            let sums = pt_core::par::map(&rs_, |r| {
                 let mut sum = 0.0;
                 for (rho, o) in &terms {
                     let wgt = if *rho == 0.0 { std::f64::consts::PI * r * r } else { r * bessel_j1(2.0 * std::f64::consts::PI * r * rho) / rho };
                     sum += o * wgt;
                 }
+                sum
+            });
+            for (k, sum) in sums.into_iter().enumerate() {
                 acc[k] += w * (sum * dnx * dny).clamp(0.0, 1.0);
             }
             wsum += w;
