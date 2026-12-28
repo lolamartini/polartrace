@@ -559,6 +559,51 @@
     return { r: m2(res[0][0], ZERO, ZERO, neg(res[1][0])), t: m2(res[0][1], ZERO, ZERO, mul(res[1][1], cosRatio)), qIn, qOut, nIn, nOut };
   }
 
+  // isoSolve with each layer's thickness derivatives [dr_s, dt_s, dr_p, dt_p] per nm (mirrors isotropic::solve_grad)
+  function isoSolveGrad(nIn, layers, nOut, wl, alpha) {
+    const a2 = [alpha * alpha, 0];
+    const qIn = qFloor(sub(mul(nIn, nIn), a2)), qOut = qFloor(sub(mul(nOut, nOut), a2));
+    const k0 = 2 * Math.PI / (wl * 1000), n = layers.length;
+    const res = [], grads = layers.map(() => [ZERO, ZERO, ZERO, ZERO]);
+    for (let pol = 0; pol < 2; pol++) {
+      const eta = (m, q) => (pol === 0 ? q : div(mul(m, m), q));
+      const eta0 = eta(nIn, qIn), etas = eta(nOut, qOut);
+      const mats = new Array(n), behind = new Array(n + 1);
+      behind[n] = [ONE, etas];
+      let b = ONE, cc = etas, logScale = 0;
+      for (let li = n - 1; li >= 0; li--) {
+        const l = layers[li];
+        const q = qFloor(sub(mul(l.n, l.n), a2)), e = eta(l.n, q), delta = sc(q, k0 * l.d);
+        const ea = [Math.cos(delta[0]), Math.sin(delta[0])], damp = Math.exp(-2 * delta[1]);
+        const cs = sc(add(sc(ea, damp), conj(ea)), 0.5);
+        const sn = div(sub(sc(ea, damp), conj(ea)), [0, 2]);
+        logScale += delta[1];
+        const nb = sub(mul(cs, b), mul(div(mul(I, sn), e), cc));
+        const nc = add(neg(mul(mul(I, e), mul(sn, b))), mul(cs, cc));
+        b = nb; cc = nc;
+        mats[li] = [cs, sn, e, sc(q, k0)]; behind[li] = [b, cc];
+      }
+      const den = add(mul(eta0, b), cc), rho = div(sub(mul(eta0, b), cc), den), tau = sc(div(sc(eta0, 2), den), Math.exp(-logScale));
+      res.push([rho, tau]);
+      let ua = [eta0, neg(ONE)], ud = [eta0, ONE];
+      for (let j = 0; j < n; j++) {
+        const [cs, sn, e, g] = mats[j], [vb, vc] = behind[j + 1];
+        const m = [cs, neg(div(mul(I, sn), e)), neg(mul(mul(I, e), sn)), cs];
+        const dm = [mul(g, neg(sn)), mul(g, neg(div(mul(I, cs), e))), mul(g, neg(mul(mul(I, e), cs))), mul(g, neg(sn))];
+        const mv = [add(mul(m[0], vb), mul(m[1], vc)), add(mul(m[2], vb), mul(m[3], vc))];
+        const dv = [sub(add(mul(dm[0], vb), mul(dm[1], vc)), sc(mv[0], g[1])), sub(add(mul(dm[2], vb), mul(dm[3], vc)), sc(mv[1], g[1]))];
+        const da = add(mul(ua[0], dv[0]), mul(ua[1], dv[1])), dd = add(mul(ud[0], dv[0]), mul(ud[1], dv[1]));
+        grads[j][2 * pol] = div(sub(da, mul(rho, dd)), den);
+        grads[j][2 * pol + 1] = neg(mul(tau, add(div(dd, den), [g[1], 0])));
+        ua = [add(mul(ua[0], m[0]), mul(ua[1], m[2])), add(mul(ua[0], m[1]), mul(ua[1], m[3]))];
+        ud = [add(mul(ud[0], m[0]), mul(ud[1], m[2])), add(mul(ud[0], m[1]), mul(ud[1], m[3]))];
+      }
+    }
+    const cosRatio = div(div(qIn, nIn), div(qOut, nOut));
+    for (const g of grads) { g[2] = neg(g[2]); g[3] = mul(g[3], cosRatio); }
+    return { f: { r: m2(res[0][0], ZERO, ZERO, neg(res[1][0])), t: m2(res[0][1], ZERO, ZERO, mul(res[1][1], cosRatio)), qIn, qOut, nIn, nOut }, grads };
+  }
+
   // ───────── anisotropic thin films (Mansuripur 1990) ─────────
   function isotropicIndex(eps) {
     const e = eps[0][0], tol = 1e-13 * Math.max(abs(e), 1);
@@ -3714,12 +3759,186 @@
     }
   }
   // ───────── population searches in a box (mirrors gsearch.rs, draw for draw) ─────────
-  const POP_STRATEGIES = ['differential_evolution', 'gorilla'];
+  const POP_STRATEGIES = ['differential_evolution', 'gorilla', 'particle_swarm', 'cma_es', 'basin_hopping', 'simulated_annealing'];
   function cosSeries(x) { const x2 = x * x; let s = 1, t = 1; for (let k = 1; k <= 15; k++) { t = -t * x2 / ((2 * k - 1) * (2 * k)); s += t; } return s; }
+  function expNeg(x) {
+    if (Number.isNaN(x) || x < -745) return 0;
+    if (x >= 0) return 1;
+    const k = Math.floor(-x / Math.LN2 + 0.5), r = x + k * Math.LN2;
+    let s = 1, t = 1;
+    for (let i = 1; i <= 20; i++) { t = t * r / i; s += t; }
+    for (let i = 0; i < k; i++) s *= 0.5;
+    return s;
+  }
+  function lnSeries(x) {
+    if (!(x > 0) || !Number.isFinite(x)) return NaN;
+    let m = x, k = 0;
+    while (m >= 1.5) { m *= 0.5; k++; }
+    while (m < 0.75) { m *= 2; k--; }
+    const z = (m - 1) / (m + 1), z2 = z * z;
+    let s = 0, t = z;
+    for (let i = 0; i < 30; i++) { s += t / (2 * i + 1); t *= z2; }
+    return 2 * s + k * Math.LN2;
+  }
+  function jacobiEigen(a0) {
+    const n = a0.length, a = a0.map((r) => r.slice()), v = a0.map((_, i) => a0.map((_, j) => (i === j ? 1 : 0)));
+    for (let sweep = 0; sweep < 50; sweep++) {
+      let off = 0, diag = 0;
+      for (let i = 0; i < n; i++) { diag += a[i][i] * a[i][i]; for (let j = i + 1; j < n; j++) off += a[i][j] * a[i][j]; }
+      if (!(off > 1e-30 * diag)) break;
+      for (let p = 0; p < n; p++) for (let q = p + 1; q < n; q++) {
+        if (a[p][q] === 0) continue;
+        const theta = (a[q][q] - a[p][p]) / (2 * a[p][q]);
+        const t = (theta >= 0 ? 1 : -1) / (Math.abs(theta) + Math.sqrt(theta * theta + 1)), c = 1 / Math.sqrt(t * t + 1), s = t * c;
+        for (let k = 0; k < n; k++) { const akp = a[k][p], akq = a[k][q]; a[k][p] = c * akp - s * akq; a[k][q] = s * akp + c * akq; }
+        for (let k = 0; k < n; k++) { const apk = a[p][k], aqk = a[q][k]; a[p][k] = c * apk - s * aqk; a[q][k] = s * apk + c * aqk; }
+        for (const row of v) { const vkp = row[p], vkq = row[q]; row[p] = c * vkp - s * vkq; row[q] = s * vkp + c * vkq; }
+      }
+    }
+    return [a.map((r, i) => r[i]), v];
+  }
+  const sortable = (f) => (Number.isNaN(f) ? Infinity : f);
   function popSearch(strategy, req, x0, lo, hi, rng, merits) {
     const nv = x0.length, int = (v) => (Number.isInteger(v) && v >= 0 ? v : null), num = (v, d) => (typeof v === 'number' ? v : d);
     const np = Math.min(Math.max(int(req.population) ?? Math.max(5 * nv, 10), 4), 60), gens = Math.min(int(req.generations) ?? 30, 500);
     const boxed = (x) => { for (let j = 0; j < nv; j++) x[j] = Math.min(Math.max(x[j], lo[j]), hi[j]); return x; };
+    const normal = () => { let t = 0; for (let k = 0; k < 12; k++) t += rng(); return t - 6; };
+    const span = lo.map((l, j) => hi[j] - l);
+    const done = (x, merit, population, evaluations, curve) => ({ x, merit, report: { strategy, population, generations: gens, evaluations, best_merit: curve, best_member_merit: merit } });
+    if (strategy === 'cma_es') {
+      // IPOP-CMA-ES in box units (mirrors gsearch.rs cma_es)
+      const n = nv, nf = n, sigma0 = num(req.sigma, 0.3), toBox = (y) => y.map((v, j) => lo[j] + v * span[j]);
+      const identity = () => x0.map((_, i) => x0.map((_, j) => (i === j ? 1 : 0)));
+      const f0 = merits([x0.slice()])[0];
+      let evaluations = 1, bx = x0.slice(), bf = sortable(f0);
+      const curve = [bf];
+      let mean = x0.map((v, j) => (span[j] > 0 ? (v - lo[j]) / span[j] : 0)), lambda = np, g = 0;
+      while (g < gens) {
+        const mu = Math.max(Math.floor(lambda / 2), 1), raw = [];
+        for (let i = 1; i <= mu; i++) raw.push(lnSeries(mu + 0.5) - lnSeries(i));
+        let wsum = 0; for (const x of raw) wsum += x;
+        const w = raw.map((x) => x / wsum);
+        let w2 = 0; for (const x of w) w2 += x * x;
+        const mueff = 1 / w2;
+        const cc = (4 + mueff / nf) / (nf + 4 + 2 * mueff / nf), cs = (mueff + 2) / (nf + mueff + 5), c1 = 2 / ((nf + 1.3) * (nf + 1.3) + mueff);
+        const cmu = Math.min(1 - c1, 2 * (mueff - 2 + 1 / mueff) / ((nf + 2) * (nf + 2) + mueff));
+        const damps = 1 + 2 * Math.max(Math.sqrt((mueff - 1) / (nf + 1)) - 1, 0) + cs, chin = Math.sqrt(nf) * (1 - 1 / (4 * nf) + 1 / (21 * nf * nf));
+        let sigma = sigma0, cmat = identity(), pc = new Array(n).fill(0), ps = new Array(n).fill(0), dvals = new Array(n).fill(1), bvec = identity(), decay = 1;
+        const runBest = [], window = 10 + Math.ceil(30 * n / lambda);
+        while (g < gens) {
+          g++;
+          const ys = [], pts = [];
+          for (let s = 0; s < lambda; s++) {
+            const z = []; for (let j = 0; j < n; j++) z.push(normal());
+            const dz = z.map((v, k) => dvals[k] * v), y = [];
+            for (let i = 0; i < n; i++) { let t = 0; for (let k = 0; k < n; k++) t += bvec[i][k] * dz[k]; y.push(t); }
+            const x = y.map((v, j) => Math.min(Math.max(mean[j] + sigma * v, 0), 1));
+            for (let j = 0; j < n; j++) y[j] = (x[j] - mean[j]) / sigma;
+            pts.push(toBox(x)); ys.push(y);
+          }
+          const fs = merits(pts).map(sortable);
+          evaluations += lambda;
+          const order = fs.map((_, i) => i).sort((a, b) => (fs[a] < fs[b] ? -1 : fs[a] > fs[b] ? 1 : a - b));
+          if (fs[order[0]] < bf) { bf = fs[order[0]]; bx = pts[order[0]].slice(); }
+          curve.push(bf); runBest.push(fs[order[0]]);
+          const yw = [];
+          for (let j = 0; j < n; j++) { let t = 0; for (let k = 0; k < mu; k++) t += w[k] * ys[order[k]][j]; yw.push(t); }
+          for (let j = 0; j < n; j++) mean[j] += sigma * yw[j];
+          const bt = [];
+          for (let k = 0; k < n; k++) { let t = 0; for (let i = 0; i < n; i++) t += bvec[i][k] * yw[i]; bt.push(t / dvals[k]); }
+          const cinv = [];
+          for (let i = 0; i < n; i++) { let t = 0; for (let k = 0; k < n; k++) t += bvec[i][k] * bt[k]; cinv.push(t); }
+          const a = Math.sqrt(cs * (2 - cs) * mueff);
+          for (let j = 0; j < n; j++) ps[j] = (1 - cs) * ps[j] + a * cinv[j];
+          let pq = 0; for (const x of ps) pq += x * x;
+          const psn = Math.sqrt(pq);
+          decay *= (1 - cs) * (1 - cs);
+          const hsig = psn / Math.sqrt(1 - decay) / chin < 1.4 + 2 / (nf + 1), b = Math.sqrt(cc * (2 - cc) * mueff);
+          for (let j = 0; j < n; j++) pc[j] = (1 - cc) * pc[j] + (hsig ? b * yw[j] : 0);
+          const dh = hsig ? 0 : cc * (2 - cc);
+          for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+            let rmu = 0; for (let k = 0; k < mu; k++) rmu += w[k] * ys[order[k]][i] * ys[order[k]][j];
+            cmat[i][j] = (1 - c1 - cmu) * cmat[i][j] + c1 * (pc[i] * pc[j] + dh * cmat[i][j]) + cmu * rmu;
+          }
+          const e = (cs / damps) * (psn / chin - 1);
+          sigma *= e <= 0 ? expNeg(e) : 1 / expNeg(-e);
+          sigma = Math.min(sigma, 1);
+          const [vals, vecs] = jacobiEigen(cmat);
+          dvals = vals.map((v) => Math.sqrt(Math.max(v, 1e-20))); bvec = vecs;
+          let stalled = false;
+          if (runBest.length >= window) {
+            let mn = Infinity, mx = -Infinity;
+            for (const v of runBest.slice(runBest.length - window)) { mn = Math.min(mn, v); mx = Math.max(mx, v); }
+            stalled = mx - mn <= 1e-12 * Math.max(Math.abs(mn), 1e-300);
+          }
+          let dmax = 0; for (const d of dvals) dmax = Math.max(dmax, d);
+          if (stalled || sigma * dmax < 1e-12) break;
+        }
+        mean = []; for (let j = 0; j < n; j++) mean.push(rng());
+        lambda = Math.min(2 * lambda, 16 * np);
+      }
+      return done(bx, bf, np, evaluations, curve);
+    }
+    if (strategy === 'basin_hopping') {
+      // basin hopping with a BFGS descent from difference gradients (mirrors gsearch.rs basin_hopping)
+      const n = nv, step = num(req.step, 0.1), tfac = num(req.temperature, 0.1), localSteps = Math.min(int(req.local_steps) ?? 10, 100);
+      let evaluations = 0;
+      const clamp = (x) => boxed(x);
+      const grad = (x, f) => {
+        const pts = [];
+        for (let j = 0; j < n; j++) { const y = x.slice(), dj = 1e-5 * span[j]; y[j] = y[j] + dj > hi[j] ? y[j] - dj : y[j] + dj; pts.push(y); }
+        const fs = merits(pts);
+        evaluations += n;
+        return pts.map((y, j) => { const g = (sortable(fs[j]) - f) / ((y[j] - x[j]) / span[j]); return Number.isFinite(g) ? g : 0; });
+      };
+      const descend = (x, f) => {
+        const hinv = x.map((_, i) => x.map((_, j) => (i === j ? 1 : 0)));
+        let g = grad(x, f);
+        for (let it = 0; it < localSteps; it++) {
+          const d = [];
+          for (let i = 0; i < n; i++) { let t = 0; for (let k = 0; k < n; k++) t += hinv[i][k] * g[k]; d.push(-t); }
+          let dq = 0; for (const v of d) dq += v * v;
+          const dn = Math.sqrt(dq);
+          if (!(dn > 0)) break;
+          const a0 = dn > 0.1 ? 0.1 / dn : 1, tries = [];
+          for (let k = 0; k < 8; k++) { const al = a0 / 2 ** k; tries.push(clamp(x.map((v, j) => v + al * d[j] * span[j]))); }
+          const ft = merits(tries).map(sortable);
+          evaluations += 8;
+          let kb = 0, fb = Infinity;
+          ft.forEach((v, i) => { if (v < fb) { kb = i; fb = v; } });
+          if (!(fb < f)) break;
+          const xn = tries[kb].slice(), gn = grad(xn, fb);
+          const sv = xn.map((v, j) => (span[j] > 0 ? (v - x[j]) / span[j] : 0)), yv = gn.map((v, j) => v - g[j]);
+          let sy = 0; for (let j = 0; j < n; j++) sy += sv[j] * yv[j];
+          if (sy > 1e-300) {
+            const rho = 1 / sy, hy = [];
+            for (let i = 0; i < n; i++) { let t = 0; for (let k = 0; k < n; k++) t += hinv[i][k] * yv[k]; hy.push(t); }
+            let yhy = 0; for (let i = 0; i < n; i++) yhy += yv[i] * hy[i];
+            for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) hinv[i][j] += -rho * (hy[i] * sv[j] + sv[i] * hy[j]) + (rho * rho * yhy + rho) * sv[i] * sv[j];
+          }
+          const gain = f - fb;
+          x = xn; f = fb; g = gn;
+          if (gain <= 1e-12 * Math.abs(f)) break;
+        }
+        return [x, f];
+      };
+      const f0 = sortable(merits([x0.slice()])[0]);
+      evaluations += 1;
+      let [xc, fc] = descend(x0.slice(), f0);
+      let bx = xc.slice(), bf = fc;
+      const curve = [Math.min(f0, bf)];
+      if (f0 < bf) { bx = x0.slice(); bf = f0; }
+      for (let t = 0; t < gens; t++) {
+        const y = clamp(xc.map((v, j) => v + (2 * rng() - 1) * step * span[j]));
+        const fy = sortable(merits([y])[0]);
+        evaluations += 1;
+        const [xn, fnew] = descend(y, fy), temp = tfac * (Number.isFinite(fc) && fc > 0 ? fc : 1), u = rng();
+        if (fnew <= fc || (Number.isFinite(fnew) && temp > 0 && u < expNeg(-(fnew - fc) / temp))) { xc = xn; fc = fnew; }
+        if (fc < bf) { bf = fc; bx = xc.slice(); }
+        curve.push(bf);
+      }
+      return done(bx, bf, 1, evaluations, curve);
+    }
     const pop = [x0.slice()];
     for (let i = 1; i < np; i++) { const x = []; for (let j = 0; j < nv; j++) x.push(lo[j] + rng() * (hi[j] - lo[j])); pop.push(x); }
     const fit = merits(pop);
@@ -3727,9 +3946,58 @@
     const bestOf = () => { let bi = 0, bf = Infinity; fit.forEach((f, i) => { if (f < bf) { bi = i; bf = f; } }); return [bi, bf]; };
     const curve = [bestOf()[1]];
     const pick = (not) => { for (;;) { const k = Math.min(Math.floor(rng() * np), np - 1); if (!not.includes(k)) return k; } };
+    if (strategy === 'particle_swarm') {
+      const chi = num(req.inertia, 0.7298), ca = num(req.attraction, 1.49618);
+      const vel = []; for (let i = 0; i < np; i++) { const v = []; for (let j = 0; j < nv; j++) v.push((rng() - 0.5) * 0.5 * span[j]); vel.push(v); }
+      const best = pop.map((x) => x.slice()), bfit = fit.slice();
+      const bestOfB = () => { let bi = 0, bf = Infinity; bfit.forEach((f, i) => { if (f < bf) { bi = i; bf = f; } }); return [bi, bf]; };
+      for (let t = 0; t < gens; t++) {
+        const g = best[bestOfB()[0]].slice(), moved = [];
+        for (let i = 0; i < np; i++) {
+          const x = pop[i].slice();
+          for (let j = 0; j < nv; j++) {
+            const r1 = rng(), r2 = rng();
+            let v = chi * (vel[i][j] + ca * r1 * (best[i][j] - x[j]) + ca * r2 * (g[j] - x[j]));
+            v = Math.min(Math.max(v, -0.5 * span[j]), 0.5 * span[j]);
+            const y = x[j] + v;
+            if (y < lo[j] || y > hi[j]) { x[j] = Math.min(Math.max(y, lo[j]), hi[j]); vel[i][j] = 0; } else { x[j] = y; vel[i][j] = v; }
+          }
+          moved.push(x);
+        }
+        const fm = merits(moved);
+        evaluations += np;
+        moved.forEach((x, i) => { if (fm[i] < bfit[i]) { best[i] = x.slice(); bfit[i] = fm[i]; } pop[i] = x; fit[i] = fm[i]; });
+        curve.push(bestOfB()[1]);
+      }
+      const [ib, fb] = bestOfB();
+      return done(best[ib].slice(), fb, np, evaluations, curve);
+    }
+    if (strategy === 'simulated_annealing') {
+      const step = num(req.step, 0.1), f0 = sortable(fit[0]), scale = Number.isFinite(f0) && f0 > 0 ? f0 : 1, t0 = num(req.temperature, 0.1) * scale;
+      const cool = expNeg(lnSeries(1e-3) / Math.max(gens, 1));
+      let ratio = 1;
+      const best = pop.map((x) => x.slice()), bfit = fit.slice();
+      const bestOfB = () => { let bi = 0, bf = Infinity; bfit.forEach((f, i) => { if (f < bf) { bi = i; bf = f; } }); return [bi, bf]; };
+      for (let t = 0; t < gens; t++) {
+        const temp = t0 * ratio, st = step * ratio;
+        const props = pop.map((x) => x.map((v, j) => Math.min(Math.max(v + (2 * rng() - 1) * st * span[j], lo[j]), hi[j])));
+        const fp = merits(props);
+        evaluations += np;
+        props.forEach((x, i) => {
+          const f = sortable(fp[i]), fi = sortable(fit[i]), u = rng();
+          if (f <= fi || (temp > 0 && Number.isFinite(f) && u < expNeg(-(f - fi) / temp))) {
+            if (f < bfit[i]) { best[i] = x.slice(); bfit[i] = f; }
+            pop[i] = x; fit[i] = f;
+          }
+        });
+        ratio *= cool;
+        curve.push(bestOfB()[1]);
+      }
+      const [ib, fb] = bestOfB();
+      return done(best[ib].slice(), fb, np, evaluations, curve);
+    }
     if (strategy === 'gorilla') {
       const p = num(req.migration, 0.03), w = num(req.follow, 0.8), beta = num(req.beta, 3);
-      const normal = () => { let t = 0; for (let k = 0; k < 12; k++) t += rng(); return t - 6; };
       const step = (cand) => { const fc = merits(cand); evaluations += np; cand.forEach((x, i) => { if (fc[i] < fit[i]) { pop[i] = x; fit[i] = fc[i]; } }); };
       for (let t = 0; t < gens; t++) {
         const c = (cosSeries(2 * rng()) + 1) * (1 - t / gens), l = c * (2 * rng() - 1);
@@ -3777,6 +4045,26 @@
     const [ib, fb] = bestOf();
     return { x: pop[ib].slice(), merit: fb, report: { strategy, population: np, generations: gens, evaluations, best_merit: curve, best_member_merit: fb } };
   }
+  // derivative of one quantity with respect to a layer's thickness (mirrors coatdesign.rs quantity_grad)
+  function coatQuantityGrad(q, f, g) {
+    const rs = f.r[0][0], rp = f.r[1][1], ts = f.t[0][0], tp = f.t[1][1];
+    const fs = f.qOut[0] / f.qIn[0], fp = div(mul(conj(f.nOut), f.qOut), f.nOut)[0] / div(mul(conj(f.nIn), f.qIn), f.nIn)[0];
+    const d2 = (z, dz) => 2 * mul(conj(z), dz)[0];
+    const drs = d2(rs, g[0]), drp = d2(rp, g[2]), dts = d2(ts, g[1]) * fs, dtp = d2(tp, g[3]) * fp;
+    const darg = (z, dz) => (abs(z) < 1e-14 ? 0 : div(dz, z)[1] * deg);
+    const ddia = (x, y, dx, dy) => (x + y > 0 ? 2 * (y * dx - x * dy) / ((x + y) * (x + y)) : 0);
+    switch (q) {
+      case 'R': return 0.5 * (drs + drp);
+      case 'T': return 0.5 * (dts + dtp);
+      case 'A': return -0.5 * (drs + drp) - 0.5 * (dts + dtp);
+      case 'Rs': return drs; case 'Rp': return drp; case 'Ts': return dts; case 'Tp': return dtp;
+      case 'retardance_r': return darg(rp, g[2]) - darg(rs, g[0]);
+      case 'retardance_t': return darg(tp, g[3]) - darg(ts, g[1]);
+      case 'diattenuation_r': return ddia(filmR(f, ONE, ZERO), filmR(f, ZERO, ONE), drs, drp);
+      case 'diattenuation_t': return ddia(filmT(f, ONE, ZERO), filmT(f, ZERO, ONE), dts, dtp);
+      default: return 0;
+    }
+  }
   function coatingOptimize(req) {
     const coat = req.coating, targets = req.targets || [];
     const maxIter = typeof req.max_iter === 'number' ? Math.floor(req.max_iter) : 50;
@@ -3821,12 +4109,44 @@
       if (t.kind === 'max') d = Math.max(d, 0); else if (t.kind === 'min') d = Math.min(d, 0);
       return d * scale;
     });
+    // the residuals' thickness derivatives (per nm) of the slots `vary`; null where they do not apply
+    const jacobian = typeof req.jacobian === 'string' ? req.jacobian : 'analytic';
+    if (jacobian !== 'analytic' && jacobian !== 'difference') throw new Error("unknown jacobian '" + jacobian + "' (analytic, difference)");
+    const analytic = (sl, vary) => {
+      if (jacobian !== 'analytic') return null;
+      const flat = [];
+      let at = 0;
+      for (const x of sl) { flat.push(at); at += x.item.Layer ? 1 : flatten([x.item]).length; }
+      const cc = { items: sl.map((x) => x.item) }, cols = vary.map(() => []);
+      let rc = null;
+      for (const p of pts) {
+        if (!rc || rc.wl !== p.wl) rc = resolveCoating(cc, p.wl);
+        const a = p.aoi / deg;
+        if (!rc.isotropic || Math.cos(a) < 0) return null;
+        const ni = index(req.n_in, p.wl), { f, grads } = isoSolveGrad(ni, rc.iso, index(req.n_out, p.wl), rc.wl, ni[0] * Math.abs(Math.sin(a)));
+        const t = targets[p.t], q = coatQuantity(t.quantity, f), ret = t.quantity.startsWith('retardance');
+        const d = ret ? wrap180(q - t.value) : q - t.value;
+        const live = t.kind === 'max' ? d > 0 : t.kind === 'min' ? d < 0 : true;
+        const scale = W(t) / Math.sqrt(counts[p.t]) * (ret ? 0.01 : 1);
+        vary.forEach((i, j) => cols[j].push(live ? coatQuantityGrad(t.quantity, f, grads[flat[i]]) * scale : 0));
+      }
+      return cols;
+    };
+    let usedAnalytic = false, usedDifference = false;
     const startVals = values(slots), r0 = resid(startVals), meritStart = dotv(r0, r0), history = [meritStart];
     // a population search over the varied thicknesses first (mirrors coatdesign.rs)
     const strategy = typeof req.strategy === 'string' ? req.strategy : 'local';
     let search = null;
-    if (strategy !== 'local') {
-      if (!POP_STRATEGIES.includes(strategy)) throw new Error("unknown strategy '" + strategy + "' (local, differential_evolution, gorilla)");
+    const needle = strategy === 'needle';
+    if (!needle && strategy !== 'local' && !POP_STRATEGIES.includes(strategy)) throw new Error("unknown strategy '" + strategy + "' (local, needle, " + POP_STRATEGIES.join(', ') + ')');
+    // needle optimization: the materials a needle may be made of (default: those of the varied layers)
+    let needleMedia = [];
+    if (needle) {
+      if (req.needle_materials != null) needleMedia = req.needle_materials;
+      else for (const sl of slots) if (sl.v && sl.item.Layer && !needleMedia.some((x) => canon(x) === canon(sl.item.Layer.medium))) needleMedia.push(sl.item.Layer.medium);
+      if (needleMedia.length < 2) throw new Error('needle optimization needs at least two materials: vary layers of two media, or list them in needle_materials');
+    }
+    if (strategy !== 'local' && !needle) {
       const idx = slots.map((_, i) => i).filter((i) => slots[i].v);
       const x0 = idx.map((i) => thicknessNm(slots[i].item.Layer)), lo = idx.map((i) => slots[i].v[0]);
       const hi = idx.map((i, j) => { const h = slots[i].v[1]; return Math.max(Number.isFinite(h) ? h : Math.max(2 * x0[j], x0[j] + 100), lo[j]); });
@@ -3838,6 +4158,15 @@
       search = found.report;
     }
     let iterations = 0, converged = false, removed = 0, m;
+    // needle passes (mirrors coatdesign.rs)
+    const ui = (v, d, lo, hi) => (Number.isInteger(v) && v >= 0 ? Math.min(Math.max(v, lo), hi) : d);
+    const maxPasses = needle ? ui(req.needles, 20, 0, 500) : 0, positions = ui(req.needle_positions, 8, 1, 64);
+    const maxLayers = Number.isInteger(req.max_layers) && req.max_layers >= 0 ? req.max_layers : 400, grow = req.grow !== false;
+    const removeThin = needle && !(removeBelow > 0) ? 0.5 : removeBelow;
+    const meritOf = (sl) => { try { const r = resid(values(sl)), mm = dotv(r, r); return Number.isNaN(mm) ? Infinity : mm; } catch (e) { return Infinity; } };
+    const passes = [];
+    let beforePass = null;
+    for (;;) {
     for (let round = 0; round < 10; round++) {
       const idx = slots.map((_, i) => i).filter((i) => slots[i].v), nv = idx.length, sc = 10;
       const lo = idx.map((i) => slots[i].v[0] / sc), hi = idx.map((i) => slots[i].v[1] / sc);
@@ -3852,12 +4181,17 @@
       let it = 0;
       while (it < maxIter) {
         it++; iterations++;
-        const h = 1e-6, jac = [];
-        for (let j = 0; j < nv; j++) {
-          const u2 = u.slice();
-          u2[j] = u[j] + h > hi[j] ? u[j] - h : u[j] + h;
-          const r2 = evalAt(u2), du = u2[j] - u[j];
-          jac.push(r2.map((x, i) => (x - r[i]) / du));
+        const h = 1e-6, an = analytic(apply(u), idx);
+        let jac = [];
+        if (an) { usedAnalytic = true; jac = an.map((col) => col.map((x) => x * sc)); }
+        else {
+          usedDifference = true;
+          for (let j = 0; j < nv; j++) {
+            const u2 = u.slice();
+            u2[j] = u[j] + h > hi[j] ? u[j] - h : u[j] + h;
+            const r2 = evalAt(u2), du = u2[j] - u[j];
+            jac.push(r2.map((x, i) => (x - r[i]) / du));
+          }
         }
         const a = [], g = [];
         for (let i = 0; i < nv; i++) { a.push([]); for (let j = 0; j < nv; j++) a[i].push(dotv(jac[i], jac[j])); g.push(dotv(jac[i], r)); }
@@ -3880,9 +4214,9 @@
         if (!accepted || gain <= 1e-9 * (m + gain) || m < 1e-24) { converged = true; break; }
       }
       slots = apply(u);
-      if (!(removeBelow > 0)) break;
+      if (!(removeThin > 0)) break;
       const before = slots.length;
-      slots = slots.filter((sl) => !(sl.v && sl.item.Layer && thicknessNm(sl.item.Layer) < removeBelow));
+      slots = slots.filter((sl) => !(sl.v && sl.item.Layer && thicknessNm(sl.item.Layer) < removeThin));
       const gone = before - slots.length;
       if (!gone) break;
       removed += gone;
@@ -3900,6 +4234,62 @@
       slots = merged;
       if (!slots.some((sl) => sl.v)) break;
     }
+    if (!needle) break;
+    const mNow = meritOf(slots);
+    if (beforePass) {
+      const [prev, mPrev] = beforePass, last = passes[passes.length - 1];
+      beforePass = null;
+      if (!(mNow < mPrev * (1 - 1e-9))) { slots = prev; if (last) last.kept = false; break; }
+      if (last) { last.merit = mNow; last.layers = slots.length; }
+    }
+    if (passes.length >= maxPasses || slots.length + 2 > maxLayers) break;
+    const EPS = 0.01, cands = [];
+    slots.forEach((sl, i) => {
+      if (!sl.v || !sl.item.Layer) return;
+      needleMedia.forEach((med, k) => {
+        if (canon(med) === canon(sl.item.Layer.medium)) return;
+        for (let j = 0; j < positions; j++) cands.push([i, thicknessNm(sl.item.Layer) * (j + 0.5) / positions, k]);
+      });
+    });
+    for (let k = 0; k < needleMedia.length; k++) { cands.push([0, 0, k]); cands.push([slots.length, 0, k]); }
+    const insert = (sl, [i, z, k], d) => {
+      const nl = (med, t, label) => ({ Layer: { medium: med, thickness: { Nm: t }, label } });
+      const src = (sl[i] || sl[sl.length - 1] || { src: 0 }).src;
+      const nw = { item: nl(needleMedia[k], d, 'needle'), v: [0, Infinity], src }, out = sl.slice();
+      if (i >= sl.length) out.push(nw);
+      else if (z <= 0) out.splice(i, 0, nw);
+      else if (sl[i].item.Layer) {
+        const l = sl[i].item.Layer, hi = sl[i].v ? sl[i].v[1] : Infinity;
+        const part = (t) => ({ item: nl(l.medium, t, l.label || ''), v: [0, hi], src: sl[i].src });
+        out.splice(i, 1, part(z), nw, part(thicknessNm(l) - z));
+      }
+      return out;
+    };
+    const lowest = (v) => { let b = null; v.forEach((d, i) => { if (Number.isFinite(d) && (b === null || d < b[1])) b = [i, d]; }); return b; };
+    const endOf = (i, z) => (i >= slots.length ? 'back' : z <= 0 && i === 0 ? 'front' : 'inside');
+    const m0 = meritOf(slots), slopes = cands.map((c) => (meritOf(insert(slots, c, EPS)) - m0) / EPS), best = lowest(slopes);
+    if (best && best[1] < -1e-6 * Math.max(m0, 1e-300)) {
+      const [i, z, k] = cands[best[0]];
+      passes.push({ pass: passes.length + 1, kind: 'needle', merit_before: m0, slope_per_nm: best[1], material: k, at_layer: Math.min(i, slots.length), depth_nm: z, end: endOf(i, z), kept: true });
+      beforePass = [slots.map((x) => ({ item: x.item, v: x.v, src: x.src })), m0];
+      slots = insert(slots, cands[best[0]], EPS);
+    } else if (grow) {
+      let wmin = Infinity, wmax = 0;
+      for (const p of pts) { wmin = Math.min(wmin, p.wl); wmax = Math.max(wmax, p.wl); }
+      const wc = 0.5 * (wmin + wmax), grows = [];
+      needleMedia.forEach((med, k) => {
+        const half = 1000 * wc / (2 * Math.max(refIndex(med, wc), 1e-3));
+        for (let j = 1; j <= 8; j++) for (const at of [0, slots.length]) grows.push([at, 0, k, half * j / 8]);
+      });
+      const gb = lowest(grows.map(([i, z, k, d]) => meritOf(insert(slots, [i, z, k], d))));
+      if (!gb) break;
+      const [i, z, k, d] = grows[gb[0]];
+      passes.push({ pass: passes.length + 1, kind: 'grow', merit_before: m0, merit_inserted: gb[1], material: k, at_layer: i, thickness_nm: d, end: endOf(i, z), kept: true });
+      beforePass = [slots.map((x) => ({ item: x.item, v: x.v, src: x.src })), m0];
+      slots = insert(slots, [i, z, k], d);
+    } else break;
+    history.push(meritOf(slots));
+    }
     const finalVals = values(slots), rf = resid(finalVals);
     m = dotv(rf, rf);
     const tv = targets.map((t, ti) => {
@@ -3907,7 +4297,7 @@
       return { quantity: t.quantity, value: t.value, kind: t.kind || 'eq', wl: ix.map((k) => pts[k].wl), aoi_deg: ix.map((k) => pts[k].aoi), start: ix.map((k) => startVals[k]), now: ix.map((k) => finalVals[k]) };
     });
     const items = slots.map((sl) => sl.item), layers = flatten(items);
-    return { coating: { name: coat.name, items }, varied: slots.map((sl) => !!sl.v), source: slots.map((sl) => sl.src), merit_start: meritStart, merit: m, history, iterations, converged, removed, lambda, targets: tv, search,
+    return { coating: { name: coat.name, items }, varied: slots.map((sl) => !!sl.v), source: slots.map((sl) => sl.src), merit_start: meritStart, merit: m, history, iterations, converged, removed, lambda, targets: tv, search, needle: needle ? { passes, materials: needleMedia.length, layers: slots.length } : null, jacobian: usedAnalytic ? (usedDifference ? 'mixed' : 'analytic') : usedDifference ? 'difference' : 'none',
       layers: layers.length, thickness_nm: layers.reduce((s, l) => s + thicknessNm(l), 0) };
   }
 
@@ -8737,7 +9127,7 @@
       }
     }
     const strategy = typeof req.strategy === 'string' ? req.strategy : 'multistart';
-    if (strategy !== 'multistart' && !POP_STRATEGIES.includes(strategy)) throw new Error("unknown strategy '" + strategy + "' (multistart, differential_evolution, gorilla)");
+    if (strategy !== 'multistart' && !POP_STRATEGIES.includes(strategy)) throw new Error("unknown strategy '" + strategy + "' (multistart, " + POP_STRATEGIES.join(', ') + ')');
     const spread = typeof req.spread === 'number' ? req.spread : 1;
     const rng = mulberry(Number.isInteger(req.seed) && req.seed >= 0 ? req.seed : 1);
     if (POP_STRATEGIES.includes(strategy)) {

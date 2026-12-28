@@ -89,6 +89,8 @@
   const CD_Q = [['R', 'R (unpolarized)'], ['T', 'T (unpolarized)'], ['A', 'Absorbed'], ['Rs', 'Rs'], ['Rp', 'Rp'], ['Ts', 'Ts'], ['Tp', 'Tp'],
     ['retardance_r', 'Retardance, reflected (°)'], ['retardance_t', 'Retardance, transmitted (°)'], ['diattenuation_r', 'Diattenuation, reflected'], ['diattenuation_t', 'Diattenuation, transmitted']];
   const cdUi = { running: false, msg: '', report: null };
+  const CD_METHODS = [['local', 'Local (damped least squares)'], ['needle', 'Needle (adds layers)'], ['cma_es', 'CMA-ES, then local'], ['differential_evolution', 'Differential evolution, then local'], ['gorilla', 'Gorilla troops, then local'],
+    ['particle_swarm', 'Particle swarm, then local'], ['simulated_annealing', 'Simulated annealing, then local'], ['basin_hopping', 'Basin hopping, then local']];
   function cdState(name) {
     state.coatDesign = state.coatDesign || {};
     let d = state.coatDesign[name];
@@ -125,8 +127,13 @@
       h('div', { class: 'acts', style: 'margin-top:6px' }, h('button', { class: 'btn sm', type: 'button', onclick: () => { d.targets.push({ q: 'R', w0: 550, w1: '', a0: 0, a1: '', kind: 'eq', value: 0, weight: 1, points: 11 }); save(); renderCoat(); } }, 'Add target')),
       h('div', { class: 'subh', style: 'margin-top:8px' }, 'Layers to vary'), layerIdx.length ? vary : h('p', { class: 'hint' }, 'This coating has no single layers to vary.'),
       h('div', { class: 'form', style: 'margin-top:6px' },
+        select('Method', d.method || 'local', CD_METHODS, (v) => { d.method = v; save(); renderCoat(); }, 'cd-method'),
+        d.method === 'needle' ? field('Most needles (layers added)', d.needles || 20, (v) => { d.needles = clamp(Math.round(v || 1), 1, 500); save(); }, { id: 'cd-needles' }) : null,
+        d.method && d.method !== 'local' && d.method !== 'needle' ? field('Generations', d.gens || 30, (v) => { d.gens = clamp(Math.round(v || 1), 1, 500); save(); }, { id: 'cd-gens' }) : null,
+        d.method && d.method !== 'local' && d.method !== 'needle' ? field('Seed', d.seed || 1, (v) => { d.seed = Math.max(0, Math.round(v || 0)); save(); }, { id: 'cd-seed' }) : null,
         field('Remove layers thinner than (nm, 0 = keep)', d.remove, (v) => { d.remove = Math.max(0, v || 0); save(); }, { id: 'cd-remove' }),
         field('Most iterations', d.iters, (v) => { d.iters = clamp(Math.round(v || 1), 1, 1000); save(); }, { id: 'cd-iters' })),
+      d.method === 'needle' ? h('p', { class: 'hint', style: 'margin:2px 0 6px' }, 'Needle optimization adds layers: after each optimization it inserts a very thin layer of one of the ticked layers\' materials where it lowers the error fastest (or, when none helps, a thicker layer at an end) and optimizes again. Tick layers of at least two materials.') : null,
       h('div', { class: 'acts' }, h('button', { class: 'btn pri', type: 'button', id: 'cd-run', disabled: cdUi.running || !d.targets.length, onclick: runCoatDesign }, cdUi.running ? 'Optimizing…' : 'Optimize layers'),
         h('span', { class: 'hint', id: 'cd-msg' }, cdUi.msg)),
       rep ? h('div', { class: 'rtable', style: 'margin-top:6px' }, h('table', { style: 'width:100%' },
@@ -150,19 +157,28 @@
     if (!variables.length) { cdUi.msg = 'Tick at least one layer to vary.'; renderCoat(); return; }
     histRecord(true); hist.hold = 'start'; cdUi.running = true; cdUi.msg = 'optimizing…'; renderCoat();
     const t0 = performance.now();
-    const res = await callAsync({ cmd: 'coating_optimize', coating: coatWire(name, false), n_in: matWire(coat.nin), n_out: matWire(coat.nout), targets, variables, max_iter: d.iters, remove_below_nm: d.remove });
+    const req = { cmd: 'coating_optimize', coating: coatWire(name, false), n_in: matWire(coat.nin), n_out: matWire(coat.nout), targets, variables, max_iter: d.iters, remove_below_nm: d.remove };
+    const method = d.method || 'local';
+    if (method === 'needle') { req.strategy = 'needle'; req.needles = d.needles || 20; }
+    else if (method !== 'local') { req.strategy = method; req.generations = d.gens || 30; req.seed = d.seed || 1; }
+    const res = await callAsync(req);
     cdUi.running = false; hist.hold = null; hist.t = 0;
     if (res.error) { cdUi.msg = res.error; renderCoat(); return; }
     const orig = state.coatings[name];
     if (orig) {
-      state.coatings[name] = res.source.map((k, j) => {
-        const it = clone(orig[k]), w = res.coating.items[j];
+      // a layer added by needle optimization takes the item of an original layer of its material
+      const same = (k, w) => { const x = req.coating.items[k]; return x && x.Layer && w.Layer && JSON.stringify(x.Layer.medium) === JSON.stringify(w.Layer.medium); };
+      state.coatings[name] = res.source.map((k0, j) => {
+        const w = res.coating.items[j];
+        let k = k0;
+        if (w.Layer && !same(k, w)) { const m = req.coating.items.findIndex((_, i) => same(i, w)); if (m >= 0) k = m; }
+        const it = clone(orig[k]);
         if (res.varied[j] && it.t !== 'repeat' && w.Layer) { it.mode = 'nm'; it.v = +w.Layer.thickness.Nm.toPrecision(6); }
         return it;
       });
     }
     cdUi.report = Object.assign({ name }, res);
-    cdUi.msg = 'Merit ' + num(res.merit_start, 4) + ' → ' + num(res.merit, 4) + ' in ' + res.iterations + ' iterations' + (res.removed ? ', ' + res.removed + ' layer' + (res.removed > 1 ? 's' : '') + ' removed or merged' : '') + (res.converged ? '' : ' (not converged; run again to continue)') + ', ' + ((performance.now() - t0) / 1000).toFixed(1) + ' s. Undo restores the stack.';
+    cdUi.msg = 'Merit ' + num(res.merit_start, 4) + ' → ' + num(res.merit, 4) + ' in ' + res.iterations + ' iterations' + (res.needle ? ', ' + res.needle.passes.filter((p) => p.kept).length + ' needle passes, now ' + res.layers + ' layers' : '') + (res.search ? ', ' + res.search.evaluations + ' search evaluations' : '') + (res.removed ? ', ' + res.removed + ' layer' + (res.removed > 1 ? 's' : '') + ' removed or merged' : '') + (res.converged ? '' : ' (not converged; run again to continue)') + ', ' + ((performance.now() - t0) / 1000).toFixed(1) + ' s. Undo restores the stack.';
     changed(true); renderCoat();
   }
   // ── color of coatings: CIE 1931 diagram and swatches (0.26) ──

@@ -75,7 +75,7 @@ TOOLS = [
           {"name": NAME, "requirements": REQ_SCHEMA, "polarization": {}, "wavefront": {"type": "boolean"}, "review": {"type": "boolean"}}, ["name"]),
     _tool("compare_designs", "Metric by metric, design b against design a, with requirements checked for both.",
           {"a": {"type": "string"}, "b": {"type": "string"}, "requirements": REQ_SCHEMA}, ["a", "b"]),
-    _tool("optimize", "Local optimization (method 'global': several starts, or options.strategy 'differential_evolution' or 'gorilla'; optional glass search) and, unless apply=false, the result written into the design (undo reverts). "
+    _tool("optimize", "Local optimization (method 'global': several starts, or options.strategy 'differential_evolution', 'gorilla', 'cma_es', 'particle_swarm', 'simulated_annealing' or 'basin_hopping'; optional glass search) and, unless apply=false, the result written into the design (undo reverts). "
           "algorithm: 'dls' (damped least squares, default), 'trust_region' (dogleg: fewer evaluations, good with bounds), 'nelder_mead' (no derivatives: noisy or kinked merits); with method 'global' it polishes each start. "
           "variables: [{row, param, min?, max?, term?, layer?}], param: curvature thickness conic a4…a20 curvature_x conic_x tilt decenter zernike qcon poly layer_nm crystal_euler. "
           "operands: e.g. {spot_weight:1, efl:{value:100, weight:5000}, track_max:{value:120, weight:10}, min_center_glass / min_edge_glass / min_center_air / min_edge_air:{value (mm), weight:100}, field_weights:[…], wavelength_weights:[…]}; residuals are in µm for spots, mm for lengths, so weight ≈ (µm of spot you accept)/(tolerated error). "

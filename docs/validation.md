@@ -158,10 +158,18 @@ Each algorithm (damped least squares with forward or central differences,
 trust region, Nelder–Mead) must find K = −1 for a stigmatic mirror and the
 third-order best-form singlet. A bounded two-layer AR coating started far
 away tests bounds and global search: every method stays in bounds, and trust
-region, Nelder–Mead, differential evolution and the gorilla troops optimizer
-reach the physical limit T = 0.957420. Both population searches must be
-reproducible for a seed, reach the same limit from another seed, and never
-lose their best member.
+region, Nelder–Mead and every population search (differential evolution, the
+gorilla troops optimizer, particle swarm, CMA-ES, basin hopping, simulated
+annealing) reach the physical limit T = 0.957420. Each population search must
+be reproducible for a seed and never lose its best member; differential
+evolution and the gorilla troops must also reach the limit from another seed.
+
+For coating design, the analytic thickness derivatives of every target
+quantity (reflectance, transmittance, absorptance, retardance, diattenuation)
+of a lossy stack with a silver layer at 40° must agree with central
+differences to 1e-6. Needle optimization must grow a broadband AR coating
+from a single layer to a mean reflectance below a fifth of what any single
+layer can reach.
 
 ## Two engines, one answer
 

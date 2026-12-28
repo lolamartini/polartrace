@@ -283,6 +283,21 @@ reqs.push({ cmd: 'report', prescription: doublet, wl: 0.5876, sections: ['requir
   const rp = { name: 'reflective polarizer', items: [0, 1, 2, 3].flatMap((k) => [layer(biax([1.8, 1.57, 1.57], 0, 0, 0), { Nm: 70 + 6 * k }), layer(iso(C(1.57)), { Nm: 80 + 6 * k })]) };
   reqs.push({ cmd: 'coating_optimize', coating: rp, variables: rp.items.map((_, i) => ({ layer: i, min: 30, max: 140 })), n_in: C(1.57), n_out: C(1.57), max_iter: 4, strategy: 'gorilla', population: 8, generations: 4, seed: 2,
     targets: [{ quantity: 'Rp', wl: [0.5, 0.6], aoi_deg: [0, 15], value: 1, kind: 'min', points: 3 }, { quantity: 'Ts', wl: [0.5, 0.6], aoi_deg: 15, value: 1, kind: 'min', points: 3 }] });
+  // the other searches: particle swarm, CMA-ES, basin hopping, simulated annealing
+  for (const [strategy, seed] of [['particle_swarm', 1], ['cma_es', 2], ['basin_hopping', 3], ['simulated_annealing', 4]])
+    reqs.push({ cmd: 'coating_optimize', coating: hm, variables: hmv, n_in: C(1.57), n_out: C(1.57), targets: hmt, max_iter: 6, strategy, seed, population: 10, generations: strategy === 'basin_hopping' ? 3 : 8, local_steps: 4 });
+  // analytic thickness derivatives (every quantity, with min/max kinds) against differences, on a lossy stack at angles
+  const lossy = { name: 'lossy', items: [layer(iso(C(2.1, 0.01)), { Nm: 80 }), layer(iso(C(1.46)), { Nm: 110 }), layer(iso(C(0.13, 3.3)), { Nm: 8 }), layer(iso(C(1.46)), { Nm: 95 })] };
+  const allq = ['R', 'T', 'A', 'Rs', 'Rp', 'Ts', 'Tp', 'retardance_r', 'retardance_t', 'diattenuation_r', 'diattenuation_t'];
+  for (const jacobian of ['analytic', 'difference'])
+    reqs.push({ cmd: 'coating_optimize', coating: lossy, n_in: C(1), n_out: C(1.52), max_iter: 5, jacobian,
+      targets: allq.map((q, k) => ({ quantity: q, wl: [0.45, 0.7], aoi_deg: [0, 40], value: q.startsWith('retardance') ? 10 : 0.3, kind: k % 3 === 1 ? 'max' : k % 3 === 2 ? 'min' : 'target', points: 3 })) });
+  // needle optimization with gradual evolution: a broadband AR coating grown from one layer, and a half mirror
+  const H = iso(C(2.3)), L = iso(C(1.46));
+  reqs.push({ cmd: 'coating_optimize', coating: { name: 'AR', items: [layer(L, { Nm: 94 })] }, n_in: C(1), n_out: C(1.52), needle_materials: [H, L], strategy: 'needle', needles: 6, max_iter: 30,
+    targets: [0, 30].map((a) => ({ quantity: 'R', wl: [0.42, 0.68], aoi_deg: a, points: 9, value: 0 })) });
+  reqs.push({ cmd: 'coating_optimize', coating: { name: 'hm', items: [layer(H, { Nm: 60 }), layer(L, { Nm: 60 })] }, n_in: C(1.57), n_out: C(1.57), strategy: 'needle', needles: 4, needle_positions: 4, max_iter: 20,
+    targets: ['Rs', 'Rp'].map((q) => ({ quantity: q, wl: [0.45, 0.65], aoi_deg: 10, value: 0.5, points: 5 })) });
 }
 for (const m of [cat('N-BK7'), cat('N-SF11'), cat('SiO2'), cat('MgF2'), cat('Al2O3'), C(1.7, 0.1)]) reqs.push({ cmd: 'material', material: m, from: 0.35, to: 1.6, steps: 25 });
 for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere, 0.55, [0, 0], 8, { jones: [[1, 0], [0, 0]] }], [pancake, 0.55, [3, 5], 6, { jones: [[0.7071, 0], [0, -0.7071]] }], [fold, 0.55, [0, 0], 8, null], [prism, 0.6328, [1, 1], 5, { jones: [[0.6, 0], [0.8, 0]] }]])
@@ -763,6 +778,10 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
     reqs.push({ cmd: 'global_optimize', prescription: sg, wl: 0.55, source: ssrc, variables: sv, operands: so, max_iter: 6, strategy: 'differential_evolution', population: 8, generations: 4, seed: 5, algorithm: 'trust_region' });
     reqs.push({ cmd: 'global_optimize', prescription: vc(180, 100), wl: 0.55, source: { kind: 'collimated', fields: [[0, 0]], radius: 1, n: 3 }, variables: vv, operands: vo, max_iter: 6, strategy: 'gorilla', seed: 4, population: 8, generations: 4 });
     reqs.push({ cmd: 'global_optimize', prescription: sg, wl: 0.55, source: ssrc, variables: sv, operands: so, max_iter: 6, strategy: 'gorilla', population: 8, generations: 3, seed: 9 });
+    // (basin hopping's difference gradients magnify the engines' ~1e-12 merit differences; this seed's run stays clear of
+    // the local polish's stopping test)
+    for (const [strategy, seed] of [['particle_swarm', 1], ['cma_es', 2], ['basin_hopping', 5], ['simulated_annealing', 4]])
+      reqs.push({ cmd: 'global_optimize', prescription: vc(180, 100), wl: 0.55, source: { kind: 'collimated', fields: [[0, 0]], radius: 1, n: 3 }, variables: vv, operands: vo, max_iter: 6, strategy, seed, population: 8, generations: strategy === 'basin_hopping' ? 2 : 4, local_steps: 3 });
     // custom operands inherit the beam; one that gives nothing is reported
     reqs.push({ cmd: 'optimize', prescription: sg, wl: 0.55, source: ssrc, variables: sv, max_iter: 0,
       operands: { spot_weight: 0, custom: [{ cmd: { cmd: 'spots' }, path: 'fields[*].rms', agg: 'max', value: 0, weight: 1000 }, { cmd: { cmd: 'first_order' }, path: 'no_such_key', value: 0 }] } });

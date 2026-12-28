@@ -36,7 +36,7 @@
 //!
 //! web/engine.js implements the same algorithm with the same order of operations.
 use super::*;
-use pt_core::thinfilm::coating::{Layer, StackItem, Thickness};
+use pt_core::thinfilm::coating::{Layer, Medium, StackItem, Thickness};
 
 #[derive(Deserialize, Clone)]
 struct VarIn {
@@ -121,6 +121,64 @@ fn quantity(q: &str, f: &pt_core::thinfilm::FilmJones) -> Result<f64, String> {
         "diattenuation_t" => dia(f.ts(), f.tp()),
         other => return Err(format!("unknown coating target '{other}'")),
     })
+}
+
+/// Derivative of one quantity with respect to a layer's thickness, from the amplitudes `f` and their
+/// derivatives `g` = [dr_s, dt_s, dr_p, dt_p] of an isotropic stack (diagonal r and t).
+fn quantity_grad(q: &str, f: &pt_core::thinfilm::FilmJones, g: &[C; 4]) -> f64 {
+    let (rs, rp, ts, tp) = (f.r[(0, 0)], f.r[(1, 1)], f.t[(0, 0)], f.t[(1, 1)]);
+    let fs = f.q_out.re / f.q_in.re;
+    let fp = (f.n_out.conj() * f.q_out / f.n_out).re / (f.n_in.conj() * f.q_in / f.n_in).re;
+    let d2 = |z: C, dz: C| 2.0 * (z.conj() * dz).re;
+    let (drs, drp, dts, dtp) = (d2(rs, g[0]), d2(rp, g[2]), d2(ts, g[1]) * fs, d2(tp, g[3]) * fp);
+    let darg = |z: C, dz: C| if z.norm() < 1e-14 { 0.0 } else { (dz / z).im.to_degrees() };
+    let ddia = |a: f64, b: f64, da: f64, db: f64| if a + b > 0.0 { 2.0 * (b * da - a * db) / ((a + b) * (a + b)) } else { 0.0 };
+    match q {
+        "R" => 0.5 * (drs + drp),
+        "T" => 0.5 * (dts + dtp),
+        "A" => -0.5 * (drs + drp) - 0.5 * (dts + dtp),
+        "Rs" => drs,
+        "Rp" => drp,
+        "Ts" => dts,
+        "Tp" => dtp,
+        "retardance_r" => darg(rp, g[2]) - darg(rs, g[0]),
+        "retardance_t" => darg(tp, g[3]) - darg(ts, g[1]),
+        "diattenuation_r" => ddia(f.rs(), f.rp(), drs, drp),
+        "diattenuation_t" => ddia(f.ts(), f.tp(), dts, dtp),
+        _ => 0.0,
+    }
+}
+
+/// The largest relative difference between the analytic thickness derivatives of every quantity and
+/// central differences (±0.001 nm), over the layers of `layers` (n_in → n_out at `aoi_deg`).
+pub(crate) fn derivative_check(layers: &[pt_core::thinfilm::isotropic::IsoLayer], n_in: f64, n_out: f64, wl: f64, aoi_deg: f64) -> f64 {
+    use pt_core::thinfilm::isotropic::{solve, solve_grad};
+    let (ni, no) = (c(n_in, 0.0), c(n_out, 0.0));
+    let alpha = n_in * aoi_deg.to_radians().sin();
+    let (f, g) = solve_grad(ni, layers, no, wl, alpha);
+    let mut worst = 0.0f64;
+    for q in QUANTITIES {
+        let v = quantity(q, &f).unwrap_or(0.0);
+        for j in 0..layers.len() {
+            let h = 0.001;
+            let at = |d: f64| {
+                let mut l = layers.to_vec();
+                l[j].d_nm += d;
+                quantity(q, &solve(ni, &l, no, wl, alpha)).unwrap_or(0.0)
+            };
+            let (p, m) = (at(h), at(-h));
+            let fd = if q.starts_with("retardance") { wrap180(p - m) } else { p - m } / (2.0 * h);
+            let an = quantity_grad(q, &f, &g[j]);
+            let scale = fd.abs().max(if q.starts_with("retardance") { 1e-2 } else { 1e-6 }).max(1e-3 * v.abs());
+            worst = worst.max((an - fd).abs() / scale);
+        }
+    }
+    worst
+}
+
+/// Two media are the same material (compared as written).
+fn same_medium(a: &Medium, b: &Medium) -> bool {
+    serde_json::to_string(a).ok() == serde_json::to_string(b).ok()
 }
 
 /// A top-level item with the optimizer's view of it.
@@ -228,6 +286,57 @@ pub fn run(req: &Value) -> Result<Value, String> {
             d * scale
         }).collect()
     };
+    // the residuals' derivatives with respect to the thicknesses (per nm) of the slots `vary`, from the
+    // characteristic matrices' derivatives; None where they do not apply (an anisotropic stack, or a
+    // ray from behind), and the optimizer then differences
+    let jacobian = req.get("jacobian").and_then(|v| v.as_str()).unwrap_or("analytic");
+    if !matches!(jacobian, "analytic" | "difference") {
+        return Err(format!("unknown jacobian '{jacobian}' (analytic, difference)"));
+    }
+    let analytic = |sl: &[Slot], vary: &[usize]| -> Option<Vec<Vec<f64>>> {
+        if jacobian != "analytic" {
+            return None;
+        }
+        // where each varied layer is in the flattened stack
+        let mut at = 0usize;
+        let mut flat = vec![0usize; sl.len()];
+        for (i, s) in sl.iter().enumerate() {
+            flat[i] = at;
+            at += match &s.item {
+                StackItem::Layer(_) => 1,
+                other => Coating { name: String::new(), items: vec![other.clone()] }.layer_count(),
+            };
+        }
+        let cc = Coating { name: String::new(), items: sl.iter().map(|s| s.item.clone()).collect() };
+        let mut cols = vec![Vec::with_capacity(pts.len()); vary.len()];
+        let mut rc: Option<(f64, pt_core::thinfilm::coating::ResolvedCoating)> = None;
+        for p in &pts {
+            if rc.as_ref().map(|r| r.0 != p.wl).unwrap_or(true) {
+                rc = Some((p.wl, cc.resolve(p.wl)));
+            }
+            let res = &rc.as_ref().unwrap().1;
+            let a = p.aoi.to_radians();
+            if !res.isotropic || a.cos() < 0.0 {
+                return None;
+            }
+            let ni = n_in.index(p.wl);
+            let (f, g) = pt_core::thinfilm::isotropic::solve_grad(ni, &res.iso, n_out.index(p.wl), res.wl_um, ni.re * a.sin().abs());
+            let t = &targets[p.t];
+            let q = quantity(&t.quantity, &f).ok()?;
+            let ret = t.quantity.starts_with("retardance");
+            let d = if ret { wrap180(q - t.value) } else { q - t.value };
+            let live = match t.kind.as_deref() {
+                Some("max") => d > 0.0,
+                Some("min") => d < 0.0,
+                _ => true,
+            };
+            let scale = t.weight / (counts[p.t] as f64).sqrt() * if ret { 0.01 } else { 1.0 };
+            for (col, &i) in cols.iter_mut().zip(vary) {
+                col.push(if live { quantity_grad(&t.quantity, &f, &g[flat[i]]) * scale } else { 0.0 });
+            }
+        }
+        Some(cols)
+    };
     let start_vals = values(&slots)?;
     let merit_start = {
         let r = resid(&start_vals);
@@ -237,10 +346,30 @@ pub fn run(req: &Value) -> Result<Value, String> {
     // a population search over the varied thicknesses first (`strategy`), then the local polish below
     let strategy = req.get("strategy").and_then(|v| v.as_str()).unwrap_or("local");
     let mut search = Value::Null;
-    if strategy != "local" {
-        if !crate::gsearch::STRATEGIES.contains(&strategy) {
-            return Err(format!("unknown strategy '{strategy}' (local, differential_evolution, gorilla)"));
+    let needle = strategy == "needle";
+    if !needle && strategy != "local" && !crate::gsearch::STRATEGIES.contains(&strategy) {
+        return Err(format!("unknown strategy '{strategy}' (local, needle, {})", crate::gsearch::STRATEGIES.join(", ")));
+    }
+    // needle optimization: the materials a needle may be made of (default: those of the varied layers)
+    let needle_media: Vec<Medium> = if !needle {
+        vec![]
+    } else if let Some(v) = req.get("needle_materials").filter(|v| !v.is_null()) {
+        serde_json::from_value(v.clone()).map_err(de)?
+    } else {
+        let mut ms: Vec<Medium> = vec![];
+        for s in slots.iter().filter(|s| s.var.is_some()) {
+            if let StackItem::Layer(l) = &s.item {
+                if !ms.iter().any(|m| same_medium(m, &l.medium)) {
+                    ms.push(l.medium.clone());
+                }
+            }
         }
+        ms
+    };
+    if needle && needle_media.len() < 2 {
+        return Err("needle optimization needs at least two materials: vary layers of two media, or list them in needle_materials".into());
+    }
+    if strategy != "local" && !needle {
         let idx: Vec<usize> = (0..slots.len()).filter(|&i| slots[i].var.is_some()).collect();
         let x0: Vec<f64> = idx.iter().map(|&i| match &slots[i].item { StackItem::Layer(l) => l.thickness_nm(), _ => 0.0 }).collect();
         let lo: Vec<f64> = idx.iter().map(|&i| slots[i].var.unwrap().0).collect();
@@ -276,10 +405,32 @@ pub fn run(req: &Value) -> Result<Value, String> {
         search = found.report(strategy);
     }
     let mut iterations = 0usize;
+    let (mut used_analytic, mut used_difference) = (false, false);
     let mut converged = false;
     let mut removed = 0usize;
     let mut lambda = lambda0;
     let mut m: f64;
+    // needle passes: after each local optimization, the thinnest possible layer of another material
+    // that lowers the merit fastest is inserted, and the stack is optimized again
+    let max_passes = if needle { req.get("needles").and_then(|v| v.as_u64()).unwrap_or(20).min(500) as usize } else { 0 };
+    let positions = req.get("needle_positions").and_then(|v| v.as_u64()).unwrap_or(8).clamp(1, 64) as usize;
+    let max_layers = req.get("max_layers").and_then(|v| v.as_u64()).unwrap_or(400) as usize;
+    let grow = req.get("grow").and_then(|v| v.as_bool()).unwrap_or(true);
+    // a needle thinner than this after its optimization is taken out again
+    let remove_below = if needle && !(remove_below > 0.0) { 0.5 } else { remove_below };
+    let merit_of = |sl: &[Slot]| -> f64 {
+        match values(sl) {
+            Ok(v) => {
+                let r = resid(&v);
+                let m = dot(&r, &r);
+                if m.is_nan() { f64::INFINITY } else { m }
+            }
+            Err(_) => f64::INFINITY,
+        }
+    };
+    let mut passes: Vec<Value> = vec![];
+    let mut before_pass: Option<(Vec<Slot>, f64)> = None;
+    loop {
     for round in 0..10 {
         let idx: Vec<usize> = (0..slots.len()).filter(|&i| slots[i].var.is_some()).collect();
         let nv = idx.len();
@@ -312,15 +463,25 @@ pub fn run(req: &Value) -> Result<Value, String> {
             it += 1;
             iterations += 1;
             let h = 1e-6;
-            // the columns are independent: across the threads, each as it would be alone
-            let cols = pt_core::par::map_range(nv, |j| -> Result<Vec<f64>, String> {
-                let mut u2 = u.clone();
-                u2[j] = if u[j] + h > hi[j] { u[j] - h } else { u[j] + h };
-                let r2 = eval(&u2)?;
-                let du = u2[j] - u[j];
-                Ok(r2.iter().zip(&r).map(|(a, b)| (a - b) / du).collect())
-            });
-            let jac: Vec<Vec<f64>> = cols.into_iter().collect::<Result<_, _>>()?;
+            let jac: Vec<Vec<f64>> = match analytic(&apply(&u), &idx) {
+                // per nm, and the variables are in units of 10 nm
+                Some(cols) => {
+                    used_analytic = true;
+                    cols.into_iter().map(|c| c.into_iter().map(|x| x * sc).collect()).collect()
+                }
+                None => {
+                    used_difference = true;
+                    // the columns are independent: across the threads, each as it would be alone
+                    let cols = pt_core::par::map_range(nv, |j| -> Result<Vec<f64>, String> {
+                        let mut u2 = u.clone();
+                        u2[j] = if u[j] + h > hi[j] { u[j] - h } else { u[j] + h };
+                        let r2 = eval(&u2)?;
+                        let du = u2[j] - u[j];
+                        Ok(r2.iter().zip(&r).map(|(a, b)| (a - b) / du).collect())
+                    });
+                    cols.into_iter().collect::<Result<_, _>>()?
+                }
+            };
             let mut a = vec![vec![0.0; nv]; nv];
             let mut g = vec![0.0; nv];
             for i in 0..nv {
@@ -401,6 +562,105 @@ pub fn run(req: &Value) -> Result<Value, String> {
             break;
         }
     }
+    if !needle {
+        break;
+    }
+    let m_now = merit_of(&slots);
+    if let Some((prev, m_prev)) = before_pass.take() {
+        // the last needle did not pay off once optimized: keep the stack from before it
+        if !(m_now < m_prev * (1.0 - 1e-9)) {
+            slots = prev;
+            if let Some(last) = passes.last_mut() {
+                last["kept"] = json!(false);
+            }
+            break;
+        }
+        if let Some(last) = passes.last_mut() {
+            last["merit"] = json!(m_now);
+            last["layers"] = json!(slots.len());
+        }
+    }
+    if passes.len() >= max_passes || slots.len() + 2 > max_layers {
+        break;
+    }
+    // every candidate: a needle of each material at `positions` depths inside each varied layer of
+    // another material, and at the two ends of the stack (where it can grow); its merit with the
+    // needle EPS thick, all evaluated across the threads
+    const EPS: f64 = 0.01;
+    let mut cands: Vec<(usize, f64, usize)> = vec![]; // (slot, depth nm, medium); slot = len: after the last
+    for (i, s) in slots.iter().enumerate() {
+        if let (Some(_), StackItem::Layer(l)) = (s.var, &s.item) {
+            for (k, med) in needle_media.iter().enumerate() {
+                if !same_medium(med, &l.medium) {
+                    for j in 0..positions {
+                        cands.push((i, l.thickness_nm() * (j as f64 + 0.5) / positions as f64, k));
+                    }
+                }
+            }
+        }
+    }
+    for k in 0..needle_media.len() {
+        cands.push((0, 0.0, k));
+        cands.push((slots.len(), 0.0, k));
+    }
+    let insert = |sl: &[Slot], (i, z, k): (usize, f64, usize), d: f64| -> Vec<Slot> {
+        let nl = |med: &Medium, t: f64, label: String| StackItem::Layer(Layer { medium: med.clone(), thickness: Thickness::Nm(t), label });
+        let src = sl.get(i).or(sl.last()).map_or(0, |s| s.src);
+        let new = Slot { item: nl(&needle_media[k], d, "needle".into()), var: Some((0.0, f64::INFINITY)), src };
+        let mut out: Vec<Slot> = sl.to_vec();
+        if i >= sl.len() {
+            out.push(new);
+        } else if z <= 0.0 {
+            out.insert(i, new);
+        } else if let StackItem::Layer(l) = &sl[i].item {
+            // split the layer around the needle; the parts keep its upper bound
+            let hi = sl[i].var.map_or(f64::INFINITY, |v| v.1);
+            let part = |t: f64| Slot { item: nl(&l.medium, t, l.label.clone()), var: Some((0.0, hi)), src: sl[i].src };
+            out.splice(i..i + 1, [part(z), new, part(l.thickness_nm() - z)]);
+        }
+        out
+    };
+    let m0 = merit_of(&slots);
+    let slopes = pt_core::par::map(&cands, |&c| (merit_of(&insert(&slots, c, EPS)) - m0) / EPS);
+    let lowest = |v: &[f64]| v.iter().enumerate().filter(|(_, d)| d.is_finite()).fold(None, |b: Option<(usize, f64)>, (i, &d)| if b.is_none_or(|b| d < b.1) { Some((i, d)) } else { b });
+    let end_of = |i: usize, z: f64| if i >= slots.len() { "back" } else if z <= 0.0 && i == 0 { "front" } else { "inside" };
+    match lowest(&slopes) {
+        // a needle lowers the merit (per nm, relative to the merit itself): insert it
+        Some((best, slope)) if slope < -1e-6 * m0.max(1e-300) => {
+            let (i, z, k) = cands[best];
+            passes.push(json!({"pass": passes.len() + 1, "kind": "needle", "merit_before": m0, "slope_per_nm": slope, "material": k,
+                "at_layer": i.min(slots.len()), "depth_nm": z, "end": end_of(i, z), "kept": true}));
+            before_pass = Some((slots.clone(), m0));
+            slots = insert(&slots, cands[best], EPS);
+        }
+        // none does: gradual evolution, a layer of finite thickness at either end (each material, up to
+        // a half wave at the band's center in eighths), the one that leaves the lowest merit
+        _ if grow => {
+            let (wmin, wmax) = pts.iter().fold((f64::INFINITY, 0.0f64), |a, p| (a.0.min(p.wl), a.1.max(p.wl)));
+            let wc = 0.5 * (wmin + wmax);
+            let mut grows: Vec<(usize, f64, usize, f64)> = vec![];
+            for (k, med) in needle_media.iter().enumerate() {
+                let half = 1000.0 * wc / (2.0 * med.reference_index(wc).max(1e-3));
+                for j in 1..=8 {
+                    for at in [0, slots.len()] {
+                        grows.push((at, 0.0, k, half * j as f64 / 8.0));
+                    }
+                }
+            }
+            let ms = pt_core::par::map(&grows, |&(i, z, k, d)| merit_of(&insert(&slots, (i, z, k), d)));
+            let Some((best, mg)) = lowest(&ms) else {
+                break;
+            };
+            let (i, z, k, d) = grows[best];
+            passes.push(json!({"pass": passes.len() + 1, "kind": "grow", "merit_before": m0, "merit_inserted": mg, "material": k,
+                "at_layer": i, "thickness_nm": d, "end": end_of(i, z), "kept": true}));
+            before_pass = Some((slots.clone(), m0));
+            slots = insert(&slots, (i, z, k), d);
+        }
+        _ => break,
+    }
+    history.push(merit_of(&slots));
+    }
     let final_vals = values(&slots)?;
     m = {
         let r = resid(&final_vals);
@@ -416,5 +676,7 @@ pub fn run(req: &Value) -> Result<Value, String> {
     let out_coat = Coating { name: coat.name.clone(), items: slots.iter().map(|s| s.item.clone()).collect() };
     Ok(json!({"coating": out_coat, "varied": slots.iter().map(|s| s.var.is_some()).collect::<Vec<_>>(), "source": slots.iter().map(|s| s.src).collect::<Vec<_>>(), "merit_start": merit_start, "merit": m, "history": history,
         "iterations": iterations, "converged": converged, "removed": removed, "lambda": lambda, "targets": tv, "search": search,
+        "needle": if needle { json!({"passes": passes, "materials": needle_media.len(), "layers": slots.len()}) } else { Value::Null },
+        "jacobian": match (used_analytic, used_difference) { (true, false) => "analytic", (false, true) => "difference", (true, true) => "mixed", _ => "none" },
         "layers": out_coat.layer_count(), "thickness_nm": out_coat.total_thickness_nm()}))
 }

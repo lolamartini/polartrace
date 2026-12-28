@@ -139,7 +139,9 @@ Signs of trouble, and what to do:
 
 * `merit` barely moved: you are in a local minimum. Try `method:"global"`
   (`options: {"starts": 8, "seed": 1}`, or for few, bounded variables
-  `options: {"strategy": "differential_evolution", "seed": 1}`), or change the structure.
+  `options: {"strategy": "differential_evolution", "seed": 1}`; `"cma_es"` adapts to correlated
+  variables), or change the structure. For a coating, `coating_optimize` with `strategy: "needle"`
+  changes the structure itself, adding layers where they lower the merit.
 * A variable sits at its bound and nothing else moves: try
   `algorithm:"trust_region"`; damped least squares can stop at a bound that is
   only a local minimum.

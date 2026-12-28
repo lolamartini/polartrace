@@ -25,8 +25,10 @@
 //!    A generation's merits are evaluated together (with `backend`/`precision`, one
 //!    batch-tracer call: one GPU launch).
 //!
-//! 3″. **Gorilla Troops Optimizer** (`strategy: "gorilla"`), in the same box with the same
-//!    population and `generations`; see `gsearch.rs` for both searches.
+//! 3″. **Gorilla Troops Optimizer** (`strategy: "gorilla"`), **particle swarm**
+//!    (`particle_swarm`), **CMA-ES** (`cma_es`), **basin hopping** (`basin_hopping`) and
+//!    **simulated annealing** (`simulated_annealing`), in the same box with the same
+//!    `population` and `generations`; see `gsearch.rs` for every search.
 //!
 //! The local runs use the request's `algorithm` and `jacobian`.
 //!
@@ -169,8 +171,8 @@ pub fn run(req: &Value) -> Result<Value, String> {
         }
     }
     let strategy = req.get("strategy").and_then(|v| v.as_str()).unwrap_or("multistart");
-    if !matches!(strategy, "multistart" | "differential_evolution" | "gorilla") {
-        return Err(format!("unknown strategy '{strategy}' (multistart, differential_evolution, gorilla)"));
+    if strategy != "multistart" && !crate::gsearch::STRATEGIES.contains(&strategy) {
+        return Err(format!("unknown strategy '{strategy}' (multistart, {})", crate::gsearch::STRATEGIES.join(", ")));
     }
     let spread = req.get("spread").and_then(|v| v.as_f64()).unwrap_or(1.0);
     let mut rng = Rng(req.get("seed").and_then(|v| v.as_u64()).unwrap_or(1) as u32);

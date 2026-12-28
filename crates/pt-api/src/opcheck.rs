@@ -428,6 +428,38 @@ fn algorithms(rep: &mut Report) {
     let curve: Vec<f64> = a["evolution"]["best_merit"].as_array().unwrap().iter().map(num).collect();
     let rises = curve.windows(2).filter(|w| w[1] > w[0]).count();
     rep.add("ALG-20", g, "Gorilla troops optimizer: the silverback's merit, generation by generation", "A candidate replaces its gorilla only if strictly better, so the best never rises", "rises", 0.0, rises as f64, 0.0, &format!("{:.4e} → {:.4e} over {} generations.", curve[0], curve[curve.len() - 1], curve.len() - 1));
+    // the other population searches on the same coating: each reaches the optimum, is deterministic
+    // for a seed, and its best merit never rises
+    let others = [("ALG-21", "particle_swarm", "Particle swarm"), ("ALG-22", "cma_es", "CMA-ES"), ("ALG-23", "basin_hopping", "Basin hopping"), ("ALG-24", "simulated_annealing", "Simulated annealing")];
+    let (mut rises, mut differ) = (0usize, 0usize);
+    for (id, strategy, name) in others {
+        let run = || ok(&with(vreq.clone(), json!({"cmd": "global_optimize", "strategy": strategy, "seed": 1, "algorithm": "trust_region"})));
+        let (a, b) = (run(), run());
+        if !(a["variables"] == b["variables"] && a["merit"] == b["merit"] && a["evolution"] == b["evolution"]) {
+            differ += 1;
+        }
+        let curve: Vec<f64> = a["evolution"]["best_merit"].as_array().unwrap().iter().map(num).collect();
+        rises += curve.windows(2).filter(|w| w[1] > w[0]).count();
+        rep.add(id, g, &format!("Same coating, {name} (seed 1, then the local polish): transmission reached"), "T = 1 − ((1.52 − 1)/2.52)² = 0.957420", "", t_best, num(&a["now"]["t_mean"]), 2e-5, &format!("{} merit evaluations in {} generations.", a["evolution"]["evaluations"], a["evolution"]["generations"]));
+    }
+    rep.add("ALG-25", g, "Particle swarm, CMA-ES, basin hopping and simulated annealing: each run twice with the same seed, and the best merit generation by generation", "Identical results for a seed (every draw from the seeded generator, in a fixed order); the best kept so far never rises", "runs that differ + rises", 0.0, (differ + rises) as f64, 0.0, "");
+    // thin films: analytic thickness derivatives, and needle optimization
+    let lossy = vec![
+        pt_core::thinfilm::isotropic::IsoLayer { n: pt_core::math::c(2.1, 0.01), d_nm: 80.0 },
+        pt_core::thinfilm::isotropic::IsoLayer { n: pt_core::math::c(1.46, 0.0), d_nm: 110.0 },
+        pt_core::thinfilm::isotropic::IsoLayer { n: pt_core::math::c(0.13, 3.3), d_nm: 8.0 },
+        pt_core::thinfilm::isotropic::IsoLayer { n: pt_core::math::c(1.46, 0.0), d_nm: 95.0 },
+    ];
+    let worst = crate::coatdesign::derivative_check(&lossy, 1.0, 1.52, 0.55, 40.0);
+    rep.add("ALG-26", g, "Coating optimization: analytic thickness derivatives of R, T, A, Rs, Rp, Ts, Tp, retardance and diattenuation (reflected and transmitted), a 4-layer stack with a silver layer at 40°", "Central differences (±0.001 nm)", "largest relative difference", 0.0, worst, 1e-6, "");
+    let ar = |strategy: &str| ok(&json!({"cmd": "coating_optimize", "coating": {"name": "AR", "items": [layer(1.46, 94.0)]}, "n_in": cst(1.0, 0.0), "n_out": cst(1.52, 0.0),
+        "needle_materials": [{"Iso": cst(2.3, 0.0)}, {"Iso": cst(1.46, 0.0)}], "strategy": strategy, "max_iter": 50,
+        "targets": [{"quantity": "R", "wl": [0.42, 0.68], "aoi_deg": 0, "points": 27, "value": 0}]}));
+    let (one, grown) = (ar("local"), ar("needle"));
+    let mean_r = |o: &Value| { let v = o["targets"][0]["now"].as_array().unwrap(); v.iter().map(num).sum::<f64>() / v.len() as f64 };
+    let quarter = ((1.52f64 - 1.46 * 1.46) / (1.52 + 1.46 * 1.46)).powi(2);
+    rep.add("ALG-27", g, "Needle optimization with gradual evolution: a broadband AR coating (420–680 nm, glass 1.52) grown from one low-index layer with materials 2.30 and 1.46", "Tikhonravov, Trubetskov & DeBell, Appl. Opt. 35, 5493 (1996): needles and grown layers reach designs no thickness optimization of the start can. A single 1.46 layer cannot go below its quarter-wave minimum, R = ((1.52 − 1.46²)/(1.52 + 1.46²))² = 2.81 %; the grown design's mean R must be below a fifth of that", "mean R above 0.56 %", 0.0, (mean_r(&grown) - quarter / 5.0).max(0.0), 0.0,
+        &format!("single layer optimized: mean R {:.3} %; grown: {} layers, {:.0} nm, mean R {:.3} %, {} passes.", 100.0 * mean_r(&one), grown["layers"], num(&grown["thickness_nm"]), 100.0 * mean_r(&grown), grown["needle"]["passes"].as_array().map_or(0, |p| p.len())));
     // a request for an unknown method is an error
     let sreq0 = with(sreq.clone(), json!({"max_iter": 0}));
     let errs = [json!({"algorithm": "newton"}), json!({"jacobian": "complex_step"}), json!({"cmd": "global_optimize", "strategy": "anneal"})].iter().filter(|e| call(&with(sreq0.clone(), (*e).clone())).get("error").is_some()).count();
