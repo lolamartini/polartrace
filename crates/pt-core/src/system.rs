@@ -1,7 +1,6 @@
 //! Sequential optical system and the polarization ray tracer.
 use crate::material::Material;
 use crate::math::*;
-use crate::polarization::{jones_to_mueller, Mueller};
 use crate::prt::{self, Basis};
 use crate::ray::*;
 use crate::surface::*;
@@ -318,7 +317,6 @@ impl PreparedSystem<'_> {
                     let js = prt::jones_from_prt(ps, &h.basis_in, &h.basis_in);
                     h.prt *= ps;
                     h.jones *= js;
-                    h.mueller = jones_to_mueller(&h.jones);
                 }
                 if refracted {
                     *stress_cur = if crystal_after { None } else { surf.stress.as_ref().map(|_| i) };
@@ -413,8 +411,6 @@ impl PreparedSystem<'_> {
                     q,
                     q_cum,
                     jones_cum: if geo { CM2::zeros() } else { jones_cum },
-                    mueller: if geo { Mueller::zeros() } else { jones_to_mueller(&jones) },
-                    mueller_cum: if geo { Mueller::zeros() } else { jones_to_mueller(&jones_cum) },
                     flux_factor: rf.flux * bulk,
                     flux_factor_cum: flux_cum,
                     path: t,
@@ -483,8 +479,6 @@ impl PreparedSystem<'_> {
                     q,
                     q_cum,
                     jones_cum,
-                    mueller: if geo { Mueller::zeros() } else { jones_to_mueller(&gr.jones) },
-                    mueller_cum: if geo { Mueller::zeros() } else { jones_to_mueller(&jones_cum) },
                     flux_factor: gr.flux * bulk,
                     flux_factor_cum: flux_cum,
                     path: t,
@@ -564,8 +558,6 @@ impl PreparedSystem<'_> {
                 q,
                 q_cum,
                 jones_cum,
-                mueller: if geo { Mueller::zeros() } else { jones_to_mueller(&jones) },
-                mueller_cum: if geo { Mueller::zeros() } else { jones_to_mueller(&jones_cum) },
                 flux_factor: flux,
                 flux_factor_cum: flux_cum,
                 path: t,

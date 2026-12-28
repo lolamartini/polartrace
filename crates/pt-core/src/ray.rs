@@ -79,9 +79,6 @@ pub struct RayHit {
     pub q_cum: M3,
     /// Cumulative Jones matrix: first-surface `(s,p)` → this surface's exit `(s,p′)`.
     pub jones_cum: CM2,
-    /// Mueller matrices corresponding to `jones` and `jones_cum`.
-    pub mueller: Mueller,
-    pub mueller_cum: Mueller,
     /// Ratio of Poynting flux to squared field amplitude across this interface
     /// (`n_out cosθ_out / n_in cosθ_in`); cumulative product in `flux_factor_cum`.
     pub flux_factor: f64,
@@ -93,6 +90,19 @@ pub struct RayHit {
     /// Points along a curved path (gradient-index media) before this intercept.
     #[serde(skip)]
     pub via: Vec<V3>,
+}
+
+impl RayHit {
+    /// The Mueller matrix of this interaction, from `jones` (computed when asked: most traces never
+    /// need it; zero in a geometric trace, as `jones` is).
+    pub fn mueller(&self) -> Mueller {
+        crate::polarization::jones_to_mueller(&self.jones)
+    }
+
+    /// The cumulative Mueller matrix, from `jones_cum`.
+    pub fn mueller_cum(&self) -> Mueller {
+        crate::polarization::jones_to_mueller(&self.jones_cum)
+    }
 }
 
 /// A traced ray: starting ray, the list of interactions, and the final state.

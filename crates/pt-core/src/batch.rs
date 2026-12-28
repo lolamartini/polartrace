@@ -1612,8 +1612,8 @@ mod tests {
         v
     }
 
-    /// Planes and conics, with what can stop a ray: steep curves that rays miss, apertures, total
-    /// internal reflection in dense glass, a tilted and decentered mirror, a plane met edge-on.
+    /// Planes, conics and aspheres, with what can stop a ray: steep curves that rays miss, apertures,
+    /// total internal reflection in dense glass, a tilted and decentered mirror, a plane met edge-on.
     fn lane_systems() -> Vec<crate::system::System> {
         let dense = Material::Constant { n: 1.9, k: 0.0 };
         let glass = Material::Constant { n: 1.5168, k: 0.0 };
@@ -1636,7 +1636,11 @@ mod tests {
         let mut stopped = from_prescription("lanes", Material::air(), &rows);
         stopped.surfaces[2].behaviour = Behaviour::Absorb;
         stopped.surfaces[2].aperture = Aperture::Annular { inner: 4.0, outer: 12.0 };
-        vec![plain, folded, stopped]
+        // aspheres: iterated crossings, some rays missing the steep edge
+        let mut aspheric = from_prescription("lanes", Material::air(), &rows);
+        aspheric.surfaces[0].shape = Shape::EvenAsphere { c: 1.0 / 18.0, k: -0.4, coeffs: vec![-3.0e-5, 2.0e-7] };
+        aspheric.surfaces[3].shape = Shape::EvenAsphere { c: -1.0 / 12.0, k: 2.0, coeffs: vec![4.0e-5, -1.0e-7, 3.0e-10] };
+        vec![plain, folded, stopped, aspheric]
     }
 
     /// Rays from near the axis to grazing, some starting off to the side.

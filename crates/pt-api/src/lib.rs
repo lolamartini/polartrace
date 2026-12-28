@@ -716,7 +716,7 @@ fn hit_json(sys: &System, first: &RayHit, h: &RayHit, start_k: &V3, st: Option<(
         "s_in": v3(&h.basis_in.s), "p_in": v3(&h.basis_in.p), "s_out": v3(&h.basis_out.s), "p_out": v3(&h.basis_out.p),
         "jones": cm2(&h.jones), "prt": cm3(&h.prt), "prt_cum": cm3(&h.prt_cum),
         "q": m3(&h.q), "q_cum": m3(&h.q_cum),
-        "jones_cum": cm2(&h.jones_cum), "mueller": m4(&h.mueller), "mueller_cum": m4(&h.mueller_cum),
+        "jones_cum": cm2(&h.jones_cum), "mueller": m4(&h.mueller()), "mueller_cum": m4(&h.mueller_cum()),
         "flux_factor": h.flux_factor, "flux_factor_cum": h.flux_factor_cum,
         "path": h.path, "opl": h.opl, "opl_cum": h.opl_cum,
         "diattenuation_cum": pol::diattenuation(&h.jones_cum),

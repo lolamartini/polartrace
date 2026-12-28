@@ -1,4 +1,4 @@
-//! The geometric trace of several rays at once, for f32 and f64 through planes and conics.
+//! The geometric trace of several rays at once.
 //!
 //! [`super::trace_one`] follows one ray, and each step waits on the one before (a square root,
 //! then a division, then the next square root): the processor idles. Here `L` rays go through
@@ -7,10 +7,12 @@
 //! by the same operations in the same order as in `trace_one` (no fused multiply–add, which Rust
 //! never introduces), so the results are bit for bit those of `trace_one`; a test checks it.
 //!
-//! Only what the common case needs is here: plane and conic surfaces, refraction, mirrors and
-//! total internal reflection, apertures and absorbers, no gratings, gradient-index media or
-//! polarization. Everything else goes through `trace_one`.
-use super::{edge_tolerance, BatchRay, BatchSystem, Kind, Stop, SurfR, TINY};
+//! Only what the common case needs is here: refraction, mirrors and total internal reflection,
+//! apertures and absorbers, no gratings, gradient-index media, meshes or polarization. Planes and
+//! conics are intersected in lanes; aspheres and the other iterated shapes call `trace_one`'s own
+//! intersection for each ray (its Newton steps differ from ray to ray), and the rest of the
+//! surface is again done in lanes. Everything else goes through `trace_one`.
+use super::{edge_tolerance, intersect, BatchRay, BatchSystem, Kind, Stop, SurfR, TINY, V};
 use crate::hprec::Real;
 use crate::ray::Ray;
 
@@ -19,7 +21,7 @@ pub const L: usize = 8;
 
 /// Whether every surface of `sys` is one [`trace`] handles.
 pub fn eligible(sys: &BatchSystem) -> bool {
-    sys.surfaces.iter().all(|s| matches!(s.kind, Kind::Plane | Kind::Conic) && s.grating.is_none() && s.grin.is_none() && s.mesh.is_none())
+    sys.surfaces.iter().all(|s| s.kind != Kind::Mesh && s.grating.is_none() && s.grin.is_none() && s.mesh.is_none())
 }
 
 /// A placeholder record, overwritten before it is read.
@@ -107,7 +109,7 @@ pub fn trace<R: Real>(sys: &BatchSystem, conv: &[SurfR<R>], rays: &[Ray], out: &
                     t[l] = -(oz[l] / dz[l]);
                 }
             }
-            _ => {
+            Kind::Conic => {
                 let (c, g) = (s.c, one + s.k);
                 let mut a = [zero; L];
                 let mut b = [zero; L];
@@ -130,6 +132,8 @@ pub fn trace<R: Real>(sys: &BatchSystem, conv: &[SurfR<R>], rays: &[Ray], out: &
                     }
                 }
             }
+            // aspheres and the other iterated shapes: each live ray's crossing as `trace_one` finds it
+            _ => {}
         }
         let mut px = [zero; L];
         let mut py = [zero; L];
@@ -138,6 +142,18 @@ pub fn trace<R: Real>(sys: &BatchSystem, conv: &[SurfR<R>], rays: &[Ray], out: &
             px[l] = ox[l] + dx[l] * t[l];
             py[l] = oy[l] + dy[l] * t[l];
             pz[l] = oz[l] + dz[l] * t[l];
+        }
+        if !matches!(bs.kind, Kind::Plane | Kind::Conic) {
+            for l in 0..L {
+                if alive[l] {
+                    if let Some((tl, p, n)) = intersect(bs, s, V::new(ox[l], oy[l], oz[l]), V::new(dx[l], dy[l], dz[l])) {
+                        hit[l] = true;
+                        t[l] = tl;
+                        (px[l], py[l], pz[l]) = (p.x, p.y, p.z);
+                        (nx[l], ny[l], nz[l]) = (n.x, n.y, n.z);
+                    }
+                }
+            }
         }
         if bs.kind == Kind::Conic {
             let (c, ck) = (s.c, s.c * (one + s.k));
