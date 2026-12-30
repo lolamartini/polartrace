@@ -1546,7 +1546,7 @@ None of these checks shows that a model fits a particular physical situation. Se
 | Tolerancing | RSS assumes independent, small, linear changes; Monte Carlo has no such assumption | Trust the Monte Carlo for yield; RSS for ranking |
 | Cost model | Reciprocal cost law with generic commercial tolerances | Replace c₀, t₀ and limits with your vendor's numbers |
 | Stock lenses | Generic formula-built catalog, not any vendor's data | Import vendor Zemax files as a user catalog before ordering |
-| Optimizer | Local DLS with finite-difference Jacobian; global search is multi-start and glass substitution, not exhaustive | Run several seeds; inspect the starts list |
+| Optimizer | Local methods (damped least squares, trust region, Nelder–Mead) use finite-difference Jacobians for lenses (coatings: exact derivatives); the global searches (multi-start, differential evolution, gorilla troops, particle swarm, CMA-ES, basin hopping, simulated annealing, glass substitution) are stochastic, not exhaustive | Run several seeds; inspect the starts list |
 | Engines | The browser runs the JavaScript port or the WebAssembly build of the Rust engine; both are checked against the native engine | Numbers agree to \~10⁻⁸ relative |
 | Polarization synthesis | Ideal elements: pure retarders and rotators (no diattenuation, no depolarization, no reflections between plates); zero-order or order-m plates scale as 1/λ unless a crystal Δn(λ) is given; rotators achromatic; compensate uses the chief ray only | Check the chosen stack in the full system (Poincaré sphere, Jones pupil) with real plate models; the pupil residual shows what one uniform compensator cannot remove |
 
