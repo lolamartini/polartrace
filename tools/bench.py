@@ -3,6 +3,7 @@
     python3 tools/bench.py --quick     # a rehearsal of every part in a couple of minutes (its figures are not for quoting)
     python3 tools/bench.py             # the real run: leave the machine alone until it says it is done
     python3 tools/bench.py --all       # the engine's own tests on this machine and its card first, then the real run
+                                       # (the browser's check comes last, after the timing; the browser timing is the last group)
 
 It builds the engine and the workbench, waits until the machine is quiet, times the native engine and then the same
 tracer in your own browser (a page opens by itself), and writes bench-results/<date>-<time>/:
@@ -278,11 +279,13 @@ def checks():
     ]
 
 
-def run_checks(out, say, problem):
-    """Run them all, one after another; a failure is noted and the rest go on."""
+def run_checks(out, say, problem, names=None):
+    """Run them (those named, else all), one after another; a failure is noted and the rest go on."""
     rows = []
-    (out / "checks").mkdir()
+    (out / "checks").mkdir(exist_ok=True)
     for name, what, cmd, why in checks():
+        if names is not None and name not in names:
+            continue
         o = {"name": name, "what": what}
         rows.append(o)
         if why:
@@ -967,8 +970,8 @@ def main():
     if a.all:
         b.engine.stop()  # (a running program cannot be built anew on Windows)
         b.say("Ready: the engine is built and its card found. You can leave now; keep the machine plugged in and unlocked.")
-        b.say("Checks first, then the timing")
-        b.res["checks"] = run_checks(out, b.say, b.problem)
+        b.say("Checks first, then the timing; the browser's check after the timing, so no browser runs before it")
+        b.res["checks"] = run_checks(out, b.say, b.problem, [c[0] for c in checks() if c[0] != "browser GPU"])
         b.save()
     b.res["quiet"] = wait_quiet((0 if a.quick else 10) if a.wait is None else a.wait, b.say)
     if not b.res["quiet"]["quiet"] and not a.quick:
@@ -985,6 +988,8 @@ def main():
     finally:
         b.engine.stop()
         b.res["minutes"] = round((time.time() - t0) / 60, 1)
+        if a.all:  # the browser's own check, last of all (Chromium, after every figure is timed)
+            b.res["checks"] += run_checks(out, b.say, b.problem, ["browser GPU"])
         b.res["site"] = site_figures(b.res)
         b.save()
         (out / "report.md").write_text(report(b.res), encoding="utf-8")
