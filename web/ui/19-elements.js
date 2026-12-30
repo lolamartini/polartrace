@@ -2,7 +2,7 @@
   // Each optical element (a glass between two surfaces, or a mirror and its substrate) becomes a solid of revolution
   // whose half-profile (r, z) is built from the two optical surfaces plus mechanical features: outer diameter, clear
   // apertures, flat or continued faces outside them, protective chamfers, mounting steps, a center bore, and for mirrors
-  // a substrate. Features live in state.rows[front].mech (only the values the user set), so they are saved, undone and shared.
+  // a substrate. Features live in state.rows[front].mech (only the values the user set), so they are saved, undone, and shared.
   const el = { sel: 0, mode: 'glass', edges: true, section: false, ca: true, grid: true, ortho: false, asm: false, rays: true, explode: 0,
     cam: { yaw: -0.95, pitch: 0.42, dist: 80, tx: 0, ty: 0, tz: 0, fit: true }, measure: false, mpts: [], gl: null, cache: new Map(), drawSide: 'drawing' };
   const DENSITY = { 'N-BK7': 2.51, 'N-BK10': 2.39, 'N-K5': 2.59, 'N-BAK4': 3.05, 'N-BAK1': 3.19, 'N-SK2': 3.55, 'N-SK4': 3.54, 'N-SK16': 3.58, 'N-SSK8': 3.33, 'N-PK52A': 3.70, 'N-LAK9': 3.51, 'N-LAK12': 4.10, 'N-LAK22': 3.77,
@@ -124,7 +124,7 @@
     if (!e.mirror && D / Math.max(ct, et) > 12) warn.push(['warn', 'Thin for its diameter: D/t = ' + num(D / Math.max(ct, et), 1) + '. Above about 10 the part bends in polishing and mounting.']);
     if (e.mirror && D / m.thick > 10) warn.push(['warn', 'Thin substrate: D/t = ' + num(D / m.thick, 1) + '. 6:1 to 8:1 is the usual rule for a mirror that keeps its figure.']);
     const margin = R - Math.max(caF, caB);
-    if (margin < 0.5) warn.push(['warn', 'Only ' + num(margin, 2) + ' mm between the clear aperture and the edge. Leave about 1 mm for chamfers, coating fixtures and mounting.']);
+    if (margin < 0.5) warn.push(['warn', 'Only ' + num(margin, 2) + ' mm between the clear aperture and the edge. Leave about 1 mm for chamfers, coating fixtures, and mounting.']);
     const slope = (fn, r) => Math.abs(Math.atan((fn(r + 1e-4) - fn(r - 1e-4)) / 2e-4)) * 180 / Math.PI;
     const sl = Math.max(slope(F, Math.max(caF - 1e-3, 1e-3)), e.mirror ? 0 : slope(B, Math.max(caB - 1e-3, 1e-3)));
     if (sl > 55) warn.push(['warn', 'Steep surface: ' + num(sl, 1) + '° at the clear aperture. Above about 50° polishing and coating get hard (uneven thickness).']);

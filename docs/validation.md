@@ -59,15 +59,15 @@ weakest:
 | Area | Groups | Cases | Kinds of evidence |
 |---|---|---|---|
 | Interfaces and thin films | FRE, PRT, ISO, ANI, COR, CF, CDS, XIM, part of SWP and INV | 79 | published, closed form, independent code, laws |
-| Materials, dispersion and absorption | MAT, RII, AGF, THM, TSW, ABS, part of SWP | 33 | published (catalog data), closed form |
+| Materials, dispersion, and absorption | MAT, RII, AGF, THM, TSW, ABS, part of SWP | 33 | published (catalog data), closed form |
 | Ray tracing and first-order optics | TRC, RAY, FF, AST, GO, GRIN, part of SWP and INV | 42 | closed form, laws, published |
-| Aberrations, image quality and testing | ANA, PSF, ZRN, PAU, IMG, PCI, SEN, NAT, NUL, part of SWP | 51 | closed form, published, second algorithm |
+| Aberrations, image quality, and testing | ANA, PSF, ZRN, PAU, IMG, PCI, SEN, NAT, NUL, part of SWP | 51 | closed form, published, second algorithm |
 | Polarization calculus | POL, DEC, DEP, POI, SYN, MEA, PMT, LC, part of INV | 77 | published, closed form, laws |
 | Crystals and stress | BIR, CRF, ACT, STR, FB | 31 | closed form, published |
 | Diffraction and beams | GRT, DOE, GB, FC, POP, PUL | 31 | published, closed form, second algorithm |
 | Stray light and illumination | NSC, SPL, SCT, HSG, MODE, LUM, ILL, COL, GF, EYE | 36 | laws (power balance), closed form, published |
 | Design tools | OPT, TOL, COST, ASM, STOP, SLM, ZMX, CAD, REQ | 35 | closed form, consistency |
-| Optimizer operands, variables and algorithms | OPD, ALG | 37 | closed form, independent recomputation, known optima |
+| Optimizer operands, variables, and algorithms | OPD, ALG | 37 | closed form, independent recomputation, known optima |
 | Numerical robustness | ROB, CLS, PAR | 25 | laws, published, consistency |
 
 Each case is counted once. SWP and INV cases are counted in the row of their
@@ -129,7 +129,7 @@ Seeded random inputs, the same on every run:
   for absorbing stacks, as physics requires. This last check shows the test can
   tell the cases apart;
 * 200 random physical Mueller matrices built as M_Δ M_R M_D: the Lu–Chipman
-  decomposition recovers diattenuation, retardance and depolarization to
+  decomposition recovers diattenuation, retardance, and depolarization to
   1e-13, multiplies back to M, and judges every one physical. A first draft of
   this test built some unphysical depolarizers by mistake, and the engine
   flagged exactly those;
@@ -142,7 +142,7 @@ Seeded random inputs, the same on every run:
 The optimizer is only as good as its merit function, so every operand is
 checked against a value computed another way: the spot term against a
 separate trace and its own centroids (with vignetted rays), EFL against
-`first_order`, retardance, diattenuation, transmission, leak and state error on
+`first_order`, retardance, diattenuation, transmission, leak, and state error on
 a 45° metal fold mirror against the Fresnel coefficients, and custom operands
 (all six aggregates) against the command run directly. One-sided limits must
 vanish when met, weights must act quadratically, operands must add, and
@@ -158,7 +158,7 @@ Each algorithm (damped least squares with forward or central differences,
 trust region, Nelder–Mead) must find K = −1 for a stigmatic mirror and the
 third-order best-form singlet. A bounded two-layer AR coating started far
 away tests bounds and global search: every method stays in bounds, and trust
-region, Nelder–Mead and every population search (differential evolution, the
+region, Nelder–Mead, and every population search (differential evolution, the
 gorilla troops optimizer, particle swarm, CMA-ES, basin hopping, simulated
 annealing) reach the physical limit T = 0.957420. Each population search must
 be reproducible for a seed and never lose its best member; differential
@@ -189,7 +189,7 @@ tab replays these cases on the user's own device.
 These are the known gaps, in rough order of importance:
 
 1. **No comparison with commercial design software.** No case compares a full
-   lens with the spot sizes, MTF or ray data that Zemax OpticStudio or CODE V
+   lens with the spot sizes, MTF, or ray data that Zemax OpticStudio or CODE V
    report for the same file. Zemax files import (ZMX), and the first-order data
    and Seidel sums agree with theory. A side-by-side on a few public sample
    designs would be the strongest single addition.

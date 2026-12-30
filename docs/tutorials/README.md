@@ -6,7 +6,7 @@ Ten step-by-step workflows, one per page, from a specification to a released des
 
 ## The tutorials
 
-Start with 1 if you are new; jump to 7–9 for polarization, measurement and the specialized tools, or to 10 for the parts.
+Start with 1 if you are new; jump to 7–9 for polarization, measurement, and the specialized tools, or to 10 for the parts.
 
 | # | Tutorial | What you learn | Time (approx.) |
 | --- | --- | --- | --- |
@@ -19,7 +19,7 @@ Start with 1 if you are new; jump to 7–9 for polarization, measurement and the
 | 7 | [Polarization toolbox](07-polarization-toolbox.md) | Connecting states, Euler sequences, geometric phase, LCVRs, achromats | 50 min |
 | 8 | [From the solver to the bench](08-from-the-solver-to-the-bench.md) | Tolerancing waveplates, AxoScan data, fitting films, sharing | 40 min |
 | 9 | [Specify, stress-test, hand over](09-specify-stress-test-hand-over.md) | Requirements, thermal sweep, laser ghosts, the pin board, comparison, notebook, comments, specialized polarization tools | 45 min |
-| 10 | [Designing the parts](10-designing-the-parts.md) | The element designer: diameters, chamfers and steps, manufacturability checks, 3D views, a drawing, STL and DXF | 15 min |
+| 10 | [Designing the parts](10-designing-the-parts.md) | The element designer: diameters, chamfers and steps, manufacturability checks, 3D views, a drawing, STL, and DXF | 15 min |
 
 The [release checklist](release-checklist.md) is the list to run before handing a design over.
 
@@ -27,7 +27,7 @@ The [release checklist](release-checklist.md) is the list to run before handing 
 
 Each tutorial follows the loop an optical engineer runs on a real job: **specify → start → analyze → improve → tolerance → document**. Every step is given twice:
 
-- **In the app:** the tab and control to use. Tabs are grouped as Build (Lens, Rays, Materials, Coatings, Gratings), Analyze (Spots, Analysis, Polarization, Ghosts, Thermal & laser), Improve (Specs, Optimize, Tolerance) and Tools (Script, Verify). **File** has New, Open, Save, Import Zemax, Export for Python/CLI, CAD export, Design report, Version history and Share.
+- **In the app:** the tab and control to use. Tabs are grouped as Build (Lens, Rays, Materials, Coatings, Gratings), Analyze (Spots, Analysis, Polarization, Ghosts, Thermal & laser), Improve (Specs, Optimize, Tolerance) and Tools (Script, Verify). **File** has New, Open, Save, Import Zemax, Export for Python/CLI, CAD export, Design report, Version history, and Share.
 - **In Python:** the same request through the `polartrace` package. Every engine command is a method of `Engine`, taking the request's fields as keyword arguments.
 
 ```python
@@ -39,7 +39,7 @@ with pt.Engine() as eng:                     # native module, else the pt binary
 
 **Getting around.**
 
-- **Command palette:** Ctrl K (⌘ K on a Mac) or `/`, a few letters (`mtf`, `poincare`, `synth`, `thermal`) and Enter. It jumps to any tab, view or example and runs every File action.
+- **Command palette:** Ctrl K (⌘ K on a Mac) or `/`, a few letters (`mtf`, `poincare`, `synth`, `thermal`) and Enter. It jumps to any tab, view, or example and runs every File action.
 - **Examples** (top right) opens a searchable gallery, grouped by the tab each example opens on.
 - **The status bar** shows whether the design is saved, its EFL, f-number, wavelengths and, once you set requirements, how many pass.
 - **Pin board:** the pin button on a picture's panel copies it, with its numbers and design, to the Board tab, so views from different examples can be compared side by side.
@@ -67,6 +67,6 @@ mkdir run && cd run
 python ../python/examples/tutorials/t01_achromat.py
 ```
 
-They need nothing else: designs, data files and the Zemax file are written by the scripts themselves, into the folder you run them from. All ten together take under a minute; Tutorial 2's global searches are most of it. Use them as starting points for your own studies, or as regression checks: a script that prints different numbers after an engine change is worth a look.
+They need nothing else: designs, data files, and the Zemax file are written by the scripts themselves, into the folder you run them from. All ten together take under a minute; Tutorial 2's global searches are most of it. Use them as starting points for your own studies, or as regression checks: a script that prints different numbers after an engine change is worth a look.
 
 `python/examples/tutorials/run_all.py` runs all ten in a scratch folder and compares each output with the copy in `expected/`, line by line; it exits with an error if any differ, so it can go straight into a CI job. `run_all.py t03 t08` checks a few, and `--write` stores the current output as the new reference.

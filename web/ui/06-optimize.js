@@ -53,7 +53,7 @@
     if (refreshers[active]) setTimeout(() => { busy.n = 0; busyInc(0); }, 0);
   }
   // the auto rule: predicted serial time from the request's size (engine costUnits) and this device's
-  // measured ms per unit (learnt from earlier runs of the same command); a worker costs ~15 ms of messaging,
+  // measured ms per unit (learned from earlier runs of the same command); a worker costs ~15 ms of messaging,
   // a cold one ~250 ms to start; split over k workers when that saves at least 20 % and 150 ms
   // ms per cost unit on a typical laptop (measured with the conformance requests); refined per device by parLearn
   const PAR_DEFAULT_MS = { tolerance: 8e-3, nsc_trace: 5e-3, stock_match: 3e-3, eyebox: 1.2e-3, field_map: 2e-3 };
@@ -80,11 +80,11 @@
   function showParallelDialog() {
     const L = par.last;
     const body = [
-      h('p', null, 'Heavy runs use a pool of background workers. Separate requests (grating scan points, several panels) are spread over the pool. A large tolerancing run, non-sequential Monte Carlo, stock-lens match, eye box or field map is split into parts that run side by side and are combined; the result is exactly the same as running it in one piece.'),
+      h('p', null, 'Heavy runs use a pool of background workers. Separate requests (grating scan points, several panels) are spread over the pool. A large tolerancing run, non-sequential Monte Carlo, stock-lens match, eye box, or field map is split into parts that run side by side and are combined; the result is exactly the same as running it in one piece.'),
       h('div', { class: 'form' },
         select('Parallel runs', par.mode, [['auto', 'Auto: split when it is predicted to save time'], ['on', 'Always split'], ['off', 'Never split (one worker)']], (v) => { par.mode = v; parSave(); showEngineChip(); }, 'par-mode'),
         field('Workers', par.workers, (v) => { if (Number.isInteger(v) && v >= 1 && v <= 32) { par.workers = v; parSave(); showEngineChip(); } }, { id: 'par-workers' })),
-      h('p', { class: 'hint' }, 'This device reports ' + hwThreads + ' hardware thread' + (hwThreads === 1 ? '' : 's') + '; the default pool is one less, at most 8. Auto predicts a run’s time from its size and this device’s measured speed (learnt from earlier runs), adds about 15 ms per worker for messaging and 250 ms to start a cold worker, and splits only when that saves at least 20 % and 150 ms.'),
+      h('p', { class: 'hint' }, 'This device reports ' + hwThreads + ' hardware thread' + (hwThreads === 1 ? '' : 's') + '; the default pool is one less, at most 8. Auto predicts a run’s time from its size and this device’s measured speed (learned from earlier runs), adds about 15 ms per worker for messaging and 250 ms to start a cold worker, and splits only when that saves at least 20 % and 150 ms.'),
       L ? h('p', { class: 'hint' }, 'Last ' + L.cmd + ': ' + (L.split ? 'split over ' + L.workers + ' workers (' + L.parts + ' parts)' : 'one worker') + ', predicted ' + num(L.predicted_serial_ms / 1000, 3) + ' s in one piece' + (L.split ? ', ' + num(L.predicted_ms / 1000, 3) + ' s split' : '') + '; took ' + num(L.elapsed_ms / 1000, 3) + ' s' + (L.work_ms ? ' (' + num(L.work_ms / 1000, 3) + ' s of work)' : '') + '.') : null,
       h('p', { class: 'hint' }, 'Build ' + APP_VERSION + ' (internal; for bug reports).'),
       h('div', { class: 'acts' }, h('button', { class: 'btn sm', type: 'button', id: 'par-reset', onclick: () => { par.msPerUnit = {}; parSave(); toast('Speed estimates cleared'); } }, 'Forget measured speeds')),
@@ -344,7 +344,7 @@
       if (d[0] === 'custom') {
         const ta = h('textarea', { rows: 2, style: 'width:100%;box-sizing:border-box;font:12px var(--mono);margin-top:6px;padding:5px;border:1px solid var(--line);border-radius:6px;background:var(--field, transparent);color:inherit', placeholder: '{"cmd": "pop", "fiber": {"mfd_um": 10.4}}', 'aria-label': 'Request of operand ' + (k + 1) }, q.json || '');
         ta.disabled = optUi.running; ta.addEventListener('change', () => { q.json = ta.value; save(); });
-        const pin = h('input', { type: 'text', class: 'in', style: 'width:180px;min-height:30px;padding:3px 5px;font:12px var(--mono)', placeholder: 'e.g. planes[-1].power', value: q.path || '', 'aria-label': 'Output path of operand ' + (k + 1) });
+        const pin = h('input', { type: 'text', class: 'in', style: 'width:180px;min-height:30px;padding:3px 5px;font:12px var(--mono)', placeholder: 'e.g., planes[-1].power', value: q.path || '', 'aria-label': 'Output path of operand ' + (k + 1) });
         pin.disabled = optUi.running; pin.addEventListener('change', () => { q.path = pin.value.trim(); save(); });
         const ag = h('select', { 'aria-label': 'Aggregate of operand ' + (k + 1) }, ['mean', 'max', 'min', 'maxabs', 'rms', 'sum'].map((v) => { const op = h('option', { value: v }, v); if ((q.agg || 'mean') === v) op.selected = true; return op; }));
         ag.disabled = optUi.running; ag.addEventListener('change', () => { q.agg = ag.value; save(); });
@@ -385,12 +385,12 @@
       c.addEventListener('change', () => { if (c.checked) o.vars[key] = {}; else delete o.vars[key]; save(); renderOpt(); });
       return c;
     };
-    // freeform coefficients varied: 1-based term numbers, e.g. "4, 9-11"
+    // freeform coefficients varied: 1-based term numbers, e.g., "4, 9-11"
     const ffTerms = (i, r) => {
       const param = { zernike: 'zernike', qcon: 'qcon', polynomial: 'poly' }[r.kind];
       if (!param) return '—';
       const cur = Object.keys(o.vars).filter((k) => k.startsWith(i + ':' + param + ':')).map((k) => +k.split(':')[2] + 1).sort((a, b) => a - b);
-      const inp = h('input', { type: 'text', class: 'in', id: 'ov-' + i + '-ff', style: 'width:96px;min-height:30px;padding:3px 5px;font-size:12px', placeholder: param === 'qcon' ? 'e.g. 1-3' : 'e.g. 4, 9', value: cur.join(', '), 'aria-label': 'freeform terms of surface ' + (i + 1) + ' to vary' });
+      const inp = h('input', { type: 'text', class: 'in', id: 'ov-' + i + '-ff', style: 'width:96px;min-height:30px;padding:3px 5px;font-size:12px', placeholder: param === 'qcon' ? 'e.g., 1-3' : 'e.g., 4, 9', value: cur.join(', '), 'aria-label': 'freeform terms of surface ' + (i + 1) + ' to vary' });
       inp.disabled = optUi.running;
       inp.addEventListener('change', () => {
         const want = new Set();
@@ -409,13 +409,13 @@
     // even-asphere terms above a8, by power: "10, 12" or "10-16"
     const highTerms = (i) => {
       const on = HIGH_ASPH.filter((p) => o.vars[i + ':a' + p]);
-      const inp = h('input', { type: 'text', class: 'in', id: 'ov-' + i + '-high', style: 'width:84px;min-height:30px;padding:3px 5px;font-size:12px', placeholder: 'e.g. 10, 12', value: on.join(', '), 'aria-label': 'asphere powers above 8 of surface ' + (i + 1) + ' to vary' });
+      const inp = h('input', { type: 'text', class: 'in', id: 'ov-' + i + '-high', style: 'width:84px;min-height:30px;padding:3px 5px;font-size:12px', placeholder: 'e.g., 10, 12', value: on.join(', '), 'aria-label': 'asphere powers above 8 of surface ' + (i + 1) + ' to vary' });
       inp.disabled = optUi.running;
       inp.addEventListener('change', () => {
         const want = new Set();
         for (const part of inp.value.split(/[,;\s]+/).filter((x) => x)) {
           const m = part.match(/^a?(\d+)(?:-a?(\d+))?$/), lo = m ? +m[1] : 0, hi = m ? +(m[2] || m[1]) : 0, hit = HIGH_ASPH.filter((p) => p >= lo && p <= hi);
-          if (!hit.length) { toast('Give even powers from 10 to 20, such as 10, 12 or 10-16'); inp.value = on.join(', '); return; }
+          if (!hit.length) { toast('Give even powers from 10 to 20, such as 10, 12, or 10-16'); inp.value = on.join(', '); return; }
           hit.forEach((p) => want.add(p));
         }
         for (const p of HIGH_ASPH) if (want.has(p)) o.vars[i + ':a' + p] = o.vars[i + ':a' + p] || {}; else delete o.vars[i + ':a' + p];
@@ -483,7 +483,7 @@
       o.state.on ? h('div', { class: 'form' }, select('Target state', o.state.target, OPT_STATES.map((x) => [x[0], x[1]]), (v) => { o.state.target = v; save(); renderOpt(); }, 'opt-state-t'),
         o.state.target === 'custom' ? field('s₁ s₂ s₃', o.state.custom, (v) => { o.state.custom = String(v || ''); save(); }, { text: true, id: 'opt-state-c' }) : null,
         field('Weight', o.state.weight, num0(o.state, 'weight'), { id: 'opt-state-w' }),
-        h('p', { class: 'hint', style: 'grid-column:1/-1;margin:0' }, 'drives every ray’s output state (Lens-tab input polarization, linear x if unpolarized) toward this point on the Poincaré sphere; the residual is the angle on the sphere. Pair it with tilt, decenter, crystal-angle or coating-layer variables.')) : null,
+        h('p', { class: 'hint', style: 'grid-column:1/-1;margin:0' }, 'drives every ray’s output state (Lens-tab input polarization, linear x if unpolarized) toward this point on the Poincaré sphere; the residual is the angle on the sphere. Pair it with tilt, decenter, crystal-angle, or coating-layer variables.')) : null,
       mfForm(o),
       h('div', { class: 'acts' }, h('label', { class: 'ck' }, (() => { const c = h('input', { type: 'checkbox', id: 'opt-ign' }); c.checked = !!o.ignoreAp; c.addEventListener('change', () => { o.ignoreAp = c.checked; save(); }); return c; })(), 'Ignore clear apertures except the stop')),
       h('div', { class: 'acts', style: 'margin-top:4px' },
@@ -633,11 +633,11 @@
       de ? field('Generations', g.gens, (v) => { g.gens = clamp(Math.round(v || 1), 1, 500); save(); }, { id: 'og-gens' }) : null,
       field('Spread (× 30 % of each value)', g.spread, (v) => { if (v > 0) g.spread = v; save(); }, { id: 'og-spread' }),
       field('Seed', g.seed, (v) => { g.seed = Math.max(0, Math.round(v || 0)); save(); }, { id: 'og-seed' }),
-      field('Substitute the glass of surfaces (e.g. 1, 3)', g.rows, (v) => { g.rows = String(v === null ? '' : v); save(); }, { text: true, id: 'og-rows', placeholder: 'none' }),
+      field('Substitute the glass of surfaces (e.g., 1, 3)', g.rows, (v) => { g.rows = String(v === null ? '' : v); save(); }, { text: true, id: 'og-rows', placeholder: 'none' }),
       field('Candidate glasses (blank = every glass in Materials)', g.cands, (v) => { g.cands = String(v === null ? '' : v); save(); }, { text: true, id: 'og-cands', placeholder: 'all glasses' }),
       field('Passes over the surfaces', g.passes, (v) => { g.passes = clamp(Math.round(v || 1), 1, 5); save(); }, { id: 'og-passes' }));
     const out = [h('div', { class: 'subh', style: 'margin-top:10px' }, 'Global search'),
-      h('p', { class: 'hint' }, 'Runs the optimizer (up to "Most iterations" each time) from the current design, then tries every candidate glass on the listed surfaces (re-optimizing each), then from random starts around the best design so far (or, with a population search (differential evolution, gorilla troops, CMA-ES, particle swarm, simulated annealing, basin hopping), searches the variables’ bounds, or ± the spread where a variable has none, and polishes the best point found); keeps the best. Uses the variables, targets and method above. Several minutes for big searches; the result can be undone.'),
+      h('p', { class: 'hint' }, 'Runs the optimizer (up to "Most iterations" each time) from the current design, then tries every candidate glass on the listed surfaces (re-optimizing each), then from random starts around the best design so far (or, with a population search (differential evolution, gorilla troops, CMA-ES, particle swarm, simulated annealing, basin hopping), searches the variables’ bounds, or ± the spread where a variable has none, and polishes the best point found); keeps the best. Uses the variables, targets, and method above. Several minutes for big searches; the result can be undone.'),
       box, h('div', { class: 'acts' }, h('button', { class: 'btn', type: 'button', id: 'og-run', disabled: optUi.running || !count, onclick: runGlobal }, optUi.running && optUi.globalRunning ? 'Searching…' : 'Global search'))];
     if (res) {
       const st = res.starts || [], gl = res.glass || [];

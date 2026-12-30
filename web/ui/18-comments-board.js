@@ -40,7 +40,7 @@
   // ═════════ NOTEBOOK (Script tab) ═════════
   // state.notebook = { cells: [{ kind: 'code' | 'text', src }], live }. All code cells run in order in one worker, so later cells see earlier variables.
   const NB_START = [
-    { kind: 'text', src: '# Notebook\nCells run top to bottom in one scope. **Live** re-runs the whole notebook after every design edit. Use `pt.call`, `pt.req`, `print`, `table` and `plot` as in a script.' },
+    { kind: 'text', src: '# Notebook\nCells run top to bottom in one scope. **Live** re-runs the whole notebook after every design edit. Use `pt.call`, `pt.req`, `print`, `table`, and `plot` as in a script.' },
     { kind: 'code', src: 'const fo = pt.call(pt.req("first_order"));\nprint("EFL", fo.efl.toFixed(3), "mm");' },
     { kind: 'code', src: '// RMS spot against the image distance\nconst p = pt.design.prescription, k = p.rows.length - 2, t0 = p.rows[k].thickness;\nconst x = [], y = [];\nfor (let d = -2; d <= 2.0001; d += 0.1) {\n  const q = JSON.parse(JSON.stringify(p)); q.rows[k].thickness = t0 + d;\n  const s = pt.call(pt.req("spots", { prescription: q }));\n  x.push(+d.toFixed(3)); y.push(1000 * s.fields[0].rms);\n}\nplot({ x, xlabel: "Change of the image distance (mm)", series: [{ name: "RMS spot (µm)", y }] });' },
     { kind: 'text', src: 'Results update when the design changes if **Live** is on. **Export HTML** writes the notebook with its outputs as one page.' },
@@ -212,7 +212,7 @@
     await boardLoad();
     const acts = $('#boardActs'), grid = $('#boardGrid'); if (!acts) return;
     const designs = [...new Set(board.tiles.map((t) => t.design))];
-    const search = h('input', { type: 'search', class: 'in', id: 'board-q', placeholder: 'Filter by view, design or note', value: board.filter, style: 'min-width:220px' });
+    const search = h('input', { type: 'search', class: 'in', id: 'board-q', placeholder: 'Filter by view, design, or note', value: board.filter, style: 'min-width:220px' });
     search.addEventListener('input', () => { board.filter = search.value; drawBoardGrid(); });
     const picked = board.tiles.filter((t) => t.pick);
     acts.replaceChildren(

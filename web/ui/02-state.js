@@ -27,7 +27,7 @@
     if (st.mc) { st.mc.params = st.mc.params || []; st.mc.active = Math.min(Math.max(st.mc.active | 0, 0), st.mc.configs.length - 1); if (st.mc.overlay === undefined) st.mc.overlay = true; }
     return st;
   }
-  /** Every row gets a stable id so configurations survive inserting, moving and deleting rows. */
+  /** Every row gets a stable id so configurations survive inserting, moving, and deleting rows. */
   function ensureUids(st) {
     const seen = new Set();
     for (const r of st.rows) { if (!r.uid || seen.has(r.uid)) r.uid = 'r' + Math.random().toString(36).slice(2, 9); seen.add(r.uid); }
@@ -173,7 +173,7 @@
     const p = psi * Math.PI / 180, x = chi * Math.PI / 180;
     return [[Math.cos(p) * Math.cos(x), Math.sin(p) * Math.sin(x)], [Math.sin(p) * Math.cos(x), -Math.cos(p) * Math.sin(x)]];
   }
-  /** What an app polarization is for a Jones vector (overall phase and size dropped): unpol, lin, rcp, lcp or ell. */
+  /** What an app polarization is for a Jones vector (overall phase and size dropped): unpol, lin, rcp, lcp, or ell. */
   function polFromJones(j) {
     const [[a, b], [c, d]] = j, s0 = a * a + b * b + c * c + d * d;
     if (!(s0 > 0)) return { kind: 'unpol', angle: 0 };

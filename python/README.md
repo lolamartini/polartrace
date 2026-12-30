@@ -59,7 +59,7 @@ with pt.Engine() as eng:
   camera), `eng.fit_deformation(...)` and `eng.stop_analysis(...)`,
   `eng.tolerance_cost(...)`, `eng.stock_catalog()` and `eng.stock_match(...)`;
   the validation suite gains robustness and literature (classics) groups.
-* `eng.colour(...)` and `eng.coating_colour(...)` (CIE colour of
+* `eng.colour(...)` and `eng.coating_colour(...)` (CIE color of
   spectra and coatings), `eng.eye_rows(...)` and `eng.eyebox(...)` (Navarro
   schematic eye and eye-box analysis), `eng.parse_ies(...)` /
   `eng.parse_ldt(...)` / `eng.parse_rays(...)` with `luminaire` and `rays`
@@ -90,7 +90,7 @@ with pt.Engine() as eng:
   editing the dicts.
 * Designs from the browser workbench: **File → Export for Python/CLI** saves a
   `.request.json`; `pt.load_request(path)` gives a dict with `prescription`,
-  `wl`, `wavelengths`, `source` and `polarization` for any command:
+  `wl`, `wavelengths`, `source`, and `polarization` for any command:
   `eng.pupil_decompose(**pt.load_request("lens.request.json"), n=21)`.
 * `polartrace.arrays` (NumPy): `image(result)` → 2-D image and extent of an
   `image_sim` result, `stokes_images`, `mueller_psf(result)` → (4, 4, n, n),
@@ -108,7 +108,7 @@ repository README and in the doc comments of `crates/pt-api/src`.
 `polartrace.agent` adds what an agent needs on top of the engine: designs held by name, checked edits
 with undo, optimizer results written back, requirements stored with each design, compact answers and
 the reference served a section at a time. Use it from Python (`from polartrace.agent import Workspace`)
-or as an MCP server for Claude Code, Claude Desktop and other agents:
+or as an MCP server for Claude Code, Claude Desktop, and other agents:
 
 ```bash
 python -m polartrace.mcp --root designs      # or: polartrace-mcp --root designs

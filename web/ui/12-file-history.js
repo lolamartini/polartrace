@@ -8,7 +8,7 @@
     rt.data = null; rt.stale = true; rt.sel = -1; rt.order = null; grt.scan = null; grt.pt = null; grt.token++;
   }
   function adopt(st, msg, meta) {
-    if (!st || !Array.isArray(st.rows) || !st.materials || !st.coatings) throw new Error('missing rows, materials or coatings');
+    if (!st || !Array.isArray(st.rows) || !st.materials || !st.coatings) throw new Error('missing rows, materials, or coatings');
     if (typeof recentKeep === 'function') recentKeep();
     state = normalize(st);
     if (meta && meta.file) state._file = meta.file;
@@ -156,7 +156,7 @@
   const verUi = { name: '', cmp: null };
   function showVersions() {
     const vs = state.versions || [];
-    const nameIn = h('input', { type: 'text', class: 'in', id: 'ver-name', placeholder: 'Name of this version (e.g. “before aspheres”)', value: verUi.name });
+    const nameIn = h('input', { type: 'text', class: 'in', id: 'ver-name', placeholder: 'Name of this version (e.g., “before aspheres”)', value: verUi.name });
     nameIn.addEventListener('input', () => { verUi.name = nameIn.value; });
     const when = (t) => { try { return new Date(t).toLocaleString(); } catch (e) { return t; } };
     const cmp = verUi.cmp && vs.find((v) => v.id === verUi.cmp);
@@ -167,10 +167,10 @@
       const fmt = (m) => 'f = ' + (m.efl !== null ? num(m.efl, 6) + ' mm' : '—') + '; RMS spot ' + (m.rms ? m.rms.map((x) => (x === null ? '—' : num(x, 4))).join(' / ') + ' µm' : '—');
       cmpBox = h('div', { id: 'ver-cmp', style: 'border:1px solid var(--line);border-radius:8px;padding:8px;margin:8px 0' }, h('b', null, '“' + cmp.name + '” → now'),
         h('p', { class: 'hint', style: 'margin:4px 0' }, 'Then: ' + fmt(m0)), h('p', { class: 'hint', style: 'margin:4px 0' }, 'Now: ' + fmt(m1)),
-        d.length ? h('ul', null, d.slice(0, 60).map((x) => h('li', null, x))) : h('p', null, 'No differences: the lens, the light and the specs are the same.'));
+        d.length ? h('ul', null, d.slice(0, 60).map((x) => h('li', null, x))) : h('p', null, 'No differences: the lens, the light, and the specs are the same.'));
     }
     const body = [
-      h('p', { class: 'hint' }, 'Versions are kept in this design and saved with it. Automatic checkpoints are taken before an optimization, a global search, a design-assistant fix or a stock-lens substitution; up to ' + VER_MAX + ' versions are kept (the oldest automatic ones go first).'),
+      h('p', { class: 'hint' }, 'Versions are kept in this design and saved with it. Automatic checkpoints are taken before an optimization, a global search, a design-assistant fix, or a stock-lens substitution; up to ' + VER_MAX + ' versions are kept (the oldest automatic ones go first).'),
       h('div', { class: 'acts', style: 'margin:6px 0 10px;gap:6px;display:flex' }, nameIn, h('button', { class: 'btn pri', type: 'button', id: 'ver-save', onclick: () => { snapshot((verUi.name || '').trim() || 'Version ' + (vs.filter((v) => !v.auto).length + 1), false); verUi.name = ''; showVersions(); toast('Version saved'); } }, 'Save version')),
       cmpBox,
       vs.length ? h('div', { id: 'ver-list' }, vs.map((v, i) => h('div', { style: 'border-top:1px solid var(--line);padding:6px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap' },

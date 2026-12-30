@@ -1,4 +1,4 @@
-# Tutorial 8: from the solver to the bench — tolerancing, measured Mueller data and sharing
+# Tutorial 8: from the solver to the bench — tolerancing, measured Mueller data, and sharing
 
 Tutorial 7 found waveplate settings that are exact on paper. This one asks whether they survive assembly, then closes the loop with a polarimeter: you read the instrument's export (Axometrics AxoScan or anything with M11…M44 columns), check that the data are physical, fit a model to them, and hand the result to a colleague as a link.
 
@@ -37,14 +37,14 @@ With zero-order plates and a band set in the problem, the error of every trial i
 
 ## Step 4: read a polarimeter export
 
-Switch the view to **Measured Mueller data: import and fit**. The **Data** list holds three built-in examples; **Open…** reads your file and **Paste…** takes text. Nothing leaves the computer. The importer reads columns by name, so an AxoScan text export, a lab spreadsheet or another instrument's file all work:
+Switch the view to **Measured Mueller data: import and fit**. The **Data** list holds three built-in examples; **Open…** reads your file and **Paste…** takes text. Nothing leaves the computer. The importer reads columns by name, so an AxoScan text export, a lab spreadsheet, or another instrument's file all work:
 
-- a header row with M11 … M44 (or m00 … m33; `MM11`, `M12/M11` and units in brackets are fine);
-- wavelength (nm, or µm when the header says so), tilt or angle of incidence, plane of incidence or tilt axis, sample rotation, x, y and transmittance columns, all found by name;
+- a header row with M11 … M44 (or m00 … m33; `MM11`, `M12/M11`, and units in brackets are fine);
+- wavelength (nm, or µm when the header says so), tilt or angle of incidence, plane of incidence or tilt axis, sample rotation, x, y, and transmittance columns, all found by name;
 - `key: value` lines above the header become metadata (a `Tilt axis (deg): 0` line sets the plane of incidence for every row);
 - without a header, 4 × 4 blocks of numbers or lines of 16 numbers, with `Wavelength: 633 nm`-style lines setting their variables.
 
-The defaults are tab, comma, semicolon or space delimiters, UTF-8 or UTF-16 text. A negative tilt means the opposite plane. Matrices are normalized by M11 (an unnormalized M11 or a transmittance column is kept as m00). Axometrics does not publish its export layout, so check the column report under the table the first time. If your instrument uses the opposite handedness for S₃, choose **Circular sign: Flip**. If its x axis is not this engine's, enter the angle in **Instrument x axis from ours**.
+The defaults are tab, comma, semicolon, or space delimiters, UTF-8 or UTF-16 text. A negative tilt means the opposite plane. Matrices are normalized by M11 (an unnormalized M11 or a transmittance column is kept as m00). Axometrics does not publish its export layout, so check the column report under the table the first time. If your instrument uses the opposite handedness for S₃, choose **Circular sign: Flip**. If its x axis is not this engine's, enter the angle in **Instrument x axis from ours**.
 
 A file with x and y columns is an image: open it in **Mueller imaging map (measured)** for maps and a Zernike fit (Tutorial 9).
 
@@ -56,7 +56,7 @@ Choose the example *Three 4 × 4 matrices*. Every matrix is decomposed (Lu–Chi
 
 Choose *Retardation film, tilt scan* (25 points, −60° to 60° about x, 550 nm). The model is **Retardation film**: a biaxial film with in-plane retardance R₀ = (nₓ − n\_y)d, thickness retardance R\_th = ((nₓ + n\_y)/2 − n\_z)d and a slow axis. It is computed with the extended Jones method: the film's two eigenwaves, matched at both faces including their Fresnel losses. Enter the film's mean index (1.52) and thickness (80 µm); they matter only weakly.
 
-Result: **R₀ = 137.506 ± 0.025 nm, R\_th = 94.88 ± 0.13 nm, slow axis 11.994 ± 0.004°**, residual RMS 0.00135 over 375 normalized elements, the size of the simulated noise (0.0015). The true values were 137.5 nm, 95 nm and 12°. Switch the plot to *Linear retardance (nm)*: the parabola from 137.5 nm at normal incidence to 175 nm at ±60° is what R\_th does. Untick **R\_th** (forcing a C-plate-free film) and the residual jumps 30-fold to 0.040, with R₀ wandering to the wrong order: the tilt scan really measures R\_th.
+Result: **R₀ = 137.506 ± 0.025 nm, R\_th = 94.88 ± 0.13 nm, slow axis 11.994 ± 0.004°**, residual RMS 0.00135 over 375 normalized elements, the size of the simulated noise (0.0015). The true values were 137.5 nm, 95 nm, and 12°. Switch the plot to *Linear retardance (nm)*: the parabola from 137.5 nm at normal incidence to 175 nm at ±60° is what R\_th does. Untick **R\_th** (forcing a C-plate-free film) and the residual jumps 30-fold to 0.040, with R₀ wandering to the wrong order: the tilt scan really measures R\_th.
 
 The uncertainties are 1σ from the fit's covariance (residual variance × (JᵀJ)⁻¹). They assume uncorrelated noise; with systematic errors, compare fits to the retarder block only (**Fit to**) and to all elements.
 
@@ -79,7 +79,7 @@ Choose *Quarter-wave plate, spectral scan* (400–800 nm). The model switches to
 Steps 1–7 as one script: `python/examples/tutorials/t08_bench.py` (set up as in Tutorial 1). It writes the workbench's three example data sets as files, the way an instrument would export them (`film_tilt_scan.csv`, `qwp_spectral.csv`, `three_matrices.txt`), and reads them back; point the `open(...)` calls at your own exports instead. Sharing (Step 8) lives in the app. It runs in about a second.
 
 ```python
-"""Tutorial 8: from the solver to the bench: tolerance a waveplate pair, then read, check and fit measured Mueller data.
+"""Tutorial 8: from the solver to the bench: tolerance a waveplate pair, then read, check, and fit measured Mueller data.
 
 Steps 1-3 tolerance the Q -> H solution of Tutorial 7 (H -> azimuth 30 deg, ellipticity 10 deg), tighten one
 mount, and re-clock the last plate on the bench. Steps 4-7 write the three example data sets of the

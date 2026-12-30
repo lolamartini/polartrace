@@ -63,7 +63,7 @@
       asst.out ? h('div', { class: 'hint', style: 'margin-bottom:12px' }, h('ul', null, asst.out.notes.map((n) => h('li', null, n))),
         'RMS spot: ' + asst.out.spots.map((s, i) => 'field ' + (i + 1) + ' ' + num(s.rms_um, 3) + ' µm (Airy ' + num(s.airy_um, 3) + ')').join(', ') + '.') : null,
       h('div', { class: 'subh' }, 'Review this design'),
-      h('p', { class: 'hint', style: 'margin:4px 0 8px' }, 'Checks focus, f-number, the diffraction limit, vignetting, the dominant aberrations (with what usually cures them), field curvature, edge and center thicknesses, intersecting surfaces, apertures larger than a surface and uncoated surfaces. Some findings have a one-click fix.'),
+      h('p', { class: 'hint', style: 'margin:4px 0 8px' }, 'Checks focus, f-number, the diffraction limit, vignetting, the dominant aberrations (with what usually cures them), field curvature, edge and center thicknesses, intersecting surfaces, apertures larger than a surface, and uncoated surfaces. Some findings have a one-click fix.'),
       h('div', { class: 'acts', style: 'margin-bottom:8px' }, h('button', { class: 'btn', type: 'button', id: 'as-review', disabled: asst.busy ? 'disabled' : null, onclick: assistReview }, asst.busy ? 'Working…' : 'Review')),
       asst.err ? h('p', { style: 'color:var(--bad,#c0392b)' }, asst.err) : null,
       asst.review ? h('div', { id: 'as-findings' }, h('p', null, h('b', null, 'Summary: '), asst.review.summary),
@@ -104,7 +104,7 @@
     if (res.keepExtras) importExtras(res, st, keyOf);
     return st;
   }
-  // Engine requests (File → Export, or written by scripts/agents) carry coatings, apertures and polarization in wire form.
+  // Engine requests (File → Export, or written by scripts/agents) carry coatings, apertures, and polarization in wire form.
   function importExtras(res, st, keyOf) {
     const warn = res.warnings, coats = st.coatings = clone(st.coatings);
     const nOf = (m) => (m && m.Constant ? m.Constant.n : null);
@@ -112,7 +112,7 @@
       if (it.Repeat) return { t: 'repeat', times: it.Repeat.times | 0, items: items(it.Repeat.items) };
       const L = it.Layer || {}, md = L.medium || {}, th = L.thickness || {};
       if (md.Biaxial) { const n = md.Biaxial.n.map(nOf); if (n.every((x) => x !== null) && !th.Waves && !md.Biaxial.theta_deg && !md.Biaxial.psi_deg) return Object.assign({ t: 'layer', kind: 'biaxial', na: n[0], nb: n[1], nc: n[2], az: md.Biaxial.phi_deg || 0 }, th.Qwot ? { mode: 'qwot', v: th.Qwot.at_um * 1000 } : { mode: 'nm', v: th.Nm || 0 }); }
-      if (!md.Iso) { warn.push('A coating layer with a tensor, a tilted axis or a dispersive biaxial medium was replaced by an air gap.'); return { t: 'layer', kind: 'iso', material: keyOf({ Catalog: { name: 'AIR' } }, 'Air'), mode: 'nm', v: 0 }; }
+      if (!md.Iso) { warn.push('A coating layer with a tensor, a tilted axis, or a dispersive biaxial medium was replaced by an air gap.'); return { t: 'layer', kind: 'iso', material: keyOf({ Catalog: { name: 'AIR' } }, 'Air'), mode: 'nm', v: 0 }; }
       const material = keyOf(md.Iso, null);
       if (th.Qwot) return { t: 'layer', kind: 'iso', material, mode: 'qwot', v: th.Qwot.at_um * 1000 };
       if (th.Waves) {
@@ -306,7 +306,7 @@
       try { const st = stateFromImport(res); importWeights(res, st); adopt(st, 'Imported ' + name, { src: 'zmx', file: name }); } catch (e) { toast('Could not import ' + name + ': ' + e.message); return; }
       showDialog('Imported ' + name, [h('p', null, res.prescription.rows.length + ' surfaces, ' + res.wavelengths.length + ' wavelength' + (res.wavelengths.length > 1 ? 's' : '') + ', ' + (res.source.fields || res.source.points).length + ' field' + ((res.source.fields || res.source.points).length > 1 ? 's' : '') + '.' + (res.source.aim === 'stop' ? ' Rays are aimed at the stop.' : '')),
         res.warnings.length ? h('ul', null, res.warnings.map((w) => h('li', null, w))) : h('p', null, 'No warnings.'),
-        h('p', { class: 'hint' }, 'Check the layout and the first-order data against the original. Coatings are read from a coating file (.dat) chosen together with the .zmx' + (coatingFile !== undefined ? ' (one was read)' : '') + '; tolerance, merit-function and multi-configuration data are not read.')]);
+        h('p', { class: 'hint' }, 'Check the layout and the first-order data against the original. Coatings are read from a coating file (.dat) chosen together with the .zmx' + (coatingFile !== undefined ? ' (one was read)' : '') + '; tolerance, merit-function, and multi-configuration data are not read.')]);
     }
   }
   const b64u = (s) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -431,33 +431,33 @@
   function showHelp() {
     const li = (b, t) => h('li', null, h('b', null, b), ' ', t);
     showDialog('Getting started with Polartrace', [
-      h('p', null, 'A polarization ray tracer for lenses, coatings, crystals and depolarizing surfaces, with the classical lens-design analyses. Everything runs in this page; nothing is uploaded.'),
+      h('p', null, 'A polarization ray tracer for lenses, coatings, crystals, and depolarizing surfaces, with the classical lens-design analyses. Everything runs in this page; nothing is uploaded.'),
       h('p', { class: 'doclinks' }, h('a', { href: DOC_TUTORIALS, target: '_blank', rel: 'noopener', class: 'btn pri' }, 'Workflow tutorials'), ' ', h('a', { href: DOC_REFERENCE, target: '_blank', rel: 'noopener', class: 'btn' }, 'Technical reference'), h('span', { class: 'hint' }, ' Ten step-by-step tutorials; every formula and assumption.')),
       h('h3', null, 'Keyboard'),
       h('div', { class: 'welcome' }, h('div', { class: 'keys' },
-        ...[['palette', 'command palette: any tab, view, example, file action or setting'], ['keys', 'see and change every shortcut'], ['undo', 'undo'], ['redo', 'redo'], ['file.save', 'save the design as a file'], ['tab.lens', 'go to a tab: G, then the tab’s letter (G E Elements, G S Spots, G P Polarization…)'], ['nexttab', 'next tab ([ for the previous one)'], ['view.fit', 'fit the layout or the 3D view'], ['panel.max', 'expand the panel under the pointer'], ['panel.pin', 'pin the panel under the pointer to the Board']]
+        ...[['palette', 'command palette: any tab, view, example, file action, or setting'], ['keys', 'see and change every shortcut'], ['undo', 'undo'], ['redo', 'redo'], ['file.save', 'save the design as a file'], ['tab.lens', 'go to a tab: G, then the tab’s letter (G E Elements, G S Spots, G P Polarization…)'], ['nexttab', 'next tab ([ for the previous one)'], ['view.fit', 'fit the layout or the 3D view'], ['panel.max', 'expand the panel under the pointer'], ['panel.pin', 'pin the panel under the pointer to the Board']]
           .filter(([id]) => hkKeyOf(id)).flatMap(([id, t]) => [h('kbd', null, hkKeyOf(id)), h('span', null, t)]),
         h('kbd', null, '↑ ↓'), h('span', null, 'in a number field, nudge the last digit typed; Shift ×10, Alt ÷10'),
-        h('kbd', null, 'Esc'), h('span', null, 'close a menu, the palette or a dialog'))),
+        h('kbd', null, 'Esc'), h('span', null, 'close a menu, the palette, or a dialog'))),
       h('p', null, h('button', { class: 'btn', type: 'button', id: 'help-keys', onclick: () => showKeys() }, 'All shortcuts and how to change them')),
-      h('p', { class: 'hint' }, 'Drag the bar between a picture and its editor to resize them (double-click resets). The theme button in the header switches between system, light and dark.'),
+      h('p', { class: 'hint' }, 'Drag the bar between a picture and its editor to resize them (double-click resets). The theme button in the header switches between system, light, and dark.'),
       h('h3', null, 'First steps'),
-      h('ol', null, h('li', null, 'Pick a system from Examples (top right), or use File → New, Open or Import Zemax (.zmx). The design’s name shows at the top left; tap it to rename. Loading an example keeps you on the tab you are on and tells you where it looks best.'),
-        h('li', null, 'On the Lens tab tap a surface on the right to edit it. Under Rays set the source (collimated beam or point), fields, wavelengths and input polarization.'),
+      h('ol', null, h('li', null, 'Pick a system from Examples (top right), or use File → New, Open, or Import Zemax (.zmx). The design’s name shows at the top left; tap it to rename. Loading an example keeps you on the tab you are on and tells you where it looks best.'),
+        h('li', null, 'On the Lens tab tap a surface on the right to edit it. Under Rays set the source (collimated beam or point), fields, wavelengths, and input polarization.'),
         h('li', null, 'Tap any ray in the layout to see everything tracked for it (Ray inspector). Configs (beside Surfaces) holds several versions of one design: zoom positions, swapped parts.'),
         h('li', null, 'Undo and redo any edit with ↶ ↷ in the header, or Ctrl+Z and Ctrl+Shift+Z.'),
         h('li', null, 'Use the tabs for analyses; every panel can export its picture (PNG) or table (CSV) from the buttons in its header.')),
       h('h3', null, 'What each tab does'),
-      h('ul', null, li('Spots', 'spot diagrams per field with the Airy disk, on the image or any other surface.'), li('Rays', 'every ray at every surface (or one surface) as a sortable table, exported as CSV. Choose here which ray data is tracked: switching off polarization or Jones matrices saves time and memory, and the choice is saved with the design.'), li('Lens', 'the layout and the surface editor; Sequential or Non-sequential at the top of the layout. Non-sequential mode launches sources (collimated, point, Lambertian, sphere, Gaussian) by Monte Carlo through every surface in any order, splitting at interfaces and gratings, with irradiance and stray-light maps on detector surfaces. Each surface can be set to refract, reflect, both, absorb or pass.'), li('Analysis', 'ray and OPD fans, field curvature and distortion, Seidel sums, polychromatic and through-focus MTF, encircled energy, Gaussian beams, fiber coupling, physical optics propagation (diffraction of the sampled field through the system) and element drawings.'),
-        li('Optimize', 'damped least squares on curvatures, thicknesses, conics, aspheres and coating layers, toward a small spot and focal-length, track and polarization targets (retardance, diattenuation, cross-polarized leak, transmission), plus any operands you add in the merit function editor (distortion, field curvature, Seidel terms, MTF, or any number from any analysis).'), li('Tolerance', 'sensitivity table and Monte Carlo of manufacturing errors with a refocus compensator.'),
-        li('Coatings', 'thin-film stacks, isotropic and anisotropic; the shift with temperature and humidity; the standing-wave E-field inside the stack and a laser-damage estimate.'), li('File → Design report', 'a printable report of the design: layout, prescription, spots, MTF, aberrations, polarization, tolerancing and element drawings.'), li('Gratings', 'rigorous (RCWA) efficiencies of lamellar gratings and wire grids against angle, wavelength, height, period or fill; a surface can carry a grating and trace one order.'), li('Polarization', 'pupil maps (at any surface), maps across the field, Jones and Mueller pupils, polarization PSF and MTF, Zernike fits, Lu–Chipman decomposition, Poincaré sphere, ray doubling in crystals, depolarization, and the retarder solver: waveplate and LCVR settings between any two states, Euler (Q-H-Q, LCVR 0°/45°/0°) decompositions, achromatic stacks and compensators.'),
+      h('ul', null, li('Spots', 'spot diagrams per field with the Airy disk, on the image or any other surface.'), li('Rays', 'every ray at every surface (or one surface) as a sortable table, exported as CSV. Choose here which ray data is tracked: switching off polarization or Jones matrices saves time and memory, and the choice is saved with the design.'), li('Lens', 'the layout and the surface editor; Sequential or Non-sequential at the top of the layout. Non-sequential mode launches sources (collimated, point, Lambertian, sphere, Gaussian) by Monte Carlo through every surface in any order, splitting at interfaces and gratings, with irradiance and stray-light maps on detector surfaces. Each surface can be set to refract, reflect, both, absorb, or pass.'), li('Analysis', 'ray and OPD fans, field curvature and distortion, Seidel sums, polychromatic and through-focus MTF, encircled energy, Gaussian beams, fiber coupling, physical optics propagation (diffraction of the sampled field through the system) and element drawings.'),
+        li('Optimize', 'damped least squares on curvatures, thicknesses, conics, aspheres, and coating layers, toward a small spot and focal-length, track, and polarization targets (retardance, diattenuation, cross-polarized leak, transmission), plus any operands you add in the merit function editor (distortion, field curvature, Seidel terms, MTF, or any number from any analysis).'), li('Tolerance', 'sensitivity table and Monte Carlo of manufacturing errors with a refocus compensator.'),
+        li('Coatings', 'thin-film stacks, isotropic and anisotropic; the shift with temperature and humidity; the standing-wave E-field inside the stack and a laser-damage estimate.'), li('File → Design report', 'a printable report of the design: layout, prescription, spots, MTF, aberrations, polarization, tolerancing, and element drawings.'), li('Gratings', 'rigorous (RCWA) efficiencies of lamellar gratings and wire grids against angle, wavelength, height, period, or fill; a surface can carry a grating and trace one order.'), li('Polarization', 'pupil maps (at any surface), maps across the field, Jones and Mueller pupils, polarization PSF and MTF, Zernike fits, Lu–Chipman decomposition, Poincaré sphere, ray doubling in crystals, depolarization, and the retarder solver: waveplate and LCVR settings between any two states, Euler (Q-H-Q, LCVR 0°/45°/0°) decompositions, achromatic stacks, and compensators.'),
         li('Ghosts', 'ghost paths and full polarization ray splitting.'), li('Materials', 'dispersion data.'), li('Verify', 'replays stored results of the reference Rust engine on this device.')),
       h('h3', null, 'Saving your work'),
       h('p', null, 'Designs are kept in this browser automatically. File → Save writes a .ptdesign.json file you can send; File → Open reads it back; File → Share link puts the whole design inside a link.'),
       h('h3', null, 'Units'),
       h('p', null, 'Lengths in mm, wavelengths in nm on screen, angles in degrees. Optical path differences are in waves of the wavelength shown.'),
       h('h3', null, 'About this demo'),
-      h('p', null, 'The engine is checked against published results (Born & Wolf, Macleod, Mansuripur, Welford, Goodman and others) in the physics validation report, and this JavaScript engine is checked number by number against the Rust engine. It is demonstration software: verify results that matter before relying on them.')]);
+      h('p', null, 'The engine is checked against published results (Born & Wolf, Macleod, Mansuripur, Welford, Goodman, and others) in the physics validation report, and this JavaScript engine is checked number by number against the Rust engine. It is demonstration software: verify results that matter before relying on them.')]);
   }
   /** The design as an engine request (prescription, wavelengths, source, polarization) for `pt api` and the Python package. */
   // ── design report (0.25) ──
@@ -474,7 +474,7 @@
   }
   function reportDialog() {
     const R = state.report = state.report || { title: '', author: '', notes: '', sections: REPORT_SECTIONS.map((x) => x[0]) };
-    const msg = h('p', { class: 'hint', id: 'rep-msg' }, 'Builds a printable HTML report from the current design, ray source and wavelengths. Open it to print or save as PDF, or download the file.');
+    const msg = h('p', { class: 'hint', id: 'rep-msg' }, 'Builds a printable HTML report from the current design, ray source, and wavelengths. Open it to print or save as PDF, or download the file.');
     const boxes = REPORT_SECTIONS.map(([k, label]) => { const c = h('input', { type: 'checkbox', id: 'rep-' + k }); c.checked = R.sections.includes(k); c.addEventListener('change', () => { R.sections = R.sections.filter((x) => x !== k); if (c.checked) R.sections.push(k); save(); }); return h('label', { class: 'ck' }, c, label); });
     let last = null;
     const make = async (how) => {
@@ -580,7 +580,7 @@
       h('div', { class: 'acts', style: 'flex-wrap:wrap;gap:6px 18px' },
         ck('Housing (barrel, spacers, retainers)', 'housing', 'cad-hs'),
         ck('Ray bundle (0.2 mm tubes)', 'rays', 'cad-rays', !mesh), ck('Aperture-stop plate', 'stop', 'cad-stop', !mesh), ck('Detector plate', 'detector', 'cad-det', !mesh)),
-      h('p', { class: 'hint' }, np + ' optical part' + (np === 1 ? '' : 's') + '. ' + (mesh ? 'Round lenses and mirrors carry the edges set in the Elements tab (chamfers, bores, flats); prisms, cubes and tilted parts are built from their surfaces, with a square outline where the aperture is rectangular. Every part is a closed solid named after its surfaces, so CAD programs and slicers see separate bodies. Binary STL is the smallest; 3MF also carries the part names and units; Per part (local) puts each part\u2019s first vertex at the origin.' : 'STEP writes exact solids: spheres, planes and cylinders exactly, aspheres as B-spline profiles, and prisms, cubes, tilted and freeform faces as plane or B-spline faces' + (prisms ? ' (' + prisms + ' part' + (prisms === 1 ? '' : 's') + ' here)' : '') + '. Rays and plates are mesh only.')),
+      h('p', { class: 'hint' }, np + ' optical part' + (np === 1 ? '' : 's') + '. ' + (mesh ? 'Round lenses and mirrors carry the edges set in the Elements tab (chamfers, bores, flats); prisms, cubes, and tilted parts are built from their surfaces, with a square outline where the aperture is rectangular. Every part is a closed solid named after its surfaces, so CAD programs and slicers see separate bodies. Binary STL is the smallest; 3MF also carries the part names and units; Per part (local) puts each part\u2019s first vertex at the origin.' : 'STEP writes exact solids: spheres, planes, and cylinders exactly, aspheres as B-spline profiles, and prisms, cubes, tilted, and freeform faces as plane or B-spline faces' + (prisms ? ' (' + prisms + ' part' + (prisms === 1 ? '' : 's') + ' here)' : '') + '. Rays and plates are mesh only.')),
       h('div', { class: 'acts' }, h('button', { class: 'btn pri', type: 'button', id: 'cad-go', onclick: () => { keep(); const d = document.getElementById('cad-dlg'); if (d) d.remove(); exportCad(cadUi); } }, 'Export')),
       h('p', { class: 'hint' }, 'Opened an export in your CAD program or in Zemax? ', h('a', { href: EXPORT_REPORT, target: '_blank', rel: 'noopener' }, 'Tell us how it went'), ': these files are checked here and with Open CASCADE, not yet in commercial software.')], 'cad-dlg');
   }
@@ -719,7 +719,7 @@
       if (!h2 || h2.querySelector('.xbtns')) continue;
       const box = h('span', { class: 'xbtns' },
         p.querySelector('canvas') ? h('button', { class: 'xb max', type: 'button', title: 'Expand this panel (Esc returns)', 'aria-label': 'Expand panel', onclick: () => togglePanelMax(p) }, 'Expand') : null,
-        !p.closest('#tab-board') ? h('button', { class: 'xb pin', type: 'button', title: 'Pin this picture, its numbers and the design to the Board, to compare with others', 'aria-label': 'Pin to the Board', onclick: () => pinPanel(p) }, 'Pin') : null,
+        !p.closest('#tab-board') ? h('button', { class: 'xb pin', type: 'button', title: 'Pin this picture, its numbers, and the design to the Board, to compare with others', 'aria-label': 'Pin to the Board', onclick: () => pinPanel(p) }, 'Pin') : null,
         h('button', { class: 'xb png', type: 'button', title: 'Download the picture as PNG', onclick: () => exportPng(p) }, 'PNG'),
         h('button', { class: 'xb csv', type: 'button', title: 'Download the tables as CSV', onclick: () => exportCsv(p) }, 'CSV'));
       h2.append(box);

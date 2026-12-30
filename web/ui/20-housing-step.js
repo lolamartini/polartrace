@@ -1,4 +1,4 @@
-  // ═════════ HOUSING: barrel, spacers, retainer and a stop diaphragm around the coaxial lenses ═════════
+  // ═════════ HOUSING: barrel, spacers, retainer, and a stop diaphragm around the coaxial lenses ═════════
   // Works in (r, u): u along the axis of the first lens, from its front vertex. Each lens is mapped from its own (r, z)
   // profile. Spacers touch the lenses on their inner corner at a contact radius between the clear aperture and the
   // edge chamfer; their end faces clear the glass by 0.1 mm wherever the glass bulges past the contact plane.
@@ -388,7 +388,7 @@
     };
     const solids = [], styled = [];
     for (const b of bodies) {
-      // solids written by the engine (prisms, cubes, tilted and freeform parts): its entities, renumbered after ours
+      // solids written by the engine (prisms, cubes, tilted, and freeform parts): its entities, renumbered after ours
       const ids = b.raw ? (() => { const base = W.L.length; for (const l of b.raw.entities) W.add(l.replace(/#(\d+)/g, (m, n) => '#' + (+n + base))); return b.raw.solids.map((n) => '#' + (n + base)); })() : [stepSolid(W, b)];
       ids.forEach((s, j) => {
         const el = b.raw ? b.raw.elements[j] : null, rn = (i) => (i !== null && i !== undefined && state.rows[i] ? String(state.rows[i].name || '').trim() : '');
@@ -521,7 +521,7 @@
     $('#elModeSeg').replaceChildren(...elSeg([['glass', 'Glass', 'Solid and transparent'], ['solid', 'Opaque', 'Solid and opaque, shaded'], ['wire', 'Wireframe']], el.mode, (k) => { el.mode = k; elDraw(); }, 'el-mode-'));
     const vb = (lab, fn, title) => h('button', { class: 'btn sm', type: 'button', title: title || null, onclick: fn }, lab);
     $('#elViews').replaceChildren(vb('Front', () => setCam(Math.PI, 0), 'Along the axis'), vb('Side', () => setCam(-Math.PI / 2, 0)), vb('Top', () => setCam(-Math.PI / 2, 1.5499)), vb('Iso', () => setCam(-0.95, 0.42)), vb('Fit', () => { el.cam.fit = true; elDraw3d(); }));
-    $('#elTools').replaceChildren(...[tgl('Assembly', 'asm', 'Every element in its place, with the traced rays'), h('button', { type: 'button', class: 'btn sm' + (hsCfg().on ? ' on' : ''), id: 'el-housing', 'aria-pressed': hsCfg().on ? 'true' : 'false', title: 'A barrel, spacers and a retaining ring around the coaxial lenses', onclick: () => { const on = !hsCfg().on; if (on) { el.asm = true; el.section = true; el.cam.fit = true; } hsSet('on', on); } }, 'Housing'), tgl('Section', 'section', 'Cut away a quarter'), tgl('Edges', 'edges'), tgl('Clear apertures', 'ca'), tgl('Grid', 'grid'), tgl('Orthographic', 'ortho'),
+    $('#elTools').replaceChildren(...[tgl('Assembly', 'asm', 'Every element in its place, with the traced rays'), h('button', { type: 'button', class: 'btn sm' + (hsCfg().on ? ' on' : ''), id: 'el-housing', 'aria-pressed': hsCfg().on ? 'true' : 'false', title: 'A barrel, spacers, and a retaining ring around the coaxial lenses', onclick: () => { const on = !hsCfg().on; if (on) { el.asm = true; el.section = true; el.cam.fit = true; } hsSet('on', on); } }, 'Housing'), tgl('Section', 'section', 'Cut away a quarter'), tgl('Edges', 'edges'), tgl('Clear apertures', 'ca'), tgl('Grid', 'grid'), tgl('Orthographic', 'ortho'),
       el.asm ? tgl('Rays', 'rays') : null,
       el.asm ? h('label', { class: 'elx' }, 'Explode', (() => { const s = h('input', { type: 'range', min: '0', max: '40', step: '1', value: String(el.explode), id: 'el-explode', 'aria-label': 'Explode the assembly along the axis (mm per element)' }); s.addEventListener('input', () => { el.explode = +s.value; elDraw3d(); }); return s; })()) : null].filter(Boolean));
     $('#elDrawBtns').replaceChildren(
@@ -569,14 +569,14 @@
       e.mirror ? select('Substrate', m.substrate, SUBSTRATES.map((s) => [s[0], s[1] + ' (' + s[2] + ' g/cm³)']), set('substrate'), 'elf-sub') : nf('Density (g/cm³)', 'density', { placeholder: String(d.density) }),
       h('div', { style: 'grid-column:1/-1' }, reset),
       h('div', { class: 'subh', style: 'grid-column:1/-1;margin-top:6px' }, 'Manufacturability'),
-      h('ul', { class: 'elchecks', style: 'grid-column:1/-1' }, ...(warnList.length ? warnList.map(([k, t]) => h('li', { class: k }, t)) : [h('li', { class: 'ok' }, 'Edge thickness, aspect ratio, margin outside the clear aperture and surface slope are all within the usual shop limits.')])),
+      h('ul', { class: 'elchecks', style: 'grid-column:1/-1' }, ...(warnList.length ? warnList.map(([k, t]) => h('li', { class: k }, t)) : [h('li', { class: 'ok' }, 'Edge thickness, aspect ratio, margin outside the clear aperture, and surface slope are all within the usual shop limits.')])),
       ...(P.err && P.err.length ? [] : isoForm(e, P, m)),
       h('div', { class: 'subh', style: 'grid-column:1/-1;margin-top:6px' }, 'Export'),
       h('div', { class: 'acts', style: 'grid-column:1/-1' },
         h('button', { class: 'btn', type: 'button', id: 'el-stl', onclick: () => elExportStl(false) }, 'STL'), h('button', { class: 'btn', type: 'button', id: 'el-obj', onclick: elExportObj }, 'OBJ'),
         h('button', { class: 'btn', type: 'button', id: 'el-dxf', onclick: elExportDxf }, 'DXF profile'), h('button', { class: 'btn', type: 'button', id: 'el-svg', onclick: elExportSvg }, 'SVG drawing'),
         h('button', { class: 'btn', type: 'button', id: 'el-stl-all', onclick: () => elExportStl(true) }, 'All elements, STL (in place)'), h('button', { class: 'btn', type: 'button', id: 'el-step', onclick: () => elExportStep(false) }, 'All elements, STEP'), h('button', { class: 'btn', type: 'button', id: 'el-cad', onclick: cadDialog }, 'More formats…')),
-      h('p', { class: 'hint', style: 'grid-column:1/-1;margin:4px 0 0' }, 'Features are kept with the design (saved, undone and shared), and every export includes them. STEP writes true solids: planes, cylinders, cones and spheres exactly, aspheres as surfaces of revolution. Prisms, cubes, tilted parts and freeforms get plane or B-spline faces from their surfaces.')];
+      h('p', { class: 'hint', style: 'grid-column:1/-1;margin:4px 0 0' }, 'Features are kept with the design (saved, undone, and shared), and every export includes them. STEP writes true solids: planes, cylinders, cones, and spheres exactly, aspheres as surfaces of revolution. Prisms, cubes, tilted parts, and freeforms get plane or B-spline faces from their surfaces.')];
     const fb = $('#elForm'), st = fb.scrollTop; fb.replaceChildren(h('div', { class: 'form' }, ...items.filter(Boolean))); fb.scrollTop = st;
   }
   refreshers.elem = () => { elDraw(); recomputeLens(); };

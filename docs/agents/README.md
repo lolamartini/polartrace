@@ -92,16 +92,16 @@ Copy it to `~/.claude/skills/` to use it in other projects.
 | Tool | Does |
 |---|---|
 | `help` | the reference: index, a section, the playbook, or one command |
-| `new_design` | a starting design from focal length, f-number and field (singlet, achromat, triplet, paraboloid) |
+| `new_design` | a starting design from focal length, f-number, and field (singlet, achromat, triplet, paraboloid) |
 | `create_design` | a design from a prescription you write (material shorthand: `"N-BK7"`, `"main/SiO2/Malitson"`, `1.5`) |
 | `load_design` / `save_design` | read a request JSON, workbench `.ptdesign.json`, `.jsonl` or Zemax `.zmx` / write a request JSON |
-| `show_design` | one line per row, with the beam, wavelengths and requirements |
+| `show_design` | one line per row, with the beam, wavelengths, and requirements |
 | `edit_design` / `undo` / `copy_design` | checked edits, all or nothing; undo; variants |
-| `evaluate` | every metric, requirements with margins, optional design review and polarization |
+| `evaluate` | every metric, requirements with margins, optional design review, and polarization |
 | `compare_designs` | two designs metric by metric |
 | `optimize` | local or global (multi-start, glass search), applied to the design |
 | `tolerance` | sensitivity and Monte Carlo, summarized |
-| `run_command` | any of the engine's ~80 commands, with the design filled in, compacted or saved |
+| `run_command` | any of the engine's ~80 commands, with the design filled in, compacted, or saved |
 | `write_report` | the printable HTML report |
 | `list_designs` | what is in the workspace |
 
@@ -112,9 +112,9 @@ save and report together took 5.5 s.
 
 ## Field test
 
-A fresh Claude Code agent was given only these tools: no shell, no repository and no skill. Its brief: "a
+A fresh Claude Code agent was given only these tools: no shell, no repository, and no skill. Its brief: "a
 50 mm f/3.5 machine-vision lens, ±14°, F/d/C, worst-field RMS spot < 12 µm, distortion within ±1 %,
-track < 70 mm, spherical surfaces and catalog glasses; tolerance it, save it, write a report".
+track < 70 mm, spherical surfaces, and catalog glasses; tolerance it, save it, write a report".
 It read the playbook, started from a Cooke triplet, and tried changing the stop position,
 higher-index glasses (N-LAK9 / N-SF5) and a fourth element. It ended with a triplet plus
 field flattener that meets all seven requirements (7.0 µm worst field, −0.48 % distortion,
@@ -175,7 +175,7 @@ Ideas for later, roughly in order of value:
 1. **Per-command JSON schemas** generated from the Rust request structs. These
    would let `run_command` validate fields before calling, and give MCP
    clients typed tools for the most-used commands (spots, mtf, ghosts, coating_scan).
-2. **Images for multimodal agents.** Return the layout, spot diagram and MTF
+2. **Images for multimodal agents.** Return the layout, spot diagram, and MTF
    as PNG content (MCP image content), rendered from the report's SVGs. An
    agent that can see a ray fan diagnoses faster than one reading numbers.
 3. **Long jobs with progress.** Large Monte Carlo runs, global searches and

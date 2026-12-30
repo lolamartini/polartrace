@@ -65,7 +65,7 @@
       field((tol.crit === 'mtf' || tol.crit === 'transmission_mean' ? 'Allowed fall of the criterion' : 'Allowed rise of the criterion') + ' (budget)', tol.budget, (v) => { tol.budget = v > 0 ? v : 1; tolSave(); }, { id: 'tol-budget' }),
       h('label', { class: 'f' }, 'Cost-aware', h('button', { class: 'btn', type: 'button', id: 'tol-alloc', onclick: runTolCost }, tol.running ? 'Running…' : 'Allocate tolerances'))].filter(Boolean));
   }
-  /** The tolerances, criterion and trials as the engine takes them (also used by the report). */
+  /** The tolerances, criterion, and trials as the engine takes them (also used by the report). */
   function tolWire() {
     tolLoad();
     const o = { tolerances: { radius_frac: tol.radiusPct / 100, thickness_mm: tol.thick, decenter_mm: tol.dec, tilt_deg: tol.tilt, element_decenter_mm: tol.eDec, element_tilt_deg: tol.eTilt, index: tol.index, coating_frac: tol.coatPct / 100, stress_nm_per_cm: tol.stress }, criterion: tol.crit, monte_carlo: { trials: tol.trials, distribution: tol.dist, seed: tol.seed } };

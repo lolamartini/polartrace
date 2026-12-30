@@ -1,13 +1,13 @@
 # 10 · Designing the parts: the element designer
 
-**Goal:** turn the Cooke triplet into three lenses a shop can make: the right diameters, chamfers and a mounting step; a check of edge thickness and mass; and a drawing, an STL and a DXF for the mechanical engineer. About 15 minutes.
+**Goal:** turn the Cooke triplet into three lenses a shop can make: the right diameters, chamfers, and a mounting step; a check of edge thickness and mass; and a drawing, an STL, and a DXF for the mechanical engineer. About 15 minutes.
 
 **Example:** Examples → *Cooke triplet, three fields*. **Tab:** Build → **Elements**.
 
 ## Step 1: Look at the part
 
 1. Open the example and click **Elements**. The first lens is selected, shown in **Glass** mode: solid and transparent, with ground (frosted) edges and the clear apertures drawn as blue circles.
-2. Drag to orbit. Right-drag (or Shift-drag) pans, the wheel or a pinch zooms, and a double-click fits the part. **Front**, **Side**, **Top** and **Iso** jump to the standard views, and **Orthographic** removes the perspective.
+2. Drag to orbit. Right-drag (or Shift-drag) pans, the wheel or a pinch zooms, and a double-click fits the part. **Front**, **Side**, **Top**, and **Iso** jump to the standard views, and **Orthographic** removes the perspective.
 3. Switch to **Opaque** to judge the shape as a solid, and to **Wireframe** to see through it. Turn on **Section** to cut a quarter away; the cut faces are capped so you can read the thickness profile.
 
 **What to look for:** the tiles above the form. L1 has a 4.09 mm center and a 1.10 mm edge, and **Checks** reads OK: the example keeps at least 1 mm of edge on every lens. To see what a problem looks like, set L1's thickness to 3.3 mm in the Lens tab and come back: Checks now flags a 0.31 mm edge. Undo (Ctrl+Z) before you go on.
@@ -39,23 +39,23 @@ Crossing surfaces are an error, and no solid is built until you fix them. The **
 
 ## Step 5: Hand it over
 
-- The **Drawing** panel shows a dimensioned full section, with Ø, CT, ET, the chamfer callout, clear-aperture ticks and a data table. **Measure** snaps to corners when you click two points. **SVG** downloads the drawing.
+- The **Drawing** panel shows a dimensioned full section, with Ø, CT, ET, the chamfer callout, clear-aperture ticks, and a data table. **Measure** snaps to corners when you click two points. **SVG** downloads the drawing.
 - **DXF profile** writes the half-section as lines (X = axis, Y = radius), so you can revolve it in any CAD program.
 - **STL** and **OBJ** write the part as a closed, consistently wound solid. **All elements, STL (in place)** writes the whole assembly in system coordinates, ready to drop into a housing model.
 
 ## Step 6: Put it in a barrel
 
-1. With **Assembly** on, click **Housing**. A barrel, two spacers, a centering sleeve and a retaining ring appear, with a quarter cut away. The triplet loads from the front: L2 (Ø 17) is narrower than L3 (Ø 20) behind it, so it gets a sleeve.
-2. The **Housing** section at the top of the form lists every part with its OD, ID, length and mass. Here the barrel is OD 27.05 with bores Ø 23.05 / 20.05, the spacers are 4.83 and 4.70 mm long, and the assembly weighs 28.7 g.
+1. With **Assembly** on, click **Housing**. A barrel, two spacers, a centering sleeve, and a retaining ring appear, with a quarter cut away. The triplet loads from the front: L2 (Ø 17) is narrower than L3 (Ø 20) behind it, so it gets a sleeve.
+2. The **Housing** section at the top of the form lists every part with its OD, ID, length, and mass. Here the barrel is OD 27.05 with bores Ø 23.05 / 20.05, the spacers are 4.83 and 4.70 mm long, and the assembly weighs 28.7 g.
 3. Try **Load the lenses from → The back**, a different **Material**, or a larger **Contact past the clear aperture**. The parts are rebuilt as you change them, and the notes under the table say what needs a decision (a spacer that is too short, lenses that touch, a cemented pair).
-4. The **Drawing** panel now shows the assembly half-section, and **SVG** exports it. **Housing STL** writes the metal parts. **Lenses and housing, STEP** writes true solids: spheres, planes, cylinders and cones exactly, and aspheres as surfaces of revolution. Every solid opens as valid in Open CASCADE-based CAD.
+4. The **Drawing** panel now shows the assembly half-section, and **SVG** exports it. **Housing STL** writes the metal parts. **Lenses and housing, STEP** writes true solids: spheres, planes, cylinders, and cones exactly, and aspheres as surfaces of revolution. Every solid opens as valid in Open CASCADE-based CAD.
 
 Tip: File → Units switches every length to inches if your shop works in them; designs stay in millimeters underneath.
 
-## Step 7: Tolerances, callouts and cost
+## Step 7: Tolerances, callouts, and cost
 
 1. Back on a single element, under **Tolerances and finish (ISO 10110)**, set the **Grade** to *Precision*. The drawing's table now carries the tolerances (CT ±0.05, Ø +0/−0.05) and the ISO 10110 codes: 0/10 · 1/2×0.16 · 2/2;2 for the material, and 3/3(0.5) · 4/1′ · 5/3×0.16 for each surface. You can override any of them, for example 4/ wedge after a tolerance run.
-2. Under **Cost estimate**, choose the **Quantity**. The table splits the price into blank, surfacing, centering, coating and set-up, and the **Cost each** tile follows along.
+2. Under **Cost estimate**, choose the **Quantity**. The table splits the price into blank, surfacing, centering, coating, and set-up, and the **Cost each** tile follows along.
 3. Compare options: switch the grade back to *Commercial*, try a different glass, or make one surface an asphere and watch the surfacing and tooling lines. The model is rough and says so; use it to choose between options, then ask a shop for a quote.
 4. Tip: Materials → **Glass map** shows where your glasses sit among about 1,660 catalog glasses, and lists the nearest equivalents from other makers. That helps when a glass is hard to buy.
 
@@ -65,15 +65,15 @@ Reference: [section 14.8 of the technical reference](../technical-reference.md#1
 
 ## Run this tutorial from Python
 
-The engine behind the element designer, from a script: `python/examples/tutorials/t10_elements.py` (set up as in Tutorial 1). `drawing` gives each element's geometry and the dimensioned SVG, `cad_export` writes STEP solids or an STL mesh, and the glass equivalents are ranked on nd, Vd and PgF as the glass map ranks them. Chamfers, mounting steps, the housing, ISO 10110 grades and the cost model are built in the app. The engine's `edge_margin` adds a flat land outside the clear aperture, and its edge thickness is measured at the clear aperture, so it stays the same when the diameter grows; in the designer the surfaces run on to the rim. It runs in under a second.
+The engine behind the element designer, from a script: `python/examples/tutorials/t10_elements.py` (set up as in Tutorial 1). `drawing` gives each element's geometry and the dimensioned SVG, `cad_export` writes STEP solids or an STL mesh, and the glass equivalents are ranked on nd, Vd, and PgF as the glass map ranks them. Chamfers, mounting steps, the housing, ISO 10110 grades, and the cost model are built in the app. The engine's `edge_margin` adds a flat land outside the clear aperture, and its edge thickness is measured at the clear aperture, so it stays the same when the diameter grows; in the designer the surfaces run on to the rim. It runs in under a second.
 
 ```python
-"""Tutorial 10: the parts of the Cooke triplet: sizes, edge thickness, mass, checks, a drawing and CAD files.
+"""Tutorial 10: the parts of the Cooke triplet: sizes, edge thickness, mass, checks, a drawing, and CAD files.
 
-The element designer's chamfers, mounting steps, housing, ISO 10110 grades and cost model are part of the
+The element designer's chamfers, mounting steps, housing, ISO 10110 grades, and cost model are part of the
 app; the engine behind it gives each element's geometry, the dimensioned drawing (SVG) and true solids
 (STEP) or meshes (STL). This script sizes the three lenses, applies the designer's manufacturability
-checks, writes the hand-over files and finds equivalents of the design's glasses from other makers (the
+checks, writes the hand-over files, and finds equivalents of the design's glasses from other makers (the
 Materials -> Glass map list).  Run:  python t10_elements.py
 """
 import polartrace as pt
@@ -125,7 +125,7 @@ with pt.Engine() as eng:
         print("Step 5  wrote %s (%d kB)" % (c["file_name"], len(c["text"]) // 1024))
     print("Step 5  wrote cooke_L1.svg")
 
-    # Step 7 tip: nearest equivalents of the design's glasses (nd, Vd and PgF, as the glass map ranks them)
+    # Step 7 tip: nearest equivalents of the design's glasses (nd, Vd, and PgF, as the glass map ranks them)
     WLS = [0.4358343, 0.4861327, 0.5875618, 0.6562725]  # g, F, d, C
 
     def ndvd(n):

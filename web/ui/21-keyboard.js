@@ -17,7 +17,7 @@
     if (active === 'lens') { lens.view.fit = true; drawLens(); }
     else if (active === 'elem') { el.cam.fit = true; elDraw3d(); }
     else if (active === 'ghost') { gh.view.fit = true; drawGhost(); }
-    else toast('Fit works on the Lens, Elements and Ghosts tabs.');
+    else toast('Fit works on the Lens, Elements, and Ghosts tabs.');
   }
   const lensView = (yaw, pitch) => { lens.view.yaw = yaw; lens.view.pitch = pitch; lens.view.fit = true; drawLens(); };
   const elToggle = (key) => { el[key] = !el[key]; if (key === 'section' || key === 'asm') { el.cache.clear(); el.cam.fit = true; } elDraw(); toast((key === 'asm' ? 'Assembly' : key === 'section' ? 'Section' : key === 'ortho' ? 'Orthographic' : key[0].toUpperCase() + key.slice(1)) + (el[key] ? ' on' : ' off'), 1200); };

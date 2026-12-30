@@ -120,7 +120,7 @@
     setText('#ro-s', el > 44.9 ? 'Right-circular' : el < -44.9 ? 'Left-circular' : Math.abs(el) < 0.1 ? 'Linear' : (el > 0 ? 'Right' : 'Left') + ' elliptical');
     return S;
   }
-  // sweep: turn the polarizer, the fast axis or both, and trace the output on the sphere
+  // sweep: turn the polarizer, the fast axis, or both, and trace the output on the sphere
   const sw = { on: false, what: 'al' }, swBtn = $('#sw');
   const setAngle = (key, v) => { st[key] = v; $('#' + key).value = v; $('#' + key + 'o').textContent = v.toFixed(1) + '°'; };
   function setSweep(on) {

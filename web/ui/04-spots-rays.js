@@ -160,7 +160,7 @@
     ['position', 'Positions', 'Global x, y, z and local x, y on the surface.'],
     ['direction', 'Directions and angles', 'Direction after the surface, angles of incidence and exitance, refractive index on each side.'],
     ['path', 'Path lengths', 'Geometric path from the previous point and the cumulative optical path.'],
-    ['polarization', 'Polarization', 'Transmission, diattenuation and retardance; throughput and ellipse for a polarized input. Off: coatings and Jones matrices are skipped when rays are only drawn (the Lens tab and this table), which makes those traces faster.'],
+    ['polarization', 'Polarization', 'Transmission, diattenuation, and retardance; throughput and ellipse for a polarized input. Off: coatings and Jones matrices are skipped when rays are only drawn (the Lens tab and this table), which makes those traces faster.'],
     ['jones', 'Jones matrices', 'Cumulative Jones matrix, eight numbers per row (needs Polarization).']];
   const COLS = { ray: ['Ray', ''], field: ['Field', ''], wl_nm: ['λ', 'nm'], pupil_x: ['Pupil x', 'mm'], pupil_y: ['Pupil y', 'mm'], status: ['Status', ''], stopped_at: ['Stopped at', ''], surface: ['Surface', ''], interaction: ['Event', ''],
     x: ['x', 'mm'], y: ['y', 'mm'], z: ['z', 'mm'], local_x: ['Local x', 'mm'], local_y: ['Local y', 'mm'], kx: ['kx', ''], ky: ['ky', ''], kz: ['kz', ''], aoi_deg: ['AOI', '°'], aoe_deg: ['AOE', '°'], n_in: ['n in', ''], n_out: ['n out', ''],
@@ -218,7 +218,7 @@
       c.addEventListener('change', () => { t[k] = c.checked; if (k === 'polarization') changed(false); else { save(); markDirty(); } renderRtTrack(); computeRays(); });
       return h('div', { class: 'tk' + (dis ? ' dis' : '') }, h('label', { class: 'ck' }, c, h('b', null, label)), h('p', { class: 'hint' }, hint));
     });
-    $('#rtTrack').replaceChildren(...items, h('p', { class: 'hint', style: 'margin-top:8px' }, 'Saved with the design. Ray, field, wavelength, pupil point, status, surface and event are always kept. Rays, fields and surfaces are counted from 1.'));
+    $('#rtTrack').replaceChildren(...items, h('p', { class: 'hint', style: 'margin-top:8px' }, 'Saved with the design. Ray, field, wavelength, pupil point, status, surface, and event are always kept. Rays, fields, and surfaces are counted from 1.'));
   }
   function rtReq() {
     const t = state.track, rows = seqRows(), grid = t.src !== 'lens' && state.src.kind !== 'list';

@@ -26,7 +26,7 @@
       <h1 id="h1">Lens design that keeps track of polarization.</h1>
     </div>
     <div>
-      <p class="lede">Polartrace traces real rays through lenses, coatings, crystals and gratings and carries the full polarization of every one, with the lens designer's tools on top: spots, MTF, optimization and tolerancing.</p>
+      <p class="lede">Polartrace traces real rays through lenses, coatings, crystals, and gratings and carries the full polarization of every one, with the lens designer's tools on top: spots, MTF, optimization, and tolerancing.</p>
       <div class="cta">
         <button class="btn go" type="button" data-open=""><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the playground</button>
         <a class="btn ghost" href="#workflow">See what it does</a><span class="note">Free, in your browser. Nothing to install or upload.</span>
@@ -42,7 +42,7 @@
         <div class="side">
           <div class="num"><span><b>01</b> / 12</span><button class="phys" type="button" data-phys="wp" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
           <h3>A polarizer and a waveplate</h3>
-          <p>Unpolarized light, a polarizer, then a retarder: the field vector is drawn along the beam, with the output ellipse and its point on the Poincaré sphere. Press Sweep to turn the polarizer, the plate or both, and watch the output state trace its path over the sphere.</p>
+          <p>Unpolarized light, a polarizer, then a retarder: the field vector is drawn along the beam, with the output ellipse and its point on the Poincaré sphere. Press Sweep to turn the polarizer, the plate, or both, and watch the output state trace its path over the sphere.</p>
           <div class="ctl">
             <span>Plate</span>
             <div class="seg" id="wp-plate" role="group" aria-label="Waveplate">
@@ -66,11 +66,11 @@
           <button class="live" type="button" data-open="" data-view="synth"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the retarder solver</button>
         </div>
       </article>
-      <article class="slide" id="demo-fr" role="group" aria-roledescription="slide" aria-label="2 of 12: Fresnel, Brewster and total reflection">
-        <div class="viz"><canvas id="fr-cv" role="img" aria-label="Fresnel, Brewster and total reflection, drawn live from the settings beside it"></canvas><button class="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg class="in" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg><svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/></svg></button></div>
+      <article class="slide" id="demo-fr" role="group" aria-roledescription="slide" aria-label="2 of 12: Fresnel, Brewster, and total reflection">
+        <div class="viz"><canvas id="fr-cv" role="img" aria-label="Fresnel, Brewster, and total reflection, drawn live from the settings beside it"></canvas><button class="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg class="in" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg><svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/></svg></button></div>
         <div class="side">
           <div class="num"><span><b>02</b> / 12</span><button class="phys" type="button" data-phys="fr" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
-          <h3>Fresnel, Brewster and total reflection</h3>
+          <h3>Fresnel, Brewster, and total reflection</h3>
           <p>How much light an interface reflects depends on the angle and on the polarization. p light vanishes at Brewster’s angle; inside glass, past the critical angle, everything comes back with a phase step between s and p. Two of those steps make a Fresnel rhomb.</p>
           <div class="ctl">
             <span>Interface</span><div class="seg" id="fr-m" role="group" aria-label="Interface"><button type="button" data-v="ag" aria-pressed="true">Air → glass</button><button type="button" data-v="ga" aria-pressed="false">Glass → air</button><button type="button" data-v="al" aria-pressed="false">Air → aluminum</button></div>
@@ -186,11 +186,11 @@
           <button class="live" type="button" data-open="GRIN rod lens: quarter pitch focuses on its back face"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.6v10.8L13 8z"/></svg>Open the GRIN rod in the workbench</button>
         </div>
       </article>
-      <article class="slide" id="demo-bg" role="group" aria-roledescription="slide" aria-label="10 of 12: Blazed, sinusoidal and binary gratings">
+      <article class="slide" id="demo-bg" role="group" aria-roledescription="slide" aria-label="10 of 12: Blazed, sinusoidal, and binary gratings">
         <div class="viz"><canvas id="bg-cv" role="img" aria-label="Diffraction efficiency of a grating, drawn live from the settings beside it"></canvas><button class="fs" type="button" aria-label="Full screen" aria-pressed="false"><svg class="in" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg><svg class="out" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/></svg></button></div>
         <div class="side">
           <div class="num"><span><b>10</b> / 12</span><button class="phys" type="button" data-phys="bg" aria-haspopup="dialog"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.2c1.8-.7 3.7-.5 5.5.8v9.3c-1.8-1.3-3.7-1.5-5.5-.8zM13.5 3.2c-1.8-.7-3.7-.5-5.5.8v9.3c1.8-1.3 3.7-1.5 5.5-.8z"/></svg>The physics</button></div>
-          <h3>Blazed, sinusoidal and binary gratings</h3>
+          <h3>Blazed, sinusoidal, and binary gratings</h3>
           <p>The period of a grating decides where each order goes; the shape of its grooves decides how much light each gets. A sawtooth blazed for one wavelength sends nearly all of it into the first order. Symmetric grooves split it between +1 and −1.</p>
           <div class="ctl">
             <span>Grooves</span><div class="seg" id="bg-p" role="group" aria-label="Grooves"><button type="button" data-v="saw" aria-pressed="true">Sawtooth</button><button type="button" data-v="sin" aria-pressed="false">Sinusoidal</button><button type="button" data-v="bin" aria-pressed="false">Binary</button></div>

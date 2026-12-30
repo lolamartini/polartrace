@@ -31,7 +31,7 @@ The Monte Carlo tracer (`nsc_trace`) walks rays from real sources through the wh
 - mechanical rows marked `nonsequential` (barrels, baffles, prism side faces);
 - surfaces with a `scatter` model: Lambertian for a painted barrel, Gaussian for a ground face, Harvey (slope s, roll-off l) for a polished but dusty optic, with TIS the scattered fraction.
 
-Detectors separate direct, ghost and scattered light, so a single run gives the veiling-glare ratio. Use more rays until the bins you care about have at least about 100 hits; the noise falls as 1/√n ([technical reference §11.1](../technical-reference.md#111-scene-and-ray-splitting)).
+Detectors separate direct, ghost, and scattered light, so a single run gives the veiling-glare ratio. Use more rays until the bins you care about have at least about 100 hits; the noise falls as 1/√n ([technical reference §11.1](../technical-reference.md#111-scene-and-ray-splitting)).
 
 ```python
 r = eng.nsc_trace(prescription=p, wl=0.55, seed=7,
@@ -99,7 +99,7 @@ def doublet(coated=True, dusty=False):
 
 
 with pt.Engine() as eng:
-    # Part A: ghosts, listed by signature (T transmit, R reflect), power on the detector and footprint
+    # Part A: ghosts, listed by signature (T transmit, R reflect), power on the detector, and footprint
     for coated in (True, False):
         g = eng.ghosts(prescription=doublet(coated), wl=0.5876, beam_radius=10, n=5, threshold=1e-6)
         img = next(x for x in g["paths"] if x["nominal"])

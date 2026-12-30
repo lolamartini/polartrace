@@ -128,7 +128,7 @@
       };
       const preview = parsed.rays.slice(0, 12);
       specific = [
-        h('p', { class: 'hint' }, 'One ray per line: x, y, z, kx, ky, kz, and optionally a wavelength in nm and a polarization (unpol, x, y, an angle such as 30, rcp or lcp). A blank wavelength or polarization uses the settings below. The direction need not be normalized. Lines starting with # are ignored.'),
+        h('p', { class: 'hint' }, 'One ray per line: x, y, z, kx, ky, kz, and optionally a wavelength in nm and a polarization (unpol, x, y, an angle such as 30, rcp, or lcp). A blank wavelength or polarization uses the settings below. The direction need not be normalized. Lines starting with # are ignored.'),
         h('label', { class: 'f' }, 'Rays', ta),
         h('div', { class: 'acts' },
           h('button', { class: 'btn sm', type: 'button', onclick: () => readTextFile('.csv,.txt,text/csv,text/plain', (txt) => { sr.csv = String(txt); changed(true); toast('Rays imported'); }) }, 'Import CSV file'),
@@ -251,7 +251,7 @@
     else if (r.kind === 'polynomial') {
       const ta = h('textarea', { class: 'in', id: nid('s-poly'), spellcheck: 'false', placeholder: 'i j coefficient' });
       ta.value = polyText(r.poly);
-      ta.addEventListener('change', () => { const q = parsePoly(ta.value); r.poly = q.terms; if (q.bad.length) toast('Ignored line ' + q.bad.join(', ') + ': each line needs whole-number powers i, j and a coefficient'); changed(true); });
+      ta.addEventListener('change', () => { const q = parsePoly(ta.value); r.poly = q.terms; if (q.bad.length) toast('Ignored line ' + q.bad.join(', ') + ': each line needs whole-number powers i, j, and a coefficient'); changed(true); });
       shape = [field('Base radius (mm, blank = flat)', r.radius, upd('radius'), { id: nid('s-r'), placeholder: 'flat' }), field('Base conic', r.conic, num0('conic'), { id: nid('s-k') }),
         h('label', { class: 'f', style: 'grid-column:1/-1' }, 'Terms a·xⁱ·yʲ, one per line: i  j  a', ta)];
     } else if (r.kind === 'zernike' || r.kind === 'qcon') {
@@ -479,13 +479,13 @@
         sr.kind === 'point' || sr.kind === 'lambertian' ? field('Cone half-angle (deg)', sr.cone, (v) => { if (v > 0) sr.cone = v; rerun(); }, { id: 'nsc-c' + k }) : null,
         sr.kind === 'gaussian' ? field('Divergence FWHM x, y (deg)', (sr.fwhm || [10, 30]).join(', '), (v) => { const a = String(v || '').split(/[,;\s]+/).map(Number); if (a.length === 2 && a.every((x) => x > 0)) sr.fwhm = a; rerun(); }, { text: true, id: 'nsc-f' + k }) : null,
         sr.kind === 'gaussian' ? field('Emitter size 1/e² x, y (mm)', (sr.waist || [0, 0]).join(', '), (v) => { const a = String(v || '').split(/[,;\s]+/).map(Number); if (a.length === 2 && a.every((x) => x >= 0)) sr.waist = a; rerun(); }, { text: true, id: 'nsc-w' + k }) : null,
-        field('Power (W, lm or any unit)', sr.power, (v) => { if (v > 0) sr.power = v; rerun(); }, { id: 'nsc-pw' + k }))));
+        field('Power (W, lm, or any unit)', sr.power, (v) => { if (v > 0) sr.power = v; rerun(); }, { id: 'nsc-pw' + k }))));
     const detCards = n.detectors.map((d, k) => h('div', { class: 'form' },
       select('Detector ' + (k + 1) + ' (absorbs)', String(d.row < 0 || d.row > last ? last : d.row), rows, (v) => { d.row = +v; rerun(); }, 'nsc-dr' + k),
       select('Pixels', String(d.nx || 64), [['32', '32 × 32'], ['64', '64 × 64'], ['128', '128 × 128'], ['256', '256 × 256']], (v) => { d.nx = +v; rerun(); }, 'nsc-dn' + k),
       n.detectors.length > 1 ? h('label', { class: 'f' }, ' ', h('button', { class: 'btn sm danger', type: 'button', onclick: () => { n.detectors.splice(k, 1); rerun(); } }, 'Remove')) : null));
     const r = lens.nscRes, mapCv = h('canvas', { id: 'nscMap', style: 'width:100%;height:260px', 'aria-label': 'Irradiance on the detector' });
-    const out = [h('p', { class: 'hint' }, 'Monte Carlo ray tracing: rays from the sources meet every surface in any order; at each one a ray reflects, refracts, diffracts or scatters with probability equal to that wave’s share of the power, so detectors receive the right power on average. Set each surface’s mode (absorb for baffles and dumps, pass for dummies) in Surfaces. Colors: direct path, ghosts, scattered light.'),
+    const out = [h('p', { class: 'hint' }, 'Monte Carlo ray tracing: rays from the sources meet every surface in any order; at each one a ray reflects, refracts, diffracts, or scatters with probability equal to that wave’s share of the power, so detectors receive the right power on average. Set each surface’s mode (absorb for baffles and dumps, pass for dummies) in Surfaces. Colors: direct path, ghosts, scattered light.'),
       illumPanel(),
       h('div', { class: 'subh' }, 'Sources'), ...srcCards,
       h('div', { class: 'acts' }, h('button', { class: 'btn sm', type: 'button', onclick: () => { n.sources.push({ kind: 'point', pos: [0, 0, -50], dir: [0, 0, 1], cone: 10, power: 1 }); rerun(); } }, 'Add source')),
@@ -533,7 +533,7 @@
   }
   function renderInspector(body) {
     const ins = lens.inspect;
-    if (!ins) { body.replaceChildren(h('p', { class: 'hint' }, 'Tap a ray in the layout to see everything tracked for it at each surface: position, wavevector direction, indices, the (s, p, k) bases, Jones, PRT, Mueller and their cumulative products.')); return; }
+    if (!ins) { body.replaceChildren(h('p', { class: 'hint' }, 'Tap a ray in the layout to see everything tracked for it at each surface: position, wavevector direction, indices, the (s, p, k) bases, Jones, PRT, Mueller, and their cumulative products.')); return; }
     const head = h('p', { class: 'hint', style: 'margin-bottom:8px' }, 'Ray ' + (lens.sel + 1) + ' of ' + lens.rays.length + ', start ' + vec(ins.start) + ' mm, λ = ' + num(lens.inspectWl * 1000, 1) + ' nm, input ' + lens.inspectPol + '. ',
       ins.status === 'ok' ? h('span', { class: 'ok' }, 'Reached the last surface.') : h('span', { class: 'no' }, (ins.status === 'vignetted' ? 'Blocked by the aperture of' : ins.status === 'missed' ? 'Missed' : ins.status === 'evanescent' ? 'The traced wave cannot leave (TIR or an evanescent crystal mode) at' : ins.status === 'unsupported' ? 'An invalid crystal setting (mode or indices) at' : 'Coating could not be solved at') + ' surface ' + (ins.at + 1) + '.'));
     const cards = ins.hits.map((hh, i) => h('details', Object.assign({ class: 'hit' }, i === ins.hits.length - 1 ? { open: true } : {}),
@@ -560,7 +560,7 @@
         mxTable('Parallel transport Q cumulative', hh.q_cum, false))));
     const dz = ins.depolarization;
     const dcard = dz ? h('div', { class: 'panel', style: 'margin-top:8px;padding:10px' }, h('b', null, 'Depolarization along this ray'),
-      h('p', { class: 'hint', style: 'margin:4px 0' }, dz.surfaces.length + ' depolarizing surface' + (dz.surfaces.length === 1 ? '' : 's') + ' (' + dz.surfaces.map((x) => (x.surface + 1) + ': ' + x.rank + ' components' + (x.filtered ? ', filtered' : '')).join('; ') + '), ' + dz.n_components + ' component paths. Output DOP ' + num(dz.dop_out, 4) + ', depolarization index ' + num(dz.depolarization_index, 4) + '. The per-surface Jones, PRT and Mueller cards above describe the non-depolarizing interaction only.'),
+      h('p', { class: 'hint', style: 'margin:4px 0' }, dz.surfaces.length + ' depolarizing surface' + (dz.surfaces.length === 1 ? '' : 's') + ' (' + dz.surfaces.map((x) => (x.surface + 1) + ': ' + x.rank + ' components' + (x.filtered ? ', filtered' : '')).join('; ') + '), ' + dz.n_components + ' component paths. Output DOP ' + num(dz.dop_out, 4) + ', depolarization index ' + num(dz.depolarization_index, 4) + '. The per-surface Jones, PRT, and Mueller cards above describe the non-depolarizing interaction only.'),
       mxTable('Mueller matrix of the path, Σ over components (x′, y′ in → out)', dz.mueller_total, false)) : null;
     body.replaceChildren(...[head, dcard, h('div', { class: 'rows' }, cards)].filter(Boolean));
   }
@@ -737,7 +737,7 @@
     const upd = (k, lo, hi) => (v) => { if (Number.isFinite(v)) { g[k] = Math.min(Math.max(v, lo), hi); lens.illRes = null; save(); renderSide(); } };
     const pick = (k) => (v) => { g[k] = v; lens.illRes = null; save(); renderSide(); };
     const srcOpts = [['lambertian', 'Lambertian LED (cos θ)'], ['isotropic', 'Isotropic lamp (point)']].concat(hasLum ? [['luminaire', 'Source 1’s luminaire file']] : []);
-    const body = [h('p', { class: 'hint' }, 'Inverse design: give the source and the light pattern you want on a target disk; Polartrace finds a rotationally symmetric freeform lens or reflector by mapping the source’s energy onto the target, integrating Snell’s law into a surface profile and fitting it with an even asphere. “Use this design” replaces the current design with it and traces it here.'),
+    const body = [h('p', { class: 'hint' }, 'Inverse design: give the source and the light pattern you want on a target disk; Polartrace finds a rotationally symmetric freeform lens or reflector by mapping the source’s energy onto the target, integrating Snell’s law into a surface profile, and fitting it with an even asphere. “Use this design” replaces the current design with it and traces it here.'),
       h('div', { class: 'form' },
         select('Optic', g.kind, [['lens', 'Lens (inner sphere + freeform outer face)'], ['reflector', 'Reflector (aluminum)']], pick('kind'), 'ill-kind'),
         select('Source', g.src === 'luminaire' && !hasLum ? 'lambertian' : g.src, srcOpts, pick('src'), 'ill-src'),
@@ -990,7 +990,7 @@
       h('label', { class: 'ck', style: 'margin-top:10px' }, ov, ' Draw every configuration in the layout'),
       h('div', { class: 'subh', style: 'margin-top:12px' }, 'Compare'), h('div', { id: 'mcCmp' }, h('button', { class: 'btn', type: 'button', onclick: mcCompare }, 'Compare configurations')));
   }
-  /** First-order data, spot sizes and throughput of every configuration. */
+  /** First-order data, spot sizes, and throughput of every configuration. */
   function mcCompare() {
     const mc = state.mc, out = $('#mcCmp'); if (!mc || !out) return;
     const rows = mc.configs.map((c, k) => withRows(rowsOf(k), () => {

@@ -22,18 +22,18 @@ The same command is `pol_synth` in scripts and in Python.
 
 ## Step 1: open the solver and read its layout
 
-Press Ctrl K, type `synth` and press Enter, or choose Polarization → view *Polarization synthesis: retarder solver*. The view has four parts:
+Press Ctrl K, type `synth`, and press Enter, or choose Polarization → view *Polarization synthesis: retarder solver*. The view has four parts:
 
-- **Problem (right):** the task, the states or target, the band and the element sequences, one per line, for example `QWP HWP QWP` or `LCVR0 LCVR45`. Blank means the defaults listed in the box.
-- **Sphere (left):** the selected solution. Each element's arc is drawn in its own color, with a square at its fast axis (rotators use S₃). Rings mark the start, dots the end and a diamond the target. Drag to rotate.
-- **Tiles:** the target, the error, the geometric phase, the sensitivity and the band error of the selected solution.
+- **Problem (right):** the task, the states or target, the band, and the element sequences, one per line, for example `QWP HWP QWP` or `LCVR0 LCVR45`. Blank means the defaults listed in the box.
+- **Sphere (left):** the selected solution. Each element's arc is drawn in its own color, with a square at its fast axis (rotators use S₃). Rings mark the start, dots the end, and a diamond the target. Drag to rotate.
+- **Tiles:** the target, the error, the geometric phase, the sensitivity, and the band error of the selected solution.
 - **Table:** every sequence with all of its settings. Unreachable sequences show their closest setting. Click a row to draw it.
 
 States can be typed as names (H, V, D, A, R, L), as `s₁ s₂ s₃`, or as `ψ°/χ°` (azimuth/ellipticity). R is S₃ = +1, which is (1, −i)/√2 in this engine's convention.
 
 ## Step 2: connect two states
 
-To turn horizontal light into an ellipse at azimuth 30° and ellipticity 10°, set From to `H`, To to `30/10` and Band to `500–600`.
+To turn horizontal light into an ellipse at azimuth 30° and ellipticity 10°, set From to `H`, To to `30/10`, and Band to `500–600`.
 
 ```python
 r = eng.pol_synth({"mode": "connect", "from": "H", "to": {"azimuth_deg": 30, "ellipticity_deg": 10},
@@ -73,7 +73,7 @@ The phase is 90° − 2θ\_HWP: turning the half-wave plate by θ shifts the pha
 Type sequences one per line using these elements:
 
 - `QWP`, `HWP`, `plate:120` (any retardance) with a free azimuth;
-- `LCVR0`, `LCVR45` or `LCVR@22.5` with a free retardance at a fixed axis;
+- `LCVR0`, `LCVR45`, or `LCVR@22.5` with a free retardance at a fixed axis;
 - `retarder` (both free) and `rotator`.
 
 In Python, an element can also be an object with `min_deg` and `max_deg`, for a real LCVR's range. With LCVRs limited to 0–300°, H → 30°/10° gives:
@@ -111,7 +111,7 @@ Other ways to use it:
 - **Probe state:** sets which state's path is drawn.
 - **Re-expressing a stack:** `sequence` writes an existing stack in another form, for example what Q-H-Q equals a given three-LCVR setting.
 
-## Step 7: achromatic retarders — plates, crystals and orders
+## Step 7: achromatic retarders — plates, crystals, and orders
 
 Set Task to *Design an achromatic retarder*. Zero-order half-wave plates over 450–650 nm give:
 
@@ -139,7 +139,7 @@ Load a design with a metal fold, set Task to *Compensate this design*, and leave
 
 For a lens and a bare 45° silver fold at 633 nm, the chief ray shows 156.36° of retardance in the local basis (the reflection's 180° is included). A Q-H-Q compensator at 45°, 84.09°, 45° cancels it exactly for the chief ray. Across the converging beam (about f/3) 6.6° RMS remains, 12.4° at the edge, because that part varies across the pupil and no uniform plate can remove it. In a collimated beam the residual is zero (validation SYN-10).
 
-If only one input must survive, for example linear at 30°, enter it in *Keep this state*. The solver restores that state instead of canceling everything, usually with fewer elements, and the table adds the state error over the pupil. In the full optimizer, the *Output polarization state* target does the same for every ray at once, with tilts, decenters or crystal angles free.
+If only one input must survive, for example linear at 30°, enter it in *Keep this state*. The solver restores that state instead of canceling everything, usually with fewer elements, and the table adds the state error over the pupil. In the full optimizer, the *Output polarization state* target does the same for every ray at once, with tilts, decenters, or crystal angles free.
 
 ## Step 9: geometric phase of any loop
 
@@ -148,7 +148,7 @@ Set Task to *Geometric phase* and list states around a loop. H → D → R enclo
 ## Step 10: automate and verify
 
 - **Script tab:** *Q-H-Q settings for every polarization state* sweeps the target ellipticity and plots both plate azimuths. *Achromatic half-wave plate: error against the number of plates* reproduces the Step 7 table.
-- **Python:** `python/examples/polarization_synthesis.py` runs Steps 2, 6, 7 and 9.
+- **Python:** `python/examples/polarization_synthesis.py` runs Steps 2, 6, 7, and 9.
 - **In the system:** once you have chosen a stack, check it in the full design. The Poincaré-sphere view follows a ray surface by surface, and the Jones pupil and *Pupil maps* show what changes across the aperture.
 - **Trust:** validation SYN-1…SYN-10 checks the element conventions against the Mueller calculus and the textbook settings (QWP at 45°, HWP at θ/2). It also checks that Q-H-Q and the LCVR Euler sequence reach 20 random retarders, the octant's −45°, the Pancharatnam half-wave plate, and the fold compensator. The solver treats plates as ideal (no loss, no reflections between plates) and rotators as achromatic.
 

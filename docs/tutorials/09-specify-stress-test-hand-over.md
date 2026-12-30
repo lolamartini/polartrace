@@ -1,15 +1,15 @@
-# Tutorial 9: specify, stress-test and hand over a design
+# Tutorial 9: specify, stress-test, and hand over a design
 
 This tutorial takes the coated doublet from a specification to a reviewed design: requirements checked on every edit, the design over temperature and under a laser, a comparison with an earlier version, a pin board of views from several designs, a notebook that records the study, and the specialized polarization tools. It takes about 45 minutes.
 
 ## 9.1 Write the requirements first
 
 1. Open **Examples → Coated doublet**, then the **Specs** tab (Improve group).
-2. Click **Start from the current design**. Polartrace adds three requirements from today's values: EFL within ±1 %, worst RMS spot within +10 % and total track within +5 % (a design with off-axis fields also gets distortion as an equality with a tolerance).
+2. Click **Start from the current design**. Polartrace adds three requirements from today's values: EFL within ±1 %, worst RMS spot within +10 %, and total track within +5 % (a design with off-axis fields also gets distortion as an equality with a tolerance).
 3. Tighten them to the real specification. Set the worst RMS spot to ≤ 40 µm and add **RMS spot at best focus ≤ 40 µm** and **Strehl ≥ 0.8** with **Add a requirement**.
 4. The margin chart shows passing requirements in green to the right of zero and failing ones in red to the left. The status bar now shows **Specs 3/5** (red dot); hover it for every value and target, click it to come back here.
 
-The requirements are stored in the design: they are in the saved file, in a share link and in the design report (**File → Design report → Requirements and margins**).
+The requirements are stored in the design: they are in the saved file, in a share link, and in the design report (**File → Design report → Requirements and margins**).
 
 ## 9.2 Fix the focus and watch the specs
 
@@ -28,11 +28,11 @@ The requirements are stored in the design: they are in the saved file, in a shar
 
 1. Choose **Laser ghost focus**. Enter the laser: 1064 nm, beam radius 1 mm, M² 1, 10 mJ pulses, a damage threshold of 10 J/cm².
 2. Each bar is a two-surface ghost, its damage margin (threshold ÷ the ghost's peak fluence) on a log scale; the red line is 1×. A dot marks a ghost that focuses inside glass, the case that damages the bulk.
-3. In the doublet, the ghost between the flint's back face and the crown's front face focuses in air 7.6 mm from the last surface with a margin of 0.03×: the reflections are weak, but the focus is 5 µm across. The fix is an AR coating on those faces, a different bending, or keeping hardware away from that point. Click a row for its waist, place and fluence.
+3. In the doublet, the ghost between the flint's back face and the crown's front face focuses in air 7.6 mm from the last surface with a margin of 0.03×: the reflections are weak, but the focus is 5 µm across. The fix is an AR coating on those faces, a different bending, or keeping hardware away from that point. Click a row for its waist, place, and fluence.
 
 ## 9.5 Pin views from several designs and compare them
 
-1. With the doublet's spots on screen, press **Pin** in the panel header. The picture, its numbers and the design go to the **Board** tab (Tools group); the header shows how many are pinned.
+1. With the doublet's spots on screen, press **Pin** in the panel header. The picture, its numbers, and the design go to the **Board** tab (Tools group); the header shows how many are pinned.
 2. Load **Examples → Cooke triplet** and pin its spots, then its MTF from Analysis. Pin the thermal-sweep chart of each design too.
 3. Open **Board**. Each tile shows the picture, the design and view it came from, when it was pinned, and the key numbers. Drag tiles to reorder them, make one wide, add a note under it, or filter by design or view.
 4. Tick **Compare** on two tiles to see them side by side at full size, with their numbers in one table.
@@ -44,29 +44,29 @@ Open the **Polarization** tab and its view menu:
 
 - **Liquid-crystal cell**: choose a cell type, read the threshold and the transmittance against voltage, click a row of the table for the director profile, and pick **Viewing cone** for contrast against angle (polar map, log₁₀).
 - **Polarimeter design and calibration**: the condition number against retardance for the chosen instrument (√3 at about 132° for four measurements); for a dual rotating retarder, **Calibration demo** simulates small errors and recovers them with 1σ against the truth.
-- **Form birefringence and metasurfaces**: effective indices of a sub-wavelength grating against wavelength (Rytov, with zeroth-order EMT dashed), the retardance of the etched layer and the depth for a quarter- or half-wave element.
-- **Mueller imaging map (measured)**: open an imaging-polarimeter export with x and y columns, or use the stressed-window example: retardance, axes, diattenuation and depolarization as maps, with fast-axis lines and a Zernike fit of the retardance vector.
+- **Form birefringence and metasurfaces**: effective indices of a sub-wavelength grating against wavelength (Rytov, with zeroth-order EMT dashed), the retardance of the etched layer, and the depth for a quarter- or half-wave element.
+- **Mueller imaging map (measured)**: open an imaging-polarimeter export with x and y columns, or use the stressed-window example: retardance, axes, diattenuation, and depolarization as maps, with fast-axis lines and a Zernike fit of the retardance vector.
 - **Fit the design to measurements**: tick prescription values (coating layers, thicknesses, tilts, crystal angles), use the Measured Mueller data view's file or simulated measurements, and fit; **Apply the fitted values** keeps the previous design in the version history. Try it on **Examples → Fold mirror: tune the overcoat to cancel retardance** with the overcoat layer ticked: a lens near normal incidence says little about its coatings, a fold mirror says a lot.
 
-In **Optimize**, tick **Output polarization state**, pick a target (for example right circular) and free a tilt, a decenter or a crystal's angle in the new columns of the variables table; the State error tile shows the mean angle on the Poincaré sphere.
+In **Optimize**, tick **Output polarization state**, pick a target (for example right circular) and free a tilt, a decenter, or a crystal's angle in the new columns of the variables table; the State error tile shows the mean angle on the Poincaré sphere.
 
 ## 9.7 Record the study and hand it over
 
 1. In **Script**, switch to **Notebook**. Text and code cells run top to bottom in one worker, so later cells see earlier variables; each cell's output sits under it. Tick **Live** to re-run the notebook after every design edit.
 2. Add a cell that prints the metrics you care about, for example `table([pt.call(pt.req("metrics", {requirements: []})).metrics])`, and **Export HTML** for a standalone page with the code and the results.
-3. Click the speech-bubble button in the header to leave **comments** on the design, a surface or a view; they are counted on the button, resolved or reopened in place, saved with the design and printed in the report's Comments section.
-4. **File → Share this design** sends the design with its requirements, comments and notebook in one link (the version history and the pin board stay in your browser).
+3. Click the speech-bubble button in the header to leave **comments** on the design, a surface, or a view; they are counted on the button, resolved or reopened in place, saved with the design and printed in the report's Comments section.
+4. **File → Share this design** sends the design with its requirements, comments, and notebook in one link (the version history and the pin board stay in your browser).
 
 ## Run this tutorial from Python
 
-Sections 9.1–9.4, 9.6 and the report of 9.7 as one script: `python/examples/tutorials/t09_specify.py` (set up as in Tutorial 1). It builds the Coated doublet example exactly as the workbench sends it to the engine (image distance at the paraxial focus, 114.3626 mm). The pin board, comments and share links live in the app. It runs in under a second and writes `coated_doublet.html`.
+Sections 9.1–9.4, 9.6 and the report of 9.7 as one script: `python/examples/tutorials/t09_specify.py` (set up as in Tutorial 1). It builds the Coated doublet example exactly as the workbench sends it to the engine (image distance at the paraxial focus, 114.3626 mm). The pin board, comments, and share links live in the app. It runs in under a second and writes `coated_doublet.html`.
 
 ```python
-"""Tutorial 9: specify, stress-test and hand over a design.
+"""Tutorial 9: specify, stress-test, and hand over a design.
 
 The workbench's Examples -> Coated doublet as a request (image distance at the paraxial focus), its
-requirements, a refocus and a comparison with the saved version, a thermal sweep over three mounts with mount
-stress, the laser ghosts, and the polarization tools of section 9.6. The pin board, comments and sharing
+requirements, a refocus, and a comparison with the saved version, a thermal sweep over three mounts with mount
+stress, the laser ghosts, and the polarization tools of section 9.6. The pin board, comments, and sharing
 (9.5, 9.7) live in the app.  Run:  python t09_specify.py
 """
 import polartrace as pt

@@ -61,7 +61,7 @@
     };
   });
 
-  // 10. diffraction efficiency of blazed, sinusoidal and binary gratings (scalar, thin phase) ──────
+  // 10. diffraction efficiency of blazed, sinusoidal, and binary gratings (scalar, thin phase) ──────
   demo('bg', (d) => {
     let prof = segBind('bg-p', (v) => { prof = v; redraw(d); });
     let lb = sliderBind('bg-b', (v) => v.toFixed(0) + ' nm', (v) => { lb = v; redraw(d); });
