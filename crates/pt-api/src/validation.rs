@@ -36,6 +36,7 @@ pub fn extend(rep: &mut Report) {
     crate::metrics::validation(rep);
     crate::physics::validation(rep);
     crate::opcheck::validation(rep);
+    crate::huygens::validation(rep);
     {
         let g = "Polarization PSF (Jones pupil, ARM, Mueller PSF, OTM)";
         let r = paraboloid_psf(0.0);
@@ -120,6 +121,19 @@ pub fn extend(rep: &mut Report) {
         rep.add("PAU-1", g, "45° reflection from n = 1.5: |c₀ + c₁|² from the Pauli–Zernike piston terms", "Fresnel R_s at 45° (x is s-polarized for a tilt about x)", "", rs, a, 1e-12, "J = diag(a, b) ⇒ c₀ = (a + b)/2, c₁ = (a − b)/2.");
         rep.add("PAU-2", g, "Same: |c₀ − c₁|²", "Fresnel R_p at 45°", "", rp, b, 1e-12, "");
         rep.add("PAU-3", g, "Same: |c₂| + |c₃| (±45° and circular terms)", "Zero for a diagonal Jones matrix", "", 0.0, pz(2).norm() + pz(3).norm(), 1e-12, "");
+        // 45° fold on a bare metal, by the batch tracer's plaid mode: its three polarization figures
+        let metal = Material::Constant { n: 0.13, k: 3.3 };
+        let fold = RowSpec { mirror: true, tilt: [45.0, 0.0, 0.0], follow: pt_core::system::Follow::Fold, ..RowSpec::simple(None, -20.0, metal, Some(30.0)) };
+        let p = presc(vec![fold, RowSpec::simple(None, 0.0, Material::constant(1.0), None)], None);
+        let r = run_cmd(&json!({"cmd": "trace_batch", "prescription": p, "wl": 0.55, "source": {"kind": "collimated", "fields": [[0, 0]], "radius": 5.0, "pattern": "grid", "n": 21}, "mode": "plaid", "polarization": true}));
+        let (n, ci) = (c(0.13, 3.3), c(0.5f64.sqrt(), 0.0));
+        let ct = (c(1.0, 0.0) - c(0.5, 0.0) / (n * n)).sqrt();
+        let (rs, rp) = ((ci - n * ct) / (ci + n * ct), (n * ci - ct) / (n * ci + ct));
+        let (a, b) = (rs.norm_sqr(), rp.norm_sqr());
+        let got = |k: &str| r["polarization"][k].as_f64().unwrap_or(f64::NAN);
+        rep.add("PLD-1", g, "45° reflection from bare silver (n = 0.13 + 3.3i), plaid mode with polarization: mean transmission", "Fresnel (R_s + R_p)/2", "", (a + b) / 2.0, got("transmission_mean"), 1e-12, "Totals over every ray of the beam; no ray is kept.");
+        rep.add("PLD-2", g, "Same: mean diattenuation", "Fresnel (R_s − R_p)/(R_s + R_p)", "", (a - b) / (a + b), got("diattenuation_mean"), 1e-12, "");
+        rep.add("PLD-3", g, "Same: RMS retardance", "180° − |arg(r_p/r_s)| from the Fresnel coefficients (an ideal mirror has r_p/r_s = −1 and no retardance)", "°", 180.0 - (rp / rs).arg().to_degrees().abs(), got("retardance_rms_deg"), 1e-9, "The geometric reversal of the reflection is taken out.");
     }
     {
         let g = "Polarization decomposition (Lu–Chipman, diattenuator–retarder–rotator)";

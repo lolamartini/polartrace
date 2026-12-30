@@ -10,13 +10,13 @@ const REQUEST: &str = "a abs_p abs_s absorbed_by accommodation_d active adjust a
     cases catalog cell center cgh cgh_position chamfers check chord_tolerance chunk_rays circular_sign cmd coating \
     coating_file coatings coherent color colour columns comments compensator compensator_iter compensator_rays \
     compensators configs conic contrast contrast_um cost criterion crop crossover crown crystal cte cutoff_x \
-    d_orient_deg data date decenter decompose defocus_scan delta delta_minus delta_plus departure \
+    d_orient_deg data date decenter decompose defocus defocus_scan delta delta_minus delta_plus departure \
     depolarization_index depolarization_power depth_um design_rms_spot_um detected detector detector_thickness \
     detectors diattenuation distribution dn dndt dnu_x drawing dropped edge edge_margin ee_radius_mm encircled efl efl_ok \
     efl_tolerance efl_weight electrons_expected element elements ellipticity_deg environment error escape escaped \
     extent extent_um eye fallback_radius far_field fast_orient_deg fiber field field_deg field_grid field_index field_weights \
     fill findings first flint fno focus focus_change focus_z format frame frame_rotation_deg free from from_c \
-    gdd_fs2 generate generations generic glass glasses global gpu_aim gradient grating grid groove half hits \
+    gdd_fs2 generate generations generic glass glasses global gpu_aim gradient grating grid groove half half_width hits \
     housing id ignore_apertures illuminant illumination image incident include_points inner_radius_mm input \
     intensities intensity invert jacobian jones kind label lambda laser last lateral_color layer layers lidt limit \
     linear_axis_deg linear_retardance_deg m m00 m00_total m_d m_delta m_r mapping margin material material_names \

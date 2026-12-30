@@ -30,9 +30,12 @@ struct Params {
 // in: the ray's system; out: stop code, surface index
 @group(0) @binding(5) var<storage, read_write> sout: array<u32>;
 // out with the polarization: PRT (9 complex, row-major), Q (9), flux factor, s and p of the first
-// hit's incident basis and the last hit's exit basis, 1 if the ray hit a surface (PW values each)
+// hit's incident basis and the last hit's exit basis, 1 if the ray hit a surface (PW values each); or, in the
+// kernel of a polarized plaid trace (lines between `// FIG{` and `// }FIG` in place of `// FULL{` … `// }FULL`), FW
+// values: transmission, diattenuation, retardance (radians), 0 without a hit, 1 without a retardance, else 2
 @group(0) @binding(6) var<storage, read_write> pout: array<f32>;
 const PW: u32 = 41u;
+const FW: u32 = 4u;
 
 // surface record: 0–2 origin, 3–11 rotation (row-major), 12 c, 13 k, 14 n after,
 // 15–16 aperture bounds, 17–28 asphere coefficients (biconic: 17 c and 18 k in y; Q-con: 17 the
@@ -868,7 +871,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             // bases (prt::Basis::incident / exiting)
             let sx = v_cross(k, eta);
             var s_v: V;
-            if (r_hi(r_sqrt(v_dot(sx, sx))) < 1e-12) {
+            // (the square, not the length: near 1e-20 its square is below what the root can take)
+            if (r_hi(v_dot(sx, sx)) < 1e-24) {
                 var a = V(one, r_c(0.0), r_c(0.0));
                 if (!(abs(r_hi(k.x)) < 0.9)) { a = V(r_c(0.0), one, r_c(0.0)); }
                 s_v = v_norm(v_cross(k, a));
@@ -894,7 +898,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 let pgi = v_cross(k, wi);
                 let pgo = v_cross(k_out, wo);
                 let sx2 = v_cross(k_out, eta);
-                if (r_hi(r_sqrt(v_dot(sx2, sx2))) < 1e-12) {
+                if (r_hi(v_dot(sx2, sx2)) < 1e-24) {
                     s_ex = v_norm(v_sub(s_v, v_scale(k_out, v_dot(s_v, k_out))));
                 } else {
                     s_ex = v_norm(sx2);
@@ -983,6 +987,21 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     put_out(o + 5u, k.z);
     put_out(o + 6u, opl);
     // POL{
+    // FIG{
+    {
+        let w = FW * i;
+        if (stop == 0u && hit_any) {
+            let f = figures(prt, qm, flux, s_first, p_first, s_last, p_last);
+            put_pol(w, f.t);
+            put_pol(w + 1u, f.d);
+            put_pol(w + 2u, f.ret);
+            put_pol(w + 3u, r_c(select(1.0, 2.0, f.has_ret)));
+        } else {
+            put_pol(w + 3u, r_c(0.0));
+        }
+    }
+    // }FIG
+    // FULL{
     {
         let w = PW * i;
         for (var j = 0u; j < 9u; j++) {
@@ -999,6 +1018,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
         put_pol(w + 40u, r_c(select(0.0, 1.0, hit_any)));
     }
+    // }FULL
     // }POL
     sout[2u * i] = stop;
     sout[2u * i + 1u] = at;

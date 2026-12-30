@@ -1225,7 +1225,8 @@ fn trace_one<R: Real>(sys: &BatchSystem, conv: &[SurfR<R>], ray: &Ray, pol: bool
         if pol {
             // bases (prt::Basis::incident / exiting)
             let sx = k.cross(eta);
-            let s_v = if sx.dot(sx).sqrt().approx() < 1e-12 {
+            // (the square, not the length: near 1e-20 its square is below what an f32-based root can take)
+            let s_v = if sx.dot(sx).approx() < 1e-24 {
                 let a = if k.x.approx().abs() < 0.9 { V::new(one, zero, zero) } else { V::new(zero, one, zero) };
                 k.cross(a).normalize()
             } else {
@@ -1244,7 +1245,7 @@ fn trace_one<R: Real>(sys: &BatchSystem, conv: &[SurfR<R>], ray: &Ray, pol: bool
                 let (pgi, pgo) = (k.cross(wi), k_out.cross(wo));
                 // the exit basis: ŝ′ = k̂′×η̂ (or ŝ made perpendicular to k̂′)
                 let sx = k_out.cross(eta);
-                let so_v = if sx.dot(sx).sqrt().approx() < 1e-12 { s_v.sub(k_out.scale(s_v.dot(k_out))).normalize() } else { sx.normalize() };
+                let so_v = if sx.dot(sx).approx() < 1e-24 { s_v.sub(k_out.scale(s_v.dot(k_out))).normalize() } else { sx.normalize() };
                 let po_v = k_out.cross(so_v);
                 ps.flux = ps.flux * fl;
                 let (a1, b1, a2, b2, ko, ki) = (pgo.arr(), pgi.arr(), wo.arr(), wi.arr(), k_out.arr(), k.arr());
@@ -1498,25 +1499,25 @@ pub fn trace_cpu_many_map<T: Send>(jobs: &[(&BatchSystem, &[Ray])], precision: P
     })
 }
 
-/// Trace `rays` on the CPU at `precision` (geometry only) and fold them, `block` rays at a time
+/// Trace `rays` on the CPU at `precision` (with each ray's polarization if `pol`) and fold them, `block` rays at a time
 /// across the threads: each block starts from `new()` and takes its rays in order through
-/// `f(acc, ray index, ray)`. The blocks' results in order, so the outcome does not depend on the
+/// `f(acc, ray index, ray, polarization)`. The blocks' results in order, so the outcome does not depend on the
 /// number of threads. No record outlives its call to `f`.
-pub fn trace_cpu_fold<A: Send>(sys: &BatchSystem, rays: &[Ray], precision: Precision, block: usize, new: impl Fn() -> A + Sync, f: impl Fn(&mut A, usize, &BatchRay) + Sync) -> Vec<A> {
-    trace_cpu_fold_many(&[(sys, rays)], precision, block, new, |a, _, i, r| f(a, i, r)).pop().unwrap_or_default()
+pub fn trace_cpu_fold<A: Send>(sys: &BatchSystem, rays: &[Ray], precision: Precision, pol: bool, block: usize, new: impl Fn() -> A + Sync, f: impl Fn(&mut A, usize, &BatchRay, Option<&BatchPol>) + Sync) -> Vec<A> {
+    trace_cpu_fold_many(&[(sys, rays)], precision, pol, block, new, |a, _, i, r, p| f(a, i, r, p)).pop().unwrap_or_default()
 }
 
 /// [`trace_cpu_fold`] for several systems, each with its own rays, in one parallel loop:
-/// `f(acc, job, ray index, ray)`. Per job, its blocks' results in order; each job's rays are cut
+/// `f(acc, job, ray index, ray, polarization)`. Per job, its blocks' results in order; each job's rays are cut
 /// into blocks from its first ray, as [`trace_cpu_fold`] cuts them, so the results are the same.
-pub fn trace_cpu_fold_many<A: Send>(jobs: &[(&BatchSystem, &[Ray])], precision: Precision, block: usize, new: impl Fn() -> A + Sync, f: impl Fn(&mut A, usize, usize, &BatchRay) + Sync) -> Vec<Vec<A>> {
-    type Fold<'f, A> = dyn Fn(&mut A, usize, usize, &BatchRay) + Sync + 'f;
-    fn go<R: Real, A: Send>(jobs: &[(&BatchSystem, &[Ray])], block: usize, new: &(dyn Fn() -> A + Sync), f: &Fold<A>) -> Vec<Vec<A>> {
+pub fn trace_cpu_fold_many<A: Send>(jobs: &[(&BatchSystem, &[Ray])], precision: Precision, pol: bool, block: usize, new: impl Fn() -> A + Sync, f: impl Fn(&mut A, usize, usize, &BatchRay, Option<&BatchPol>) + Sync) -> Vec<Vec<A>> {
+    type Fold<'f, A> = dyn Fn(&mut A, usize, usize, &BatchRay, Option<&BatchPol>) + Sync + 'f;
+    fn go<R: Real, A: Send>(jobs: &[(&BatchSystem, &[Ray])], pol: bool, block: usize, new: &(dyn Fn() -> A + Sync), f: &Fold<A>) -> Vec<Vec<A>> {
         let conv: Vec<Vec<SurfR<R>>> = jobs.iter().map(|(s, _)| s.surfaces.iter().map(SurfR::new).collect()).collect();
         let fast: Vec<bool> = jobs.iter().map(|(s, _)| lanes_ok(s)).collect();
         let block = block.max(1);
         let blocks: Vec<(usize, usize)> = jobs.iter().enumerate().flat_map(|(j, (_, rays))| (0..rays.len().div_ceil(block)).map(move |b| (j, b * block))).collect();
-        if blocks.len() < 4 * crate::par::threads() {
+        if !pol && blocks.len() < 4 * crate::par::threads() {
             // too few blocks to keep the threads busy: trace the rays in short runs across the
             // threads, then fold each block in order (the same results; the records of a few
             // blocks are small)
@@ -1535,7 +1536,7 @@ pub fn trace_cpu_fold_many<A: Send>(jobs: &[(&BatchSystem, &[Ray])], precision: 
             for &(j, lo) in &blocks {
                 let mut acc = new();
                 for (i, r) in recs[j][lo..(lo + block).min(lens[j])].iter().enumerate() {
-                    f(&mut acc, j, lo + i, r);
+                    f(&mut acc, j, lo + i, r, None);
                 }
                 out[j].push(acc);
             }
@@ -1544,7 +1545,16 @@ pub fn trace_cpu_fold_many<A: Send>(jobs: &[(&BatchSystem, &[Ray])], precision: 
         let accs = crate::par::map(&blocks, |&(j, lo)| {
             let (sys, rays) = jobs[j];
             let mut acc = new();
-            trace_run(sys, &conv[j], fast[j], &rays[lo..(lo + block).min(rays.len())], |i, r| f(&mut acc, j, lo + i, r));
+            let rays = &rays[lo..(lo + block).min(rays.len())];
+            if pol {
+                // with the polarization: one ray at a time (the eight-ray path is geometric)
+                for (i, ray) in rays.iter().enumerate() {
+                    let (r, p) = trace_one(sys, &conv[j], ray, true);
+                    f(&mut acc, j, lo + i, &r, p.as_ref());
+                }
+            } else {
+                trace_run(sys, &conv[j], fast[j], rays, |i, r| f(&mut acc, j, lo + i, r, None));
+            }
             acc
         });
         let mut out: Vec<Vec<A>> = jobs.iter().map(|_| vec![]).collect();
@@ -1554,11 +1564,11 @@ pub fn trace_cpu_fold_many<A: Send>(jobs: &[(&BatchSystem, &[Ray])], precision: 
         out
     }
     match precision {
-        Precision::F32 => go::<f32, A>(jobs, block, &new, &f),
-        Precision::Df64 => go::<Df, A>(jobs, block, &new, &f),
-        Precision::F64 => go::<f64, A>(jobs, block, &new, &f),
-        Precision::Qf128 => go::<Qf, A>(jobs, block, &new, &f),
-        Precision::Dd => go::<Dd, A>(jobs, block, &new, &f),
+        Precision::F32 => go::<f32, A>(jobs, pol, block, &new, &f),
+        Precision::Df64 => go::<Df, A>(jobs, pol, block, &new, &f),
+        Precision::F64 => go::<f64, A>(jobs, pol, block, &new, &f),
+        Precision::Qf128 => go::<Qf, A>(jobs, pol, block, &new, &f),
+        Precision::Dd => go::<Dd, A>(jobs, pol, block, &new, &f),
     }
 }
 

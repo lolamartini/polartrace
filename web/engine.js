@@ -4586,6 +4586,68 @@
   }
 
 
+  // ───────── Huygens PSF (mirrors huygens.rs) ─────────
+  function huygensPsf(req) {
+    const mode = batchModeOf(req), int = (k, d) => (Number.isInteger(req[k]) && req[k] >= 0 ? req[k] : d);
+    const n = int('n', 65), nx = int('nx', 65), ny = int('ny', nx);
+    if (nx < 1 || ny < 1 || nx > 1024 || ny > 1024) throw new Error('the image grid needs 1 to 1024 points a side');
+    if (n * n * nx * ny > 4e9) throw new Error('too many pupil samples times image points (at most 4e9): lower n, nx or ny');
+    const jp = jonesPupil(req, n, undefined, undefined, null, mode);
+    if (jp.n_components > 0) throw new Error('a Huygens PSF adds coherent waves: for a depolarizing surface use psf_matrix');
+    const ls = imageSurf(buildSystem(req.prescription)), axis = (i) => [ls.rot[0][i], ls.rot[1][i], ls.rot[2][i]], ex = axis(0), ey = axis(1), ez = axis(2);
+    const lam = jp.wl / 1000, kn = 2 * Math.PI / lam, chief = jp.chief;
+    const center = Array.isArray(req.center) && req.center.length === 2 && req.center.every((v) => typeof v === 'number') ? req.center : chief;
+    const defocus = typeof req.defocus === 'number' ? req.defocus : 0, zc = m3v(ls.rotT, vsub(jp.chiefEnd[0], ls.origin))[2];
+    const origin = vadd(vadd(vadd(ls.origin, vsc(ex, center[0])), vsc(ey, center[1])), vsc(ez, zc + defocus));
+    const steep = Math.max(Math.abs(jp.s_alpha), Math.abs(jp.s_beta)), na = jp.n_img * steep;
+    if (!(na > 0)) throw new Error('the rays arrive parallel: there is no image point');
+    const half = typeof req.half_width === 'number' ? req.half_width : 4 * lam / na;
+    if (!(half > 0)) throw new Error('half_width must be positive (mm)');
+    const dx = nx > 1 ? 2 * half / (nx - 1) : 0, at = (i, m) => (i - (m - 1) / 2) * dx;
+    const st = inputState(req), m0 = st ? Math.sqrt(abs2(st[0]) + abs2(st[1])) : 1;
+    const states = st ? [[sc(st[0], 1 / m0), sc(st[1], 1 / m0)]] : [[[1, 0], [0, 0]], [[0, 0], [1, 0]]], ns = states.length;
+    const amp = states.map(() => 0), field = new Float64Array(6 * ns * nx * ny), cosx = new Float64Array(nx), sinx = new Float64Array(nx), v = new Float64Array(6);
+    let rays = 0;
+    for (const p of jp.points) {
+      if (!p.jones || !p.end) continue;
+      rays++;
+      const [r, k, opl] = p.end, [xo, yo] = transverseBasis(k), j = p.jones;
+      const ph = kn * ((opl - jp.chiefEnd[2]) + jp.n_img * dot(k, vsub(origin, r))) - 2 * Math.PI * p.opd, q = [Math.cos(ph), Math.sin(ph)];
+      const gx = kn * jp.n_img * dot(k, ex), gy = kn * jp.n_img * dot(k, ey);
+      for (let ix = 0; ix < nx; ix++) { cosx[ix] = Math.cos(gx * at(ix, nx)); sinx[ix] = Math.sin(gx * at(ix, nx)); }
+      states.forEach((s, si) => {
+        const a = mul(add(mul(j[0][0], s[0]), mul(j[0][1], s[1])), q), b = mul(add(mul(j[1][0], s[0]), mul(j[1][1], s[1])), q);
+        amp[si] += Math.sqrt(abs2(a) + abs2(b));
+        for (let i = 0; i < 3; i++) { v[2 * i] = a[0] * xo[i] + b[0] * yo[i]; v[2 * i + 1] = a[1] * xo[i] + b[1] * yo[i]; }
+        for (let iy = 0; iy < ny; iy++) {
+          const y = at(iy, ny), cy = Math.cos(gy * y), sy = Math.sin(gy * y);
+          for (let ix = 0, o = 6 * (iy * nx * ns + si); ix < nx; ix++, o += 6 * ns) {
+            const c = cosx[ix] * cy - sinx[ix] * sy, s1 = cosx[ix] * sy + sinx[ix] * cy;
+            for (let i = 0; i < 6; i += 2) { field[o + i] += v[i] * c - v[i + 1] * s1; field[o + i + 1] += v[i] * s1 + v[i + 1] * c; }
+          }
+        }
+      });
+    }
+    const ideal = amp.reduce((t, a) => t + a * a, 0), psf = [];
+    let peak = -1, pa = [0, 0], sum = 0, mx = 0, my = 0;
+    for (let iy = 0; iy < ny; iy++) {
+      const row = [];
+      for (let ix = 0; ix < nx; ix++) {
+        let t = 0;
+        for (let o = 6 * ns * (iy * nx + ix), e = o + 6 * ns; o < e; o++) t += field[o] * field[o];
+        t /= ideal;
+        if (t > peak) { peak = t; pa = [ix, iy]; }
+        sum += t; mx += t * at(ix, nx); my += t * at(iy, ny);
+        row.push(t);
+      }
+      psf.push(row);
+    }
+    const replica = lam / (jp.n_img * steep * 2 / (n - 1)), reach = Math.max(half, Math.abs(at(ny - 1, ny))), warnings = [];
+    if (reach > 0.5 * replica) warnings.push('the image grid reaches ' + reach.toFixed(4) + ' mm from its center, past half the distance (' + replica.toFixed(4) + ' mm) at which the pupil samples repeat the pattern: raise n or lower half_width');
+    return { n, nx, ny, wl: jp.wl, rays, center: [center[0], center[1]], defocus, step: dx, half_width: half, psf, peak, peak_at: [center[0] + at(pa[0], nx), center[1] + at(pa[1], ny)],
+      centroid: [center[0] + mx / sum, center[1] + my / sum], chief: [chief[0], chief[1]], replica_mm: replica, warnings };
+  }
+
   // ───────── polarized image simulation (mirrors imagesim.rs) ─────────
   function sceneValue(sc, x, y) {
     const kind = sc.pattern || 'bars', per = typeof sc.period_um === 'number' ? sc.period_um : 10, a = (sc.angle_deg || 0) * (Math.PI / 180);
@@ -11950,6 +12012,7 @@
     fiber_coupling: fiberCoupling,
     jones_pupil: (req) => { const mode = batchModeOf(req); return pupilJson(jonesPupil(req, (typeof req.n === 'number' ? req.n : 21), undefined, undefined, null, mode)); },
     psf_matrix: psfMatrix,
+    huygens_psf: huygensPsf,
     image_sim: imageSim,
     pupil_fit: pupilFit,
     pupil_decompose: pupilDecompose,
@@ -12524,13 +12587,13 @@
       + ' cases catalog cell center cgh cgh_position chamfers check chord_tolerance chunk_rays circular_sign cmd coating'
       + ' coating_file coatings coherent color colour columns comments compensator compensator_iter compensator_rays'
       + ' compensators configs conic contrast contrast_um cost criterion crop crossover crown crystal cte cutoff_x'
-      + ' d_orient_deg data date decenter decompose defocus_scan delta delta_minus delta_plus departure'
+      + ' d_orient_deg data date decenter decompose defocus defocus_scan delta delta_minus delta_plus departure'
       + ' depolarization_index depolarization_power depth_um design_rms_spot_um detected detector detector_thickness'
       + ' detectors diattenuation distribution dn dndt dnu_x drawing dropped edge edge_margin encircled ee_radius_mm efl efl_ok'
       + ' efl_tolerance efl_weight electrons_expected element elements ellipticity_deg environment error escape escaped'
       + ' extent extent_um eye fallback_radius far_field fast_orient_deg fiber field field_deg field_grid field_index field_weights'
       + ' fill findings first flint fno focus focus_change focus_z format frame frame_rotation_deg free from from_c'
-      + ' gdd_fs2 generate generations generic glass glasses global gpu_aim gradient grating grid groove half hits'
+      + ' gdd_fs2 generate generations generic glass glasses global gpu_aim gradient grating grid groove half half_width hits'
       + ' housing id ignore_apertures illuminant illumination image incident include_points inner_radius_mm input'
       + ' intensities intensity invert jacobian jones kind label lambda laser last lateral_color layer layers lidt limit'
       + ' linear_axis_deg linear_retardance_deg m m00 m00_total m_d m_delta m_r mapping margin material material_names'
@@ -13316,13 +13379,13 @@
         if (pol) {
           // bases (prt::Basis::incident / exiting)
           const sx = vcross(k, eta);
-          const sV = A.ap(A.sqrt(vdot(sx, sx))) < 1e-12 ? vunit(vcross(k, Math.abs(A.ap(k[0])) < 0.9 ? [one, zero, zero] : [zero, one, zero])) : vunit(sx);
+          const sV = A.ap(vdot(sx, sx)) < 1e-24 ? vunit(vcross(k, Math.abs(A.ap(k[0])) < 0.9 ? [one, zero, zero] : [zero, one, zero])) : vunit(sx);
           const pIn = vcross(k, sV), pOut = vcross(kOut, sV);
           if (gpol) {
             // an ideal grating (as batch::trace_one): P = t_pass·p̂′p̂ᵀ + t_block·ŵ′ŵᵀ + k̂′k̂ᵀ over √flux
             const fl = A.div(gpol.kzm, A.mul(nCur, ci)), amp = A.div(one, A.sqrt(fl)), tpa = A.mul(f(gpol.g.tPass), amp), tba = A.mul(f(gpol.g.tBlock), amp);
             const w = (kk) => vunit(vsub(gpol.gy, vsc(kk, vdot(gpol.gy, kk)))), wi = w(k), wo = w(kOut), pgi = vcross(k, wi), pgo = vcross(kOut, wo);
-            const sx2 = vcross(kOut, eta), soV = A.ap(A.sqrt(vdot(sx2, sx2))) < 1e-12 ? vunit(vsub(sV, vsc(kOut, vdot(sV, kOut)))) : vunit(sx2), poV = vcross(kOut, soV);
+            const sx2 = vcross(kOut, eta), soV = A.ap(vdot(sx2, sx2)) < 1e-24 ? vunit(vsub(sV, vsc(kOut, vdot(sV, kOut)))) : vunit(sx2), poV = vcross(kOut, soV);
             flux = A.mul(flux, fl);
             const sg = reflecting ? A.neg(one) : one, pm = [], qq = [];
             for (let ij = 0; ij < 9; ij++) {
@@ -13375,19 +13438,19 @@
   }
   /** `mode` of a trace_batch request: true for "plaid" (trace_batch in batch.rs gives the same refusals). */
   function batchPlaidMode(req) {
-    const polar = !(req.polarization === undefined || req.polarization === null || req.polarization === false);
     let plaid = false;
     if (req.mode !== undefined && req.mode !== null) {
       if (req.mode === 'plaid') plaid = true;
       else if (req.mode !== 'standard') throw new Error('unknown mode ' + JSON.stringify(req.mode) + ' ("standard", "plaid")');
     }
-    if (plaid && polar) throw new Error('mode "plaid" traces the geometry only (positions, directions, optical path, fates): leave out polarization, or use the standard mode');
     // who makes a plaid trace's rays: only a GPU makes them itself, and this engine has none
     if (req.generate !== undefined && req.generate !== null && !['auto', 'host', 'device'].includes(req.generate)) throw new Error('unknown generate ' + JSON.stringify(req.generate) + ' ("auto", "host", "device")');
     if (plaid && req.check === true) throw new Error('mode "plaid" keeps no ray to compare: run check in the standard mode, on fewer rays');
     if (req.image !== undefined && req.image !== null && !plaid) throw new Error('image (a grid of ray counts on the image surface) needs mode "plaid"');
     return plaid;
   }
+  /** Units of transmission an image cell counts in (reduce.rs WEIGHT_UNIT). */
+  const PLAID_UNIT = 1 / 16777216;
   /** Σ1, Σx, Σy, Σx², Σy² of landing points in double-double (reduce.rs Moments). */
   function plaidMoments() {
     const D = BATCH_ARITH.dd, two = (v) => D.add([v[0], 0], [v[1], 0]);
@@ -13411,6 +13474,19 @@
       const n = [m.n, 0], cx = D.div(m.sx, n), cy = D.div(m.sy, n);
       return Math.sqrt(Math.max(D.sub(D.sub(D.div(D.add(m.sxx, m.syy), n), D.mul(cx, cx)), D.mul(cy, cy))[0], 0));
     };
+    return m;
+  }
+  /** Sums of the rays' polarization figures in double-double (reduce.rs PolSums). */
+  function plaidPolSums() {
+    const D = BATCH_ARITH.dd, m = { n: 0, t: [0, 0], d: [0, 0], nr: 0, r2: [0, 0] };
+    m.add = (t, d, ret) => {
+      m.n++; m.t = D.add(m.t, [t, 0]); m.d = D.add(m.d, [d, 0]);
+      if (Number.isFinite(ret)) { m.nr++; m.r2 = D.add(m.r2, D.mul([ret, 0], [ret, 0])); }
+    };
+    // (another set's sums: a PolSums, or what the GPU's reduce pass gives)
+    m.merge = (o) => { m.n += o.n; m.t = D.add(m.t, o.t); m.d = D.add(m.d, o.d); m.nr += o.nr; m.r2 = D.add(m.r2, o.r2); };
+    // mean transmission, mean diattenuation, RMS retardance (degrees)
+    m.means = () => { const n = [Math.max(m.n, 1), 0]; return [D.div(m.t, n)[0], D.div(m.d, n)[0], Math.sqrt(Math.max(D.div(m.r2, [Math.max(m.nr, 1), 0])[0], 0))]; };
     return m;
   }
   /** The plaid image grid of a request (image_grid in batch.rs): { nx, ny, x0, y0, invDx, invDy }. */
@@ -13448,20 +13524,21 @@
     if (hh === null) hh = hw;
     return { nx, ny, x0: c[0] - hw, y0: c[1] - hh, invDx: nx / (2 * hw), invDy: ny / (2 * hh) };
   }
-  /** trace_batch with mode "plaid": the geometry only, summed as it is traced (fates, spot moments in
-   * double-double, an optional image grid of ray counts); no record is kept per ray. The JavaScript engine makes
+  /** trace_batch with mode "plaid": summed as it is traced (fates, spot moments in double-double, with `polarization`
+   * its figures, an optional image grid of ray counts and transmissions); no record is kept per ray. The JavaScript engine makes
    * the rays in one piece (up to BATCH_MAX_RAYS) and traces them a few thousand at a time. */
   function traceBatchPlaid(req) {
     if (typeof req.output === 'string' && req.output !== 'summary') throw new Error('mode "plaid" has no per-ray output (output "' + req.output + '"): it returns the summary, and an image grid on request');
     const t0 = Date.now();
     const plan = traceBatchPlan(Object.assign({}, req, { output: 'summary', mode: undefined, image: undefined }), false);
     batchGenerateCheck(req);
-    const { srs, wls, jobs, A, msRays } = plan, nw = wls.length;
+    const { srs, wls, jobs, A, msRays, polar } = plan, nw = wls.length;
     const grid = req.image !== undefined && req.image !== null ? plaidImageGrid(req.image, req, plan) : null;
     const nFields = srs.reduce((m, b) => Math.max(m, b.field + 1), 0);
     const mom = [], counts = { ok: 0, missed: 0, vignetted: 0, absorbed: 0, evanescent: 0 };
-    for (let g = 0; g < nFields * nw; g++) mom.push(plaidMoments());
-    const image = grid ? new Array(grid.nx * grid.ny).fill(0) : null;
+    const pols = polar ? [] : null;
+    for (let g = 0; g < nFields * nw; g++) { mom.push(plaidMoments()); if (polar) pols.push(plaidPolSums()); }
+    const cells = grid ? grid.nx * grid.ny : 0, image = grid ? new Array(cells).fill(0) : null, light = grid && polar ? new Array(cells).fill(0) : null;
     let outside = 0, ms = 0;
     const STEP = 8192;
     jobs.forEach((job, wi) => {
@@ -13471,26 +13548,37 @@
         recs.forEach((r, m) => {
           counts[r.stop]++;
           if (r.stop !== 'ok') return;
-          mom[srs[job.idx[a + m]].field * nw + wi].add(r.r[0], r.r[1]);
+          const src = srs[job.idx[a + m]], group = src.field * nw + wi;
+          mom[group].add(r.r[0], r.r[1]);
+          const fig = polar && r.pol && r.pol.hit ? rayPol(polEndBatch(r), unit(src.k), [[1, 0], [0, 0]]) : null;
+          if (fig) pols[group].add(fig[3], fig[1], fig[0]);
           if (grid) {
             const u = (r.r[0][0] + r.r[0][1] - grid.x0) * grid.invDx, v = (r.r[1][0] + r.r[1][1] - grid.y0) * grid.invDy;
-            if (u >= 0 && v >= 0 && u < grid.nx && v < grid.ny) image[Math.floor(v) * grid.nx + Math.floor(u)]++; else outside++;
+            if (u >= 0 && v >= 0 && u < grid.nx && v < grid.ny) {
+              const c = Math.floor(v) * grid.nx + Math.floor(u);
+              image[c]++;
+              if (fig) light[c] += Math.round(Math.min(Math.max(fig[3], 0), 64) / PLAID_UNIT); // whole units, as reduce.rs counts them
+            } else outside++;
           }
         });
         ms += Date.now() - t1;
       }
     });
-    return plaidResponse({ backend: plan.backend, A, n: srs.length, counts, mom, wls, nFields, grid, image, outside, ms, msRays, msTotal: Date.now() - t0,
+    return plaidResponse({ backend: plan.backend, A, n: srs.length, counts, mom, pols, wls, nFields, grid, image, light, outside, ms, msRays, msTotal: Date.now() - t0,
       stream: { chunks: 1, chunk_rays: srs.length, memory_budget_mb: null, memory_available_mb: null, aimed_by_chunk: false }, generated: 'host' });
   }
   /** A plaid trace's response from its sums (trace_batch in batch.rs): `mom` one plaidMoments per field and
-   * wavelength, `image` the grid's counts row-major (or null). */
+   * wavelength, `pols` the same of plaidPolSums (or null), `image` the grid's counts row-major (or null) and
+   * `light` each cell's transmission in units of PLAID_UNIT (or null). */
   function plaidResponse(o) {
-    const { backend, A, n, counts, mom, wls, nFields, grid, image, outside, ms, msRays, msTotal, stream, generated } = o, nw = wls.length;
+    const { backend, A, n, counts, mom, pols, wls, nFields, grid, image, light, outside, ms, msRays, msTotal, stream, generated } = o, nw = wls.length;
     const spots = [];
     for (let fi = 0; fi < nFields; fi++) wls.forEach((wl, wi) => {
       const m = mom[fi * nw + wi];
-      if (m.n) spots.push({ field_index: fi, wl, wl_index: wi, rays: m.n, centroid: m.centroid(), rms: m.rms() });
+      if (!m.n) return;
+      const spot = { field_index: fi, wl, wl_index: wi, rays: m.n, centroid: m.centroid(), rms: m.rms() };
+      if (pols) [spot.transmission_mean, spot.diattenuation_mean, spot.retardance_rms_deg] = pols[fi * nw + wi].means();
+      spots.push(spot);
     });
     const perS = (t) => (t > 0 ? n / (t / 1e3) : 0), phase = (t) => ({ ms: t, rays_per_s: perS(t) });
     const res = { backend, precision: A.name, unit_roundoff: A.EPS, n, counts, spots, ms, ms_rays: msRays, rays_per_s: perS(ms),
@@ -13501,6 +13589,16 @@
       for (let i = 0; i < image.length; i++) { inside += image[i]; if (image[i] > max) max = image[i]; }
       for (let iy = 0; iy < grid.ny; iy++) rows.push(Array.from(image.slice(iy * grid.nx, (iy + 1) * grid.nx)));
       res.image = { nx: grid.nx, ny: grid.ny, x: [grid.x0, grid.x0 + grid.nx * dx], y: [grid.y0, grid.y0 + grid.ny * dy], cell_mm: [dx, dy], inside, outside, max, counts: rows };
+      if (light) {
+        res.image.transmitted = [];
+        for (let iy = 0; iy < grid.ny; iy++) res.image.transmitted.push(Array.from(light.slice(iy * grid.nx, (iy + 1) * grid.nx), (v) => v * PLAID_UNIT));
+      }
+    }
+    if (pols) {
+      const all = plaidPolSums();
+      pols.forEach(all.merge);
+      const [t, d, ret] = all.means();
+      res.polarization = { rays: all.n, transmission_mean: t, diattenuation_mean: d, retardance_rms_deg: ret };
     }
     return res;
   }
@@ -13512,6 +13610,7 @@
     if (!batchPlaidMode(req)) throw new Error('not a plaid request (mode "plaid")');
     if (typeof req.output === 'string' && req.output !== 'summary') throw new Error('mode "plaid" has no per-ray output (output "' + req.output + '"): it returns the summary, and an image grid on request');
     if (req.precision !== undefined && req.precision !== null && req.precision !== 'f32') throw new Error("the browser's GPU path traces in f32 only (WebGPU cannot keep df64 or qf128 arithmetic exact)");
+    const polar = !(req.polarization === undefined || req.polarization === null || req.polarization === false);
     const A = batchPrecision('f32'), sys = buildSystem(req.prescription), at = prepCache(sys);
     const kind = srcKind(req), src = req.source || {};
     const pattern = src.pattern !== undefined && src.pattern !== null ? src.pattern : req.pattern || '';
@@ -13560,10 +13659,11 @@
       }
     } else if (req.generate === 'device') throw new Error(cannot);
     if (!device) { const plan = host(); wls = plan.wls; nFields = plan.srs.reduce((m, b) => Math.max(m, b.field + 1), 0); bsys = plan.jobs.map((j) => j.bsys); }
+    if (polar) for (const b of bsys) if (b.polUnsupported) throw new Error(b.polUnsupported);
     const total = device ? device.per * device.groups.length : host().srs.length;
     if (total > 1e11) throw new Error(total + ' rays: the most trace_batch takes is 100000000000');
     const grid = req.image !== undefined && req.image !== null ? plaidImageGrid(req.image, req, { srs: device ? [] : host().srs, wls, jobs: bsys.map((b) => ({ bsys: b })) }) : null;
-    return { A, wls, nFields, bsys, grid, device, host, total, msAim, moments: plaidMoments, finish: (o) => plaidResponse(Object.assign({ backend: 'gpu', A, wls, nFields, grid }, o)) };
+    return { A, wls, nFields, bsys, grid, polar, device, host, total, msAim, moments: plaidMoments, polSums: plaidPolSums, finish: (o) => plaidResponse(Object.assign({ backend: 'gpu', A, wls, nFields, grid }, o)) };
   }
   function batchGenerateCheck(req) {
     if (req.generate === 'device') throw new Error('generate "device" needs mode "plaid", backend "gpu" and a pupil grid (pattern "grid"); leave generate out to let the engine choose');

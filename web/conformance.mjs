@@ -3,6 +3,7 @@
 // --write also saves web/conformance_cases.json, which the app re-runs on device.
 import { createRequire } from 'module';
 import { execFileSync } from 'child_process';
+import { fileURLToPath } from 'url';
 import { readFileSync, writeFileSync } from 'fs';
 const require = createRequire(import.meta.url);
 const engine = require('./engine.js');
@@ -339,7 +340,11 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
   reqs.push({ cmd: 'trace_batch', prescription: cooke, wl: 0.5876, wavelengths: [0.4861, 0.6563], source: { kind: 'collimated', fields: [[0, 0], [2, 14]], radius: 8, pattern: 'grid', n: 21 }, mode: 'plaid', image: { nx: 12, ny: 9, center: [0.013, 6.007], half_width: 3.1, half_height: 8.3 } });
   reqs.push({ cmd: 'trace_batch', prescription: cooke, wl: 0.5876, source: aimC({ fields: [[0, 0], [0, 10]], pattern: 'grid', n: 15 }), mode: 'plaid', image: { nx: 16 } });
   reqs.push({ cmd: 'trace_batch', prescription: tir, wl: 0.55, beam_radius: 3, pattern: 'cross', n: 9, precision: 'f32', mode: 'plaid' });
-  reqs.push({ cmd: 'trace_batch', prescription: cooke, wl: 0.5876, source: aimC(), mode: 'plaid', polarization: true });
+  reqs.push({ cmd: 'trace_batch', prescription: cooke, wl: 0.5876, source: aimC(), mode: 'plaid', polarization: true, image: { nx: 9 } });
+  // plaid mode with the polarization: its figures over all rays and by spot, and a map of the transmitted light
+  const coatedCooke = Object.assign({}, cooke, { rows: cooke.rows.map((r, i) => (i === 0 || i === 3 ? Object.assign({}, r, { coating: { name: 'stack', items: [layer(iso(C(2.3)), { Nm: 60 }), layer(iso(C(1.46)), { Nm: 94 }), layer(iso(C(2.3, 0.01)), { Nm: 60 })] } }) : r)) });
+  for (const precision of ['f32', 'df64', 'f64', 'qf128', 'dd']) reqs.push({ cmd: 'trace_batch', prescription: coatedCooke, wl: 0.5876, wavelengths: W3, source: aimC({ pattern: 'grid', n: 7 }), precision, mode: 'plaid', polarization: true, image: { nx: 6, ny: 5 } });
+  reqs.push({ cmd: 'trace_batch', prescription: tir, wl: 0.55, beam_radius: 3, pattern: 'grid', n: 9, mode: 'plaid', polarization: lin45 });
   // generate: who makes the rays (a GPU can make them itself; on the CPU the host does)
   reqs.push({ cmd: 'trace_batch', prescription: cooke, wl: 0.5876, source: { kind: 'collimated', fields: [[0, 0], [2, 14]], radius: 8, pattern: 'grid', n: 13 }, mode: 'plaid', generate: 'host' });
   reqs.push({ cmd: 'trace_batch', prescription: cooke, wl: 0.5876, source: { kind: 'collimated', radius: 8, pattern: 'grid', n: 13 }, mode: 'plaid', generate: 'device' });
@@ -422,6 +427,12 @@ for (const [p, wl, field, R, pz] of [[doublet, 0.55, [0, 3], 9, null], [asphere,
   reqs.push({ cmd: 'psf_matrix', prescription: doublet, wl: 0.55, source: { kind: 'point', position: [0, 3, -300], radius: 8 }, n: 9, m: 32 });
   reqs.push({ cmd: 'jones_pupil', prescription: pancake, wl: 0.55, source: { kind: 'collimated', fields: [[0, 2]], radius: 8 }, n: 5 });
   reqs.push({ cmd: 'psf_matrix', prescription: para, wl: 0.55, source: { kind: 'collimated', radius: 10 }, n: 8, m: 32 });
+  // Huygens PSF (the grid's center off the peak: symmetric patterns have equal peaks)
+  reqs.push({ cmd: 'huygens_psf', prescription: para, wl: 0.55, source: { kind: 'collimated', fields: [[0, 0]], radius: 10 }, n: 15, nx: 9, half_width: 0.004, center: [0.0003, 0.0007] });
+  reqs.push({ cmd: 'huygens_psf', prescription: cooke, wl: 0.5876, source: aimC({ fields: [[2, 14]] }), n: 13, nx: 8, ny: 5, polarization: lin45, defocus: 0.05 });
+  reqs.push({ cmd: 'huygens_psf', prescription: Object.assign({}, cooke, { rows: cooke.rows.map((r, i, a) => (i === a.length - 1 ? Object.assign({}, r, { tilt: [12, 5, 0] }) : r)) }), wl: 0.5876, source: aimC({ fields: [[0, 14]] }), n: 13, nx: 7, precision: 'df64' });
+  reqs.push({ cmd: 'huygens_psf', prescription: cooke, wl: 0.5876, source: aimC({ fields: [[0, 14]] }), n: 5, nx: 3, half_width: 1 });
+  reqs.push({ cmd: 'huygens_psf', prescription: cooke, wl: 0.5876, source: aimC(), n: 5, nx: 0 });
   // Lu–Chipman decomposition: single matrices, Jones pupils, Mueller PSF
   const Mex = [[0.7599, -0.0623, 0.0295, 0.1185], [-0.0573, 0.4687, -0.1811, -0.1863], [0.0384, -0.1714, 0.5394, 0.0282], [0.0886, 0.1951, 0.0185, 0.4675]];
   for (const mu of [Mex, [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, -1, 0], [0, 0, 0, -1]], [[0.5, 0.5, 0, 0], [0.5, 0.5, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]], [[1, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
@@ -1176,7 +1187,7 @@ const [shard, shards] = (process.env.SHARD || '1/1').split('/').map(Number), las
 { const all = reqs.splice(0); all.forEach((r, i) => { if (i % shards === shard - 1 && i >= all.length - last) reqs.push(r); }); }
 if (process.argv.includes('--write') && (shards > 1 || process.env.LAST)) { console.error('--write needs every request: leave out SHARD and LAST'); process.exit(2); }
 // PT_BIN: another build of the command-line tool to compare with
-const PT = process.env.PT_BIN || new URL('../target/release/pt', import.meta.url).pathname;
+const PT = process.env.PT_BIN || fileURLToPath(new URL('../target/release/pt' + (process.platform === 'win32' ? '.exe' : ''), import.meta.url));
 const input = reqs.map((r) => JSON.stringify(r)).join('\n') + '\n';
 if (process.env.DUMP_REQS) { writeFileSync(process.env.DUMP_REQS, JSON.stringify(reqs)); console.log('wrote', reqs.length, 'requests to', process.env.DUMP_REQS); process.exit(0); }
 const rust = execFileSync(PT, ['api'], { input, maxBuffer: 1 << 28 }).toString().trim().split('\n').map((l) => JSON.parse(l));

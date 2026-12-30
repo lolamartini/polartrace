@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Polartrace speed test</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 24px; max-width: 900px; color-scheme: dark; background: #0b0f16; color: #e6eaf2; }
+  pre { white-space: pre-wrap; } iframe { width: 1200px; height: 760px; border: 1px solid #888; }
+</style>
+<h1>Polartrace speed test</h1>
+<p>Keep this window in front until it says it is done. Served and read by <code>tools/bench.py</code>.</p>
+<pre id="log"></pre>
+<div id="app"></div>
+<script>
+'use strict';
+// The browser half of tools/bench.py: the workbench's own engine and WebGPU driver, taken from the built app and run
+// in a worker as the Fast trace tab does, then the tab itself, its button pressed. Results go back to bench.py.
+const post = (m) => fetch('/', { method: 'POST', body: JSON.stringify(m) });
+const say = (t) => { document.getElementById('log').textContent += t + '\n'; return post({ say: t }); };
+const median = (v) => { const s = [...v].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+const word = (n) => (n >= 1e9 ? n / 1e9 + ' billion' : n / 1e6 + ' million');
+const out = { agent: navigator.userAgent, adapter: null, rows: [], problems: [] };
+let hidden = document.hidden;
+document.addEventListener('visibilitychange', () => { hidden = hidden || document.hidden; });
+
+setInterval(() => post({ alive: 1 }).catch(() => {}), 10000);
+
+(async () => {
+  const S = await (await fetch('/settings')).json(), d = S.design;
+  const doc = new DOMParser().parseFromString(await (await fetch('/app.html')).text(), 'text/html');
+  const src = doc.getElementById('pt-engine').textContent + '\n' + doc.getElementById('pt-gpu').textContent + `
+self.onmessage = async (e) => {
+  const { req, gpu } = e.data;
+  try {
+    const t0 = performance.now(), r = gpu ? await self.PTGpu.traceBatch(req) : self.PTEngineJS.call(req), s = (performance.now() - t0) / 1e3;
+    if (r.error) throw new Error(r.error);
+    self.postMessage({ s, n: r.n, counted: Object.values(r.counts).reduce((a, b) => a + b, 0), complete: r.complete !== false, rms: r.spots.map((p) => p.rms), device: r.device });
+  } catch (x) { self.postMessage({ error: x.message }); }
+};`;
+  const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+  const worker = () => {
+    const w = new Worker(url);
+    return { stop: () => w.terminate(), ask: (req, gpu) => new Promise((ok) => { w.onmessage = (e) => ok(e.data); w.onerror = (e) => ok({ error: e.message || 'worker error' }); w.postMessage({ req, gpu }); }) };
+  };
+  // no two requests the same, as in bench.py
+  let k = 0;
+  const request = (rays, extra) => {
+    const f = 1 + ++k * 1e-9, source = Object.assign({}, S.source, extra.source), groups = source.fields.length * d.wavelengths.length;
+    source.n = Math.max(2, Math.round(Math.sqrt(rays / groups * 4 / Math.PI)));
+    return Object.assign({ cmd: 'trace_batch', mode: 'plaid', prescription: d.prescription, wl: d.wl * f, wavelengths: d.wavelengths.map((w) => w * f) }, extra, { source });
+  };
+  const w = worker();
+  async function time(key, label, rays, gpu, extra, rounds) {
+    const row = { key, label, samples: [] };
+    out.rows.push(row);
+    const ask = (n) => w.ask(request(n, Object.assign({ backend: gpu ? 'gpu' : 'cpu', precision: gpu ? 'f32' : 'f64' }, extra)), gpu);
+    // a smaller trace first, ten times larger until it takes long enough to foretell the full one
+    // (its first run opens the device and compiles: it says nothing about the speed)
+    let n = Math.min(1e5, rays), r = await ask(n);
+    if (!r.error) r = await ask(n);
+    while (!r.error && r.s < 0.3 && n < rays) { n = Math.min(10 * n, rays); r = await ask(n); }
+    if (!r.error && r.s * rays / n > S.cap) r = { error: 'would take about ' + Math.round(r.s * rays / n) + ' s here' };
+    else if (!r.error && n < rays) r = await ask(Math.min(rays, 1e8));
+    let first = null;
+    for (let i = 0; i < rounds && !r.error; i++) {
+      r = await ask(rays);
+      if (r.error) break;
+      if (!first) first = r;
+      row.samples.push(r.s);
+      if (r.device) out.adapter = r.device;
+      if (r.counted !== r.n || !r.complete || r.rms.length !== first.rms.length || r.rms.some((x, j) => Math.abs(x - first.rms[j]) > 1e-4 * first.rms[j])) row.wrong = 'rays lost, or spots that differ from run to run';
+    }
+    if (r.error) { row.skipped = r.error; row.samples = []; await say(label + ': left out: ' + r.error); return; }
+    row.rays = first.n; row.s = median(row.samples);
+    if (row.wrong) out.problems.push(label + ': ' + row.wrong);
+    await say(label + ': ' + row.s.toFixed(3) + ' s, ' + (row.rays / row.s).toExponential(2) + ' rays/s');
+  }
+  const ms = (await w.ask(request(1e4, { backend: 'gpu', precision: 'f32' }), true));
+  if (ms.error) { out.problems.push('no WebGPU: ' + ms.error); await say('no WebGPU: ' + ms.error); }
+  else {
+    out.adapter = ms.device;
+    await say('adapter: ' + [ms.device.vendor, ms.device.architecture, ms.device.description].filter(Boolean).join(' '));
+    if (ms.device.fallback) out.problems.push('the browser traced on a software fallback, not on a graphics card');
+    for (const n of [1e6, 1e7, 1e8, 1e9, 1e10]) if (!out.rows.some((r) => r.skipped)) await time('gpu_' + n, 'WebGPU f32, ' + word(n) + ' rays', n, true, {}, n > 5e9 ? Math.min(3, S.rounds) : S.rounds);
+    await time('aimed', 'WebGPU f32, aimed at the stop, 256 × 256 map', 1e9, true, { source: { aim: 'stop', radius: d.source.radius }, image: { nx: 256 } }, S.rounds);
+    await time('polarized', 'WebGPU f32, with polarization, a coating on every surface, 100 million rays', 1e8, true, { polarization: true, prescription: S.coated }, S.rounds);
+  }
+  await time('js', 'JavaScript engine on the processor, f64', 1e6, false, {}, S.rounds);
+  w.stop();
+
+  // the Fast trace tab as a visitor finds it: the website's example, the button pressed, until the figures are on the screen
+  if (!ms.error) {
+    try { if (!localStorage.getItem('polartrace.theme')) localStorage.setItem('polartrace.theme', 'dark'); } catch (e) { /* storage unavailable */ }
+    const frame = document.createElement('iframe');
+    frame.src = '/app.html#example=' + encodeURIComponent('Cooke triplet, three fields') + '&tab=fast';
+    document.getElementById('app').append(frame);
+    const until = async (f, limit) => { const t0 = performance.now(); for (;;) { const v = f(); if (v) return v; if (performance.now() - t0 > limit) return null; await new Promise((r) => setTimeout(r, 4)); } };
+    const $ = (s) => frame.contentDocument && frame.contentDocument.querySelector(s);
+    if (!(await until(() => $('#ft-run'), 30000))) out.problems.push('the Fast trace tab did not open');
+    else {
+      await new Promise((r) => setTimeout(r, 6000)); // the app settles (its database loads a few seconds in)
+      // what this browser's card does in the cap, from the same trace above
+      const a = out.rows.find((r) => r.key === 'aimed'), one = out.rows.find((r) => r.key === 'gpu_1000000');
+      for (const n of [1e6, 1e9]) {
+        const row = { key: 'tab_' + n, label: 'Fast trace tab, ' + word(n) + ' rays, press to answer once warm', samples: [] };
+        out.rows.push(row);
+        if (n > 1e6 && !(a && a.s)) { row.skipped = 'too slow here'; continue; }
+        if (!one || !one.s) { row.skipped = 'no trace to compare with'; continue; }
+        const sel = $('#ft-rays'), first = n === 1e6;
+        sel.value = String(n); sel.dispatchEvent(new Event('change', { bubbles: true }));
+        for (let i = 0; i < Math.min(3, S.rounds) + (first ? 1 : 0); i++) {
+          await new Promise((r) => setTimeout(r, 300));
+          const t0 = performance.now();
+          $('#ft-run').click();
+          const done = await until(() => !$('#ft-stop') && $('#ftStatus').textContent, 120000), s = (performance.now() - t0) / 1e3;
+          if (!done || !/ rays in /.test(done)) { row.skipped = done || 'no answer'; break; }
+          // the first press also starts the worker, opens the card and compiles; the tab keeps them for the next
+          if (first && i === 0) out.rows.splice(-1, 0, { key: 'tab_first', label: 'Fast trace tab, ' + word(n) + ' rays, the first press', samples: [s], s, rays: n });
+          else row.samples.push(s);
+        }
+        if (row.skipped) { row.samples = []; out.problems.push(row.label + ': ' + row.skipped); continue; }
+        const tile = $('#ftDetails');
+        row.rays = [...tile.querySelectorAll('tr')].reduce((m, tr) => m + Number(tr.children[1].textContent.replace(/\D/g, '')), 0);
+        row.s = median(row.samples);
+        await say(row.label + ': ' + row.s.toFixed(3) + ' s');
+      }
+      // the tab's own speed test: its figure should agree with the rows above
+      const row = { key: 'speedtest', label: 'Fast trace tab, its Speed test', samples: [] };
+      out.rows.push(row);
+      $('#ft-test').click();
+      const said = await until(() => !$('#ft-stop') && $('#ftStatus').textContent, 120000), t = $('#ftTiles').dataset;
+      if (!said || !/speed test done/.test(said)) row.skipped = said || 'no answer';
+      else { row.rays = +t.rays; row.s = +t.seconds; row.samples = [row.s]; await say(said); }
+    }
+  }
+  if (hidden) out.problems.push('the window was hidden for a while: browsers slow such pages down');
+  await post(out);
+  document.getElementById('log').textContent += '\nDone. You can close this window.';
+})().catch((e) => { out.problems.push(String(e && e.message || e)); post(out); });
+</script>
+</html>

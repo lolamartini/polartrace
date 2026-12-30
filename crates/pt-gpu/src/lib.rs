@@ -178,27 +178,41 @@ fn prelude(p: Precision) -> Result<&'static str, String> {
     })
 }
 
+/// `src` without the lines between `// TAG{` and `// }TAG` for each tag in `drop`.
+fn cut(src: &str, drop: &[&str]) -> String {
+    let mut out = String::with_capacity(src.len());
+    let mut end: Option<String> = None;
+    for line in src.lines() {
+        let t = line.trim();
+        if let Some(e) = &end {
+            if t == e {
+                end = None;
+            }
+            continue;
+        }
+        if let Some(tag) = drop.iter().find(|d| t.strip_prefix("// ").and_then(|x| x.strip_suffix('{')) == Some(**d)) {
+            end = Some(format!("// }}{tag}"));
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
 /// The kernel source for a precision (prelude + shared code), tracing the polarization with `pol`.
 pub fn shader_source(p: Precision, pol: bool) -> Result<String, String> {
     let trace = include_str!("wgsl/trace.wgsl");
     if pol {
-        return Ok(format!("{}\n{}\n{}\n{}", prelude(p)?, include_str!("wgsl/eft.wgsl"), include_str!("wgsl/pol.wgsl"), trace));
+        return Ok(format!("{}\n{}\n{}\n{}", prelude(p)?, include_str!("wgsl/eft.wgsl"), include_str!("wgsl/pol.wgsl"), cut(trace, &["FIG"])));
     }
-    // without the polarization lines (between `// POL{` and `// }POL`)
-    let mut geo = String::with_capacity(trace.len());
-    let mut skip = false;
-    for line in trace.lines() {
-        match line.trim() {
-            "// POL{" => skip = true,
-            "// }POL" => skip = false,
-            _ if !skip => {
-                geo.push_str(line);
-                geo.push('\n');
-            }
-            _ => {}
-        }
-    }
-    Ok(format!("{}\n{}\n{}", prelude(p)?, include_str!("wgsl/eft.wgsl"), geo))
+    Ok(format!("{}\n{}\n{}", prelude(p)?, include_str!("wgsl/eft.wgsl"), cut(trace, &["POL"])))
+}
+
+/// The kernel of a polarized plaid trace: as [`shader_source`] with `pol`, but each ray leaves
+/// its polarization figures (FW values) instead of its matrices (PW values).
+pub fn figure_source(p: Precision) -> Result<String, String> {
+    Ok(format!("{}\n{}\n{}\n{}\n{}", prelude(p)?, include_str!("wgsl/eft.wgsl"), include_str!("wgsl/pol.wgsl"), include_str!("wgsl/fig.wgsl"), cut(include_str!("wgsl/trace.wgsl"), &["FULL"])))
 }
 
 /// WGSL → SPIR-V (naga, as wgpu itself would), then every float operation
@@ -318,10 +332,27 @@ fn pipeline(g: &Gpu, p: Precision, pol: bool) -> Result<wgpu::ComputePipeline, S
     Ok(pl)
 }
 
+/// The kernel of a polarized plaid trace.
+fn figure_pipeline(g: &Gpu, p: Precision) -> Result<wgpu::ComputePipeline, String> {
+    let key = (match width(p) { 1 => "figures 1", 2 => "figures 2", _ => "figures 4" }, true);
+    if let Some(pl) = g.pipelines.lock().unwrap().get(&key) {
+        return Ok(pl.clone());
+    }
+    use Bind::*;
+    let pl = make_pipeline(g, key.0, &figure_source(p)?, &[Uniform, Read, Read, Read, Write, Write, Write])?;
+    g.pipelines.lock().unwrap().insert(key, pl.clone());
+    Ok(pl)
+}
+
 /// Open the device and compile the kernel for `precision` (done by the first
 /// [`trace`] otherwise), so that a timed trace measures only the tracing.
 pub fn prepare(precision: Precision) -> Result<(), String> {
     pipeline(gpu()?, precision, false).map(|_| ())
+}
+
+/// As [`prepare`], for a polarized plaid trace.
+pub fn prepare_figures(precision: Precision) -> Result<(), String> {
+    figure_pipeline(gpu()?, precision).map(|_| ())
 }
 
 /// As [`prepare`], for the polarization kernel.
@@ -838,21 +869,27 @@ fn unpack<const W: usize, T: Send>(src: &Src, f: &Visit<T>, ns: &[std::sync::ato
 
 /// Rays per block of the reduce pass (one invocation sums a block).
 pub const REDUCE_BLOCK: usize = 256;
-/// u32 words per block that the reduce pass writes (`RW` in reduce.wgsl).
-const RW: usize = 24;
+/// u32 words per block that the reduce pass writes (`RW` in reduce.wgsl), without and with polarization.
+fn reduce_words(pol: bool) -> usize {
+    if pol { 32 } else { 24 }
+}
+/// Polarization figures per ray of a polarized plaid trace (`FW` in trace.wgsl and reduce.wgsl).
+const FW: usize = 4;
 
-/// The reduce kernel's source for `w` words per value.
-pub fn reduce_source(w: usize) -> String {
-    format!("const W: u32 = {w}u;\n{}\n{}", include_str!("wgsl/eft.wgsl"), include_str!("wgsl/reduce.wgsl"))
+/// The reduce kernel's source for `w` words per value, summing the polarization figures too with `pol`.
+pub fn reduce_source(w: usize, pol: bool) -> String {
+    let drop: &[&str] = if pol { &[] } else { &["POL"] };
+    format!("const W: u32 = {w}u;\nconst RW: u32 = {}u;\n{}\n{}", reduce_words(pol), include_str!("wgsl/eft.wgsl"), cut(include_str!("wgsl/reduce.wgsl"), drop))
 }
 
-fn reduce_pipeline(g: &Gpu, w: usize) -> Result<wgpu::ComputePipeline, String> {
-    let key = (match w { 1 => "reduce 1", 2 => "reduce 2", _ => "reduce 4" }, false);
+fn reduce_pipeline(g: &Gpu, w: usize, pol: bool) -> Result<wgpu::ComputePipeline, String> {
+    let key = (match w { 1 => "reduce 1", 2 => "reduce 2", _ => "reduce 4" }, pol);
     if let Some(pl) = g.pipelines.lock().unwrap().get(&key) {
         return Ok(pl.clone());
     }
     use Bind::*;
-    let pl = make_pipeline(g, key.0, &reduce_source(w), &[Uniform, Read, Read, Write, Write])?;
+    let binds: &[Bind] = if pol { &[Uniform, Read, Read, Write, Write, Read] } else { &[Uniform, Read, Read, Write, Write] };
+    let pl = make_pipeline(g, key.0, &reduce_source(w, pol), binds)?;
     g.pipelines.lock().unwrap().insert(key, pl.clone());
     Ok(pl)
 }
@@ -964,10 +1001,12 @@ struct Pending {
 
 /// The reduce pass's blocks (RW words each) added up in double-double: runs of 1024 blocks
 /// across the threads, the runs then in order, so the result does not depend on the threads.
-fn sum_blocks(bytes: &[u8], w: usize) -> pt_core::reduce::Reduced {
+fn sum_blocks(bytes: &[u8], w: usize, pol: bool) -> pt_core::reduce::Reduced {
+    let rw = reduce_words(pol);
+    let deg2 = pt_core::hprec::Dd::new((180.0 / std::f64::consts::PI).powi(2), 0.0);
     let run = |part: &[u8]| {
         let mut acc = pt_core::reduce::Reduced::default();
-        for b in part.as_chunks::<{ RW * 4 }>().0 {
+        for b in part.chunks_exact(rw * 4) {
             let u = |j: usize| u32::from_le_bytes([b[4 * j], b[4 * j + 1], b[4 * j + 2], b[4 * j + 3]]);
             let f = |j: usize| f32::from_bits(u(j));
             let val = |j: usize| match w {
@@ -981,10 +1020,17 @@ fn sum_blocks(bytes: &[u8], w: usize) -> pt_core::reduce::Reduced {
             }
             acc.outside += u(5) as u64;
             acc.moments.add_about(u(0) as u64, val(6), val(10), std::array::from_fn(|k| pair(14 + 2 * k)));
+            if pol {
+                let two = |j: usize| {
+                    let v = pair(j);
+                    pt_core::hprec::Dd::new(v.0, v.1)
+                };
+                acc.pol.merge(&pt_core::reduce::PolSums { n: u(22) as u64, t: two(24), d: two(26), nr: u(23) as u64, r2: two(28) * deg2 });
+            }
         }
         acc
     };
-    let runs: Vec<pt_core::reduce::Reduced> = bytes.par_chunks(1024 * RW * 4).map(run).collect();
+    let runs: Vec<pt_core::reduce::Reduced> = bytes.par_chunks(1024 * rw * 4).map(run).collect();
     let mut all = pt_core::reduce::Reduced::default();
     for r in &runs {
         all.merge(r);
@@ -1008,7 +1054,7 @@ pub fn reduce_chunk_rays(precision: Precision) -> Result<usize, String> {
 /// Bytes of device memory a plaid launch of `n` rays takes (rays in, rays out, fates, block sums).
 pub fn reduce_device_bytes(precision: Precision, n: usize) -> u64 {
     let w = width(precision) as u64;
-    n as u64 * (24 * w + 28 * w + 8) + (n.div_ceil(REDUCE_BLOCK) * RW * 4) as u64
+    n as u64 * (24 * w + 28 * w + 8) + (n.div_ceil(REDUCE_BLOCK) * reduce_words(false) * 4) as u64
 }
 
 /// Bytes of device memory the aiming state of `n` rays takes, on top of [`reduce_device_bytes`].
@@ -1016,12 +1062,16 @@ pub fn aim_device_bytes(precision: Precision, n: usize) -> u64 {
     (n * aim_state_words(width(precision)) * 4) as u64
 }
 
-/// A plaid trace on the GPU: rays are traced (geometry only) and summed on the device, block by
+/// A plaid trace on the GPU: rays are traced (with `pol`, their polarization figures too) and summed on the device, block by
 /// block, and only the block sums are read back, with an optional grid of ray counts kept on
 /// the device until asked for. One per request.
 pub struct Reducer {
     precision: Precision,
+    /// Trace the polarization, and sum its figures.
+    pol: bool,
     trace_pl: wgpu::ComputePipeline,
+    /// The geometric kernel, for tracing to the stop.
+    aim_trace_pl: wgpu::ComputePipeline,
     reduce_pl: wgpu::ComputePipeline,
     grid: Option<pt_core::reduce::Grid>,
     grid_buf: wgpu::Buffer,
@@ -1047,12 +1097,13 @@ pub struct Reducer {
 }
 
 impl Reducer {
-    pub fn new(precision: Precision, grid: Option<pt_core::reduce::Grid>) -> Result<Reducer, String> {
+    pub fn new(precision: Precision, pol: bool, grid: Option<pt_core::reduce::Grid>) -> Result<Reducer, String> {
         let g = gpu()?;
         let w = width(precision);
-        let cells = grid.map_or(1, |g| g.cells().max(1)) as u64;
+        // a count a cell, and with polarization the two words of its transmission
+        let cells = grid.map_or(1, |g| g.cells().max(1)) as u64 * if pol { 3 } else { 1 };
         if cells * 4 > g.info.max_buffer {
-            return Err(format!("an image grid of {cells} cells does not fit the GPU's largest buffer ({} MB)", g.info.max_buffer >> 20));
+            return Err(format!("an image grid of {} cells does not fit the GPU's largest buffer ({} MB)", grid.map_or(1, |g| g.cells()), g.info.max_buffer >> 20));
         }
         let scope = g.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
         let grid_buf = g.device.create_buffer(&wgpu::BufferDescriptor {
@@ -1067,9 +1118,11 @@ impl Reducer {
         }
         Ok(Reducer {
             precision,
-            trace_pl: pipeline(g, precision, false)?,
-            reduce_pl: reduce_pipeline(g, w)?,
-            image: vec![0; grid.map_or(0, |g| g.cells())],
+            pol,
+            trace_pl: if pol { figure_pipeline(g, precision)? } else { pipeline(g, precision, false)? },
+            aim_trace_pl: pipeline(g, precision, false)?,
+            reduce_pl: reduce_pipeline(g, w, pol)?,
+            image: vec![0; grid.map_or(0, |g| g.cells() * if pol { 2 } else { 1 })],
             grid,
             grid_buf,
             grid_pending: 0,
@@ -1145,7 +1198,7 @@ impl Reducer {
             let view = stage.slice(..p.bytes).get_mapped_range().map_err(|e| format!("GPU read-back failed: {e}"))?;
             add_time(|m| m.download += ms_since(t));
             let t = std::time::Instant::now();
-            let sums = sum_blocks(&view, w);
+            let sums = sum_blocks(&view, w, self.pol);
             add_time(|m| {
                 m.unpack += ms_since(t);
                 m.launches += 1;
@@ -1235,7 +1288,8 @@ impl Reducer {
             rp.extend(x.to_le_bytes());
         }
         let [ob, sb, _] = out_bytes(w, false).map(|b| (b * n) as u64);
-        let rb = (blocks * RW * 4) as u64;
+        let rb = (blocks * reduce_words(self.pol) * 4) as u64;
+        let pb = if self.pol { (n * FW * w * 4) as u64 } else { 16 };
         let max = g.info.max_buffer;
         let storage = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC;
         let scope = dev.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
@@ -1250,7 +1304,7 @@ impl Reducer {
             rin: grown(dev, o_rin, rin_bytes, max, storage, "rays"),
             rout: grown(dev, o_rout, ob, max, storage, "out"),
             sout: grown(dev, o_sout, sb, max, storage, "stops"),
-            pout: grown(dev, o_pout, 16, max, storage, "polarization"),
+            pout: grown(dev, o_pout, pb, max, storage, "polarization"),
             stage: grown(dev, o_stage, 16, max, wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, "read back"),
         };
         let red = grown(dev, self.red.take(), rb, max, storage, "block sums");
@@ -1337,11 +1391,11 @@ impl Reducer {
                 None
             }
         };
-        let trace_bg = |key: usize| {
+        let trace_bg = |key: usize, pl: &wgpu::ComputePipeline| {
             let (_, sc, meta) = self.systems.iter().find(|s| s.0 == key).expect("packed above");
             dev.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: None,
-                layout: &self.trace_pl.get_bind_group_layout(0),
+                layout: &pl.get_bind_group_layout(0),
                 entries: &[
                     wgpu::BindGroupEntry { binding: 0, resource: bf.params.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 1, resource: sc.as_entire_binding() },
@@ -1353,19 +1407,14 @@ impl Reducer {
                 ],
             })
         };
-        let bg = trace_bg(key);
-        let aim_trace_bg = aim.map(|a| trace_bg(a.key));
-        let bg2 = dev.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &self.reduce_pl.get_bind_group_layout(0),
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: self.params.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: bf.rout.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: bf.sout.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 3, resource: red.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 4, resource: self.grid_buf.as_entire_binding() },
-            ],
-        });
+        let bg = trace_bg(key, &self.trace_pl);
+        let aim_trace_bg = aim.map(|a| trace_bg(a.key, &self.aim_trace_pl));
+        let mut sums: Vec<&wgpu::Buffer> = vec![&self.params, &bf.rout, &bf.sout, &red, &self.grid_buf];
+        if self.pol {
+            sums.push(&bf.pout);
+        }
+        let entries: Vec<wgpu::BindGroupEntry> = sums.iter().enumerate().map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: b.as_entire_binding() }).collect();
+        let bg2 = dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &self.reduce_pl.get_bind_group_layout(0), entries: &entries });
         add_time(|m| m.upload += ms_since(t));
 
         let t = std::time::Instant::now();
@@ -1386,7 +1435,7 @@ impl Reducer {
                 }
                 if round < a.steps.max(1) {
                     let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: None });
-                    pass.set_pipeline(&self.trace_pl);
+                    pass.set_pipeline(&self.aim_trace_pl);
                     pass.set_bind_group(0, to_stop, &[]);
                     pass.dispatch_workgroups(gx, gy, 1);
                 }
@@ -1447,7 +1496,8 @@ impl Reducer {
         }
         let t = std::time::Instant::now();
         let dev = &g.device;
-        let size = (gr.cells() * 4) as u64;
+        let cells = gr.cells();
+        let size = (cells * if self.pol { 12 } else { 4 }) as u64;
         let stage = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("grid read back"), size: size.next_multiple_of(16), usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let mut enc = dev.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
         enc.copy_buffer_to_buffer(&self.grid_buf, 0, &stage, 0, size);
@@ -1462,8 +1512,14 @@ impl Reducer {
         rx.recv().map_err(|e| e.to_string())?.map_err(|e| format!("GPU read-back failed: {e}"))?;
         {
             let view = slice.get_mapped_range().map_err(|e| format!("GPU read-back failed: {e}"))?;
-            for (c, b) in self.image.iter_mut().zip(view.as_chunks::<4>().0) {
-                *c += u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as u64;
+            for (i, b) in view.as_chunks::<4>().0.iter().enumerate() {
+                let v = u32::from_le_bytes(*b) as u64;
+                // counts, then the transmissions' low words, then their high words
+                if i < 2 * cells {
+                    self.image[i] += v;
+                } else {
+                    self.image[i - cells] += v << 32;
+                }
             }
         }
         stage.unmap();
@@ -1472,7 +1528,8 @@ impl Reducer {
         Ok(())
     }
 
-    /// Rays per grid cell so far (row-major from the lower-left corner; empty without a grid).
+    /// Rays per grid cell so far (row-major from the lower-left corner; empty without a grid), and with polarization
+    /// then each cell's transmission in units of [`pt_core::reduce::WEIGHT_UNIT`].
     pub fn image(&mut self) -> Result<&[u64], String> {
         self.read_grid(gpu()?)?;
         Ok(&self.image)
@@ -1759,12 +1816,14 @@ mod tests {
         let ours = [
             ("geo", shader_source(Precision::F32, false).unwrap()),
             ("pol", shader_source(Precision::F32, true).unwrap()),
-            ("reduce", reduce_source(1)),
+            ("reduce", reduce_source(1, false)),
+            ("figures", figure_source(Precision::F32).unwrap()),
+            ("reduce_pol", reduce_source(1, true)),
             ("gen", gen_source(Precision::F32).unwrap()),
             ("aim", aim_source(Precision::F32).unwrap()),
         ];
         for (key, source) in ours {
-            let out = match std::process::Command::new("python3").arg(&build).args(["--print-wgsl", key]).output() {
+            let out = match std::process::Command::new(if cfg!(windows) { "python" } else { "python3" }).arg(&build).args(["--print-wgsl", key]).output() {
                 Ok(o) if o.status.success() => o.stdout,
                 Ok(o) => panic!("web/build.py --print-wgsl {key}: {}", String::from_utf8_lossy(&o.stderr)),
                 Err(e) => {
@@ -1772,7 +1831,9 @@ mod tests {
                     return;
                 }
             };
-            assert!(String::from_utf8(out).unwrap() == source, "the browser's {key} kernel differs from this crate's");
+            // (line ends as the system and the checkout have them)
+            let plain = |s: &str| s.replace('\r', "");
+            assert!(plain(&String::from_utf8(out).unwrap()) == plain(&source), "the browser's {key} kernel differs from this crate's");
         }
     }
 
@@ -1788,7 +1849,7 @@ mod tests {
         }
         // the plaid passes
         for p in PRECISIONS {
-            for (what, src) in [("reduce", reduce_source(width(p))), ("generate", gen_source(p).unwrap()), ("aim", aim_source(p).unwrap())] {
+            for (what, src) in [("reduce", reduce_source(width(p), false)), ("polarized reduce", reduce_source(width(p), true)), ("figures", figure_source(p).unwrap()), ("generate", gen_source(p).unwrap()), ("aim", aim_source(p).unwrap())] {
                 let module = naga::front::wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{what} {}: {}", p.name(), e.emit_to_string(&src)));
                 naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
                     .validate(&module)

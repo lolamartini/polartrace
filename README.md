@@ -25,7 +25,7 @@ code: [AGENTS.md](AGENTS.md).
 ## Quick start
 
 ```sh
-cargo test --release                 # engine tests; `pt validate` runs the physics validation suite (484 cases; see docs/validation.md)
+cargo test --release                 # engine tests; `pt validate` runs the physics validation suite (490 cases; see docs/validation.md)
 cargo run --release --bin pt -- validate --out report.html
 cargo run --release --example pancake
 cargo run --release --bin pt -- coating examples/reflective_polarizer.json --wl 0.55 --aoi 20 --n-in 1.57 --n-out 1.57
@@ -109,8 +109,8 @@ The UI talks to the engine through one JSON API (`crates/pt-api`, also
 available as `pt api` on the command line). Two interchangeable back ends:
 
 * **JavaScript port** (`web/engine.js`) — what the shipped file uses. It is
-  checked against the Rust engine by `web/conformance.mjs` (806 requests, worst
-  relative deviation ~7e-9; optimizer runs compared at 1e-4), and the app's Verify tab replays 487 of those
+  checked against the Rust engine by `web/conformance.mjs` (817 requests, worst
+  relative deviation ~7e-9; optimizer runs compared at 1e-4), and the app's Verify tab replays 490 of those
   cases on the device.
 * **WebAssembly engine** — the Rust code itself, compiled for the browser. The
   shipped file leaves it out to stay small (14 MB instead of 27 MB); to build it:

@@ -16,22 +16,32 @@ def gpu_wgsl():
     them through --print-wgsl), plus the f32 prelude and eft.wgsl for the device probe."""
     w = here.parent / "crates" / "pt-gpu" / "src" / "wgsl"
     pre, eft, pol, trace = ((w / n).read_text() for n in ("f32.wgsl", "eft.wgsl", "pol.wgsl", "trace.wgsl"))
-    # Rust's str::lines: split at \n, no empty last line, a trailing \r dropped
-    lines = trace.split("\n")
-    if lines and lines[-1] == "":
-        lines.pop()
-    geo, skip = [], False
-    for line in (l[:-1] if l.endswith("\r") else l for l in lines):
-        if line.strip() == "// POL{":
-            skip = True
-        elif line.strip() == "// }POL":
-            skip = False
-        elif not skip:
-            geo.append(line + "\n")
-    # plaid mode: the reduce, generate and aim passes, joined as pt_gpu's reduce_source(1), gen_source(F32) and aim_source(F32)
-    red, gen, aim = ((w / n).read_text() for n in ("reduce.wgsl", "gen.wgsl", "aim.wgsl"))
-    return {"geo": "%s\n%s\n%s" % (pre, eft, "".join(geo)), "pol": "%s\n%s\n%s\n%s" % (pre, eft, pol, trace), "prelude": pre, "eft": eft,
-            "reduce": "const W: u32 = 1u;\n%s\n%s" % (eft, red), "gen": "%s\n%s\n%s" % (pre, eft, gen), "aim": "%s\n%s\n%s" % (pre, eft, aim)}
+
+    def cut(src, *drop):
+        # pt_gpu's cut: without the lines between `// TAG{` and `// }TAG`, for each tag in drop
+        # (Rust's str::lines: split at \n, no empty last line, a trailing \r dropped)
+        lines = src.split("\n")
+        if lines and lines[-1] == "":
+            lines.pop()
+        out, end = [], None
+        for line in (l[:-1] if l.endswith("\r") else l for l in lines):
+            t = line.strip()
+            if end:
+                if t == end:
+                    end = None
+            elif t in ["// %s{" % d for d in drop]:
+                end = "// }" + t[3:-1]
+            else:
+                out.append(line + "\n")
+        return "".join(out)
+
+    # plaid mode: the reduce, generate and aim passes, joined as pt_gpu's reduce_source(1, pol), gen_source(F32) and
+    # aim_source(F32), and the trace kernel that keeps a ray's polarization figures only (figure_source)
+    red, gen, aim, fig = ((w / n).read_text() for n in ("reduce.wgsl", "gen.wgsl", "aim.wgsl", "fig.wgsl"))
+    return {"geo": "%s\n%s\n%s" % (pre, eft, cut(trace, "POL")), "pol": "%s\n%s\n%s\n%s" % (pre, eft, pol, cut(trace, "FIG")), "prelude": pre, "eft": eft,
+            "figures": "%s\n%s\n%s\n%s\n%s" % (pre, eft, pol, fig, cut(trace, "FULL")),
+            "reduce": "const W: u32 = 1u;\nconst RW: u32 = 24u;\n%s\n%s" % (eft, cut(red, "POL")),
+            "reduce_pol": "const W: u32 = 1u;\nconst RW: u32 = 32u;\n%s\n%s" % (eft, cut(red)), "gen": "%s\n%s\n%s" % (pre, eft, gen), "aim": "%s\n%s\n%s" % (pre, eft, aim)}
 
 
 # --print-wgsl geo|pol: the embedded kernel text, exactly (for the test against pt_gpu::shader_source)
