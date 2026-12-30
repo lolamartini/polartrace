@@ -4,7 +4,7 @@
 
 ## Step 1: measure the problem
 
-**App:** Coatings → build the stack "SiO₂ 100 nm / Ag 200 nm" on N-BK7. Take the materials from Materials → database: `main/SiO2/Malitson`, `main/Ag/Johnson` and `main/Ta2O5/Bright-amorphous`. Then scan the wavelength from 450 to 650 nm at 45°.
+**App:** Coatings → build the stack "SiO₂ 100 nm / Ag 200 nm" on N-BK7. Take the materials from Materials → database: `main/SiO2/Malitson`, `main/Ag/Johnson`, and `main/Ta2O5/Bright-amorphous`. Then scan the wavelength from 450 to 650 nm at 45°.
 
 In the full system, Polarization → Pupil maps shows the retardance and diattenuation across the pupil (geometric rotation removed, [technical reference §5.3](../technical-reference.md#53-diattenuation-retardance-and-transmission-of-a-jones-matrix)). Polarization → Across the field shows how they change with field. The Jones pupil and Pauli–Zernike fit (Analysis) separate the uniform part (c₁, c₂) from the field-dependent tilt and astigmatism terms.
 
@@ -56,7 +56,7 @@ Tutorial 7 picks up where this one stops. Instead of tuning a coating until the 
 
 ## Run this tutorial from Python
 
-The whole tutorial as one script, `python/examples/tutorials/t03_polarization_path.py` (set up as in Tutorial 1). The silver, silica and tantala indices come from the built-in refractiveindex.info database, so no files are needed. It runs in under a second.
+The whole tutorial as one script, `python/examples/tutorials/t03_polarization_path.py` (set up as in Tutorial 1). The silver, silica, and tantala indices come from the built-in refractiveindex.info database, so no files are needed. It runs in under a second.
 
 ```python
 """Tutorial 3: a polarization-critical path, a 45° silver fold that must keep linear polarization.

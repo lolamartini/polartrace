@@ -62,7 +62,7 @@ The search takes 16 s. It replaces both crowns with N-LAK9 (n\_d ≈ 1.69) and k
 
 Distortion is −0.64 %, and the track is 55.7 mm. The higher-index crowns did what the Petzval diagnosis predicted. Save a version named "LAK9 crowns".
 
-**Checking on a sensor:** Analysis → Image simulation (field mode) shows bars and a Siemens star across the field, with distortion and lateral color included. Then send the image to the Sensor analysis with your camera's pixel pitch, QE and noise to see the contrast after sampling.
+**Checking on a sensor:** Analysis → Image simulation (field mode) shows bars and a Siemens star across the field, with distortion and lateral color included. Then send the image to the Sensor analysis with your camera's pixel pitch, QE, and noise to see the contrast after sampling.
 
 ## Step 3: tolerance with the right compensators
 

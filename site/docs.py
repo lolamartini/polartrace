@@ -2,7 +2,7 @@
 
 Called by site/build.py. Each Markdown file becomes its own page at a clean address
 (docs/tutorials/01-achromatic-doublet.md -> /docs/tutorials/01-achromatic-doublet/), so the
-tutorials, the technical reference and the validation account can be read, linked and
+tutorials, the technical reference, and the validation account can be read, linked and
 found by search engines on the site itself. Needs the `markdown` package
 (pip install markdown). Formulas (```latex blocks) are typeset at build time by KaTeX
 (site/vendor/katex) when node is available, and shown as source otherwise.

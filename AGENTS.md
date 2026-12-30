@@ -76,7 +76,7 @@ every deploy, and on pull requests that touch `site/` or `web/`.
 * The version is written once, in `Cargo.toml` (`workspace.package`); everything that shows it (engines, badge, saved
   files, Python package) reads it from there. Never type it anywhere else. `?preview` in the address shows "Preview" instead, for
   screenshots and demos (see `site/README.md`).
-* Licence: MIT OR Apache-2.0.
+* License: MIT OR Apache-2.0.
 
 ## Context-saving tips for agents
 

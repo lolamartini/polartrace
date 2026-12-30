@@ -6,7 +6,7 @@
     if (!state.grLab) state.grLab = { grProfile: 'lamellar', grBire: false, grNo: 'Liquid crystal (o) 1.52', grNe: 'Liquid crystal (e) 1.73', grAxTh: 90, grAxPh: 0, basis: 'lin', src: 'free', period: 0.14, depth: 0.15, fill: 0.5, ridge: 'Aluminum-like 0.96+6.7i', groove: 'Air', inc: 'Air', sub: 'N-BK7', N: 15, wl: 550, th: 0, ph: 0, scan: 'theta', from: 0, to: 60, steps: 41, side: 't', log: false };
     return state.grLab;
   }
-  /** The grating, media and incidence the explorer uses: its own, or those of a grating surface. */
+  /** The grating, media, and incidence the explorer uses: its own, or those of a grating surface. */
   function grSpec(over) {
     const L = Object.assign({}, grLab(), over || {});
     let g = Object.assign({ period_um: L.period, depth_um: L.depth, fill: L.fill, ridge: matWire(L.ridge), groove: L.groove ? matWire(L.groove) : null, harmonics: L.N }, gratingAniso(L.grProfile, L.grBire, L.grNo, L.grNe, L.grAxTh, L.grAxPh, L.grSlices, L.grSlant)), inc = matWire(L.inc), sub = matWire(L.sub);
@@ -45,7 +45,7 @@
       numf('Wavelength (nm)', 'wl', 1), numf('Incidence θ (°)', 'th', 0, 89.9), numf('Azimuth φ (° from the grating vector)', 'ph'),
       select('Scan', L.scan, GR_SCANS, (v) => { L.scan = v; const d = { theta: [0, 80], wl: [400, 800], depth: [0, 0.5], period: [0.1, 2], fill: [0.05, 0.95] }[v]; L.from = d[0]; L.to = d[1]; save(); renderGrat(); computeGrat(); }, 'gr-scan'),
       numf('From', 'from'), numf('To', 'to'), select('Points', String(L.steps), [['21', '21'], ['41', '41'], ['81', '81'], ['161', '161']], (v) => set('steps')(+v), 'gr-steps'),
-      h('p', { class: 'hint', style: 'grid-column:1/-1' }, 'Rigorous coupled-wave analysis of binary (lamellar) gratings, isotropic or birefringent, and of liquid-crystal polarization gratings, with Li’s factorization rules (their tensor form for birefringent media), any incidence direction. TE: E perpendicular to the plane of incidence (along the grooves at φ = 0); TM: E in that plane. Efficiencies are power fractions; for a lossless grating each polarization sums to 1. ' + (fromRow ? 'Media and profile come from the surface; the scan can still vary height, period or fill.' : ''))].filter(Boolean));
+      h('p', { class: 'hint', style: 'grid-column:1/-1' }, 'Rigorous coupled-wave analysis of binary (lamellar) gratings, isotropic or birefringent, and of liquid-crystal polarization gratings, with Li’s factorization rules (their tensor form for birefringent media), any incidence direction. TE: E perpendicular to the plane of incidence (along the grooves at φ = 0); TM: E in that plane. Efficiencies are power fractions; for a lossless grating each polarization sums to 1. ' + (fromRow ? 'Media and profile come from the surface; the scan can still vary height, period, or fill.' : ''))].filter(Boolean));
     $('#grSide').replaceChildren(...[['t', 'Transmitted'], ['r', 'Reflected']].map(([k, l]) => h('button', { type: 'button', class: L.side === k ? 'on' : '', onclick: () => { L.side = k; save(); renderGrat(); drawGrat(); } }, l)),
       h('button', { type: 'button', class: L.log ? 'on' : '', title: 'Plot log₁₀ of the efficiency (to see small leaks)', onclick: () => { L.log = !L.log; save(); renderGrat(); } }, 'log'),
       h('button', { type: 'button', class: L.basis === 'circ' ? 'on' : '', title: 'Circular instead of TE/TM input (S₃ = +1 solid, S₃ = −1 dashed)', onclick: () => { L.basis = L.basis === 'circ' ? 'lin' : 'circ'; save(); renderGrat(); } }, 'circular'));

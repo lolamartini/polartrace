@@ -6,8 +6,8 @@ this page lists only what does not yet.
 ## CAD
 * **STEP and IGES import** through a B-rep kernel, with exact NURBS ray
   intersection. Today an STL mesh can be read as a lens surface.
-* **Housing features in stray light.** The barrel, spacers and retainers are
-  traced as black walls; threads, knife-edge baffles and measured paint BRDFs
+* **Housing features in stray light.** The barrel, spacers, and retainers are
+  traced as black walls; threads, knife-edge baffles, and measured paint BRDFs
   are not modeled yet.
 * **Chamfers on curved and tilted parts.** Edge chamfers are cut on round
   coaxial lenses (in the app) and on flat-faced prisms; tilted, decentered and
@@ -16,9 +16,9 @@ this page lists only what does not yet.
 ## Zemax interchange
 * Read multi-configuration data (`MNUM` and its operands); today the base
   configuration is imported and the others are reported.
-* Read ideal, table and encoded coatings from a coating file; today the
+* Read ideal, table, and encoded coatings from a coating file; today the
   importer skips them with a warning.
-* Write biconic, Q-type and high-order surfaces in their own Zemax types;
+* Write biconic, Q-type, and high-order surfaces in their own Zemax types;
   today they are fitted to EVENASPH or XPOLYNOM, with the deviation reported.
 * Write mesh surfaces, crystals (calcite polarizers), polarization elements and
   non-sequential components, which the exporter reports as not written.

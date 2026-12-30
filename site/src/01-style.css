@@ -263,7 +263,7 @@ body.fs-lock { overflow: hidden; }
   .car { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; max-height: 860px; }
   .track { flex: 1 1 0; min-height: 380px; }
   .slide { grid-template-rows: minmax(0, 1fr); }
-  .slide .side { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  .slide .side { overflow-y: auto; /* no overscroll-behavior: at its end the wheel goes on to the page */ scrollbar-width: thin; }
   .slide .side > * { flex-shrink: 0; } /* scroll the panel; never squeeze a paragraph to a sliver */
   .slide .viz { min-height: 0; }
 }
@@ -292,13 +292,6 @@ body.fs-lock { overflow: hidden; }
 .rail a:hover, .rail a:focus-visible { color: var(--dink); background: #151d29; }
 body.pg-open .rail, body.fs-lock .rail { display: none; }
 @media (max-width: 1239px) { .rail { display: none; } }
-
-/* scrolling lands on a section's start */
-@media (min-width: 981px) and (min-height: 600px) and (prefers-reduced-motion: no-preference) {
-  html { scroll-snap-type: y proximity; }
-  main > section, footer { scroll-snap-align: start; }
-  .flow > .step { scroll-snap-align: center; }
-}
 
 /* gallery */
 .gal { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; }

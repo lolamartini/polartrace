@@ -124,7 +124,7 @@ If you need a higher yield, lower the budget and re-run; always judge by the Mon
 
 ## Step 7: document
 
-File → Design report gives an HTML report with the prescription, analyses and tolerance table. In Python, use `pt.report(eng, {"prescription": p, **base}, "doublet.html")`. Then use File → Element drawings and Export CAD (STEP) for the mechanical team.
+File → Design report gives an HTML report with the prescription, analyses, and tolerance table. In Python, use `pt.report(eng, {"prescription": p, **base}, "doublet.html")`. Then use File → Element drawings and Export CAD (STEP) for the mechanical team.
 
 ## Going further
 

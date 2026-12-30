@@ -10,7 +10,7 @@ readable file sizes):
 | Part | Holds |
 |---|---|
 | `00-head.html`, `01-style.css` | the head and all of the page's CSS |
-| `02-nav-hero-demos.html` | the header, the section rail, the title and the demo carousel's markup |
+| `02-nav-hero-demos.html` | the header, the section rail, the title, and the demo carousel's markup |
 | `03-sections.html` | the sections from the workbench to the tutorials: plain words (`#why`), validation, the feature sections, Python (`#script`), gallery, playground, tutorials |
 | `04-contact-footer.html` | who made it (`#about`), contact, footer, and the opening of the script |
 | `05-bench.js` | the polarizer-and-waveplate demo |
@@ -36,7 +36,7 @@ add it to the list on the landing page (`03-sections.html`) and to `docs/tutoria
 `build.py` also writes `robots.txt`, `sitemap.xml` (the landing page and every documentation page) and
 `404.html`. The landing page's head (`00-head.html`) carries the description, the link-preview tags and the
 structured data (JSON-LD: the software, its author, the source). `img/og.jpg` is the link-preview picture
-(1200 x 630: the logo, the title and the workbench).
+(1200 x 630: the logo, the title, and the workbench).
 
 Numbers quoted on the page (477 validation cases, 651 conformance requests, 1,660 glasses, 3,576 database
 pages) are written by hand in `02-nav-hero-demos.html` and `03-sections.html`: search for
@@ -50,7 +50,7 @@ node site/check.mjs        # browser checks of site/dist (needs Playwright)
 ```
 
 `.github/workflows/site.yml` builds `site/dist/` and deploys it to GitHub Pages on
-every push to `main` that touches `site/`, `web/` or `docs/`, after `check.mjs` passes
+every push to `main` that touches `site/`, `web/`, or `docs/`, after `check.mjs` passes
 (page errors, the first screen, every demo drawing, links, the playground opening). `CNAME` tells Pages
 to serve it at polartrace.studio.
 
@@ -70,16 +70,17 @@ engine's conventions; they do not load the engine.
 On a desktop the title and the carousel fill the first screen together; the corner
 button puts the whole carousel in full screen, where the bar, arrows, swipes and the
 arrow keys still switch demos. The rail on the left (wide screens) marks the section in
-view and jumps to any other; scrolling snaps gently to section starts.
+view and jumps to any other. The page itself has no scroll snapping: with it, one click of a mouse wheel
+was pulled back to where it started.
 
 ## The version badge and preview mode
 
 The badge beside the name in the workbench shows the release version and links to the commit the copy was built
 from. The version is written in one place, `version` in the workspace's `Cargo.toml`: change it there and the badge,
-the engines, saved files, reports and the Python package all follow (`web/build.py` puts it into the built page and
+the engines, saved files, reports, and the Python package all follow (`web/build.py` puts it into the built page and
 takes the commit from git).
 
 Add `?preview` to the address and the badge reads "Preview" instead, with no link:
 `app.html?preview`, or `https://polartrace.studio/?preview` for the playground on the landing page. Use it for any
-screenshot, video or demo that should not date when the version changes. `tools/site_media/capture.mjs` always
+screenshot, video, or demo that should not date when the version changes. `tools/site_media/capture.mjs` always
 uses it, so the pictures and videos in `img/` and `media/` never show a version number.

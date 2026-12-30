@@ -10,7 +10,7 @@ package (`python/`) and a physics validation suite.
 
 ![The workbench: a Cooke triplet traced at three field angles](site/img/layout.webp)
 
-**Over a billion rays a second.** In plaid mode the graphics card makes the rays, traces them and adds them
+**Over a billion rays a second.** In plaid mode the graphics card makes the rays, traces them, and adds them
 up, and only the totals come back: ten billion rays through a Cooke triplet in 9.1 s, start to finish, on a
 laptop's GeForce RTX 5070 (geometry only, single precision). The Fast trace tab runs it in the browser through WebGPU.
 [How it works, how it was measured and its limits](docs/large-traces.md).
@@ -18,7 +18,7 @@ laptop's GeForce RTX 5070 (geometry only, single precision). The Fast trace tab 
 **Try it** at [polartrace.studio](https://polartrace.studio): it runs in the browser, with nothing to install.
 
 **AI agents** can drive the engine through an MCP server (`python -m polartrace.mcp`): give an agent a
-lens-design brief and it designs, optimizes, tolerances and reports, with no need to read this
+lens-design brief and it designs, optimizes, tolerances, and reports, with no need to read this
 repository. Set-up and tools: [docs/agents/README.md](docs/agents/README.md). Agents working *on* the
 code: [AGENTS.md](AGENTS.md).
 
@@ -97,7 +97,7 @@ cat.load_rii_dir("database/data")?;          // whole database, keyed by relativ
 
 `web/dist/index.html` is a single self-contained file: open it in Chrome on an
 Android tablet (or any desktop browser). Tabs: Lens (3-D layout, surface
-editor, per-ray inspector), Spots, Fast trace (millions to billions of rays on the graphics card, totals and an image map only), Rays (ray data table and CSV), Analysis, Optimize, Tolerance, Coatings, Gratings (stack editor with R/T plots),
+editor, per-ray inspector), Spots, Fast trace (millions to billions of rays on the graphics card, totals, and an image map only), Rays (ray data table and CSV), Analysis, Optimize, Tolerance, Coatings, Gratings (stack editor with R/T plots),
 Polarization (pupil maps, spot diagram), Materials, Verify.
 
 ```sh
@@ -129,10 +129,10 @@ available as `pt api` on the command line). Two interchangeable back ends:
 
 * On the website: [tutorials](https://polartrace.studio/docs/), [technical reference](https://polartrace.studio/docs/technical-reference/) and [validation](https://polartrace.studio/docs/validation/), built from the files below.
 * [Workflow tutorials](docs/tutorials/README.md): ten step-by-step jobs, from a specification to a released design, and the release checklist.
-* [Technical reference](docs/technical-reference.md): every algorithm and assumption, with formulas, validation cases and references.
+* [Technical reference](docs/technical-reference.md): every algorithm and assumption, with formulas, validation cases, and references.
 * [Large traces](docs/large-traces.md): plaid mode for 10⁸–10¹⁰ rays, what the limits are, how memory is kept safe, and the binary ray file.
 * [Agent spec](docs/agent-spec.md): the request format and every command, compactly.
-* [Polartrace for AI agents](docs/agents/README.md): the MCP server, the Python workspace and the [lens-design playbook](docs/agents/lens-design-playbook.md).
+* [Polartrace for AI agents](docs/agents/README.md): the MCP server, the Python workspace, and the [lens-design playbook](docs/agents/lens-design-playbook.md).
 * [Python package](python/README.md).
 
 ## Website
@@ -148,7 +148,7 @@ Polartrace is licensed under either of
 * the Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE)), or
 * the MIT license ([LICENSE-MIT](LICENSE-MIT)),
 
-at your option. Both allow commercial and research use, modification and redistribution.
+at your option. Both allow commercial and research use, modification, and redistribution.
 
 Unless you explicitly state otherwise, any contribution you intentionally submit for inclusion in
 this work, as defined in the Apache-2.0 license, is dual licensed as above, without any additional

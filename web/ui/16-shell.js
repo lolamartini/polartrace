@@ -18,7 +18,7 @@
     s.setAttribute('viewBox', '0 0 16 16'); s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '1.5'); s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round'); s.setAttribute('aria-hidden', 'true');
     const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', ICON[k] || ICON.tab); s.append(p); return s;
   }
-  // one floating layer at a time: a menu, the gallery or the palette
+  // one floating layer at a time: a menu, the gallery, or the palette
   const shell = { layer: null, anchor: null };
   function closeLayer() {
     if (!shell.layer) return;
@@ -145,7 +145,7 @@
         h('i', null, sw.map((c) => h('b', { style: 'background:' + c }))), h('span', null, name)))),
       h('h4', null, 'Mode'),
       h('div', { class: 'modes', role: 'group', 'aria-label': 'Mode' }, [['auto', 'System'], ['light', 'Light'], ['dark', 'Dark'], ['contrast', 'Contrast']].map(([id, name]) =>
-        h('button', { type: 'button', 'aria-pressed': String(id === t), title: id === 'contrast' ? 'High contrast: black, white and saturated colors' : '', onclick: () => { themeSet(id); openAppearance(); openAppearance(); } }, name))));
+        h('button', { type: 'button', 'aria-pressed': String(id === t), title: id === 'contrast' ? 'High contrast: black, white, and saturated colors' : '', onclick: () => { themeSet(id); openAppearance(); openAppearance(); } }, name))));
     el.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeLayer(); btn.focus(); } });
     openLayer(el, btn);
     const cur = el.querySelector('.pal[aria-pressed="true"]'); if (cur) cur.focus();

@@ -1,4 +1,4 @@
-  // the carousel: native scroll-snap does the swiping; arrows, dots, keys and mouse drag drive it too
+  // the carousel: native scroll-snap does the swiping; arrows, dots, keys, and mouse drag drive it too
   const track = $('#track'), slides = [...track.querySelectorAll('.slide')], dots = [...document.querySelectorAll('.dots button')];
   let cur = 0;
   const goTo = (i) => { i = Math.max(0, Math.min(slides.length - 1, i)); const s = slides[i]; track.scrollTo({ left: s.offsetLeft - (track.clientWidth - s.clientWidth) / 2, behavior: reduce ? 'auto' : 'smooth' }); };
@@ -40,7 +40,7 @@
     addEventListener('pointerup', (e) => { if (!drag) return; drag = false; if (!moved) return; track.classList.remove('drag'); const dx = e.clientX - x0; const i = nearest(); goTo(Math.abs(dx) > 60 && i === cur ? cur + (dx < 0 ? 1 : -1) : i); track.addEventListener('click', (ev) => ev.stopPropagation(), { capture: true, once: true }); });
   }
   setCur(0);
-  // full screen: the whole carousel, so its bar, arrows, keys and swipes still move between demos.
+  // full screen: the whole carousel, so its bar, arrows, keys, and swipes still move between demos.
   // The browser's own full screen where it has one for elements, else the carousel fills the window.
   const car = $('#demos'), fsBtns = [...document.querySelectorAll('.slide .fs')];
   const refresh = () => dispatchEvent(new Event('resize'));

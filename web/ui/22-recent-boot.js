@@ -74,7 +74,7 @@
         select('Lengths', UNITS.len, [['mm', 'Millimeters (mm)'], ['in', 'Inches (in)']], (v) => { UNITS.len = v; redraw(); }, 'un-len'),
         select('Decimal separator', UNITS.dec, [['auto', 'From the browser language (' + loc + ')'], ['.', 'Point: 1234.5678'], [',', 'Comma: 1234,5678']], (v) => { UNITS.dec = v; redraw(); }, 'un-dec')),
       h('p', null, 'Example: ' + num(1234.5678, 3) + '; a 25.4 mm length shows as ' + lenFmt(25.4, 2) + '.'),
-      h('p', { class: 'hint' }, 'Inches apply to every length field (labels marked mm), the summary tiles, the status bar, the surface list, the layout scale bar and the element and assembly drawings. Designs are always stored in millimeters, so files and links open the same everywhere. Wavelengths stay in nm and spot sizes in µm. With a decimal comma, number fields accept either separator and CSV tables use semicolons.')], 'un-dialog');
+      h('p', { class: 'hint' }, 'Inches apply to every length field (labels marked mm), the summary tiles, the status bar, the surface list, the layout scale bar, and the element and assembly drawings. Designs are always stored in millimeters, so files and links open the same everywhere. Wavelengths stay in nm and spot sizes in µm. With a decimal comma, number fields accept either separator and CSV tables use semicolons.')], 'un-dialog');
   }
 
   // ── phones: a bottom bar of the four tab groups; each opens a sheet of its tabs ──
@@ -119,8 +119,8 @@
       h('ul', null,
         h('li', null, 'Every control can be reached with the keyboard; ', h('kbd', null, hkKeyOf('keys') || 'Ctrl /'), ' lists the shortcuts, and you can rebind them.'),
         h('li', null, 'Charts and maps carry a text description for screen readers, and every table can be exported as CSV from its panel.'),
-        h('li', null, 'High contrast uses black, white and saturated colors with thicker focus rings; the system high-contrast setting also turns it on when the theme follows the system.'),
-        h('li', null, 'Dialogs keep the focus inside until they close, then return it to where you were. Press Esc to close any dialog, menu or the palette.')),
+        h('li', null, 'High contrast uses black, white, and saturated colors with thicker focus rings; the system high-contrast setting also turns it on when the theme follows the system.'),
+        h('li', null, 'Dialogs keep the focus inside until they close, then return it to where you were. Press Esc to close any dialog, menu, or the palette.')),
       h('p', { class: 'hint' }, 'Kept in this browser. Use the browser zoom (' + MOD + ' +) to make everything larger; the layout reflows down to phone width.')], 'a11y-dialog');
   }
   function initA11y() {
@@ -169,11 +169,11 @@
   // ── a two-minute tour: the real controls, one at a time, on the doublet everyone starts with ──
   const TOUR = [
     { tab: 'lens', sel: '#tab-lens .view', t: 'This is your lens', p: 'A cemented doublet with an anti-reflection coating. Each line is a real ray, traced through every surface with its full polarization. Drag to turn the view; tap a ray to see what happened to it at each surface.' },
-    { tab: 'lens', sel: '#tab-lens > .col:last-child', t: 'Every surface, editable', p: 'Radii, thicknesses, glasses and coatings live here. Change a number and the trace updates at once; in a number field, the ↑ ↓ keys nudge the last digit. Undo is always one keystroke away.' },
+    { tab: 'lens', sel: '#tab-lens > .col:last-child', t: 'Every surface, editable', p: 'Radii, thicknesses, glasses, and coatings live here. Change a number and the trace updates at once; in a number field, the ↑ ↓ keys nudge the last digit. Undo is always one keystroke away.' },
     { tab: 'spots', sel: '#tab-spots .panel', t: 'How sharp is it?', p: 'The spot diagram: where the rays land in the image, field by field. The circle is the Airy disk; spots inside it mean the lens is as sharp as diffraction allows.' },
-    { tab: 'pol', sel: '#tab-pol .panel', t: 'What other tools leave out', p: 'Polarization across the pupil: how much each part of the beam is retarded, rotated or dimmed by the glass and its coatings. This is what decides contrast in polarizing systems, and why Polartrace exists.' },
+    { tab: 'pol', sel: '#tab-pol .panel', t: 'What other tools leave out', p: 'Polarization across the pupil: how much each part of the beam is retarded, rotated, or dimmed by the glass and its coatings. This is what decides contrast in polarizing systems, and why Polartrace exists.' },
     { tab: 'pol', sel: '#tabs', t: 'Everything else is a tab away', p: 'Tabs are grouped by job: Build the system, Analyze it, Improve it. Optimize and Tolerance are under Improve.' },
-    { tab: 'lens', sel: '#exBtn', t: 'Now explore', p: 'Examples opens dozens of ready systems; the “Start here” row is the gentlest path. ' + MOD + ' K jumps to any tab, view or example by name.' },
+    { tab: 'lens', sel: '#exBtn', t: 'Now explore', p: 'Examples opens dozens of ready systems; the “Start here” row is the gentlest path. ' + MOD + ' K jumps to any tab, view, or example by name.' },
   ];
   function startTour() {
     let i = 0;
@@ -219,15 +219,15 @@
   function showWelcome() {
     const start = (icon, title, text, fn) => h('button', { class: 'start', type: 'button', onclick: () => { document.querySelector('.modal') && document.querySelector('.modal').remove(); fn(); } }, svgIcon(icon), h('b', null, title), h('span', null, text));
     showDialog('Welcome to Polartrace', [h('div', { class: 'welcome' },
-      h('p', { class: 'lede' }, 'Polarization ray tracing and lens design in one page: lenses, coatings, crystals, gratings and scatter, with spots, MTF, tolerancing and optimization. Everything runs here; nothing is uploaded.'),
+      h('p', { class: 'lede' }, 'Polarization ray tracing and lens design in one page: lenses, coatings, crystals, gratings, and scatter, with spots, MTF, tolerancing, and optimization. Everything runs here; nothing is uploaded.'),
       h('button', { class: 'tourgo', type: 'button', onclick: () => { document.querySelector('.modal') && document.querySelector('.modal').remove(); if (state.name !== 'Coated doublet') loadExample('Coated doublet', false); setTimeout(startTour, 60); } },
         h('b', null, 'New here? Take the two-minute tour'), h('span', null, 'Six stops on a real lens: the layout, the editor, sharpness, polarization, and where everything else lives.')),
       h('div', { class: 'starts' },
         start('ex', 'Open an example', 'Forty-odd systems, from a doublet to a Wollaston prism, each opening on the view that shows it best.', () => openGallery()),
-        start('cmd', 'Start from a specification', 'Give a focal length, f-number and field; the assistant builds a singlet, achromat, triplet or mirror.', () => showAssistant()),
+        start('cmd', 'Start from a specification', 'Give a focal length, f-number, and field; the assistant builds a singlet, achromat, triplet, or mirror.', () => showAssistant()),
         start('zmx', 'Import a Zemax file', 'Bring in a .zmx with its glasses; the material database resolves them.', () => fileAction('zmx'))),
       h('div', { class: 'keys' },
-        h('kbd', null, MOD + ' K'), h('span', null, 'jump to any tab, analysis view or example'),
+        h('kbd', null, MOD + ' K'), h('span', null, 'jump to any tab, analysis view, or example'),
         h('kbd', null, '↑ ↓'), h('span', null, 'in a number field, nudge the last digit (Shift ×10)'),
         h('kbd', null, MOD + ' Z'), h('span', null, 'undo any edit; ' + MOD + ' ⇧ Z redoes'),
         h('kbd', null, MOD + ' S'), h('span', null, 'save the design as a file')),

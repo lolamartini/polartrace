@@ -79,7 +79,7 @@
     'LED spotlight: freeform lens for a uniform disk (inverse design)': { wl: 550, wls: [550], field: [0, 0], beam: 2, pattern: 'fan_y', nrays: 9, ambient: 'Air',
       nsc: { on: true, rays: 20000, seed: 1, paths: 120, sources: [{ kind: 'lambertian', pos: [0, 0, -5], dir: [0, 0, 1], radius: 0.0001, cone: 40, power: 1 }], detectors: [{ row: 2, nx: 64 }], show: 'lux', log: false, maxHits: 60, maxScatter: 0,
         ill: { kind: 'lens', glass: 'N-BK7', src: 'lambertian', maxA: 40, dist: 500, R: 150, prof: 'uniform', sigma: 60, inner: 50, ri: 5, vtx: 10, open: true } },
-      show: { tab: 'lens', view: [0, Math.PI / 2], tip: 'Lens → Non-sequential: an N-BK7 lens designed by Polartrace’s inverse illumination solver. The LED sits at the center of the inner spherical face, so only the freeform outer face bends the light; it maps the Lambertian ±40° cone onto a uniform 300 mm disk 500 mm away (illuminance map: flat to the Monte Carlo noise, sharp edge). Open “Design an illumination optic…” above the sources to try a Gaussian spot, a ring or an aluminum reflector, then “Use this design”.' }, rows: [
+      show: { tab: 'lens', view: [0, Math.PI / 2], tip: 'Lens → Non-sequential: an N-BK7 lens designed by Polartrace’s inverse illumination solver. The LED sits at the center of the inner spherical face, so only the freeform outer face bends the light; it maps the Lambertian ±40° cone onto a uniform 300 mm disk 500 mm away (illuminance map: flat to the Monte Carlo noise, sharp edge). Open “Design an illumination optic…” above the sources to try a Gaussian spot, a ring, or an aluminum reflector, then “Use this design”.' }, rows: [
       row('Inner face (sphere about the source)', -5, 5, 'N-BK7', 3.278217),
       row('Freeform outer face', -4.865563551759136, 490, 'Air', 5.132355, { conic: -1, asph: [-5.130619209173128e-4, -2.3012969727506522e-4, 5.124517503113543e-5, -6.913385161551359e-6, 5.377759273141201e-7, -2.4362480298550342e-8, 5.946923109346949e-10, -6.096522943940294e-12] }),
       row('Target', null, 0, 'Air', 195)] },
@@ -132,7 +132,7 @@
       row('Paraboloid, partly coherent diffuse reflection', -160, -80, 'Glass n=1.52', 40, { conic: -1, mirror: true, coating: 'Protected aluminum', dep: 'partial', depA: 0.7, depB: 0.5, depCombine: 'after', depFrame: 'global', depCorr: 'partial', depL: 6, depMu: 0.6 }),
       row('Focus', null, 0, 'Air', 5)] },
     'Cooke triplet, three fields': { wl: 587.6, wls: [587.6, 486.1, 656.3], field: [0, 0], fields: [[0, 0], [0, 14], [0, 20]], beam: 5, pattern: 'fan_y', nrays: 7, ambient: 'Air', focus: true, best: true,
-      src: { kind: 'collimated', pos: [0, 0, -100], aim: 5, csv: '', fill: 'stop' }, show: { tab: 'ana', ana: 'fan', tip: 'Analysis → ray fans: the classic Cooke triplet balance of spherical aberration, coma and color. Try MTF and Field curvature too.' }, rows: [
+      src: { kind: 'collimated', pos: [0, 0, -100], aim: 5, csv: '', fill: 'stop' }, show: { tab: 'ana', ana: 'fan', tip: 'Analysis → ray fans: the classic Cooke triplet balance of spherical aberration, coma, and color. Try MTF and Field curvature too.' }, rows: [
       row('L1 front', 21.32991, 4.09412, 'N-SK16', 10.5, { coating: 'AR quarter-wave MgF2' }),
       row('L1 back', -240.29373, 6.04769, 'Air', 10.5, { coating: 'AR quarter-wave MgF2', flip: true }),
       row('L2 front', -20.10155, 0.99997, 'N-F2', 7.5, { coating: 'AR quarter-wave MgF2' }),
@@ -222,7 +222,7 @@
       row('Plano side', null, 12, 'Air', 22),
       row('Focus', null, 0, 'Air', 3)] },
     'Telephoto zoom: three configurations': { wl: 587.6, wls: [587.6], field: [0, 0], fields: [[0, 0], [0, 1]], beam: 4, pattern: 'fan_y', nrays: 7, ambient: 'Air', pol: { kind: 'unpol', angle: 0 },
-      show: { tab: 'lens', tip: 'Lens → Configs: three zoom positions of a two-group telephoto (EFL 285, 159 and 104 mm). The faint dashed lines are the other positions; pick one in the header, or press Compare configurations.' },
+      show: { tab: 'lens', tip: 'Lens → Configs: three zoom positions of a two-group telephoto (EFL 285, 159, and 104 mm). The faint dashed lines are the other positions; pick one in the header, or press Compare configurations.' },
       mc: { params: [{ uid: 'zg1', key: 'thickness' }, { uid: 'zg2', key: 'thickness' }], active: 1, overlay: true, configs: [
         { name: 'Tele', values: [33, 111.324] }, { name: 'Mid', values: [38, 47.337] }, { name: 'Wide', values: [44, 19.878] }] },
       rows: [
@@ -243,7 +243,7 @@
       row('Silver fold, two-layer overcoat', null, -50, 'Silver-like 0.13+3.3i', null, { mirror: true, tx: 45, follow: 'Fold', ap: 'rect', hx: 20, hy: 30, coating: 'Protected silver (tunable)' }),
       row('Detector', null, 0, 'Air', 20)] },
     'Grating spectrometer (600 lines/mm, RCWA)': { wl: 550, wls: [550, 500, 600], field: [0, 0], beam: 5, pattern: 'fan_y', nrays: 7, ambient: 'Air', focus: true, pol: { kind: 'unpol', angle: 0 },
-      show: { tab: 'lens', tip: 'Lens: the grating sends 500, 550 and 600 nm along different first-order angles and the camera lens spreads them across the detector (Spots: the spectrum). Gratings tab → Grating: Surface 1, scan the wavelength to see the TE and TM efficiencies.' }, rows: [
+      show: { tab: 'lens', tip: 'Lens: the grating sends 500, 550, and 600 nm along different first-order angles and the camera lens spreads them across the detector (Spots: the spectrum). Gratings tab → Grating: Surface 1, scan the wavelength to see the TE and TM efficiencies.' }, rows: [
       row('Grating (600 l/mm, order +1)', null, 3, 'N-BK7', 12, { gr: 'rcwa', grPeriod: 1.6667, grDepth: 0.6, grFill: 0.5, grAngle: 90, grOrder: 1, grRidge: 'N-BK7', grN: 10 }),
       row('Back of the grating plate', null, 25, 'Air', 12),
       row('Camera lens front', 51.7, 5, 'N-BK7', 12, { dy: 9.4, tx: -19.27, follow: 'Tilt', coating: 'AR quarter-wave MgF2' }),

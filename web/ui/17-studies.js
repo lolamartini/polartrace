@@ -327,7 +327,7 @@
   function pathSetUi(o, path, v) { const ks = path.split('/'); let a = o; for (let i = 0; i < ks.length - 1; i++) a = a[/^\d+$/.test(ks[i]) ? +ks[i] : ks[i]]; a[ks[ks.length - 1]] = v; }
   const ST_MF = {
     formT: 'Variables and measurements',
-    hint: 'Every point is the chief ray of the current design traced at that angle of incidence (polarization ray tracing through coatings and crystals), normalized to m₀₀, and the ticked prescription values are fitted by Levenberg–Marquardt with 1σ uncertainties. The demo simulates noisy measurements of the design with each variable offset by the amount given, then fits them back. The normalized Mueller matrix of a lens near normal incidence carries little information; mirrors, crystals and oblique coatings are well determined.',
+    hint: 'Every point is the chief ray of the current design traced at that angle of incidence (polarization ray tracing through coatings and crystals), normalized to m₀₀, and the ticked prescription values are fitted by Levenberg–Marquardt with 1σ uncertainties. The demo simulates noisy measurements of the design with each variable offset by the amount given, then fits them back. The normalized Mueller matrix of a lens near normal incidence carries little information; mirrors, crystals, and oblique coatings are well determined.',
     defaults: () => {
       let m = 0; try { m = Math.max(...(state.fields || []).map((f) => Math.hypot(f[0] || 0, f[1] || 0))); } catch (e) { m = 0; }
       if (!(m > 0) || state.src.kind !== 'collimated') m = 2;

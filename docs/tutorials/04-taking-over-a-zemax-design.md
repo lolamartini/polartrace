@@ -17,7 +17,7 @@ The importer reads the following:
 - wavelengths (`WAVM`, or `WAVL` with `PWAV`) and fields (angle or object height);
 - the entrance-pupil diameter (`ENPD`), with the source aimed at the stop;
 - `STANDARD` and `EVENASPH` surfaces (r⁴… terms) and `COORDBRK` decenters and tilts;
-- per surface: curvature, thickness, conic, semi-diameter, stop, name and glass; `MIRROR` surfaces become aluminum mirrors.
+- per surface: curvature, thickness, conic, semi-diameter, stop, name, and glass; `MIRROR` surfaces become aluminum mirrors.
 
 Other surface types are imported as standard surfaces with a warning, so read the warnings and check the layout before trusting a number.
 
@@ -68,7 +68,7 @@ Each candidate's air spaces were re-optimized with the EFL held. So a stock achr
 
 ## Step 5: keep a history
 
-File → Version history keeps named snapshots, plus automatic ones before large operations; **Restore** returns to a version. Specs → *Compare designs* sets any version (or another design file) against the current design, metric by metric, and lists everything that differs, from radii to coatings, gratings, freeform terms and the light. Undo and redo cover the session in between. File → Export for Python/CLI writes the design as the JSON request the Python package and `pt api` read. Put that file under version control alongside the .zmx.
+File → Version history keeps named snapshots, plus automatic ones before large operations; **Restore** returns to a version. Specs → *Compare designs* sets any version (or another design file) against the current design, metric by metric, and lists everything that differs, from radii to coatings, gratings, freeform terms, and the light. Undo and redo cover the session in between. File → Export for Python/CLI writes the design as the JSON request the Python package and `pt api` read. Put that file under version control alongside the .zmx.
 
 ## Going further
 

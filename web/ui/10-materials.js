@@ -87,7 +87,7 @@
     const pick = select('Equivalents of', gm.sel && gm.sel.design ? gm.sel.name : '', [['', '(click a glass on the map)']].concat(des.map((d) => [d.name, d.name + ' (in this design)'])), (v) => { gm.sel = des.find((d) => d.name === v) || null; gmRender(); }, 'gm-ref');
     const s = gm.sel, near = s ? gmNear(s, 10) : [];
     const rows = state.rows.map((r, i) => [i, r]).filter(([i, r]) => !r.mirror && state.materials[r.material] && !/^air$/i.test(r.material));
-    let det = h('p', { class: 'hint' }, 'Hover a point for its numbers; click one to see its nearest equivalents from every maker (matched on nd, Vd and PgF) and to use it in the design.');
+    let det = h('p', { class: 'hint' }, 'Hover a point for its numbers; click one to see its nearest equivalents from every maker (matched on nd, Vd, and PgF) and to use it in the design.');
     if (s) {
       const dP = s.pgf - gmNormal(s.vd);
       const libName = s.design ? s.name : (s.maker === 'SCHOTT' ? '' : s.maker + ' ') + s.name;
@@ -141,7 +141,7 @@
       h('div', { class: 'form' }, h('label', { class: 'f' }, 'Name', nm), h('label', { class: 'f' }, 'Index n', nn), h('label', { class: 'f' }, 'Extinction κ', kk)),
       h('div', { class: 'acts', style: 'margin:8px 0' }, h('button', { class: 'btn sm', type: 'button', onclick: () => { const n = Number(nn.value), k = Number(kk.value || 0); if (!(n > 0 && Number.isFinite(n)) || !Number.isFinite(k)) return toast('Enter a positive index n'); add(nm.value, K(n, k)); } }, 'Add constant index')),
       h('div', { class: 'subh', style: 'margin-top:4px' }, 'Glass catalog'),
-      h('p', { class: 'hint', style: 'margin:4px 0 6px' }, 'Adds every glass of a Zemax glass catalog (.agf, as shipped by Schott, Ohara, Hoya, CDGM, …) to this library, with its exact dispersion formula and the absorption from its internal-transmittance data. Glasses already in the library under the same name are replaced. Zemax files imported afterwards use these glasses by name.'),
+      h('p', { class: 'hint', style: 'margin:4px 0 6px' }, 'Adds every glass of a Zemax glass catalog (.agf, as shipped by Schott, Ohara, Hoya, CDGM, …) to this library, with its exact dispersion formula and the absorption from its internal-transmittance data. Glasses already in the library under the same name are replaced. Zemax files imported afterward use these glasses by name.'),
       h('div', { class: 'acts', style: 'margin-bottom:10px' }, h('button', { class: 'btn sm', type: 'button', id: 'mat-agf', onclick: importAgf }, 'Import glass catalog (.agf)'),
         h('label', { class: 'ck' }, (() => { const c = h('input', { type: 'checkbox', id: 'mat-agf-obs' }); c.checked = !!mat.skipObsolete; c.addEventListener('change', () => { mat.skipObsolete = c.checked; }); return c; })(), 'Skip obsolete glasses')),
       h('label', { class: 'f' }, 'RefractiveIndex.info entry (YAML)', ya),
@@ -160,7 +160,7 @@
   }
   // ── refractiveindex.info database browser ──
   const plain = (s) => String(s || '').replace(/<[^>]+>/g, '');
-  // the database's references and comments carry a little HTML: keep i, b, sub, sup, br and http(s) links, drop the rest
+  // the database's references and comments carry a little HTML: keep i, b, sub, sup, br, and http(s) links, drop the rest
   function rich(s) {
     const root = h('span'), stack = [root];
     for (const tok of String(s || '').split(/(<[^>]*>)/)) {
@@ -207,7 +207,7 @@
     let cat;
     try { cat = dbCatalog(); } catch (e) { box.replaceChildren(h('p', { class: 'hint' }, 'The material database is not available in this build: ' + e.message)); return; }
     $('#dbStatus').textContent = cat.stats.pages + ' pages · refractiveindex.info';
-    const q = h('input', { type: 'search', class: 'in', id: 'db-q', placeholder: 'Search: material, author, glass name or family (e.g. “Ag Johnson”, “N-SF11”, “water”, “lanthanum”)', value: d.q, 'aria-label': 'Search the material database' });
+    const q = h('input', { type: 'search', class: 'in', id: 'db-q', placeholder: 'Search: material, author, glass name, or family (e.g., “Ag Johnson”, “N-SF11”, “water”, “lanthanum”)', value: d.q, 'aria-label': 'Search the material database' });
     q.addEventListener('input', () => { clearTimeout(d.timer); d.timer = setTimeout(() => { d.q = q.value; d.hits = null; renderDb(); const el = $('#db-q'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, 250); });
     const shelfSel = select('Shelf', d.shelf, [['', 'All shelves']].concat(cat.shelves.map((x) => [x.id, plain(x.name)])), (v) => { d.shelf = v; d.book = ''; d.hits = null; renderDb(); }, 'db-shelf');
     const parts = [h('label', { class: 'f', style: 'grid-column:1/-1' }, 'Search', q), shelfSel];

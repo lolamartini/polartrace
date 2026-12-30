@@ -1,4 +1,4 @@
-# Large traces: plaid mode, chunks and ray files
+# Large traces: plaid mode, chunks, and ray files
 
 This page is for anyone who wants to send more rays through a system than a spot diagram
 needs: ten million for a smooth irradiance map, a billion to see what a rare ray does to the
@@ -97,10 +97,10 @@ make them (the CPU, another mode, fans, a ray list, a grid it cannot aim).
 ### In the browser
 
 The workbench has a **Fast trace** tab (under Analyze): choose the number of rays, press
-Trace, and it shows the fate counts, each field's spot, a map of the image surface and where
-the time went. With WebGPU (a recent Chrome, Edge or Safari) the trace runs on the graphics
+Trace, and it shows the fate counts, each field's spot, a map of the image surface, and where
+the time went. With WebGPU (a recent Chrome, Edge, or Safari) the trace runs on the graphics
 card with the same kernels as the native engine: the rays of the design's beam are made,
-aimed, traced and summed there, in f32 only, so ten billion rays need no more memory than a
+aimed, traced, and summed there, in f32 only, so ten billion rays need no more memory than a
 thousand. Without WebGPU, or on request, it runs on the browser's processor in f64, up to
 two million rays. From the Script panel the same trace is
 `await pt.gpu.traceBatch({mode: "plaid", …})`; `node web/gpu_browser.mjs` runs it in Chromium
@@ -122,7 +122,7 @@ summary on the same rays in every precision.
 | | |
 |---|---|
 | Rays per request | 10¹¹. The bound is not memory; it stops a mistyped count from starting a trace of days. `time_limit_s` ends a run early with what it has (`complete: false`). |
-| What plaid mode traces | geometry only. `polarization`, `check` and per-ray output are refused with a message that says which mode has them. |
+| What plaid mode traces | geometry only. `polarization`, `check`, and per-ray output are refused with a message that says which mode has them. |
 | Surfaces | those of the batch tracer (the agent spec lists them); anything else is refused before tracing. |
 | Precision | CPU: f32, df64, f64, qf128, dd. GPU: f32, df64, qf128. |
 | Image grid | 2048 × 2048 cells; a cell counts rays (no weighting by transmission). On the GPU the cell of a ray is found in f32, so a ray within rounding of a cell edge may be counted next door. |
@@ -189,14 +189,14 @@ trace order (field, then wavelength, then pupil sample).
 | 8 × f64 | x, y, z (mm), direction kx, ky, kz, optical path (mm), wavelength (µm) |
 | 4 × u32 | status (0 ok, 1 missed, 2 vignetted, 3 absorbed, 4 evanescent), row where the ray stopped, field index, wavelength index |
 | 3 × f64, with flag 1 | transmission, diattenuation, retardance (deg); NaN for a ray that has none |
-| 7 × f64, with flag 2 | what to add to x, y, z, kx, ky, kz and the optical path for the full qf128 or dd value |
+| 7 × f64, with flag 2 | what to add to x, y, z, kx, ky, kz, and the optical path for the full qf128 or dd value |
 
 Three ways to read it:
 
 * **NumPy**, without loading the file: `rays = polartrace.arrays.read_rays(path)` gives a
   memory-mapped structured array with fields `x`, `y`, `z`, `kx`, `ky`, `kz`, `opl`, `wl`,
   `status`, `at`, `field_index`, `wl_index` (and the optional ones).
-* **The engine**: `parse_rays` with `path`, `offset` and `limit` returns that part of the file
+* **The engine**: `parse_rays` with `path`, `offset`, and `limit` returns that part of the file
   as `[x, y, z, l, m, n, power, wavelength]` rows, the rays that got through only, in the form
   a ray-file source takes. It refuses a `limit` that would not fit in memory.
 * **Anything else**: the tables above are the whole format.
@@ -238,7 +238,7 @@ kernel; on a real GPU the kernel is many times faster than here. When the host m
 the rays on the CPU and packing them for the device.
 
 On a graphics card the plaid rows look like this. Measured on a laptop with an Intel Core
-i7-13620H, 16 GB of memory and an NVIDIA GeForce RTX 5070 Laptop GPU (8 GB, Vulkan), same
+i7-13620H, 16 GB of memory, and an NVIDIA GeForce RTX 5070 Laptop GPU (8 GB, Vulkan), same
 design, f32, rays made on the device:
 
 | Rays | Seconds | Rays/s, whole request |

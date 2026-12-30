@@ -19,7 +19,7 @@ Run every row before a design leaves your hands. Most rows can be set as require
 | 13 | Cost allocation cross-checked by Monte Carlo | Tolerance → Allocate | The released set's yield is verified, not just its cost |
 | 14 | Stock-part substitution, if any, with vendor data | Analysis → Stock lens | Performance re-verified with the real catalog rows |
 | 15 | Engine verification on the release machine | Verify; `pt validate` | All cases pass |
-| 16 | Documentation | File → Design report, Element drawings, Export CAD; Version history | Report, drawings and STEP archived with the released version's name |
+| 16 | Documentation | File → Design report, Element drawings, Export CAD; Version history | Report, drawings, and STEP archived with the released version's name |
 | 17 | Requirements | Specs; status bar | Every requirement passes, with its margin shown in the report |
 | 18 | Laser damage (if a laser is used) | Thermal & laser → Laser ghost focus | Every ghost's damage margin ≥ 2, none focusing inside glass above the bulk threshold |
 | 19 | Review comments | Comments button in the header | Every comment resolved or answered |

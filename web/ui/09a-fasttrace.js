@@ -1,6 +1,6 @@
   // ═════════ FAST TRACE TAB ═════════
   // trace_batch in plaid mode: the geometry only, by the million or the billion, summed as it is traced. On the
-  // graphics card (web/gpu.js, WebGPU) the rays are made, aimed, traced and counted there; only sums come back.
+  // graphics card (web/gpu.js, WebGPU) the rays are made, aimed, traced, and counted there; only sums come back.
   const ft = { target: 1e6, on: null, field: 'all', map: 256, make: 'auto', scale: 'log', res: null, err: null, running: false, worker: null, done: 0, total: 0, t0: 0, stale: false, used: null };
   const FT_COUNTS = [[1e5, '100 thousand'], [1e6, '1 million'], [1e7, '10 million'], [1e8, '100 million'], [1e9, '1 billion'], [1e10, '10 billion']];
   // the JavaScript engine lists every ray in memory: a few million at most
@@ -21,7 +21,7 @@
         h('div', { class: 'tiles', id: 'ftTiles' }),
         h('div', { class: 'panel' }, h('h2', null, 'Trace'), h('div', { class: 'body' }, h('div', { class: 'form', id: 'ftForm' }),
           h('div', { id: 'ftBar', style: 'height:6px;border-radius:3px;background:var(--sunk);margin-top:10px;overflow:hidden' }, h('div', { id: 'ftBarFill', style: 'height:100%;width:0;background:var(--accent);transition:width .15s' })),
-          h('p', { class: 'hint', style: 'margin-top:8px' }, 'Traces the design’s rays by the million or the billion and keeps only totals: how many rays reach the image, where each field’s spot sits and how wide it is, and a map of where the rays land. Geometry only (no polarization, no list of rays): for those, use the Spots and Polarization tabs. On a graphics card the rays are made, aimed at the stop, traced and counted on the card itself, in single precision (positions good to about a hundredth of a micrometer on a typical lens).'))),
+          h('p', { class: 'hint', style: 'margin-top:8px' }, 'Traces the design’s rays by the million or the billion and keeps only totals: how many rays reach the image, where each field’s spot sits and how wide it is, and a map of where the rays land. Geometry only (no polarization, no list of rays): for those, use the Spots and Polarization tabs. On a graphics card the rays are made, aimed at the stop, traced, and counted on the card itself, in single precision (positions good to about a hundredth of a micrometer on a typical lens).'))),
         h('div', { class: 'panel', style: 'flex:1' }, h('h2', null, 'Details'), h('div', { class: 'body', id: 'ftDetails' }))));
   }
   /** The request: the design's source as a pupil grid dense enough for about `target` rays. */
@@ -98,7 +98,7 @@ self.onmessage = async (e) => {
     const change = (f) => (v) => { f(v); ft.stale = !!ft.res; renderFast(); };
     $('#ftForm').replaceChildren(...[
       select('Rays', String(ft.target), counts.map(([v, t]) => [String(v), t]), change((v) => { ft.target = +v; }), 'ft-rays'),
-      select('Trace on', on, [['gpu', gpuOk ? 'Graphics card (WebGPU)' : 'Graphics card (not available in this browser)'], ['cpu', 'This browser’s processor (up to 2 million rays)']], change((v) => { ft.on = v === 'gpu' && !gpuOk ? 'cpu' : v; if (v === 'gpu' && !gpuOk) toast('This browser offers no WebGPU: use a recent Chrome, Edge or Safari.'); }), 'ft-on'),
+      select('Trace on', on, [['gpu', gpuOk ? 'Graphics card (WebGPU)' : 'Graphics card (not available in this browser)'], ['cpu', 'This browser’s processor (up to 2 million rays)']], change((v) => { ft.on = v === 'gpu' && !gpuOk ? 'cpu' : v; if (v === 'gpu' && !gpuOk) toast('This browser offers no WebGPU: use a recent Chrome, Edge, or Safari.'); }), 'ft-on'),
       fl.length > 1 ? select('Fields', ft.field, [['all', 'All ' + fl.length + ' fields']].concat(fl.map((f, i) => [String(i), fieldLabel(i)])), change((v) => { ft.field = v; }), 'ft-field') : null,
       select('Map of the image', String(ft.map), [['0', 'None (fastest)'], ['128', '128 × 128 cells'], ['256', '256 × 256 cells'], ['512', '512 × 512 cells'], ['1024', '1024 × 1024 cells']], change((v) => { ft.map = +v; }), 'ft-map'),
       on === 'gpu' ? select('Rays made by', ft.make, [['auto', 'The graphics card (fastest)'], ['host', 'This browser, then sent to the card']], change((v) => { ft.make = v; }), 'ft-make') : null,

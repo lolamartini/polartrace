@@ -1,4 +1,4 @@
-# Tutorial 6: automation — scripts, notebooks, batch studies and parallel runs
+# Tutorial 6: automation — scripts, notebooks, batch studies, and parallel runs
 
 ## In the app: the Script tab
 
@@ -66,7 +66,7 @@ with pt.Engine() as eng:
   - Example: the Tutorial 2 focus-only Monte Carlo ran 1 382 items in parallel and 97 353 serially, against a predicted 508 ms serial and 256 ms parallel on 2 threads.
 - **Many requests:** use `call_many`, or Python's own process pool, with one `Engine` per process.
 - **Reproducibility:** results do not depend on any of these choices. Per-item random streams make a parallel Monte Carlo bit-identical to a serial one (PAR-1/2).
-- **In the web app:** Settings → Parallel runs chooses Auto, Always split or Never split. The last run's prediction and actual time are shown, and the per-device cost rate is learnt from your runs.
+- **In the web app:** Settings → Parallel runs chooses Auto, Always split, or Never split. The last run's prediction and actual time are shown, and the per-device cost rate is learned from your runs.
 
 ## Checking the engine on your machine
 

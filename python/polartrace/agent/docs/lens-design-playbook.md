@@ -96,7 +96,7 @@ thickness.
 Variables, in the order to try them:
 
 1. Curvatures of every powered surface: `{"row":i,"param":"curvature"}`.
-2. The image distance, i.e. the thickness of the row before the image:
+2. The image distance, i.e., the thickness of the row before the image:
    `{"row":n-2,"param":"thickness","min":…}`.
 3. Air spaces, then glass thicknesses, with bounds that keep the lens
    buildable (`min` 0.5–1 mm for air, ~1.5 mm or 10 % of the diameter for glass).
@@ -115,10 +115,10 @@ answer's `warnings`: raise its weight. `"field_weights":[1,1,2]` and
 `"wavelength_weights"` favor some fields or wavelengths.
 
 Anything else becomes a **custom operand**: any metric or command output,
-e.g. distortion within ±0.8 %:
+e.g., distortion within ±0.8 %:
 `"custom":[{"cmd":{"cmd":"metrics"},"path":"metrics.distortion_pct","agg":"maxabs","op":"max","value":0.8,"weight":30}]`.
 `path` reads the command's own answer (check it once with `run_command`); `op`
-is `target`, `min` or `max`. The command gets the design's beam,
+is `target`, `min`, or `max`. The command gets the design's beam,
 wavelengths and polarization unless it sets its own. If an operand yields nothing, `optimize` returns a warning,
 because the operand then adds only a constant penalty.
 
@@ -133,7 +133,7 @@ the polish of every start.
 
 Keep the lens buildable while optimizing: bound glass thicknesses (`min`
 ≈ 1.5–2.5 mm), air gaps (`min` ≈ 1 mm) and the image distance (`min` = the
-back clearance the mount needs, e.g. a C-mount's 17.5 mm flange distance).
+back clearance the mount needs, e.g., a C-mount's 17.5 mm flange distance).
 
 Signs of trouble, and what to do:
 
@@ -174,7 +174,7 @@ thickness and re-optimize.
 ## 5. Polarization
 
 Use this when the brief mentions polarization, a polarizer, a laser, a
-display, a fold mirror, metal coatings or high angles of incidence:
+display, a fold mirror, metal coatings, or high angles of incidence:
 
 * `evaluate` with `polarization: true` adds `retardance_max_deg` and
   `diattenuation_max` (peaks over every field's pupil).
@@ -191,7 +191,7 @@ display, a fold mirror, metal coatings or high angles of incidence:
 `{"radius_frac":0.005,"thickness_mm":0.05,"decenter_mm":0.02,"tilt_deg":0.02,"index":0.0005}`
 and `monte_carlo: {"trials":200,"seed":1}`. Focus is the compensator by default.
 
-Read `worst` (the tolerances that matter), `rss_rise` and the Monte Carlo
+Read `worst` (the tolerances that matter), `rss_rise`, and the Monte Carlo
 `p90`. The default criterion `rms_spot_um` is the RMS spot **averaged over
 the fields**. Tolerance on what the brief asks for with `options`:
 `{"criterion":"rms_spot_worst_um"}`, `"wavefront_rms_worst_waves"`, or
