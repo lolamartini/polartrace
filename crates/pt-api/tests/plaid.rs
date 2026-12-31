@@ -46,15 +46,27 @@ fn gpu() -> bool {
 
 /// The summaries agree: fates and ray counts exactly, centroids to `tol` mm, RMS spots to `tol` relative.
 fn same_summary(a: &Value, b: &Value, tol: f64, what: &str) {
+    near_summary(a, b, tol, 0, what)
+}
+
+/// As [`same_summary`], but up to `moved` rays may have another fate (rays that graze an aperture,
+/// where the device's f32 square root and division, not correctly rounded on every GPU, can tip them).
+fn near_summary(a: &Value, b: &Value, tol: f64, moved: u64, what: &str) {
     assert_eq!(a["n"], b["n"], "{what}");
-    assert_eq!(a["counts"], b["counts"], "{what}");
+    if moved == 0 {
+        assert_eq!(a["counts"], b["counts"], "{what}");
+    } else {
+        let off: u64 = ["ok", "vignetted", "missed", "absorbed", "evanescent"].iter().map(|k| a["counts"][k].as_u64().unwrap_or(0).abs_diff(b["counts"][k].as_u64().unwrap_or(0))).sum();
+        assert!(off <= 2 * moved, "{what}: counts {} vs {}", a["counts"], b["counts"]);
+    }
     let (sa, sb) = (a["spots"].as_array().unwrap(), b["spots"].as_array().unwrap());
     assert_eq!(sa.len(), sb.len(), "{what}");
     assert!(!sa.is_empty(), "{what}: no spots");
     for (x, y) in sa.iter().zip(sb) {
-        for k in ["field_index", "wl", "wl_index", "rays"] {
+        for k in ["field_index", "wl", "wl_index"] {
             assert_eq!(x[k], y[k], "{what} {k}");
         }
+        assert!(x["rays"].as_u64().unwrap_or(0).abs_diff(y["rays"].as_u64().unwrap_or(0)) <= moved, "{what} rays {} vs {}", x["rays"], y["rays"]);
         for j in 0..2 {
             let (p, q) = (x["centroid"][j].as_f64().unwrap(), y["centroid"][j].as_f64().unwrap());
             assert!((p - q).abs() <= tol, "{what} centroid {p} vs {q}");
@@ -430,7 +442,9 @@ fn gpu_plaid_equals_cpu_plaid() {
     }
     let base = triplet(61, false);
     let spec = json!({"nx": 24, "ny": 16, "center": [0.1, 9.0], "half_width": 6.0, "half_height": 6.0});
-    for (p, tol) in [("f32", 1e-6), ("df64", 1e-9), ("qf128", 1e-9)] {
+    // f32: a GPU's square root and division need not round as the CPU's do (Vulkan allows a few
+    // units in the last place), so the two f32 traces differ by about f32's accuracy, 3e-5 against dd
+    for (p, tol) in [("f32", 1e-4), ("df64", 1e-9), ("qf128", 1e-9)] {
         let cpu = ok(with(&base, json!({"mode": "plaid", "precision": p, "image": spec})));
         for chunk in [json!(null), json!(3000)] {
             let g = ok(with(&base, json!({"mode": "plaid", "backend": "gpu", "precision": p, "image": spec, "chunk_rays": chunk})));
@@ -482,7 +496,10 @@ fn the_device_makes_the_hosts_rays() {
             same_summary(&device, &host, 0.0, &format!("device rays {p}"));
             assert_eq!(device["image"], host["image"], "device rays {p}");
             let (host, device) = (on(&point, "host"), on(&point, "device"));
-            same_summary(&device, &host, tol_point, &format!("device rays from a point {p}"));
+            // the device normalizes each direction with its own square root and division: in f32 a ray
+            // grazing an aperture may take the other side (one in 25 000 on an RTX 5070)
+            let moved = if p == "f32" { 3 } else { 0 };
+            near_summary(&device, &host, tol_point, moved, &format!("device rays from a point {p}"));
         }
     }
     // a fan stays with the host
